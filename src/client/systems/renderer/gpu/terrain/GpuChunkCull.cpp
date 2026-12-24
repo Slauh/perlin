@@ -145,10 +145,13 @@ namespace perlin::gpu {
         if (!ready)
             return false;
         uint32_t dirtyFirst = 0, dirtyEnd = 0;
-        if (builtGeneration != meshes.MeshEpoch() || builtCaveEnabled != caveCulling ||
+        const int cameraChunkX = static_cast<int>(std::floor(camX / 16.0f)),
+                  cameraChunkZ = static_cast<int>(std::floor(camZ / 16.0f));
+        const bool reorder = origin.Follow(cameraChunkX, cameraChunkZ);
+        if (reorder || builtGeneration != meshes.MeshEpoch() || builtCaveEnabled != caveCulling ||
             (caveCulling && builtCave != meshes.CaveEpoch())) {
             const bool rebuild = builtGeneration == ~0ull;
-            const bool keep = !rebuild && builtCaveEnabled == caveCulling &&
+            const bool keep = !rebuild && !reorder && builtCaveEnabled == caveCulling &&
                               (!caveCulling || builtCave == meshes.CaveEpoch());
             const auto kept = [&](uint32_t page) {
                 return keep && page < builtPages.size() && builtPages[page] == meshes.PageRevision(page);
@@ -156,13 +159,18 @@ namespace perlin::gpu {
             builtGeneration = ~0ull;
             records.swap(previous);
             records.clear();
-            OrderCullColumns(meshes.ChunkMap(), meshes.LodMap(), ordered, [&](uint32_t page) {
-                return !kept(page);
-            });
+            OrderCullColumns(
+                meshes.ChunkMap(), meshes.LodMap(), ordered,
+                [&](uint32_t page) {
+                    return !kept(page);
+                },
+                &origin);
             const auto pages = static_cast<uint32_t>(meshes.Pages());
             for (size_t i = 0; i < kLayers.size(); ++i) {
                 buckets[i].swap(previousBuckets);
                 buckets[i].clear();
+                // Buckets are kept in draw order, and the merge below needs page order.
+                std::ranges::sort(previousBuckets, {}, &Bucket::page);
                 auto old = previousBuckets.begin();
                 auto column = ordered.begin();
                 for (uint32_t page = 0; page < pages; ++page) {
@@ -172,7 +180,8 @@ namespace perlin::gpu {
                         if (old == previousBuckets.end() || old->page != page)
                             continue;
                         const auto from = previous.begin() + old->firstCommand;
-                        buckets[i].push_back({page, static_cast<uint32_t>(records.size()), old->commands});
+                        buckets[i].push_back(
+                            {page, static_cast<uint32_t>(records.size()), old->commands, old->distance});
                         records.insert(records.end(), from, from + old->commands);
                         continue;
                     }
@@ -184,8 +193,10 @@ namespace perlin::gpu {
                     meshes.BuildCullRecords(kLayers[i], records, layerBuckets, caveCulling, true,
                                             {first, column});
                     for (const auto& b : layerBuckets)
-                        buckets[i].push_back({b.page, b.first, b.count});
+                        buckets[i].push_back({b.page, b.first, b.count, first->distance});
                 }
+                // A page is one draw, so pages follow the distance of their nearest column.
+                std::ranges::stable_sort(buckets[i], {}, &Bucket::distance);
                 // Conservative portable dispatch limit, including DX12's 65535 workgroups.
                 if (records.size() > 65535u * 64u)
                     return false;
@@ -233,8 +244,8 @@ namespace perlin::gpu {
         std::memcpy(params.planes, frustum.planes, sizeof(params.planes));
         params.recordCount = static_cast<uint32_t>(records.size());
         params.cullRadius = cullRadius;
-        params.cameraChunkX = static_cast<int32_t>(std::floor(camX / 16.0f));
-        params.cameraChunkZ = static_cast<int32_t>(std::floor(camZ / 16.0f));
+        params.cameraChunkX = cameraChunkX;
+        params.cameraChunkZ = cameraChunkZ;
         if (records.empty())
             return false;
         dispatchFirst = 0;

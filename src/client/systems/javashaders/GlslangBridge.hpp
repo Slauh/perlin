@@ -10,15 +10,18 @@
 namespace perlin::jshader {
     std::string PreprocessGlsl(const std::string& text, Stage stage, std::string& error);
 
+    // PassPolicy.hpp's check of a whole program text, but code that the pack's options leave out does not count.
+    bool DrawPartitionIndependent(const std::string& text, Stage stage, const MacroMap& macros);
+
     bool HlslToSpirv(const std::string& hlsl, Stage stage, std::vector<uint32_t>& spirv, std::string& log);
     bool CompileToSpirv(const std::string& glsl450, Stage stage, std::vector<uint32_t>& spirv,
                         std::string& log);
 
-    bool CompileTessellationToSpirv(const ProgramResult& program,
-                                    std::array<std::vector<uint32_t>, 4>& spirv, std::string& log);
+    bool CompileTessellationToSpirv(const ProgramResult& program, std::array<std::vector<uint32_t>, 4>& spirv,
+                                    std::string& log);
 
-    bool CompileGeometryToSpirv(const ProgramResult& program,
-                                 std::array<std::vector<uint32_t>, 3>& spirv, std::string& log);
+    bool CompileGeometryToSpirv(const ProgramResult& program, std::array<std::vector<uint32_t>, 3>& spirv,
+                                std::string& log);
 
     struct EngineEnvironment {
         std::string vendor, renderer;

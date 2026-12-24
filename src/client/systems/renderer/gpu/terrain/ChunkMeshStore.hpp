@@ -209,6 +209,8 @@ namespace perlin::gpu {
         void PrefetchTerrain();
         void RecordTrimCopies(conduit::command_list& list);
 
+        // Select does this itself. Call it first only for cull records built before the selection.
+        void UpdateCave(float camX, float camY, float camZ, double now);
         void Select(const Frustum& frustum, float camX, float camY, float camZ, int cullRadius,
                     bool caveCulling, double now, bool translucentOnly = false,
                     const StaticDepthGrid* depthGrid = nullptr);
@@ -432,7 +434,6 @@ namespace perlin::gpu {
         void ClearMeshData();
         bool Upload(MeshMap& target, bool lod, int cx, int cz, int size, const Tessellator& tess,
                     uint64_t version);
-        void UpdateCave(float camX, float camY, float camZ, double now);
 
         struct LodGroup {
             float x0 = 0, z0 = 0, x1 = 0, z1 = 0, minY = 0, maxY = 0;

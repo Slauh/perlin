@@ -116,6 +116,10 @@ namespace perlin::gpu {
         bool GpuTerrainEligible() const {
             return gpuTerrainEligible;
         }
+        // occlusion.culling, as in Iris. Terrain programs with side effects need every section.
+        bool CaveCulling() const {
+            return caveCullingEligible;
+        }
         bool FrustumCulling() const {
             return config.frustumCulling;
         }
@@ -807,7 +811,7 @@ namespace perlin::gpu {
         float handProjection[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         FrameParams frame{};
         conduit::texture_handle lightmapTex;
-        bool gpuTerrainEligible = false;
+        bool gpuTerrainEligible = false, caveCullingEligible = false;
         const GpuChunkCull* terrainCull = nullptr;
         int terrainCullRadius = 0;
         bool HasGpuRuns(RenderLayer layer) const;

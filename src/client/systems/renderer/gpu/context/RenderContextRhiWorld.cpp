@@ -1343,7 +1343,10 @@ namespace perlin {
         sectionView = {terrainFrustum, camX, camZ, chunkCullRadius, caveCulling && !pack};
         if (pack) {
             // Fixed-slot commands index the same expanded vertices as the pack's CPU path.
-            // No depth/face/cave rejection or unordered translucent draws are used here.
+            // No depth/face rejection or unordered translucent draws are used here.
+            const bool packCaves = caveCulling && jpack->CaveCulling();
+            if (packCaves && meshes.Chunks())
+                meshes.UpdateCave(camX, frame.cameraPosition[1], camZ, frame.timeSeconds);
             if (!cpuTerrain && jpack->GpuTerrainEligible() && multiDraw &&
                 !PERLIN_ENV("PERLIN_NO_GPU_CULL") && gpu::SafeModeLevel().load() == 0 &&
                 meshes.Chunks() >= 64 && gpu.Caps().adapter.type != conduit::adapter_type::cpu) {
@@ -1354,10 +1357,10 @@ namespace perlin {
                 }
                 if (fixedCull.PipelineReady())
                     fixedCullFrame =
-                        fixedCull.Prepare(meshes, terrainFrustum, camX, camZ, chunkCullRadius, false);
+                        fixedCull.Prepare(meshes, terrainFrustum, camX, camZ, chunkCullRadius, packCaves);
             }
             // The compute pass handles opaque visibility. Only sort transparent geometry on the CPU.
-            selectTerrain(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, false,
+            selectTerrain(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, packCaves,
                           frame.timeSeconds, fixedCullFrame);
             jpack->SetViewFrustum(terrainFrustum, chunkCullRadius);
             jpack->GatherGeometry(fixedCullFrame ? &fixedCull : nullptr);

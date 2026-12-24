@@ -665,18 +665,23 @@ namespace perlin::gpu {
         // voxel passes) do not matter here: GPU culling only changes which main-view terrain
         // draws run, with the same bindings as the CPU path. The terrain programs themselves are
         // rejected below if they write images, use atomics or declare a storage buffer.
-        gpuTerrainEligible =
-            config.frustumCulling && instance->GetDirectives().Number("countInstances", 1) == 1;
-        for (const char* n : {"gbuffers_terrain_solid", "gbuffers_terrain_cutout"}) {
+        const bool singleInstance = instance->GetDirectives().Number("countInstances", 1) == 1;
+        const auto plainProgram = [&](const char* n) {
             const auto program = instance->Program(n);
-            if (!program || !program->found || program->HasTessellation() ||
-                !program->geometry.text.empty() || !program->compute.empty() ||
-                !jshader::DrawPartitionIndependent(program->vertex.text) ||
-                !jshader::DrawPartitionIndependent(program->fragment.text))
-                gpuTerrainEligible = false;
-        }
-        Log("javapack", "gpu terrain culling {}",
-            gpuTerrainEligible ? "eligible" : "not eligible (CPU culling)");
+            const auto& macros = instance->EngineMacros();
+            return singleInstance && program && program->found && !program->HasTessellation() &&
+                   program->geometry.text.empty() && program->compute.empty() &&
+                   jshader::DrawPartitionIndependent(program->vertex.text, jshader::Stage::Vertex, macros) &&
+                   jshader::DrawPartitionIndependent(program->fragment.text, jshader::Stage::Fragment,
+                                                     macros);
+        };
+        const bool plainOpaque =
+            plainProgram("gbuffers_terrain_solid") && plainProgram("gbuffers_terrain_cutout");
+        gpuTerrainEligible = config.frustumCulling && plainOpaque;
+        caveCullingEligible = config.occlusionCulling && plainOpaque && plainProgram("gbuffers_water");
+        Log("javapack", "gpu terrain culling {}, cave culling {}",
+            gpuTerrainEligible ? "eligible" : "not eligible (CPU culling)",
+            caveCullingEligible ? "on" : "off");
         ResetShadowState(cfg);
         timer.Lap("parsed config");
 
