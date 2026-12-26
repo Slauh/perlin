@@ -1645,6 +1645,33 @@ namespace perlin::test {
         EXPECT_EQ(session.Movement().Pose().x, -200000) << "out-of-range local pose is rejected";
     }
 
+    TEST(HandlerDispatch, PlainMovesCarryTheLocalPlayer) {
+        bedrock::GameSession session;
+        session.BeginReplayMode("local", 7, perlin::kBedrockProtocol);
+        session.Movement().SetPose(1, 64, 3, 20, -5);
+        session.Loading().initializedSent = true;
+        perlin::proto::MovePlayerPacket move;
+        move.runtimeId = 7;
+        move.mode = perlin::proto::MovePlayerPacketMode::Normal;
+        move.position = {2, 65.62001f, 4};
+        move.yaw = 120;
+        move.pitch = 10;
+        move.headYaw = 120;
+        move.onGround = true;
+        Inject(session, move);
+        perlin::session::ServerMotion motion;
+        ASSERT_TRUE(session.Movement().TakeServerMotion(motion));
+        EXPECT_TRUE(motion.plainMove);
+        EXPECT_EQ(motion.pos[0], 2) << "a plain move takes the local player along";
+        EXPECT_EQ(motion.pos[2], 4);
+        EXPECT_TRUE(motion.hasRotation);
+        EXPECT_EQ(motion.yaw, 120) << "a plain move turns the view";
+        EXPECT_EQ(motion.pitch, 10);
+        EXPECT_TRUE(motion.onGround);
+        EXPECT_FALSE(motion.teleport) << "a plain move is not acknowledged like a teleport";
+        EXPECT_FALSE(motion.hasVelocity);
+    }
+
     TEST(HandlerDispatch, RemoteHeadRotation) {
         bedrock::GameSession session;
         session.BeginReplayMode("local", 7, perlin::kBedrockProtocol);

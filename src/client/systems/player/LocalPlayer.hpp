@@ -286,6 +286,7 @@ namespace perlin {
         bool ReplayTeleport(GameSession& session, const session::ServerMotion& motion);
         bool CorrectPosition(GameSession& session, const session::ServerMotion& motion);
         void MoveNow(GameSession& session, const session::ServerMotion& motion);
+        void FollowServer(const session::ServerMotion& motion);
         void ReportPose(GameSession& session) const;
         void EnterWorld(GameSession& session, Camera& camera, const BlockLibrary& blocks);
         void EnterJavaWorld(java::GameSession& session, Camera& camera, const BlockLibrary& blocks);

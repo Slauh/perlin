@@ -195,6 +195,12 @@ namespace perlin {
                            {motion.tick, {motion.velocity[0], motion.velocity[1], motion.velocity[2]}}));
             return;
         }
+        if (motion.plainMove) {
+            FollowServer(motion);
+            camera.yaw = CameraYaw(motion.yaw);
+            camera.pitch = std::clamp(BedrockPitch(motion.pitch), -89.0f, 89.0f);
+            return;
+        }
         const bool replayed =
             motion.correction ? CorrectPosition(session, motion) : ReplayTeleport(session, motion);
         if (!replayed) {
@@ -255,6 +261,24 @@ namespace perlin {
         }
         history.ticks.pop_front();
         return true;
+    }
+
+    void LocalPlayer::FollowServer(const session::ServerMotion& motion) {
+        previous = state;
+        state.hasBox = false;
+        state.x = motion.pos[0];
+        state.y = motion.pos[1];
+        state.z = motion.pos[2];
+        state.yaw = motion.yaw;
+        state.onGround = motion.onGround;
+        if (!history.ticks.empty()) {
+            auto& predicted = history.ticks.back().after.edit<physics::State>();
+            predicted.hasBox = false;
+            predicted.x = state.x;
+            predicted.y = state.y;
+            predicted.z = state.z;
+            predicted.onGround = state.onGround;
+        }
     }
 
     void LocalPlayer::MoveNow(GameSession& session, const session::ServerMotion& motion) {

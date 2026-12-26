@@ -75,6 +75,15 @@ namespace perlin {
                 motion.pitch = p.pitch;
                 motion.hasVelocity = true;
                 game.bedrockPlayer.QueueMotion(motion);
+            } else {
+                session::ServerMotion motion;
+                motion.poseChanged = true;
+                motion.plainMove = true;
+                motion.hasRotation = true;
+                motion.onGround = p.onGround;
+                motion.yaw = p.yaw;
+                motion.pitch = p.pitch;
+                game.bedrockPlayer.QueueMotion(motion);
             }
         });
 
