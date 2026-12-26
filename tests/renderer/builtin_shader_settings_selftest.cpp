@@ -1,3 +1,4 @@
+#include "client/systems/config/Options.hpp"
 #include "client/systems/resources/ShaderSettings.hpp"
 #include "client/systems/resources/BundledShaderPack.hpp"
 #include "client/systems/renderer/SoftwareRayVolume.hpp"
@@ -6,6 +7,16 @@
 #include <set>
 
 using namespace perlin;
+
+TEST(BuiltinShaderSettings, ProjectedShadowsRequireEntityShadows) {
+    Options options;
+    EXPECT_TRUE(options.ProjectedEntityShadows());
+    options.shadows = false;
+    EXPECT_FALSE(options.ProjectedEntityShadows());
+    options.shadows = true;
+    options.shadowEntities = false;
+    EXPECT_FALSE(options.ProjectedEntityShadows());
+}
 
 TEST(BuiltinShaderSettings, DefaultsAndSlots) {
     const auto vv = ParseShaderSettings(BundledShaderMeta());

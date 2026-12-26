@@ -144,7 +144,7 @@ namespace perlin::worldview {
         ein.firstPerson =
             firstPerson && !(replayCtl.Playing() && replayCtl.cameraMode != replay::CameraMode::Follow);
         {
-            const bool packShadows = stage.renderer.PackShadowsActive() && options.shadowEntities;
+            const bool packShadows = stage.renderer.PackShadowsActive() && f.params.shadowEntities;
             ein.blobShadows = options.shadows && !packShadows;
             ein.selfShadow = packShadows;
         }

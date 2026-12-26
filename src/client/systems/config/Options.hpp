@@ -169,6 +169,9 @@ namespace perlin {
         int shadowDistance = 0;
         int shadowQuality = 2;
         bool shadowEntities = true;
+        bool ProjectedEntityShadows() const {
+            return shadows && shadowEntities;
+        }
         float bloom = 0.5f;
         ZoomSettings zoom;
         HandSettings hand;

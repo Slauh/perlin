@@ -333,7 +333,7 @@ namespace perlin::worldview {
         params.glintStrength = options.glintStrength;
         params.shadowQuality = options.shadowQuality;
         params.shadowDistance = options.shadowDistance;
-        params.shadowEntities = options.shadowEntities;
+        params.shadowEntities = options.ProjectedEntityShadows();
         params.cameraMedium = view.headUnderwater ? 1 : (view.headInLava ? 2 : 0);
         params.waterSurfaceAbove = view.waterSurfaceAbove;
         params.renderDistance = stage.levelRenderer.EffectiveDistance();

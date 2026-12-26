@@ -172,8 +172,8 @@ namespace perlin::screen {
                          options.shadowDistance =
                              static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 64.0f)) * 4;
                      });
-            m.Toggle("Mob & Player Shadows", options.shadowEntities);
             m.Toggle(i18n::TrOr("options.entityShadows", "Entity Shadows"), options.shadows);
+            m.Toggle("Projected Entity Shadows", options.shadowEntities);
             m.Slider("Bloom",
                      options.bloom <= 0.001f ? i18n::TrOr("options.off", "OFF") : Percent(options.bloom),
                      options.bloom, [&options](float f) {
@@ -812,7 +812,7 @@ namespace perlin::screen {
                          services.options.shadowDistance =
                              static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 64.0f)) * 4;
                      });
-            m.Toggle("Mob & Player Shadows", services.options.shadowEntities);
+            m.Toggle("Projected Entity Shadows", services.options.shadowEntities);
             m.Slider("Bloom",
                      services.options.bloom <= 0.001f ? i18n::TrOr("options.off", "OFF")
                                                       : Percent(services.options.bloom),
