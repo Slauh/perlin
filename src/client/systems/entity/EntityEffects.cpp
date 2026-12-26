@@ -715,6 +715,8 @@ namespace perlin::entity {
                 renderer->UiSubmit(UiLayer::WorldLate, draw);
             }
         }
+        // The layouts above may have drawn glyphs for the first time.
+        ui::SyncFontTexture(*renderer, font, fontSync);
         tags.clear();
     }
 
