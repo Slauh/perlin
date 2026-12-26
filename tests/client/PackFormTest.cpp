@@ -13,6 +13,9 @@ namespace {
         "namespace": "server_form",
         "third_party_server_screen": {"type": "screen", "controls": [{"server_form_factory": {"type": "factory",
             "control_ids": {"long_form": "@server_form.menu"}}}]},
+        "custom_form": {"type": "panel", "controls": [
+            {"submit": {"type": "button", "size": [100, 20], "button_mappings": [
+                {"to_button_id": "button.submit_custom_form", "mapping_type": "pressed"}]}}]},
         "menu": {"type": "panel", "controls": [
             {"close": {"type": "button", "size": [10, 10], "anchor_from": "top_right", "anchor_to": "top_right",
                 "button_mappings": [{"to_button_id": "button.menu_exit", "mapping_type": "pressed"}]}},
@@ -103,6 +106,15 @@ TEST_F(PackForm, ShowsAPageThatReplacesTheButtons) {
     Open("Help", {{"Accept"}});
     EXPECT_TRUE(Build()) << ui.Problem();
     EXPECT_FALSE(ui::SceneHasId(scene, "fb:", true));
+}
+
+TEST_F(PackForm, AnActionMenuOverrideKeepsTheSettingsForm) {
+    Open("Help", {{"Settings"}});
+    ASSERT_TRUE(Build()) << ui.Problem();
+    Open("Settings", {});
+    form.type = ui::FormModel::Type::Custom;
+    ASSERT_TRUE(Build()) << ui.Problem();
+    EXPECT_TRUE(ui::SceneHasId(scene, "submit"));
 }
 
 TEST_F(PackForm, FiltersItsRowsWithTheTypedText) {

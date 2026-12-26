@@ -1,5 +1,6 @@
 #pragma once
 #include "jsonui/detail/JsonUi.hpp"
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -142,6 +143,22 @@ namespace perlin::ui {
         using jsonui::engine::Node;
         // The first form should not have to compile its factory on the render thread.
         const auto prepare = [&](const auto& self, Node& n) -> void {
+            if (n.name == "server_form_factory" && n.type == "factory") {
+                using jsonui::engine::FactoryControl;
+                const auto action = std::ranges::find(n.factoryControls, "long_form", &FactoryControl::first);
+                if (action != n.factoryControls.end() &&
+                    !std::ranges::contains(n.factoryControls, "custom_form", &FactoryControl::first)) {
+                    // A pack can replace the action menu while the server still sends vanilla settings.
+                    auto fallback = std::make_shared<jsonui::engine::DeferredFactory>();
+                    fallback->key = "custom_form@server_form.custom_form";
+                    fallback->ns = "server_form";
+                    fallback->parentPath = n.path;
+                    fallback->vars = n.factoryVariables;
+                    if (action->deferred)
+                        fallback->depth = action->deferred->depth;
+                    n.factoryControls.push_back({"custom_form", {}, std::move(fallback)});
+                }
+            }
             for (auto& f : n.factoryControls) {
                 if (f.first != "long_form" && f.first != "custom_form")
                     continue;
