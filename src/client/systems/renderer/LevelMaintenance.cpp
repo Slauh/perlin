@@ -113,13 +113,6 @@ namespace perlin {
                                                             float camZ) const {
         const int cx = static_cast<int>(std::floor(camX / 16.0f)),
                   cz = static_cast<int>(std::floor(camZ / 16.0f));
-        const auto diameter = static_cast<size_t>(2 * reach + 1);
-        if (specials.size() < diameter * diameter) {
-            for (const auto& [pos, blocks] : specials)
-                if (std::abs(pos.x - cx) <= reach && std::abs(pos.z - cz) <= reach)
-                    out.insert(out.end(), blocks.begin(), blocks.end());
-            return;
-        }
         constexpr int nearbyColumns = 4;
         const int radius = std::min(nearbyColumns, EffectiveDistance());
         for (int z = cz - radius - 1; z <= cz + radius + 1; ++z)
@@ -140,6 +133,13 @@ namespace perlin {
         const int reach = static_cast<int>(std::ceil(range / 16.0f)) + 1;
         const int cx = static_cast<int>(std::floor(camX / 16.0f)),
                   cz = static_cast<int>(std::floor(camZ / 16.0f));
+        const auto diameter = static_cast<size_t>(2 * reach + 1);
+        if (specials.size() < diameter * diameter) {
+            for (const auto& [pos, blocks] : specials)
+                if (std::abs(pos.x - cx) <= reach && std::abs(pos.z - cz) <= reach)
+                    out.insert(out.end(), blocks.begin(), blocks.end());
+            return;
+        }
         for (int dz = -reach; dz <= reach; dz++)
             for (int dx = -reach; dx <= reach; dx++) {
                 const auto it = specials.find(ChunkPos{cx + dx, cz + dz});
