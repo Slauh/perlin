@@ -80,9 +80,8 @@ namespace perlin {
         }
     }
 
-    void RenderContext_rhi::UpdateChunkMesh(int cx, int cz, const Tessellator& tess, uint64_t version) {
-        if (initialized)
-            meshes.Update(false, cx, cz, 16, tess, version);
+    bool RenderContext_rhi::UpdateChunkMesh(int cx, int cz, const Tessellator& tess, uint64_t version) {
+        return initialized && meshes.Update(false, cx, cz, 16, tess, version);
     }
 
     void RenderContext_rhi::RemoveChunkMesh(int cx, int cz) {
@@ -165,6 +164,8 @@ namespace perlin {
         terrainCrossover.Reset();
         terrainTimingSample = {};
         ClearChunkMeshes();
+        if (initialized)
+            meshes.RequestTrim();
         FreeAtlas();
         for (TexRec* texture : {&sunTex, &moonTex, &endSkyTex, &cloudMapTex, &tileFlagsTex, &crosshair})
             FreeTexture(*texture);
@@ -604,7 +605,6 @@ namespace perlin {
                              gpu::SafeModeLevel().load() == 0 && OcclusionTarget(depthWidth, depthHeight);
         if (!pack && !skyLate)
             DrawSky();
-        meshes.ReleaseEmptyPages();
         {
             frame::ProfileScope profile(frame::Profiler::TranslucentSort);
             meshes.ResortTranslucent(camX, frame.cameraPosition[1], camZ);

@@ -564,13 +564,19 @@ namespace perlin::gpu {
                                                   return !w.staged && !stagingFor(w.source, b, o);
                                               }),
                                bufferWrites.end());
-            imageWrites.erase(std::remove_if(imageWrites.begin(), imageWrites.end(),
-                                             [&](const ImageWrite& w) {
-                                                 conduit::buffer_handle b;
-                                                 uint64_t o = 0;
-                                                 return !w.staged && !stagingFor(w.source, b, o);
-                                             }),
-                              imageWrites.end());
+            const auto unavailable = [&](const ImageWrite& w) {
+                conduit::buffer_handle b;
+                uint64_t offset = 0;
+                return !w.staged && !stagingFor(w.source, b, offset);
+            };
+            std::unordered_set<uint32_t> incompleteImages;
+            for (const ImageWrite& w : imageWrites)
+                if (unavailable(w) && StateOf(w.texture) == state::undefined)
+                    incompleteImages.insert(w.texture.value);
+            // A partial first upload must never make an undefined image sampleable.
+            std::erase_if(imageWrites, [&](const ImageWrite& w) {
+                return incompleteImages.contains(w.texture.value) || unavailable(w);
+            });
         }
 
         static thread_local std::vector<buffer_barrier> toCopy, toUse;

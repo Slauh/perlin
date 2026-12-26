@@ -463,6 +463,7 @@ namespace perlin::gpu {
         }
 
         conduit::state StateOf(conduit::texture_handle texture) const;
+        bool HasPendingTextureUpload(conduit::texture_handle texture) const;
         void Transition(conduit::command_list& list, conduit::texture_handle texture, conduit::state to);
         struct TextureTransition {
             conduit::texture_handle texture;

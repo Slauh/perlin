@@ -7,6 +7,8 @@
 namespace perlin {
     void LevelRenderer::ResetAll(Level& level) {
         generation++;
+        gpuMeshRadius = std::numeric_limits<int>::max();
+        meshUploadRetryAt = {};
         DropReuse(nullptr);
         {
             std::lock_guard lock(doneMutex);

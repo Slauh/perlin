@@ -1,11 +1,29 @@
 #include "client/systems/renderer/LevelRenderer.hpp"
+#include "util/Log.hpp"
 #include "util/RenderWorkerBudget.hpp"
 #include <algorithm>
 #include <chrono>
 #include <utility>
 
 namespace perlin {
+    void LevelRenderer::OnMeshUploadFailure(std::chrono::steady_clock::time_point now) {
+        // Let evicted pages retire across GPU frames before retrying an allocation.
+        meshUploadRetryAt = now + std::chrono::milliseconds(250);
+        const int radius = EffectiveDistance();
+        constexpr int minGpuRadius = 4;
+        if (radius > minGpuRadius) {
+            // Recover a band of arena space instead of removing isolated visible columns.
+            gpuMeshRadius = std::max(minGpuRadius, radius - std::max(1, radius / 8));
+            Log("render",
+                "Chunk upload failed; lowering terrain radius from {} to {} until the level changes", radius,
+                gpuMeshRadius);
+            RefreshMeshDemand();
+        }
+    }
+
     void LevelRenderer::UploadFinishedMeshes() {
+        if (std::chrono::steady_clock::now() < meshUploadRetryAt)
+            return;
         constexpr double unattendedUploadShare = 8.0;
         // Only transfer newly completed results, never shift the entire deferred
         // queue back into the worker queue every frame.
@@ -72,12 +90,15 @@ namespace perlin {
                 if (!streamingPacer.Fits(meshBytes, remaining))
                     break;
             }
+            if (!context.UpdateChunkMesh(r.pos.x, r.pos.z, *r.mesh, ++meshVersion)) {
+                OnMeshUploadFailure(std::chrono::steady_clock::now());
+                break;
+            }
             inFlight.erase(r.pos);
             if (wantKey.contains(r.pos))
                 queueForce = true;
             else
                 localBreaks.erase(r.pos);
-            context.UpdateChunkMesh(r.pos.x, r.pos.z, *r.mesh, ++meshVersion);
             shown.insert(r.pos);
             const double elapsed =
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - u0).count();

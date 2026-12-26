@@ -251,6 +251,8 @@ namespace perlin {
         {
             frame::ProfileScope profile(frame::Profiler::FrameAcquire);
             gpu.BeginFrame();
+            // Menus also need to reclaim terrain buffers after leaving a world.
+            meshes.ReleaseEmptyPages();
             // Vulkan can recreate a chain during acquire(). Acquire before sizing attachments and
             // planning passes; never combine an old depth target with a new swapchain image.
             frameAcquireEarly =

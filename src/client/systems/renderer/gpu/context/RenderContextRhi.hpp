@@ -212,6 +212,7 @@ namespace perlin {
                                        const std::vector<const uint8_t*>& levels) override;
         uint32_t UiCreateTexture(int w, int h, const uint8_t* rgba, bool linear,
                                  bool repeat = false) override;
+        UiTextureStatus UiTextureState(uint32_t texture) override;
         void UiDestroyTexture(uint32_t texture) override;
         bool UiUpdateTexture(uint32_t texture, int x, int y, int w, int h, const uint8_t* rgba,
                              int rowBytes) override;
@@ -240,7 +241,7 @@ namespace perlin {
             h = height;
         }
 
-        void UpdateChunkMesh(int cx, int cz, const Tessellator& tess, uint64_t version) override;
+        bool UpdateChunkMesh(int cx, int cz, const Tessellator& tess, uint64_t version) override;
         void RemoveChunkMesh(int cx, int cz) override;
         void ClearChunkMeshes() override;
         void UnloadLevelResources() override;

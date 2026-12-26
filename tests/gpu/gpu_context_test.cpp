@@ -362,6 +362,43 @@ TEST(GpuContext, TopFacesPointUp) {
     }
 }
 
+TEST_F(GpuContextTest, FailedChunkUploadKeepsTheLastPublishedMesh) {
+    Tessellator mesh;
+    mesh.Begin();
+    const float top[4][3] = {{0, 1, 0}, {1, 1, 0}, {1, 1, 1}, {0, 1, 1}};
+    const float colors[4][3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
+    const float uv[4][2] = {{0, 0}, {0.01f, 0}, {0.01f, 0.01f}, {0, 0.01f}};
+    mesh.AddQuad(top, colors, uv, false, 15, 15);
+    mesh.End();
+
+    gpu::ChunkMeshStore store;
+    store.Init(ctx.Gpu());
+    ctx.BeginFrame(MakeFrame({0, 3, 0}, {0, 0, 0}, {0, 0, -1}, 128, 96));
+    ASSERT_TRUE(store.Update(false, 0, 0, 16, mesh, 1));
+    ctx.EndFrame();
+    auto backup = store.Save();
+    ctx.Gpu().Dev().wait_idle();
+    store.ReleaseGpu();
+
+    EXPECT_FALSE(store.Update(false, 0, 0, 16, mesh, 2));
+    EXPECT_EQ(store.Chunks(), 1u) << "a failed replacement keeps the last published column";
+    EXPECT_TRUE(store.Load(std::move(backup)));
+    EXPECT_TRUE(store.Update(false, 0, 0, 16, mesh, 2));
+    store.Shutdown();
+}
+
+TEST_F(GpuContextTest, UiTextureBecomesReadyAfterUpload) {
+    using Status = RenderContext::UiTextureStatus;
+    const auto id = ctx.UiCreateTexture(16, 16, tile.data(), true);
+    ASSERT_NE(id, 0u);
+    EXPECT_EQ(ctx.UiTextureState(id), Status::Pending);
+    ctx.BeginFrame(MakeFrame({0, 3, 0}, {0, 0, 0}, {0, 0, -1}, 128, 96));
+    ctx.EndFrame();
+    EXPECT_EQ(ctx.UiTextureState(id), Status::Ready);
+    ctx.UiDestroyTexture(id);
+    EXPECT_EQ(ctx.UiTextureState(id), Status::Missing);
+}
+
 TEST_F(GpuContextTest, DrawsRebuildsAndPostProcesses) {
     Tessellator tess;
     tess.Begin();

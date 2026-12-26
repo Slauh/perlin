@@ -466,7 +466,8 @@ namespace perlin {
         }
         virtual void FramebufferSize(int& width, int& height) const = 0;
 
-        virtual void UpdateChunkMesh(int cx, int cz, const Tessellator& tess, uint64_t version) = 0;
+        // On failure the previously published mesh stays drawable.
+        virtual bool UpdateChunkMesh(int cx, int cz, const Tessellator& tess, uint64_t version) = 0;
         virtual void PrepareChunkMesh(Tessellator&) {}
         virtual void RemoveChunkMesh(int cx, int cz) = 0;
         virtual void ClearChunkMeshes() = 0;
@@ -481,6 +482,10 @@ namespace perlin {
         }
         virtual bool SectionReached(int sx, int sy, int sz) const {
             return true;
+        }
+        enum class UiTextureStatus : uint8_t { Missing, Pending, Ready };
+        virtual UiTextureStatus UiTextureState(uint32_t texture) {
+            return texture ? UiTextureStatus::Ready : UiTextureStatus::Missing;
         }
     };
 }

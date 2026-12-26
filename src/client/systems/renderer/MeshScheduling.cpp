@@ -117,6 +117,8 @@ namespace perlin {
             return;
 
         if (!async) {
+            if (std::chrono::steady_clock::now() < meshUploadRetryAt)
+                return;
             const auto waitNow = std::chrono::steady_clock::now();
             if (firstWaitAt.time_since_epoch().count() == 0)
                 firstWaitAt = waitNow;
@@ -134,7 +136,6 @@ namespace perlin {
                     !demandView.Contains(job.pos.x, job.pos.z))
                     continue;
                 taken++;
-                localBreaks.erase(job.pos);
                 meshKey[job.pos] = job.key;
                 wantKey.erase(w);
                 Tessellator mesh;
@@ -142,7 +143,13 @@ namespace perlin {
                 BuildChunkMesh(level, job.pos, mesh, blocks.get(), biomeTints.get(), nullptr,
                                terrainLighting);
                 mesh.End();
-                context.UpdateChunkMesh(job.pos.x, job.pos.z, mesh, ++meshVersion);
+                if (!context.UpdateChunkMesh(job.pos.x, job.pos.z, mesh, ++meshVersion)) {
+                    meshKey.erase(job.pos);
+                    Recompute(job.pos);
+                    OnMeshUploadFailure(std::chrono::steady_clock::now());
+                    break;
+                }
+                localBreaks.erase(job.pos);
                 shown.insert(job.pos);
             }
             return;

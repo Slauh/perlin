@@ -19,7 +19,7 @@
 #include <cstring>
 
 namespace perlin::gpu {
-    void ChunkMeshStore::Upload(MeshMap& target, bool lod, int cx, int cz, int size, const Tessellator& tess,
+    bool ChunkMeshStore::Upload(MeshMap& target, bool lod, int cx, int cz, int size, const Tessellator& tess,
                                 uint64_t version) {
         const int64_t key = Key(cx, cz);
         const auto& verts = tess.Vertices();
@@ -32,14 +32,10 @@ namespace perlin::gpu {
                 if (!lod)
                     generation++;
             }
-            return;
+            return true;
         }
         if (it != target.end() && it->second.version == version)
-            return;
-        meshEpoch++;
-        Note(key, lod);
-        if (it != target.end())
-            EraseMesh(target, it, lod);
+            return true;
 
         Chunk g;
         uint32_t quads = 0;
@@ -47,40 +43,49 @@ namespace perlin::gpu {
             g.layerCount[l] = static_cast<uint32_t>(tess.Indices(static_cast<RenderLayer>(l)).size() / 6 * 6);
             quads += g.layerCount[l] / 6;
         }
-        if (!quads)
-            return;
+        if (!quads) {
+            Remove(lod, cx, cz);
+            return true;
+        }
         g.vCount = quads * 4;
         const auto layout = halfUvPacking && vertexStride == kCompactVertexBytes && !extBytes
                                 ? PreparedHalfTerrainLayout(tess, halfPositionPacking)
                                 : HalfTerrainLayout{};
         bool half = layout.uv;
         bool halfPosition = layout.position;
-        uint32_t stride = halfPosition ? kHalfPositionVertexBytes : half ? kHalfUvVertexBytes : vertexStride;
-        if (!Alloc(g.vCount, g, stride)) {
-            // Additional layout pools may not fit the memory budget. Fall
-            // back to the next exact layout before abandoning the upload.
+        bool reuse = false;
+        uint32_t stride;
+        for (;;) {
+            stride = halfPosition ? kHalfPositionVertexBytes : half ? kHalfUvVertexBytes : vertexStride;
+            // Staging is ordered before the new draws and after previous frames. A
+            // replacement that fits can keep its existing range without peak VRAM growth.
+            if (it != target.end()) {
+                const Chunk& previous = it->second;
+                const Page& page = pages[static_cast<size_t>(previous.page)];
+                if (g.vCount <= previous.vCount && page.vb.ElementBytes() == stride && page.vb.Buffer() &&
+                    (!extBytes || page.ext.Buffer())) {
+                    g.page = previous.page;
+                    g.vOff = previous.vOff;
+                    reuse = true;
+                    break;
+                }
+            }
+            if (Alloc(g.vCount, g, stride))
+                break;
+            // Fall back to the next exact layout if this pool cannot grow.
             if (halfPosition) {
                 halfPosition = false;
-                stride = kHalfUvVertexBytes;
             } else if (half) {
                 half = false;
-                stride = vertexStride;
             } else
-                return;
-            if (!Alloc(g.vCount, g, stride)) {
-                if (!half)
-                    return;
-                half = false;
-                stride = vertexStride;
-                if (!Alloc(g.vCount, g, stride))
-                    return;
-            }
-        }
-        if (!EnsurePattern((g.vOff + g.vCount) / 4)) {
-            Free(g);
-            return;
+                return false;
         }
         Page& pg = pages[static_cast<size_t>(g.page)];
+        if (!pg.vb.Buffer() || (extBytes && !pg.ext.Buffer()) || !EnsurePattern((g.vOff + g.vCount) / 4)) {
+            if (!reuse)
+                Free(g);
+            return false;
+        }
         {
             uint32_t q = g.vOff / 4;
             for (size_t l = 0; l < kRenderLayerCount; l++) {
@@ -197,10 +202,14 @@ namespace perlin::gpu {
                 }
             }
         };
-        if (uint8_t* staged = static_cast<uint8_t*>(gpu->StageBuffer(
-                pg.vb, static_cast<uint64_t>(g.vOff) * stride, static_cast<size_t>(g.vCount) * stride))) {
-            stageLayers(staged, stride, sortCache ? &sortCache->vertices : nullptr, gather);
+        auto* staged = static_cast<uint8_t*>(gpu->StageBuffer(pg.vb, static_cast<uint64_t>(g.vOff) * stride,
+                                                              static_cast<size_t>(g.vCount) * stride));
+        if (!staged) {
+            if (!reuse)
+                Free(g);
+            return false;
         }
+        stageLayers(staged, stride, sortCache ? &sortCache->vertices : nullptr, gather);
         if (!extra.empty())
             if (uint8_t* staged =
                     static_cast<uint8_t*>(gpu->StageBuffer(pg.ext, static_cast<uint64_t>(g.vOff) * extBytes,
@@ -257,6 +266,19 @@ namespace perlin::gpu {
                     g.conn.Append(v.conn);
             }
         }
+        // Publish only after the replacement has been allocated and staged.
+        meshEpoch++;
+        Note(key, lod);
+        if (it != target.end()) {
+            if (reuse) {
+                Chunk& previous = it->second;
+                if (previous.vCount > g.vCount)
+                    pg.vb.Free(g.vOff + g.vCount, previous.vCount - g.vCount);
+                pg.revision = ++pageRevision;
+                previous.page = -1;
+            }
+            EraseMesh(target, it, lod);
+        }
         if (!lod)
             generation++;
         Chunk& stored = target[key] = std::move(g);
@@ -264,6 +286,7 @@ namespace perlin::gpu {
             IndexChunk(stored);
         if (lod)
             LodAdd(stored);
+        return true;
     }
 
     std::array<QuadUploadRanges, 2> ChunkMeshStore::SortQuads(SortCache& sc, float x, float y,

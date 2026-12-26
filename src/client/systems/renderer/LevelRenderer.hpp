@@ -19,6 +19,7 @@
 #include <cmath>
 #include <atomic>
 #include <chrono>
+#include <limits>
 #include <functional>
 #include <deque>
 #include <future>
@@ -151,7 +152,7 @@ namespace perlin {
             serverRadius = chunks;
         }
         int EffectiveDistance() const {
-            return EffectiveViewDistance(options.renderDistance, serverRadius);
+            return std::min(EffectiveViewDistance(options.renderDistance, serverRadius), gpuMeshRadius);
         }
 
     private:
@@ -202,6 +203,7 @@ namespace perlin {
         template <class T> using PosMap = std::unordered_map<ChunkPos, T, ChunkPosHash>;
 
         void UploadFinishedMeshes();
+        void OnMeshUploadFailure(std::chrono::steady_clock::time_point now);
         void ResetAll(Level& level);
         void ApplyDirty(Level& level);
         void Recompute(const ChunkPos& pos);
@@ -298,6 +300,8 @@ namespace perlin {
         std::chrono::steady_clock::time_point queueBuilt{};
         int queueCamX = 0x7fffffff, queueCamZ = 0, queueRadius = -1;
         int serverRadius = 0;
+        int gpuMeshRadius = std::numeric_limits<int>::max();
+        std::chrono::steady_clock::time_point meshUploadRetryAt{};
         uint64_t remapSeen = 0, pluginLightingSeen = 0;
         TerrainLighting terrainLighting = TerrainLighting::Java;
         bool cullLeavesApplied = false;

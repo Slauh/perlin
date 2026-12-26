@@ -364,6 +364,12 @@ namespace perlin::gpu {
         return it == textureStates.end() ? state::undefined : it->second;
     }
 
+    bool Gpu::HasPendingTextureUpload(texture_handle texture) const {
+        return std::ranges::any_of(imageWrites, [texture](const ImageWrite& write) {
+            return write.texture == texture;
+        });
+    }
+
     void Gpu::SetState(texture_handle texture, conduit::state state) {
         textureStates[texture.value] = state;
     }

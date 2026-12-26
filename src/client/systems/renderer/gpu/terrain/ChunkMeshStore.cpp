@@ -711,9 +711,9 @@ namespace perlin::gpu {
         c.page = -1;
     }
 
-    void ChunkMeshStore::Update(bool lod, int cx, int cz, int size, const Tessellator& tess,
+    bool ChunkMeshStore::Update(bool lod, int cx, int cz, int size, const Tessellator& tess,
                                 uint64_t version) {
-        Upload(lod ? lods : chunks, lod, cx, cz, size, tess, version);
+        return Upload(lod ? lods : chunks, lod, cx, cz, size, tess, version);
     }
 
     void ChunkMeshStore::Remove(bool lod, int cx, int cz) {

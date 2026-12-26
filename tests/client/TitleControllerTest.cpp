@@ -1,5 +1,6 @@
 #include "client/screen/screens/title/TitleController.hpp"
 #include "client/screen/screens/title/AccountPanel.hpp"
+#include "ScreenFixture.hpp"
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +13,7 @@
 #include "util/Paths.hpp"
 
 #include <algorithm>
+#include <thread>
 
 namespace {
     using namespace perlin;
@@ -191,6 +193,72 @@ namespace perlin::test {
     protected:
         TempDataDir data;
     };
+
+    TEST_F(TitleControllerTest, PanoramaWaitsForEveryFaceAndKeepsThePreviousSetOnFailure) {
+        struct PanoramaRenderer : UiRenderer {
+            std::vector<UiTextureStatus> status;
+            std::vector<uint32_t> draws;
+            uint32_t UiCreateTexture(int, int, const uint8_t*, bool, bool) override {
+                status.push_back(UiTextureStatus::Pending);
+                return static_cast<uint32_t>(status.size());
+            }
+            UiTextureStatus UiTextureState(uint32_t id) override {
+                return id ? status.at(id - 1) : UiTextureStatus::Missing;
+            }
+            void UiDestroyTexture(uint32_t id) override {
+                status.at(id - 1) = UiTextureStatus::Missing;
+            }
+            void UiSubmit(UiLayer, const UiDraw& draw) override {
+                draws.push_back(draw.texture);
+            }
+        };
+        auto renderer = std::make_unique<PanoramaRenderer>();
+        auto& gpu = *renderer;
+        std::unique_ptr<RenderContext> context = std::move(renderer);
+        Options options;
+        options.menuBlur = 0;
+        ui::UiAssets assets;
+        const auto makeFaces = [&](const char* name) {
+            const auto root = data.Path() / name;
+            const auto path = root / "textures/ui";
+            std::filesystem::create_directories(path);
+            // Uncompressed one-pixel TGA.
+            const char pixel[] = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 64, 32, 16};
+            for (int i = 0; i < 6; ++i) {
+                std::ofstream file(path / ("panorama_" + std::to_string(i) + ".tga"), std::ios::binary);
+                file.write(pixel, sizeof(pixel));
+            }
+            assets.Configure(root.string(), nullptr);
+        };
+        makeFaces("first");
+        ui::PanoramaBackdrop backdrop(options, context, assets, G().texturePack, G().serverPacks);
+        using Status = RenderContext::UiTextureStatus;
+        EXPECT_FALSE(backdrop.Draw(320, 240));
+        ASSERT_EQ(gpu.status.size(), 6u);
+        std::fill_n(gpu.status.begin(), 5, Status::Ready);
+        EXPECT_FALSE(backdrop.Draw(320, 240));
+        EXPECT_TRUE(gpu.draws.empty());
+        gpu.status[5] = Status::Ready;
+        ASSERT_TRUE(backdrop.Draw(320, 240));
+
+        makeFaces("replacement");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (gpu.status.size() == 6 && std::chrono::steady_clock::now() < deadline) {
+            backdrop.Draw(320, 240);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ASSERT_EQ(gpu.status.size(), 12u);
+        std::fill(gpu.status.begin() + 6, gpu.status.end(), Status::Ready);
+        gpu.status[7] = Status::Missing;
+        gpu.draws.clear();
+        ASSERT_TRUE(backdrop.Draw(320, 240));
+        EXPECT_TRUE(std::ranges::all_of(gpu.draws, [](uint32_t id) {
+            return id > 0 && id <= 6;
+        }));
+        EXPECT_TRUE(std::ranges::all_of(gpu.status.begin() + 6, gpu.status.end(), [](Status status) {
+            return status == Status::Missing;
+        }));
+    }
 
     TEST_F(TitleControllerTest, InactiveTitle) {
         Rig r;

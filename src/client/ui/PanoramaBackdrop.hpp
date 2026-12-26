@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <future>
 #include <memory>
-#include <vector>
+#include <string>
 
 namespace perlin::ui {
     class PanoramaBackdrop {
@@ -25,14 +25,24 @@ namespace perlin::ui {
 
         bool Draw(int fbW, int fbH, bool wantBlurred = false);
         bool Ready() const {
-            return ready;
+            return drawn;
         }
 
     private:
         using Clock = std::chrono::steady_clock;
         using TimePoint = Clock::time_point;
+        using Images = std::array<PanoramaImage, 6>;
+        using Textures = std::array<uint32_t, 6>;
+        struct FaceSet {
+            Textures active{}, staged{};
+        };
 
-        bool PollBlurred(int fbH, bool wait);
+        static Images DecodeFaces(const std::string& root);
+        void ClearFaces(Textures& faces);
+        bool StageFaces(FaceSet& set, const Images& images);
+        RenderContext::UiTextureStatus FaceStatus(const Textures& faces);
+        RenderContext::UiTextureStatus PublishFaces(FaceSet& set);
+        void PollBlurred(int fbH, bool wait, TimePoint now);
         void PollFaces(TimePoint now);
 
         const Options& options;
@@ -40,19 +50,19 @@ namespace perlin::ui {
         UiAssets& assets;
         TexturePack& texturePack;
         ServerPacks& serverPacks;
-        uint32_t textures[6] = {};
+        FaceSet sharp, blurred;
         // Faces are decoded off the main thread; the previous faces stay on screen until the new
         // ones are uploaded, so a pack change never waits on PNG decoding.
-        std::future<std::array<Texture, 6>> faceJob;
+        std::future<Images> faceJob, blurJob;
         uint64_t faceJobStamp = 0;
         bool facesStale = true;
-        uint32_t blurTextures[6] = {};
         int blurKey = -1, blurJobKey = -1;
         uint64_t blurJobStamp = 0;
-        std::future<std::vector<PanoramaImage>> blurJob;
         TimePoint blurRetryAt;
-        bool ready = false;
+        bool drawn = false;
         uint64_t packStamp = 0;
+        uint64_t assetRevision = 0;
+        std::string assetRoot;
         TimePoint clock, retryAt;
     };
 }

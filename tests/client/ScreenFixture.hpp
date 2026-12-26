@@ -42,7 +42,9 @@ namespace perlin::test {
             width = 640;
             height = 480;
         }
-        void UpdateChunkMesh(int, int, const Tessellator&, uint64_t) override {}
+        bool UpdateChunkMesh(int, int, const Tessellator&, uint64_t) override {
+            return true;
+        }
         void RemoveChunkMesh(int, int) override {}
         void ClearChunkMeshes() override {}
         void DrawChunkMeshes(const Frustum&, float, float) override {}

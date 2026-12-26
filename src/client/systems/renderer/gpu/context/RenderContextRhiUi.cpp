@@ -215,6 +215,16 @@ namespace perlin {
         return true;
     }
 
+    RenderContext::UiTextureStatus RenderContext_rhi::UiTextureState(uint32_t id) {
+        const TexRec* texture = initialized ? LookupUiTexture(id) : nullptr;
+        if (!texture || !texture->handle)
+            return UiTextureStatus::Missing;
+        if (gpu.StateOf(texture->handle) != conduit::state::undefined)
+            return UiTextureStatus::Ready;
+        return gpu.HasPendingTextureUpload(texture->handle) ? UiTextureStatus::Pending
+                                                            : UiTextureStatus::Missing;
+    }
+
     void RenderContext_rhi::UiDestroyTexture(uint32_t id) {
         if (TexRec* rec = LookupUiTexture(id))
             FreeTexture(*rec);
