@@ -42,7 +42,7 @@ namespace perlin {
         void AddOfflineAccount(const std::string& name) override;
         void ApplyActiveAccount() override;
 
-        void JoinServer(const std::string& address) override;
+        void JoinServer(const std::string& address, bool offline) override;
         void AddRealm(const std::string& code) override;
         void JoinRealm(long long realmId) override;
         void JoinFriend(const ui::ServerEntry& entry) override;

@@ -333,15 +333,23 @@ namespace perlin::servers {
         }
     }
 
-    void ServerBrowser::JoinServer(const std::string& address) {
+    void ServerBrowser::JoinServer(const std::string& address, bool offline) {
         if (address.empty())
             return;
         if (address.starts_with("lan:")) {
+            if (offline) {
+                SetJoinMessage("Join Offline requires a direct server address.");
+                return;
+            }
             if (address.size() > 4 && CheckLanAccount())
                 JoinLan(address.substr(4), 0);
             return;
         }
         if (const std::string expId = featured::ParseExperienceTarget(address); !expId.empty()) {
+            if (offline) {
+                SetJoinMessage("Join Offline requires a direct server address.");
+                return;
+            }
             std::string label;
             {
                 std::lock_guard lock(tabMutex);
@@ -356,7 +364,7 @@ namespace perlin::servers {
             JoinExperience(expId, label);
             return;
         }
-        if (accountEditionError) {
+        if (!offline && accountEditionError) {
             auto error = accountEditionError(java::IsTarget(address));
             if (!error.empty()) {
                 SetJoinMessage(error);
@@ -368,6 +376,7 @@ namespace perlin::servers {
         // Joining a selected server no longer needs background LAN discovery.
         cancelLanScan = true;
         options.server = address;
+        joiningOffline = offline;
         options.Save();
         hideTitle();
         connect();

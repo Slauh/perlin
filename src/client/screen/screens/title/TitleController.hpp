@@ -49,7 +49,7 @@ namespace perlin::screen {
     private:
         void Show(TimePoint now);
         void ApplyTitlePreview(const std::string& page);
-        void TitleCommit();
+        void TitleCommit(bool offline = false);
         void TitleJoinRow(int row);
         void TitleBack();
         void TitleAddOffline();

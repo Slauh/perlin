@@ -180,8 +180,8 @@ namespace perlin {
         void createSession(const ConnectionTarget& target);
         LoadedSkin loadAccountSkin(const services::AccountEntry* account);
         void useAccountName(const services::AccountEntry* account);
-        SessionSignIn prepareJavaSignIn(java::Version version);
-        SessionSignIn prepareBedrockSignIn();
+        SessionSignIn prepareJavaSignIn(java::Version version, bool offline);
+        SessionSignIn prepareBedrockSignIn(bool offline);
         void startConnectWorker(const ConnectionTarget& target, SessionSignIn signIn, uint64_t gen);
         void startAssetDownloads();
         void setStatusHint(const std::string& text);

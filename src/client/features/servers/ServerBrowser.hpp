@@ -55,7 +55,10 @@ namespace perlin::servers {
             return leaseJoining;
         }
 
-        void JoinServer(const std::string& address);
+        void JoinServer(const std::string& address, bool offline = false);
+        bool JoiningOffline() const {
+            return joiningOffline;
+        }
         void JoinRealm(long long id);
         void JoinExperience(const std::string& experienceId, const std::string& name = {});
         void JoinFriend(const ui::ServerEntry& entry);
@@ -89,6 +92,7 @@ namespace perlin::servers {
         std::function<void()> hideTitle;
         std::function<void()> connect;
         std::function<std::string(bool)> accountEditionError;
+        bool joiningOffline = false;
 
         mutable std::mutex pingMutex;
         struct PingEntry {

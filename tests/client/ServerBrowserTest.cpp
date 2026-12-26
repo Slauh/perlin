@@ -96,6 +96,25 @@ namespace perlin::test {
         EXPECT_EQ(r.hidden, 1);
     }
 
+    TEST_F(ServerBrowserTest, OfflineJoinAppliesOnlyToTheSelectedServer) {
+        Rig r;
+        r.microsoft = true;
+        r.editionError = [](bool isJava) -> std::string {
+            return isJava ? "Java account required" : "";
+        };
+        r.browser.JoinServer("java://localhost:25565", true);
+        EXPECT_EQ(r.connected, 1);
+        EXPECT_TRUE(r.browser.JoiningOffline());
+
+        r.browser.JoinServer("experience:b7f5596c-e811-49ec-b318-80ff3c435d1d", true);
+        r.browser.JoinServer("lan:Pal", true);
+        EXPECT_EQ(r.connected, 1);
+
+        r.browser.JoinServer("localhost:19132");
+        EXPECT_EQ(r.connected, 2);
+        EXPECT_FALSE(r.browser.JoiningOffline());
+    }
+
     TEST_F(ServerBrowserTest, JoinMessage) {
         Rig r;
         ui::TitleModel title;

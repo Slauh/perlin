@@ -270,6 +270,7 @@ namespace perlin::ui {
     extern const char kProtocolJava1201[];
     inline constexpr const char* kProtocolJava1122 = "protocol_java_1122";
     inline constexpr const char* kServerJoin = "servers_join";
+    inline constexpr const char* kServerJoinOffline = "servers_join_offline";
     inline constexpr const char* kServerDirect = "servers_direct";
     inline constexpr const char* kServerAdd = "servers_add";
     inline constexpr const char* kServerAddRealm = "servers_addrealm";

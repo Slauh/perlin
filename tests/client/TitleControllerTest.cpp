@@ -74,9 +74,9 @@ namespace {
         void ApplyActiveAccount() override {
             Note("ApplyActiveAccount");
         }
-        void JoinServer(const std::string& address) override {
+        void JoinServer(const std::string& address, bool offline) override {
             joinedAddress = address;
-            Note("JoinServer:" + address);
+            Note((offline ? "JoinOffline:" : "JoinServer:") + address);
         }
         void AddRealm(const std::string& code) override {
             Note("AddRealm:" + code);
@@ -380,6 +380,30 @@ namespace perlin::test {
         r.Click(ui::kEditDone);
         EXPECT_EQ(r.ports.joinedAddress, std::string("direct.example:19132"))
             << "direct commit joins the address";
+    }
+
+    TEST_F(TitleControllerTest, JoinOffline) {
+        Rig r;
+        r.Click(ui::kServerDirect);
+        r.title.address = "direct.example:25565";
+        r.title.serverProtocol = java::TargetProtocol::Java1201;
+        EXPECT_TRUE(ui::SceneHasId(ui::BuildTitleScene(r.title, 320, 240), ui::kServerJoinOffline));
+        r.Click(ui::kServerJoinOffline);
+        EXPECT_EQ(r.ports.Count("JoinOffline:" + java::Target(r.title.address, r.title.serverProtocol)), 1);
+        r.Click(ui::kEditDone);
+        EXPECT_EQ(r.ports.Count("JoinServer:" + java::Target(r.title.address, r.title.serverProtocol)), 1);
+
+        r.title.page = ui::TitlePage::Servers;
+        r.title.tab = ui::ServerTab::Saved;
+        r.title.servers = {{.name = "Guest server", .address = "saved.example:19132"}};
+        r.title.selected = 0;
+        EXPECT_TRUE(ui::SceneHasId(ui::BuildTitleScene(r.title, 320, 240), ui::kServerJoinOffline));
+        r.Click(ui::kServerJoinOffline);
+        EXPECT_EQ(r.ports.Count("JoinOffline:saved.example:19132"), 1);
+        r.title.selected = -1;
+        EXPECT_FALSE(ui::SceneHasId(ui::BuildTitleScene(r.title, 320, 240), ui::kServerJoinOffline));
+        r.Click(ui::kServerJoinOffline);
+        EXPECT_EQ(r.ports.Count("JoinOffline:saved.example:19132"), 1);
     }
 
     TEST_F(TitleControllerTest, AddRealm) {

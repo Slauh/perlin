@@ -310,13 +310,19 @@ namespace perlin::ui {
                 m.tab == ServerTab::Friends ? "Join Friend"
                                             : (m.tab == ServerTab::Realms ? "Join Realm" : "Join Server"),
                 !has);
+            if (saved) {
+                Btn(b, hasRow ? kServerJoinOffline : "", cx - 50, r1, 100, "Join Offline", !hasRow);
+                Btn(b, kServerDirect, cx + 54, r1, 100, "Direct Connection");
+                Btn(b, kServerAdd, cx - 154, r2, 60, "Add Server");
+                Btn(b, hasRow ? kServerEdit : "", cx - 92, r2, 60, "Edit", !hasRow);
+                Btn(b, hasRow ? kServerDelete : "", cx - 30, r2, 60, "Delete", !hasRow);
+                Btn(b, kServerRefresh, cx + 32, r2, 60, "Refresh");
+                Btn(b, kServerCancel, cx + 94, r2, 60, "Cancel");
+                return;
+            }
             Btn(b, kServerDirect, cx - 50, r1, 100, "Direct Connection");
             if (m.tab == ServerTab::Realms)
                 Btn(b, kServerAddRealm, cx + 54, r1, 100, "Add Realm");
-            else
-                Btn(b, saved ? kServerAdd : "", cx + 54, r1, 100, "Add Server", !saved);
-            Btn(b, hasRow && saved ? kServerEdit : "", cx - 154, r2, 72, "Edit", !(hasRow && saved));
-            Btn(b, hasRow && saved ? kServerDelete : "", cx - 74, r2, 72, "Delete", !(hasRow && saved));
             Btn(b, kServerRefresh, cx + 4, r2, 72, "Refresh");
             Btn(b, kServerCancel, cx + 82, r2, 72, "Cancel");
         }
@@ -347,7 +353,9 @@ namespace perlin::ui {
             Field(b, kEditAddress, l.x, l.addressLabel + 12, l.width, m.address,
                   m.focus != 2 && !m.protocolOpen, m.caret);
             Text(b, l.x, l.protocolLabel, l.width, "Protocol", "dim");
-            Btn(b, kEditDone, l.x, l.action, l.width, "Join Server");
+            const int half = (l.width - 4) / 2;
+            Btn(b, kEditDone, l.x, l.action, half, "Join Server");
+            Btn(b, kServerJoinOffline, l.x + half + 4, l.action, l.width - half - 4, "Join Offline");
             Btn(b, kEditCancel, l.x, l.cancel, l.width, "Cancel");
             BuildProtocolPicker(b, m, l);
         }
