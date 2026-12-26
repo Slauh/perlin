@@ -465,7 +465,7 @@ TEST(EntityRender, BlockEntityDraws) {
     EXPECT_EQ(blank[1].signTexture, "textures/entity/sign");
     EXPECT_EQ(blank[2].signTexture, "textures/entity/sign_darkoak");
     EXPECT_EQ(blank[3].signTexture, "textures/entity/cherry_sign");
-    put(store, 0, R"({"id":"Sign","FrontText":{"Text":"front"}})");
+    put(store, 0, R"({"id":"Sign","FrontText":{"Text":"front"},"BackText":{"Text":"back"}})");
     put(store, 1, R"({"id":"Skull","SkullType":5})");
     put(store, 2,
         R"({"id":"Banner","Base":1,"Patterns":[{"Pattern":"bs","Color":3},{"Pattern":"?","Color":4}]})");
@@ -475,6 +475,7 @@ TEST(EntityRender, BlockEntityDraws) {
     EXPECT_EQ(draws[0].kind, BlockEntityDraw::Kind::Sign);
     EXPECT_TRUE(draws[0].hanging);
     EXPECT_EQ(draws[0].front, "front");
+    EXPECT_EQ(draws[0].back, "back");
     EXPECT_EQ(draws[1].model, BlockEntityModel::DragonHead) << "the server's skull type wins over the block";
     EXPECT_EQ(draws[2].model, BlockEntityModel::StandingBanner) << "banner base and known patterns";
     EXPECT_EQ(draws[2].color, 14);
@@ -484,9 +485,20 @@ TEST(EntityRender, BlockEntityDraws) {
     EXPECT_EQ(draws[3].model, BlockEntityModel::OxidizedCopperGolem) << "waxed statues keep their oxidation";
 
     camera.z = 32.5;
-    EXPECT_EQ(draw(store, {{0, 60, 0, sign}}).size(), 1) << "the board of a sign is drawn as far as a model";
+    const auto readable = draw(store, {{0, 60, 0, sign}});
+    ASSERT_EQ(readable.size(), 1);
+    EXPECT_EQ(readable[0].front, "front");
+    EXPECT_EQ(readable[0].back, "back");
+    camera.z = 33.5;
+    const auto unreadable = draw(store, {{0, 60, 0, sign}});
+    ASSERT_EQ(unreadable.size(), 1);
+    EXPECT_TRUE(unreadable[0].front.empty());
+    EXPECT_TRUE(unreadable[0].back.empty());
     camera.z = 65.5;
-    EXPECT_TRUE(draw(store, {{0, 60, 0, sign}, {1, 60, 0, skull}}).empty());
+    const auto distant = draw(store, {{0, 60, 0, sign}, {1, 60, 0, skull}});
+    ASSERT_EQ(distant.size(), 1) << "only the sign board remains beyond the model range";
+    EXPECT_EQ(distant[0].kind, BlockEntityDraw::Kind::Sign);
+    EXPECT_EQ(distant[0].signTexture, "textures/entity/oak_hanging_sign");
     camera.z = 64.5;
     EXPECT_EQ(draw(store, {{0, 60, 0, statue}}).size(), 1) << "models are drawn up to 64 blocks away";
     camera.z = 0.5;
