@@ -189,10 +189,11 @@ namespace {
         });
         attachables.Configure(base);
         std::string geometry, texture;
-        EXPECT_TRUE(attachables.ArmorInfo("minecraft:elytra", geometry, texture))
+        entity::ExprPtr parentSetup;
+        EXPECT_TRUE(attachables.ArmorInfo("minecraft:elytra", geometry, texture, parentSetup))
             << "the classic armor lookup includes the mounted pack";
         EXPECT_EQ(texture, "pack_elytra");
-        EXPECT_TRUE(attachables.ArmorInfo("minecraft:elytra", geometry, texture, true))
+        EXPECT_TRUE(attachables.ArmorInfo("minecraft:elytra", geometry, texture, parentSetup, true))
             << "the stock wing binding does not reuse the pack's cached armor entry";
         EXPECT_EQ(geometry, "geometry.elytra");
         EXPECT_EQ(texture, "stock_elytra");
