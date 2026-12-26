@@ -52,7 +52,7 @@ namespace perlin::screen {
         virtual void AddOfflineAccount(const std::string& name) = 0;
         virtual void ApplyActiveAccount() = 0;
 
-        virtual void JoinServer(const std::string& address, bool offline = false) = 0;
+        virtual void JoinServer(const std::string& address) = 0;
         virtual void AddRealm(const std::string& code) = 0;
         virtual void JoinRealm(long long realmId) = 0;
         virtual void JoinFriend(const ui::ServerEntry& entry) = 0;

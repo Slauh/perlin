@@ -117,17 +117,15 @@ namespace perlin {
             session->Connection().SetPlayerName(account->name);
     }
 
-    ClientApplication::SessionSignIn ClientApplication::prepareJavaSignIn(java::Version version,
-                                                                          bool offline) {
+    ClientApplication::SessionSignIn ClientApplication::prepareJavaSignIn(java::Version version) {
         const auto* account = Accounts().ForEdition(services::AccountEdition::Java);
         auto skin = loadAccountSkin(account);
         if (account && !account->linkedId.empty() && (skin.hasSkin() || skin.hasCape()))
             java::Of(*session).javaPlayer.SetLocalAppearance(true);
         session->Connection().skin = std::move(skin);
-        if (!offline || (account && !account->microsoft))
-            useAccountName(account);
+        useAccountName(account);
 
-        onlineThisRun = !offline && account && account->microsoft;
+        onlineThisRun = account && account->microsoft && !args.offline;
         if (!onlineThisRun)
             return {};
         auto connect = Accounts().OpenConnectLogin(account);
@@ -155,19 +153,18 @@ namespace perlin {
         return {std::move(connect), std::move(useProfile)};
     }
 
-    ClientApplication::SessionSignIn ClientApplication::prepareBedrockSignIn(bool offline) {
+    ClientApplication::SessionSignIn ClientApplication::prepareBedrockSignIn() {
         const auto* account = Accounts().ForEdition(services::AccountEdition::Bedrock);
         auto skin = loadAccountSkin(account);
         ApplyDefaultSkin(skin, uiAssets.VanillaRoot());
         session->Connection().skin = std::move(skin);
-        if (!offline || (account && !account->microsoft))
-            useAccountName(account);
+        useAccountName(account);
 
         const auto* active = Accounts().Active();
         // A linked Java selection signs in with its Bedrock counterpart, whatever the startup options say.
-        onlineThisRun = !offline && (active && active->signsInTo(services::AccountEdition::Java)
-                                         ? (account && account->microsoft)
-                                         : (options.onlineLogin || args.login));
+        onlineThisRun = !args.offline && (active && active->signsInTo(services::AccountEdition::Java)
+                                              ? (account && account->microsoft)
+                                              : (options.onlineLogin || args.login));
         if (!onlineThisRun)
             return {};
         if (inSingleplayer) {
@@ -268,10 +265,8 @@ namespace perlin {
         }
         chat.Clear();
         createSession(*target);
-        const bool offline = args.offline || (target->route == ConnectionTarget::Route::Server &&
-                                              serverBrowser.JoiningOffline());
         // Covers direct CLI joins and retries as well as the server browser.
-        if (!inSingleplayer && !(offline && target->route == ConnectionTarget::Route::Server)) {
+        if (!inSingleplayer) {
             auto error = Accounts().EditionError(target->accountEdition());
             if (!error.empty()) {
                 Log("accounts", "{}", error);
@@ -279,9 +274,8 @@ namespace perlin {
                 return;
             }
         }
-        startConnectWorker(*target,
-                           target->javaVersion ? prepareJavaSignIn(*target->javaVersion, offline)
-                                               : prepareBedrockSignIn(offline),
-                           gen);
+        startConnectWorker(
+            *target, target->javaVersion ? prepareJavaSignIn(*target->javaVersion) : prepareBedrockSignIn(),
+            gen);
     }
 }

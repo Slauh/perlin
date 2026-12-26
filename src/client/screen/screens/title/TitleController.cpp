@@ -217,13 +217,13 @@ namespace perlin::screen {
         }
     }
 
-    void TitleController::TitleCommit(bool offline) {
+    void TitleController::TitleCommit() {
         if (title.protocolOpen && ui::ProtocolPickerPage(title.page))
             return;
         if (title.address.empty())
             return;
         if (title.page == ui::TitlePage::Direct) {
-            ports.JoinServer(java::Target(title.address, title.serverProtocol), offline);
+            ports.JoinServer(java::Target(title.address, title.serverProtocol));
             return;
         }
         if (title.page == ui::TitlePage::AddRealm) {
@@ -782,14 +782,6 @@ namespace perlin::screen {
             ports.Quit();
         } else if (hover == ui::kServerJoin) {
             TitleJoinRow(title.selected);
-        } else if (hover == ui::kServerJoinOffline) {
-            if (title.page == ui::TitlePage::Direct)
-                TitleCommit(true);
-            else if (title.page == ui::TitlePage::Servers && title.tab == ui::ServerTab::Saved) {
-                const int index = title.SavedIndex();
-                if (index >= 0)
-                    ports.JoinServer(title.servers[static_cast<size_t>(index)].address, true);
-            }
         } else if (hover == ui::kServerDirect) {
             showPage(ui::TitlePage::Direct);
             title.address = java::Address(options.server);

@@ -82,8 +82,8 @@ namespace perlin {
         applyActiveAccount();
     }
 
-    void TitlePortsImpl::JoinServer(const std::string& address, bool offline) {
-        serverBrowser.JoinServer(address, offline);
+    void TitlePortsImpl::JoinServer(const std::string& address) {
+        serverBrowser.JoinServer(address);
     }
 
     void TitlePortsImpl::AddRealm(const std::string& code) {
