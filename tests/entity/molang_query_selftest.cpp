@@ -2,6 +2,8 @@
 #include "client/systems/actor/Molang.hpp"
 #include "client/systems/entity/EntityHost.hpp"
 
+#include "client/systems/resources/ServerBlocks.hpp"
+
 #include <gtest/gtest.h>
 #include <chrono>
 #include <cmath>
@@ -131,7 +133,7 @@ TEST(MolangQuery, HorsesLimitTheTurnOfTheNeck) {
     };
     EXPECT_EQ(eval("q.head_y_rotation"), 60);
     EXPECT_EQ(eval("q.head_y_rotation(20)"), 20);
-    EXPECT_EQ(eval("q.head_y_rotation(0)"), 60);
+    EXPECT_EQ(eval("q.head_y_rotation(0)"), -130) << "the yaw of the first head in the world";
     EXPECT_EQ(eval("q.target_y_rotation"), 60);
     host.headYaw = 110;
     EXPECT_EQ(eval("q.head_y_rotation(20)"), -20);
@@ -379,4 +381,32 @@ TEST(MolangQuery, ClientFlagBindings) {
             EXPECT_EQ(expr->Number(scope), i == bit ? 1.0 : 0.0) << name << " input " << i;
         }
     }
+}
+
+TEST(MolangQuery, KnowsTheTagsOfHeldItems) {
+    Entity e;
+    e.isPlayer = true;
+    entity::EntityHost host;
+    host.e = &e;
+    molang::Scope scope;
+    scope.host = &host;
+    const auto holds = [&](const char* item, const char* tags) {
+        e.mainHand = item;
+        return molang::Expr::Parse(std::string("q.equipped_item_any_tag('slot.weapon.mainhand', ") + tags +
+                                   ")")
+                   ->Number(scope) != 0;
+    };
+    EXPECT_TRUE(holds("minecraft:diamond_sword", "'minecraft:is_sword'"));
+    EXPECT_TRUE(holds("minecraft:iron_axe", "'minecraft:is_sword', 'minecraft:is_axe'"));
+    EXPECT_TRUE(holds("minecraft:iron_axe", "'minecraft:is_tool'"));
+    EXPECT_FALSE(holds("minecraft:diamond_sword", "'minecraft:is_axe'"));
+    EXPECT_FALSE(holds("minecraft:stone", "'minecraft:is_sword', 'minecraft:is_tool'"));
+    EXPECT_FALSE(holds("", "'minecraft:is_sword'"));
+    EXPECT_FALSE(holds("test:tagged_sword", "'test:swings'"));
+    ServerBlocks::Instance().SetItem(
+        {.name = "test:tagged_sword", .tags = {"minecraft:is_sword", "test:swings"}});
+    EXPECT_TRUE(holds("test:tagged_sword", "'test:swings'"));
+    EXPECT_TRUE(holds("test:tagged_sword", "'minecraft:is_sword'"));
+    EXPECT_FALSE(holds("test:tagged_sword", "'minecraft:is_axe'"));
+    ServerBlocks::Instance().ClearItems();
 }

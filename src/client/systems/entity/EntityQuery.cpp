@@ -5,6 +5,8 @@
 #include "client/systems/actor/ProjectileMotion.hpp"
 #include "client/systems/actor/SpearTiming.hpp"
 #include "client/systems/entity/HeldUse.hpp"
+#include "client/systems/resources/ServerBlocks.hpp"
+#include "world/item/Items.hpp"
 
 #include "util/Angles.hpp"
 #include "util/Env.hpp"
@@ -13,7 +15,9 @@
 #include "util/Strings.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <unordered_map>
@@ -34,15 +38,18 @@ namespace perlin::entity {
             return e.Has(flag::Moving) || (!c.bedrock && c.groundSpeed > 0.1f);
         }
 
-        // Horses pass how far the neck may turn. Small numbers are the heads of a wither.
-        float LimitedHeadYaw(const QueryContext& c, float limit) {
+        // Horses pass how far the neck may turn. Small numbers are the heads of a wither,
+        // and the first head of anything else: the answer is then the yaw in the world.
+        float LimitedHeadYaw(const QueryContext& c, std::optional<float> argument) {
+            if (argument && *argument <= 2.0f)
+                return math::WrapDegrees(c.headYaw);
             const float turn = math::WrapDegrees(c.headYaw - c.bodyYaw);
-
-            return limit > 2.0f && c.bedrock ? std::clamp(turn, -limit, limit) : turn;
+            return argument && c.bedrock ? std::clamp(turn, -*argument, *argument) : turn;
         }
 
         float HeadYaw(const QueryContext& c, const Args& args) {
-            return LimitedHeadYaw(c, args.empty() ? 0.0f : static_cast<float>(args.front().n));
+            return LimitedHeadYaw(c, args.empty() ? std::nullopt
+                                                  : std::optional(static_cast<float>(args.front().n)));
         }
 
         int Axis(const Args& a, size_t i = 0) {
@@ -206,12 +213,49 @@ namespace perlin::entity {
             });
         }
 
+        // The tags that the game itself gives to its tools.
+        bool ownItemTag(const std::string& item, std::string_view tag) {
+            if (!item.starts_with("minecraft:") || !tag.starts_with("minecraft:"))
+                return false;
+            using items::ToolKind;
+            static constexpr std::array kinds{
+                std::pair{"minecraft:is_sword"sv, ToolKind::Sword},
+                std::pair{"minecraft:is_axe"sv, ToolKind::Axe},
+                std::pair{"minecraft:is_pickaxe"sv, ToolKind::Pickaxe},
+                std::pair{"minecraft:is_shovel"sv, ToolKind::Shovel},
+                std::pair{"minecraft:is_hoe"sv, ToolKind::Hoe},
+                std::pair{"minecraft:is_spear"sv, ToolKind::Spear},
+                std::pair{"minecraft:is_mace"sv, ToolKind::Mace},
+                std::pair{"minecraft:is_trident"sv, ToolKind::Trident},
+            };
+            const ToolKind held = items::find(item).tool;
+            const auto kind = std::ranges::find(kinds, held, &std::pair<std::string_view, ToolKind>::second);
+            if (kind == kinds.end())
+                return false;
+            const bool digs = held == ToolKind::Axe || held == ToolKind::Pickaxe ||
+                              held == ToolKind::Shovel || held == ToolKind::Hoe;
+            return tag == kind->first ||
+                   (tag == "minecraft:is_tool"sv && (digs || held == ToolKind::Sword)) ||
+                   (tag == "minecraft:digger"sv && digs);
+        }
+
         double equippedItemAnyTag(const QueryContext& c, const Args& args) {
-            return args.size() >= 2 && args[0].isString &&
-                   perlin::bedrock::FindSpear(slotItem(*c.e, args[0])) &&
-                   std::any_of(args.begin() + 1, args.end(), [](const Value& tag) {
-                       return tag.isString && str::StripNamespace(tag.s) == "is_spear";
-                   });
+            if (args.size() < 2 || !args[0].isString) {
+                return 0.0;
+            }
+            const std::string& item = slotItem(*c.e, args[0]);
+            if (EmptyHand(item)) {
+                return 0.0;
+            }
+            return std::any_of(args.begin() + 1, args.end(), [&](const Value& tag) {
+                return tag.isString &&
+                       (ownItemTag(item, tag.s) || ServerBlocks::Instance().ItemHasTag(item, tag.s));
+            });
+        }
+
+        // Only the main hand of a player tells whether its crossbow is loaded.
+        double itemIsCharged(const QueryContext& c, const Args&) {
+            return c.e->isPlayer && c.e->mainHandCrossbow.projectile != CrossbowState::Projectile::None;
         }
 
         double nameAny(const QueryContext& c, const Args& args) {
@@ -682,6 +726,15 @@ namespace perlin::entity {
                      }}},
                     {"get_default_bone_pivot"sv, {defaultBonePivot}},
                     {"is_first_person"sv, {zero}},
+                    {"is_local_player"sv, {[](const QueryContext& c, const Args&) -> double {
+                         return c.e->isSelf;
+                     }}},
+                    {"item_slot_to_bone_name"sv,
+                     {nullptr,
+                      [](const QueryContext&, const Args& args) {
+                          return Value::Str(!args.empty() && args[0].s.contains("off") ? "leftitem"
+                                                                                       : "rightitem");
+                      }}},
                     {"is_in_ui"sv, {[](const QueryContext& c, const Args&) -> double {
                          return c.inUi || (c.bedrock && c.e->Has(flag::Extended{1ull << 26}));
                      }}},
@@ -707,7 +760,9 @@ namespace perlin::entity {
                     {"has_biome_tag"sv, {zero}},
                     {"has_block_property"sv, {zero}},
                     {"block_neighbor_has_any_tag"sv, {zero}},
-                    {"item_is_charged"sv, {zero}},
+                    {"item_is_charged"sv, {itemIsCharged}},
+                    {"cooldown_time_remaining"sv, {zero}},
+                    {"armor_damage_slot"sv, {zero}},
                     {"is_trading"sv, {zero}},
                     {"unhappy_counter"sv, {zero}},
                     {"shield_blocking_bob"sv, {zero}},
@@ -883,7 +938,8 @@ namespace perlin::entity {
                 out = pitch;
                 return Status::Number;
             case HeadYRotation:
-                out = LimitedHeadYaw(*this, args.empty() ? 0.0f : static_cast<float>(args.front()));
+                out = LimitedHeadYaw(*this, args.empty() ? std::nullopt
+                                                         : std::optional(static_cast<float>(args.front())));
                 return Status::Number;
             case BodyYRotation:
                 out = math::WrapDegrees(bodyYaw);

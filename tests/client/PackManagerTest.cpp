@@ -394,6 +394,28 @@ namespace perlin::test {
         EXPECT_FALSE(r.levelRenderer) << "leaving without a renderer does not recreate a level renderer";
     }
 
+    TEST_F(PackManagerTest, LeavingAWorldKeepsTheGameFont) {
+        Rig r;
+        constexpr int side = 128;
+        const std::vector<uint8_t> white(side * side * 4, 255);
+        size_t bytes = 0;
+        const std::unique_ptr<void, decltype(&mz_free)> png(
+            tdefl_write_image_to_png_file_in_memory(white.data(), side, side, 4, &bytes), &mz_free);
+        ASSERT_TRUE(png);
+        Write(paths::DataDir() + "/font/ascii.png", {static_cast<const char*>(png.get()), bytes});
+        auto& font = test::G().mcFont;
+        test::G().uiAssets.LoadFont(paths::DataDir());
+        ASSERT_FALSE(font.Builtin());
+        font.AddGlyphPage(0xe0, std::vector<uint8_t>(256 * 256 * 4, 255), 256, 256);
+        ASSERT_EQ(font.Get(0xe000).width, 16);
+
+        r.manager.UnloadServerPacks(true);
+        EXPECT_FALSE(font.Builtin()) << "the server list is drawn right after leaving";
+        EXPECT_EQ(font.Get('A').width, 8);
+        EXPECT_EQ(font.Get(0xe000).width, font.Get('?').width) << "the glyphs of the server are gone";
+        font.UseBuiltin();
+    }
+
     TEST_F(PackManagerTest, HotReload) {
         Rig r;
         r.options.hotReload = false;
