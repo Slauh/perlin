@@ -804,9 +804,11 @@ namespace perlin::screen {
         if (next.effect < 0)
             return;
         screenAnimation = next;
+        if (!activationIcon.texture)
+            activationIcon.effect = -1;
         static constexpr const char* kTotemName = "minecraft:totem_of_undying";
         const Equipment& equipment = player.Equipped();
-        const ui::HudItem& held = equipment.hotbar[static_cast<size_t>(equipment.selected)];
+        const ui::HudItem& held = equipment.hotbar[static_cast<size_t>(std::clamp(equipment.selected, 0, 8))];
         activation.item = held.name == kTotemName ? held
                           : equipment.offhand.name == kTotemName
                               ? equipment.offhand
@@ -818,7 +820,9 @@ namespace perlin::screen {
     }
 
     uint32_t HudScreen::ActivationIcon(int effect) {
-        if (activationIcon.effect == effect && activationIcon.assets == uiAssets.Generation())
+        if (activationIcon.effect == effect && activationIcon.assets == uiAssets.Generation() &&
+            (!activationIcon.texture ||
+             renderer->UiTextureState(activationIcon.texture) != RenderContext::UiTextureStatus::Missing))
             return activationIcon.texture;
         if (activationIcon.texture)
             renderer->UiDestroyTexture(activationIcon.texture);
@@ -856,7 +860,8 @@ namespace perlin::screen {
         }
         if (!renderer || !options.showHud || worldCovered() || replayHidesHud())
             return;
-        if (!ui::FlatScreenAnimation(screenAnimation.effect == session::ScreenAnimation::kTotem,
+        if (drawActivatedItem &&
+            !ui::FlatScreenAnimation(screenAnimation.effect == session::ScreenAnimation::kTotem,
                                      options.bedrockAnimations)) {
             const auto gui = ui::OverlayViewport(*hud, fbW, fbH);
             drawActivatedItem(activation.item,

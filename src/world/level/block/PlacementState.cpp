@@ -1218,15 +1218,16 @@ namespace perlin {
         const auto clicked = level.block(click.cell);
         if (!clicked || held == BlockRegistry::kAir || face < kDown || face > kEast)
             return plan;
-        const auto show = [&](const Site& site) {
+        const auto show = [&](const Site& site, size_t placedCount) {
             plan.refused = false;
+            plan.placedCount = placedCount;
             plan.blocks = WithNeighbours(site);
             return plan;
         };
         Site site(registry, level);
         if (const auto joined = Joined(registry, *clicked, held, face)) {
             site.Put(plan.cell, *joined);
-            return show(site);
+            return show(site, 1);
         }
         std::optional<uint16_t> there = clicked;
         const std::string_view name = Bare(registry, held);
@@ -1244,14 +1245,14 @@ namespace perlin {
                 return plan;
             if (const auto joined = Joined(registry, *there, held, -1)) {
                 site.Put(plan.cell, *joined);
-                return show(site);
+                return show(site, 1);
             }
         }
         if (head && face == kDown)
             return plan;
         if (const auto grown = Overgrown(site, plan.cell, *there, held, face)) {
             site.Put(plan.cell, *grown);
-            return show(site);
+            return show(site, 1);
         }
         if (!MakesRoom(registry, *there) ||
             (*there != BlockRegistry::kAir && registry.Name(*there) == registry.Name(held)))
@@ -1271,8 +1272,10 @@ namespace perlin {
                     return std::ranges::any_of(kTurned, [&](auto key) {
                         return state.first.contains(key);
                     });
-                }))
+                })) {
                 plan.blocks = {{plan.cell, held}};
+                plan.placedCount = 1;
+            }
             return plan;
         }
         const bool wet = level.water(plan.cell);
@@ -1312,8 +1315,6 @@ namespace perlin {
         block = InPlace(site, plan.cell, block, *there, wet);
 
         site.Put(plan.cell, Settled(site, plan.cell, block, {kDown, kUp, kNorth, kSouth, kWest, kEast}));
-        if (registry.HasState(block, "rail_direction"))
-            Rails(site).Lay(plan.cell);
         if (const auto other = OtherHalfOf(registry, *there); other && *there != BlockRegistry::kAir) {
             const BlockCell cell{plan.cell[0] + other->offset[0], plan.cell[1] + other->offset[1],
                                  plan.cell[2] + other->offset[2]};
@@ -1335,6 +1336,9 @@ namespace perlin {
                                              HingesRight(site, plan.cell, Looking(click.yaw)))
                                 : other->block);
         }
-        return show(site);
+        const size_t placedCount = site.placed.size();
+        if (registry.HasState(block, "rail_direction"))
+            Rails(site).Lay(plan.cell);
+        return show(site, placedCount);
     }
 }

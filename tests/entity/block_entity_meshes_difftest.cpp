@@ -897,6 +897,17 @@ TEST(BlockEntityMeshes, SignsUseThePixelsOfTheirOwnTexture) {
     }
 }
 
+TEST(BlockEntityMeshes, DistantSignsKeepTheirBoards) {
+    pe::BlockEntityDraw sign;
+    sign.kind = pe::BlockEntityDraw::Kind::Sign;
+    sign.origin = {96, 0, 0};
+    sign.signTexture = "textures/entity/sign";
+    sign.front = "Read from close up";
+    const auto batches = Build({sign}, {});
+    EXPECT_TRUE(batches.models.contains(sign.signTexture));
+    EXPECT_TRUE(batches.text.vertices.empty());
+}
+
 TEST(BlockEntityMeshes, OpenShulkerBoxesReachTowardsTheirFace) {
     for (int face = 0; face < 6; ++face)
         for (float lid : {0.0f, 1.0f}) {

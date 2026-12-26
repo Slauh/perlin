@@ -28,6 +28,17 @@ namespace perlin::entity {
     using molang::Args;
     using molang::Value;
 
+    Value ItemSlotToBoneName(const Args& args) {
+        if (args.empty() || !args.front().isString)
+            return Value::Str("");
+        const auto& slot = args.front().s;
+        if (slot == "main_hand" || slot == "slot.weapon.mainhand")
+            return Value::Str("rightitem");
+        if (slot == "off_hand" || slot == "slot.weapon.offhand")
+            return Value::Str("leftitem");
+        return Value::Str(slot);
+    }
+
     namespace {
         float ModifiedMoveSpeedValue(const QueryContext& c, const Entity& e) {
             return std::min(c.limbAmount, 1.0f) * (e.Has(flag::Baby) ? 1.5f : 1.0f);
@@ -38,18 +49,32 @@ namespace perlin::entity {
             return e.Has(flag::Moving) || (!c.bedrock && c.groundSpeed > 0.1f);
         }
 
-        // Horses pass how far the neck may turn. Small numbers are the heads of a wither,
-        // and the first head of anything else: the answer is then the yaw in the world.
-        float LimitedHeadYaw(const QueryContext& c, std::optional<float> argument) {
-            if (argument && *argument <= 2.0f)
-                return math::WrapDegrees(c.headYaw);
+        float LimitedHeadYaw(const QueryContext& c, std::optional<double> argument) {
             const float turn = math::WrapDegrees(c.headYaw - c.bodyYaw);
-            return argument && c.bedrock ? std::clamp(turn, -*argument, *argument) : turn;
+            if (!argument || c.java)
+                return turn;
+            if (!std::isfinite(*argument) || *argument < 0.0)
+                return 0.0f;
+            static constexpr std::string_view kHorses[] = {"minecraft:horse", "minecraft:donkey",
+                                                           "minecraft:mule", "minecraft:skeleton_horse",
+                                                           "minecraft:zombie_horse"};
+            if (std::ranges::contains(kHorses, c.e->type)) {
+                const float limit = static_cast<float>(std::min(*argument, 180.0));
+                return std::clamp(turn, -limit, limit);
+            }
+            const double index = std::trunc(*argument);
+            // Secondary wither head angles are not in the live entity snapshot.
+            if (index == 0.0 || (c.e->type == "minecraft:wither" && index <= 2.0))
+                return math::WrapDegrees(c.headYaw);
+            if (c.bedrock && !c.e->type.starts_with("minecraft:") && *argument > 2.0) {
+                const float limit = static_cast<float>(std::min(*argument, 180.0));
+                return std::clamp(turn, -limit, limit);
+            }
+            return 0.0f;
         }
 
         float HeadYaw(const QueryContext& c, const Args& args) {
-            return LimitedHeadYaw(c, args.empty() ? std::nullopt
-                                                  : std::optional(static_cast<float>(args.front().n)));
+            return LimitedHeadYaw(c, args.empty() ? std::nullopt : std::optional(args.front().n));
         }
 
         int Axis(const Args& a, size_t i = 0) {
@@ -732,8 +757,7 @@ namespace perlin::entity {
                     {"item_slot_to_bone_name"sv,
                      {nullptr,
                       [](const QueryContext&, const Args& args) {
-                          return Value::Str(!args.empty() && args[0].s.contains("off") ? "leftitem"
-                                                                                       : "rightitem");
+                          return ItemSlotToBoneName(args);
                       }}},
                     {"is_in_ui"sv, {[](const QueryContext& c, const Args&) -> double {
                          return c.inUi || (c.bedrock && c.e->Has(flag::Extended{1ull << 26}));
@@ -938,8 +962,7 @@ namespace perlin::entity {
                 out = pitch;
                 return Status::Number;
             case HeadYRotation:
-                out = LimitedHeadYaw(*this, args.empty() ? std::nullopt
-                                                         : std::optional(static_cast<float>(args.front())));
+                out = LimitedHeadYaw(*this, args.empty() ? std::nullopt : std::optional(args.front()));
                 return Status::Number;
             case BodyYRotation:
                 out = math::WrapDegrees(bodyYaw);

@@ -839,7 +839,7 @@ namespace perlin::entity {
             const bool board = sign && !d.signTexture.empty();
             const bool text = sign && !(d.front.empty() && d.back.empty()) && scene.signTextAvailable &&
                               scene.font && BlockEntityInRange(d.kind, d.origin, scene.camera);
-            if (!BlockEntityInRange(board ? BlockEntityDraw::Kind::Model : d.kind, d.origin, scene.camera))
+            if (!board && !BlockEntityInRange(d.kind, d.origin, scene.camera))
                 continue;
             BlockEntityPieces::Entry& entry = pieces.entries[d.origin];
             kept += entry.frame != pieces.frame;

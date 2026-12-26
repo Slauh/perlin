@@ -42,8 +42,8 @@ namespace perlin::heldbuild {
         // The click opened or turned the block instead of building.
         void Used(int64_t nowNs, bool fromRepeat, glm::dvec3 clicked = {});
 
-        // Blocks that turn keep the point of the first click of the held button, so that a line of
-        // upper slabs stays one.
+        // The point is relative to the clicked block. Keep it as the support changes so that a row of
+        // upper slabs stays at the same height within each block.
         glm::dvec3 ClickPoint(glm::dvec3 hit, bool turns) const {
             return turns && hasLastBuilt ? firstClick : hit;
         }

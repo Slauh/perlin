@@ -3,6 +3,7 @@
 #include "client/systems/multiplayer/java/GameSession.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
+#include "client/systems/actor/EntityMotion.hpp"
 #include "client/systems/actor/SpearTiming.hpp"
 #include "client/systems/player/AmmoRules.hpp"
 #include "client/systems/player/OffhandRules.hpp"
@@ -35,9 +36,8 @@ namespace perlin::interaction {
             return {camera.x, camera.y, camera.z};
         }
 
-        std::array<float, 3> PointInBlock(const AimHit& aim) {
-            return {static_cast<float>(aim.point.x - aim.bx), static_cast<float>(aim.point.y - aim.by),
-                    static_cast<float>(aim.point.z - aim.bz)};
+        glm::dvec3 PointInBlock(const AimHit& aim) {
+            return aim.point - glm::dvec3(aim.bx, aim.by, aim.bz);
         }
 
         int64_t BuildTime() {
@@ -284,11 +284,11 @@ namespace perlin::interaction {
         Click click;
         click.block = block;
         click.aim = holdsBlock ? AimToBuild(f, creative, buildDue) : aimHit;
-        if (holdsBlock)
-            click.aim.point = heldBuild.ClickPoint(
-                click.aim.point, std::ranges::any_of(registry.States(block), [](const auto& state) {
-                    return heldbuild::TurnsWithClick(state.first);
-                }));
+        const auto point = PointInBlock(click.aim);
+        const auto buildPoint = heldBuild.ClickPoint(
+            point, holdsBlock && std::ranges::any_of(registry.States(block), [](const auto& state) {
+                       return heldbuild::TurnsWithClick(state.first);
+                   }));
         if (!button.held)
             heldBuild.Stop();
         if (click.aim.kind != AimHit::Kind::Block || !(live || *view.previewLevel))
@@ -331,13 +331,14 @@ namespace perlin::interaction {
         click.plan = PlanPlacement(registry, block,
                                    {.cell = {cell.x, cell.y, cell.z},
                                     .face = click.aim.face,
-                                    .height = click.aim.point.y - cell.y,
+                                    .height = buildPoint.y,
                                     .yaw = yaw,
                                     .feet = feet,
                                     .sneaking = player.SneakHeld()},
                                    bedrock::LevelForPlacing(level, live ? live->World().DimensionId() : 0));
         if (click.plan.refused)
             return click;
+        click.aim.point += buildPoint - point;
         click.target.use = blockuse::Use::Place;
         click.target.cell = {click.plan.cell[0], click.plan.cell[1], click.plan.cell[2]};
         click.target.buildDue = buildDue;
@@ -370,22 +371,31 @@ namespace perlin::interaction {
     }
 
     bool Player::BuildsInto(const Click& click, const physics::Box& body) const {
-        const auto& blocks = click.plan.blocks;
-        const uint16_t block = blocks.empty() ? click.block : blocks.front().block;
         // The server hangs a sign even where its beam meets a body.
-        if (blockPalette.Registry().Name(block).ends_with("hanging_sign"))
+        if (blockPalette.Registry().Name(click.block).ends_with("hanging_sign"))
             return false;
-        return heldbuild::OverlapsBody(click.target.cell, ShapeInCell(block, click.target.cell), body);
+        if (click.plan.blocks.empty())
+            return heldbuild::OverlapsBody(click.target.cell, ShapeInCell(click.block, click.target.cell),
+                                           body);
+        const auto placed = std::span(click.plan.blocks).first(click.plan.placedCount);
+        return std::ranges::any_of(placed, [&](const PlacedBlock& change) {
+            if (change.block == BlockRegistry::kAir)
+                return false;
+            const auto& [x, y, z] = change.cell;
+            const glm::ivec3 cell{x, y, z};
+            return heldbuild::OverlapsBody(cell, ShapeInCell(change.block, cell), body);
+        });
     }
 
     bool Player::BuildsIntoEntity(const Click& click, uint64_t self) const {
         return view.entities && std::ranges::any_of(*view.entities, [&](const entity::Entity& e) {
-                   if (e.runtimeId == self || !KeepsBlocksOut(e))
+                   if (e.runtimeId == self || e.NoBox() || !KeepsBlocksOut(e))
                        return false;
                    const auto [width, height] = entityRenderer.HitBox(e);
                    const double half = width / 2;
-                   return BuildsInto(click, {e.pos.x - half, e.pos.y, e.pos.z - half, e.pos.x + half,
-                                             e.pos.y + height, e.pos.z + half});
+                   const double feet = e.pos.y - entity::motion::VehicleHeight(e);
+                   return BuildsInto(click, {e.pos.x - half, feet, e.pos.z - half, e.pos.x + half,
+                                             feet + height, e.pos.z + half});
                });
     }
 
@@ -424,11 +434,13 @@ namespace perlin::interaction {
         if (aim.kind != AimHit::Kind::Block || target.insidePlayer || eatsInstead ||
             dispatchModInteract(abi::InteractKind::UseOnBlock, aim.bx, aim.by, aim.bz, aim.face, 0))
             return;
-        const auto point = PointInBlock(aim);
+        const auto local = PointInBlock(aim);
+        const float point[3] = {static_cast<float>(local.x), static_cast<float>(local.y),
+                                static_cast<float>(local.z)};
         const int dest[3] = {target.cell.x, target.cell.y, target.cell.z};
         if (live &&
-            !live->Actions().SendUseItemOnBlock(aim.bx, aim.by, aim.bz, aim.face, point.data(),
-                                                EyeOf(camera).data(), static_cast<int>(use), dest, !pressed))
+            !live->Actions().SendUseItemOnBlock(aim.bx, aim.by, aim.bz, aim.face, point, EyeOf(camera).data(),
+                                                static_cast<int>(use), dest, !pressed))
             return;
         if (use == blockuse::Use::Brush)
             BeginItemUse(*live, player.Actor().get<HeldItem>().hand, HeldUseDuration(held, *live),
@@ -438,14 +450,14 @@ namespace perlin::interaction {
         if (live && use == blockuse::Use::Interact)
             bedrock::Of(*live).bedrockPlayer.PredictSwing(aim.bx, aim.by, aim.bz);
         if (holdsBlock && use == blockuse::Use::Interact)
-            heldBuild.Used(BuildTime(), !pressed, aim.point);
+            heldBuild.Used(BuildTime(), !pressed, local);
         const bool places = use == blockuse::Use::Place;
         if (places && holdsBlock) {
             const auto& shape = LevelCollision::ShapeOf(block);
             heldBuild.Built(target.cell,
                             heldbuild::IsSnappable(
                                 held.name, std::vector<physics::Box>(shape.boxes.begin(), shape.boxes.end())),
-                            BuildTime(), !pressed, aim.point);
+                            BuildTime(), !pressed, local);
         }
         if (places || use == blockuse::Use::Interact) {
             if (player.Actor().get<HeldItem>().hand == Hand::Off)

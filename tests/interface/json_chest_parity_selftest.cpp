@@ -301,6 +301,7 @@ TEST(JsonChestParity, ThePackSizesItsPlayerModel) {
             {"profile":{"type":"custom","renderer":"live_horse_renderer","size":["40%y","100%"],
                         "anims":["@test.enter"]}},
             {"growing":{"type":"custom","renderer":"live_horse_renderer","size":[8,8],"anims":["@test.grow"]}},
+            {"gradient":{"type":"custom","renderer":"gradient_renderer","size":[8,8],"anims":["@test.enter"]}},
             {"vanilla":{"type":"custom","renderer":"live_horse_renderer","anims":["@test.enter"]}}
         ]}
     })json"));
@@ -319,11 +320,12 @@ TEST(JsonChestParity, ThePackSizesItsPlayerModel) {
         layout = EvaluateTree(*tree, data, services, cache, 100, 200);
     }
     ASSERT_TRUE(layout);
-    ASSERT_EQ(layout->kids.size(), 3u);
+    ASSERT_EQ(layout->kids.size(), 4u);
     EXPECT_FLOAT_EQ(layout->kids[0]->w, 80);
     EXPECT_FLOAT_EQ(layout->kids[0]->h, 200);
     EXPECT_FLOAT_EQ(layout->kids[1]->w, 50);
     EXPECT_FLOAT_EQ(layout->kids[2]->w, 100);
+    EXPECT_FLOAT_EQ(layout->kids[3]->w, 100);
 }
 
 TEST(JsonChestParity, BackdropComesFromTheScreen) {

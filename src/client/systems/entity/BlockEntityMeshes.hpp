@@ -75,7 +75,8 @@ namespace perlin::entity {
         bool operator==(const BlockEntityDraw&) const = default;
     };
 
-    // The text of signs is drawn up to 32 blocks from the camera, everything else, boards too, up to 64.
+    // Sign text is drawn up to 32 blocks away and other block entities up to 64.
+    // Sign boards follow the same visibility range as the terrain.
     inline bool BlockEntityInRange(BlockEntityDraw::Kind kind, const glm::dvec3& origin,
                                    const glm::dvec3& camera) {
         const glm::dvec3 delta = origin + glm::dvec3(0.5, 0.5, 0.5) - camera;

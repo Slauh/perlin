@@ -3,6 +3,7 @@
 #include "client/systems/actor/EntityTracker.hpp"
 #include "client/systems/actor/PropertyQuery.hpp"
 #include "client/systems/actor/PackSettingQuery.hpp"
+#include "client/systems/entity/EntityQuery.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "util/Strings.hpp"
 #include "util/FileIo.hpp"
@@ -195,8 +196,8 @@ namespace perlin::attachable {
             {"is_moving", zero},
             {"get_equipped_item_name", nullptr, equippedItemName},
             {"item_slot_to_bone_name", nullptr,
-             [](const Host& h, const molang::Args&) {
-                 return Value::Str(h.state->mainHand ? "rightitem" : "leftitem");
+             [](const Host&, const molang::Args& args) {
+                 return entity::ItemSlotToBoneName(args);
              }},
             {"is_item_name_any", itemNameAny},
             {"owner_identifier", nullptr,

@@ -121,6 +121,7 @@ TEST(MolangQuery, ReadsTheEntityState) {
 
 TEST(MolangQuery, HorsesLimitTheTurnOfTheNeck) {
     Entity e;
+    e.type = "minecraft:horse";
     entity::EntityHost host;
     host.e = &e;
     host.bedrock = true;
@@ -133,10 +134,35 @@ TEST(MolangQuery, HorsesLimitTheTurnOfTheNeck) {
     };
     EXPECT_EQ(eval("q.head_y_rotation"), 60);
     EXPECT_EQ(eval("q.head_y_rotation(20)"), 20);
-    EXPECT_EQ(eval("q.head_y_rotation(0)"), -130) << "the yaw of the first head in the world";
+    EXPECT_EQ(eval("q.head_y_rotation(1.5)"), 1.5);
+    EXPECT_EQ(eval("q.head_y_rotation(0)"), 0);
+    Value value;
+    ASSERT_TRUE(host.Query("head_y_rotation", {Value::Num(2)}, value));
+    EXPECT_EQ(value.n, 2);
     EXPECT_EQ(eval("q.target_y_rotation"), 60);
     host.headYaw = 110;
     EXPECT_EQ(eval("q.head_y_rotation(20)"), -20);
+    e.type = "minecraft:pig";
+    EXPECT_EQ(eval("q.head_y_rotation(0)"), 110);
+    EXPECT_EQ(eval("q.head_y_rotation(2)"), 0);
+    host.java = true;
+    EXPECT_EQ(eval("q.head_y_rotation(0)"), -60);
+}
+
+TEST(MolangQuery, EquipmentSlotNamesMapToTheirBones) {
+    Entity e;
+    entity::EntityHost host;
+    host.e = &e;
+    constexpr std::pair<const char*, const char*> slots[] = {{"main_hand", "rightitem"},
+                                                             {"off_hand", "leftitem"},
+                                                             {"head", "head"},
+                                                             {"offset_mount", "offset_mount"}};
+    for (const auto& [slot, bone] : slots) {
+        Value value;
+        ASSERT_TRUE(host.Query("item_slot_to_bone_name", {Value::Str(slot)}, value));
+        EXPECT_TRUE(value.isString);
+        EXPECT_EQ(value.s, bone);
+    }
 }
 
 TEST(MolangQuery, TheServerSaysWhoMoves) {

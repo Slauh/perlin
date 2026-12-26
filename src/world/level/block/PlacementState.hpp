@@ -3,6 +3,7 @@
 #include "world/movement/PlayerPhysics.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -60,6 +61,8 @@ namespace perlin {
         BlockCell cell{};
         // The placed block first, then what changes with it. Empty when only the server knows.
         std::vector<PlacedBlock> blocks;
+        // The prefix of blocks placed or replaced by the click itself.
+        size_t placedCount = 0;
     };
 
     // Whether a placed block takes the cell of this one: air, water, grass, snow that is not a whole

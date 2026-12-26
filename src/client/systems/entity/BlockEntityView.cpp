@@ -348,7 +348,7 @@ namespace perlin::entity {
             bool Sign(const SpecialBlock& s, const BlockEntityLook& look, BlockEntityDraw& d) {
                 d.kind = BlockEntityDraw::Kind::Sign;
                 d.signTexture = look.texture;
-                if (store.Get(s.x, s.y, s.z, be)) {
+                if (BlockEntityInRange(d.kind, d.origin, camera) && store.Get(s.x, s.y, s.z, be)) {
                     d.front = be.front.text;
                     d.back = be.back.text;
                     d.frontColor = be.front.color;
@@ -418,7 +418,7 @@ namespace perlin::entity {
                 known = s.id;
                 look = LookOf(palette.Registry().Name(s.id));
             }
-            if (look.kind != Kind::Bed &&
+            if (look.kind != Kind::Bed && look.kind != Kind::Sign &&
                 !BlockEntityInRange(BlockEntityDraw::Kind::Model, glm::dvec3(s.x, s.y, s.z), camera))
                 continue;
             BlockEntityDraw d;

@@ -416,7 +416,8 @@ namespace perlin::worldview {
         auto& live = f.live;
         specialBlocks.clear();
         blockEntityDraws.clear();
-        stage.levelRenderer.CollectSpecials(camera.x, camera.z, 64.0f, specialBlocks);
+        const float range = std::max(64.0f, static_cast<float>(stage.levelRenderer.EffectiveDistance() * 16));
+        stage.levelRenderer.CollectSpecials(camera.x, camera.z, range, specialBlocks);
         static const BlockEntityStore emptyStore;
         entity::BuildBlockEntityDraws(specialBlocks, live ? live->BlockEntities() : emptyStore, blockPalette,
                                       live ? live->Rules().shulkerLid : physics::ShulkerLidRules{},

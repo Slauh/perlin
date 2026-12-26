@@ -601,6 +601,25 @@ namespace perlin::test {
         EXPECT_EQ(b.level.GetBlock(5, 65, 3), 0);
     }
 
+    TEST(PlayerInteraction, TheUpperHalfOfADoorCannotOverlapAnEntity) {
+        Builder b("upper-door-collision");
+        b.level.SetBlock(2, 64, 3, b.Block("minecraft:stone"));
+        auto& body = b.rig.entities.emplace_back();
+        body.runtimeId = 99;
+        body.type = "minecraft:armor_stand";
+        body.pos = {2.5, 66, 3.5};
+        body.boxWidth = body.boxHeight = 1.0f;
+        b.Hold("minecraft:wooden_door", 2);
+
+        EXPECT_FALSE(b.Click({2, 64, 3}, 1, {0.5, 1, 0.5}));
+        EXPECT_EQ(b.level.GetBlock(2, 65, 3), 0);
+        EXPECT_EQ(b.level.GetBlock(2, 66, 3), 0);
+        EXPECT_EQ(b.Count(), 2);
+        b.rig.entities.clear();
+        EXPECT_TRUE(b.Click({2, 64, 3}, 1, {0.5, 1, 0.5}));
+        EXPECT_EQ(b.Count(), 1);
+    }
+
     TEST(PlayerInteraction, AdventureNeedsLeaveToPlace) {
         Builder b("adventure");
         ReceiveGameMode(b.session, ui::GameMode::Adventure);

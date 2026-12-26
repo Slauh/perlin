@@ -200,11 +200,14 @@ namespace perlin {
         if (use == 2) {
             static constexpr int offsets[6][3] = {{0, -1, 0}, {0, 1, 0},  {0, 0, -1},
                                                   {0, 0, 1},  {-1, 0, 0}, {1, 0, 0}};
-            // The clicked cell or the one beside it; a lily pad goes on top of the water there.
+            const auto& item = items.Info(heldAddress).name;
+            const bool floats = item == "minecraft:waterlily" || item == "minecraft:frog_spawn";
+            // Floating blocks may go one cell above the clicked water.
             const auto reaches = [&](int step) {
                 const int* off = offsets[face];
-                return dest[0] == bx + step * off[0] && dest[2] == bz + step * off[2] &&
-                       (dest[1] == by + step * off[1] || dest[1] == by + step * off[1] + 1);
+                const int64_t y = int64_t{by} + step * off[1];
+                return dest[0] == int64_t{bx} + step * off[0] && dest[2] == int64_t{bz} + step * off[2] &&
+                       (dest[1] == y || (floats && dest[1] == y + 1));
             };
             bool loaded = false;
             level.GetBlock(dest[0], dest[1], dest[2], loaded);

@@ -28,7 +28,11 @@ namespace perlin::ui {
     // The size animation of a screen's entrance ends at the whole parent. A model of a pack with a size
     // of its own keeps that size, as in Bedrock.
     inline void KeepModelSizes(jsonui::engine::UiLibrary& library, AnimationCache& cache, Node& node) {
-        if (node.type == "custom" && node.props.Find("size")) {
+        const auto* renderer = node.type == "custom" ? node.props.Find("renderer") : nullptr;
+        const auto name = renderer ? renderer->StringOrEmpty() : std::string();
+        const bool model =
+            name == "live_player_renderer" || name == "live_horse_renderer" || name == "paper_doll_renderer";
+        if (model && node.props.Find("size")) {
             const auto resizes = [&](const json::Value& track) {
                 if (!track.IsString() || !track.StringOrEmpty().starts_with('@'))
                     return false;
