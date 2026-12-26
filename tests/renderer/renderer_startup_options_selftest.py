@@ -12,12 +12,12 @@ header = (gpu / 'context/RenderContextRhi.hpp').read_text(encoding='utf-8')
 assert 'lowLatencyRequested' not in header+source
 start = source.split('bool RenderContext_rhi::StartDevice(', 1)[1].split('bool RenderContext_rhi::InitializeOffscreen(', 1)[0]
 assert not re.search(r'\boptions\s*\.', start)
-presentation = start.index('gpu::InitialWindowPresentation(vsync, selected, recovering)')
-frames = start.index('s.framesInFlight = presentation.framesInFlight;')
-ring = start.index('selected.upload_ring_bytes / s.framesInFlight')
-assert presentation < frames < ring < start.index('gpu.Init(s, pack, &error)')
 recovery = (gpu / 'device/DeviceRecovery.hpp').read_text(encoding='utf-8')
 assert 'recovering ? 1u : std::max(1u, profile.frames_in_flight)' in recovery
+assert (start.index('presentation = gpu::InitialWindowPresentation(vsync, selected, recovering)') <
+        start.index('s.framesInFlight = presentation.framesInFlight;') <
+        start.index('selected.upload_ring_bytes / s.framesInFlight') <
+        start.index('gpu.Init(s, pack, &error)'))
 assert 'StartDevice(api, pack, true)' in source
 assert 'bringUp(conduit::api_id(previous))' in source
 # Verify that Gpu passes the chosen frame count to the actual device.

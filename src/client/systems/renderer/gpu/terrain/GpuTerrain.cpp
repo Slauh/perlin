@@ -327,9 +327,11 @@ namespace perlin::gpu {
         caveBuffer = next;
         caveCapacity = size;
         caveBits.resize(size, ~0u);
+        caveColumns.resize(size);
         caveUploaded.clear();
         if (trim) {
             caveBits.shrink_to_fit();
+            caveColumns.shrink_to_fit();
             caveUploaded.shrink_to_fit();
         }
         caveBuilt = ~0ull;
@@ -513,8 +515,10 @@ namespace perlin::gpu {
             FreeBlock(it->second);
         if (it->second.caveSlot != ~0u) {
             caveBits[it->second.caveSlot] = ~0u;
+            caveColumns[it->second.caveSlot] = nullptr;
             caveFree.push_back(it->second.caveSlot);
         }
+        nearGrid.Remove(it->second);
         entries.erase(it);
         chunkTableDirty = true;
     }
@@ -534,6 +538,7 @@ namespace perlin::gpu {
                 return;
             }
             caveBits[caveSlot] = g.secVis;
+            caveColumns[caveSlot] = &g;
             cavePending = true;
         }
         BuildRecords(g, key.lod, caveSlot, built);
@@ -573,24 +578,27 @@ namespace perlin::gpu {
             stats.uploadedRecords += e.size;
         }
         stats.rebuiltChunks++;
-        entries[key] = e;
+        auto& stored = entries[key];
+        stored = e;
+        nearGrid.Add(stored);
         chunkTableDirty = true;
     }
 
     void GpuTerrain::FullResync() {
-        for (auto& [key, e] : entries)
-            if (e.size)
-                for (uint32_t i = e.start; i < e.start + e.size; i++)
-                    mirror[i] = Record{}, mirror[i].bucket = ~0u;
+        // With an empty free list all new records overwrite a dense prefix.
+        // Nothing beyond highWater participates in the next dispatch.
+        nearPlan.Invalidate();
+        tilesValid = false;
+        dirtyRanges.clear();
+        nearGrid.Clear();
         entries.clear();
         freeBlocks.clear();
         caveFree.clear();
         caveHigh = 0;
         std::ranges::fill(caveBits, ~0u);
         std::ranges::fill(bucketNeed, 0u);
-        if (highWater)
-            dirtyRanges.push_back({0, highWater});
         highWater = liveRecords = 0;
+        entries.reserve(meshes->ChunkMap().size() + meshes->LodMap().size());
         for (const auto& [key, g] : meshes->ChunkMap()) {
             Place({key, false}, g);
             if (!ready)
@@ -602,8 +610,11 @@ namespace perlin::gpu {
                 return;
         }
         caveBuilt = ~0ull;
+        dirtyRanges.clear();
+        if (highWater)
+            dirtyRanges.emplace_back(0, highWater);
         layoutDirty = true;
-        const uint64_t bytes = uint64_t{recordCapacity} * sizeof(uint32_t);
+        const uint64_t bytes = uint64_t{highWater} * sizeof(uint32_t);
         if (bytes) {
             void* zero = gpu->StageBuffer(visibility, conduit::state::shader_write, 0, bytes);
             if (!zero) {
@@ -629,6 +640,7 @@ namespace perlin::gpu {
             if (entry->caveSlot == ~0u)
                 continue;
             entry->caveSlot = caveHigh++;
+            caveColumns[entry->caveSlot] = entry->chunk;
             for (uint32_t i = entry->start; i < entry->start + entry->size; ++i)
                 mirror[i].caveSlot = entry->caveSlot;
         }
@@ -688,7 +700,8 @@ namespace perlin::gpu {
         }
         changes.clear();
         if (!fresh.empty()) {
-            std::ranges::sort(fresh);
+            if (!std::ranges::is_sorted(fresh))
+                std::ranges::sort(fresh);
             size_t i = 0;
             while (i < fresh.size()) {
                 uint32_t from = fresh[i].first, to = fresh[i++].second;
@@ -806,15 +819,18 @@ namespace perlin::gpu {
 
     void GpuTerrain::UploadCave() {
         if (caveBuilt != meshes->CaveEpoch()) {
-            for (const auto& [key, e] : entries)
-                if (e.caveSlot != ~0u)
-                    caveBits[e.caveSlot] = e.chunk->secVis;
+            for (uint32_t slot = 0; slot < caveHigh; ++slot)
+                if (const auto* column = caveColumns[slot])
+                    caveBits[slot] = column->secVis;
             caveBuilt = meshes->CaveEpoch();
         }
         cavePending = false;
         if (caveHigh == 0)
             return;
         const std::span<const uint32_t> current(caveBits.data(), caveHigh);
+        if (current.size() == caveUploaded.size() &&
+            std::memcmp(current.data(), caveUploaded.data(), current.size_bytes()) == 0)
+            return;
         submission::DirtySpans(
             current, std::span<const uint32_t>(caveUploaded), 16, [&](size_t first, size_t count) {
                 gpu->WriteBuffer(caveBuffer, conduit::state::shader_read_other, uint64_t{first} * 4,

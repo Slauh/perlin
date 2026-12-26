@@ -129,5 +129,14 @@ TEST(SkinBatches, OrderIsStable) {
         });
         OrderSkinBatches(jobs, order);
         ASSERT_EQ(order, expected);
+        for (auto& job : jobs)
+            job.offset += 16;
+        OrderSkinBatches(jobs, order);
+        ASSERT_EQ(order, expected);
+        if (order.size() > 1) {
+            order.back() = frame % 2 ? order.front() : UINT32_MAX;
+            OrderSkinBatches(jobs, order);
+            ASSERT_EQ(order, expected);
+        }
     }
 }

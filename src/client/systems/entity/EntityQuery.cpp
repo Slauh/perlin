@@ -28,17 +28,6 @@ namespace perlin::entity {
     using molang::Args;
     using molang::Value;
 
-    Value ItemSlotToBoneName(const Args& args) {
-        if (args.empty() || !args.front().isString)
-            return Value::Str("");
-        const auto& slot = args.front().s;
-        if (slot == "main_hand" || slot == "slot.weapon.mainhand")
-            return Value::Str("rightitem");
-        if (slot == "off_hand" || slot == "slot.weapon.offhand")
-            return Value::Str("leftitem");
-        return Value::Str(slot);
-    }
-
     namespace {
         float ModifiedMoveSpeedValue(const QueryContext& c, const Entity& e) {
             return std::min(c.limbAmount, 1.0f) * (e.Has(flag::Baby) ? 1.5f : 1.0f);

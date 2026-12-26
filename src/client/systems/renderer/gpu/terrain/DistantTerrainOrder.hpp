@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <conduit/upload_order.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -28,13 +29,17 @@ namespace perlin::gpu {
             keys.resize(visible.size());
             for (size_t i = 0; i < visible.size(); ++i) {
                 const auto& g = *visible[i].chunk;
-                keys[i] = {g.page, g.iOff.front(), i};
+                keys[i] = {static_cast<uint32_t>(g.page) ^ 0x80000000u, g.iOff.front()};
+                indices[i] = i;
             }
-            std::ranges::sort(keys, [](const Key& a, const Key& b) {
-                return a.page != b.page ? a.page < b.page : a.start < b.start;
-            });
-            for (size_t i = 0; i < keys.size(); ++i)
-                indices[i] = keys[i].index;
+            conduit::order_uploads<true>(
+                indices,
+                [&](size_t i) {
+                    return keys[i].page;
+                },
+                [&](size_t i) {
+                    return keys[i].start;
+                });
             // The real allocator guarantees disjoint ranges, but keep the old
             // per-layer sort for inconsistent or nonstandard mesh descriptions.
             int page = -1;
@@ -76,9 +81,7 @@ namespace perlin::gpu {
 
     private:
         struct Key {
-            int page;
-            uint32_t start;
-            size_t index;
+            uint32_t page, start;
         };
         std::vector<Key> keys;
         std::vector<size_t> indices;

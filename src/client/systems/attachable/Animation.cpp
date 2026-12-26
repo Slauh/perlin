@@ -208,6 +208,14 @@ namespace perlin::attachable {
                            (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t * t * t);
         }
 
+        struct RestoreLerp {
+            double& value;
+            double previous;
+            ~RestoreLerp() {
+                value = previous;
+            }
+        };
+
         bool OnlyNumbers(const Channel& channel) {
             return !channel.constant.expressions && std::ranges::none_of(channel.keys, [](const Keyframe& k) {
                 return k.pre.expressions || k.post.expressions;
@@ -226,13 +234,7 @@ namespace perlin::attachable {
                                       },
                                       [](const glm::vec3&, float) {});
         }
-        struct RestoreLerp {
-            double& value;
-            double previous;
-            ~RestoreLerp() {
-                value = previous;
-            }
-        } restore{scope.keyFrameLerpTime, scope.keyFrameLerpTime};
+        RestoreLerp restore{scope.keyFrameLerpTime, scope.keyFrameLerpTime};
         scope.keyFrameLerpTime = 0;
         if (keys.empty())
             return constant.Eval(scope);
@@ -259,6 +261,7 @@ namespace perlin::attachable {
             if (!def.IsObject())
                 continue;
             Animation a;
+            std::map<std::string, BoneAnimation> sortedBones;
             if (const Json* loop = def.Find("loop")) {
                 if (loop->IsBool() && loop->BoolOr())
                     a.loop = Animation::Loop::Yes;
@@ -301,11 +304,11 @@ namespace perlin::attachable {
                         else if (c->keys.size() > 1)
                             a.length = std::max(a.length, c->keys[c->keys.size() - 2].time);
                     }
-                    a.bones[lower] = std::move(b);
+                    sortedBones[lower] = std::move(b);
                 }
             }
             Channel* last = nullptr;
-            for (auto& [name, bone] : a.bones)
+            for (auto& [name, bone] : sortedBones)
                 for (Channel* c : {&bone.rotation, &bone.position, &bone.scale})
                     if (c->present) {
                         c->plain = OnlyNumbers(*c);
@@ -313,6 +316,11 @@ namespace perlin::attachable {
                     }
             if (last)
                 last->plain = false;
+            a.bones.entries.reserve(sortedBones.size());
+            for (auto& [name, bone] : sortedBones) {
+                bone.namePrint = Pose::fingerprint(name);
+                a.bones.entries.emplace_back(name, std::move(bone));
+            }
             if (const Json* fx = def.Find("particle_effects"); fx && fx->IsObject()) {
                 for (const auto& [key, cues] : fx->ObjectOrEmpty()) {
                     std::vector<ParticleCue> list;
@@ -673,11 +681,11 @@ namespace perlin::attachable {
         if (a.overridePrevious)
             for (const auto& entry : a.bones)
                 pose.erase(entry.first);
-        // Ordered map keys are unique. The first layer cannot hit a slot
+        // Compiled clip keys are unique. The first layer cannot hit a slot
         // inserted by another bone in the same clip.
         const bool firstLayer = pose.empty();
         for (const auto& [bone, anim] : a.bones) {
-            const size_t slot = firstLayer ? pose.appendUnique(bone) : pose.slot(bone);
+            const size_t slot = pose.clipSlot(bone, anim.namePrint, firstLayer);
             BoneXform& x = pose.bone(slot);
             const auto setThis = [&](const glm::vec3& v) {
                 scope.thisVec[0] = v.x;
@@ -692,6 +700,11 @@ namespace perlin::attachable {
                         scope.thisValue = scope.thisVec[c.constant.uniform ? 0 : 2];
                         return c.constant.fixed;
                     }
+                    // Single-value expressions need the same lerp scope as keyed
+                    // channels but no curve search or interpolation setup.
+                    RestoreLerp restore{scope.keyFrameLerpTime, scope.keyFrameLerpTime};
+                    scope.keyFrameLerpTime = 0;
+                    return c.constant.Eval(scope);
                 }
                 return c.Eval(scope, time, influence);
             };

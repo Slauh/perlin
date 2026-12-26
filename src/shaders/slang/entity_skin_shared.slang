@@ -37,17 +37,23 @@ struct PushData
 };
 #if defined(PERLIN_SKIN_BATCH)
 [[vk::binding(3, 0)]] ByteAddressBuffer batchParams : register(t3, space0);
-PushData loadSkinParams(uint job)
+PushData loadSkinParams(uint job, uint4 tail)
 {
     uint at = job * 112u;
     PushData p;
-    p.rot0 = asfloat(batchParams.Load4(at));
-    p.rot1 = asfloat(batchParams.Load4(at + 16u));
-    p.rot2 = asfloat(batchParams.Load4(at + 32u));
-    p.light = asfloat(batchParams.Load4(at + 48u));
+    p.light = tail.y == 0u ? asfloat(batchParams.Load4(at + 48u)) : float4(0.0f);
+    if (p.light.w > 0.5f)
+    {
+        p.rot0 = asfloat(batchParams.Load4(at));
+        p.rot1 = asfloat(batchParams.Load4(at + 16u));
+        p.rot2 = asfloat(batchParams.Load4(at + 32u));
+    }
+    else
+    {
+        p.rot0 = p.rot1 = p.rot2 = float4(0.0f);
+    }
     p.tint = asfloat(batchParams.Load4(at + 64u));
     p.uv = asfloat(batchParams.Load4(at + 80u));
-    uint4 tail = batchParams.Load4(at + 96u);
     p.count = tail.x; p.flat = tail.y; p.outBase = tail.z; p.pad = tail.w;
     return p;
 }

@@ -12,7 +12,7 @@ import sys
 
 SCENES = ("horizon", "flight", "stream", "spin", "warp", "dive", "storm",
           "crowd", "swarm", "items", "armor", "armor32", "labels", "combined")
-FIELDS = ("scene", "run", "status", "average_fps", "slowest_1_percent_fps",
+FIELDS = ("scene", "run", "status", "average_fps", "low_1_percent_fps", "low_0_1_percent_fps", "slowest_1_percent_fps",
           "slowest_0_1_percent_fps", "p50_ms", "p95_ms", "p99_ms", "worst_ms",
           "hitches", "frames", "requested_distance", "min_granted_distance",
           "min_effective_distance", "meshed_at_start", "meshed_at_end", "peak_pending",
@@ -20,7 +20,7 @@ FIELDS = ("scene", "run", "status", "average_fps", "slowest_1_percent_fps",
           "shader_not_ready_frames", "generated_frames", "seed", "renderer", "gpu",
           "frame_workers", "mean_begin_acquire_ms", "mean_selection_ms", "mean_entity_ms",
           "mean_submit_ms", "mean_present_ms", "mean_pacing_ms", "gpu_samples", "mean_gpu_ms",
-          "shader_pack", "resolution", "render_scale", "vsync", "max_fps", "report")
+          "shader_pack", "resolution", "render_scale", "min_scale", "max_scale", "frame_generation", "vsync", "max_fps", "report")
 
 
 def summarize(report, name):
@@ -46,6 +46,25 @@ def summarize(report, name):
                 p99_ms=times["p99"], worst_ms=times["worst"], status=", ".join(checks) or "ok")
 
 
+def validate_native96(row):
+    errors = [] if row["status"] == "ok" else [row["status"]]
+    if row["requested_distance"] != 96 or row["render_distance"] != 96 or min(
+            row["min_effective_distance"], row["min_granted_distance"]) < 96:
+        errors.append("96 chunks not maintained")
+    if any(row[k] != 1 for k in ("render_scale", "min_scale", "max_scale")):
+        errors.append("non-native resolution")
+    if row["generated_frames"] or row["frame_generation"] > 1:
+        errors.append("frame generation")
+    if row["vsync"] or row["max_fps"] > 0:
+        errors.append("frame limiter")
+    if not row["meshed_at_start"]:
+        errors.append("no terrain at start")
+    if row["renderer"].lower() in ("", "none", "null"):
+        errors.append("no hardware renderer")
+    if errors:
+        raise ValueError(", ".join(errors))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path, help="Path to the Perlin executable")
@@ -54,7 +73,19 @@ def main():
     p.add_argument("--output", type=Path, default=Path("scene-results"))
     for key in ("seconds", "warmup", "seed", "distance", "entities"):
         p.add_argument("--" + key, type=int)
+    p.add_argument("--native96", action="store_true",
+                   help="Require 96 chunks at native resolution without frame generation, VSync or a frame cap")
+    p.add_argument("--capture-at", type=int, help="Capture one PNG per scene during warmup, in seconds")
     args = p.parse_args()
+    if args.native96:
+        if args.distance not in (None, 96):
+            p.error("--native96 requires 96 chunks")
+        args.distance = 96
+        if args.warmup is None:
+            args.warmup = 60
+    warmup = 15 if args.warmup is None else args.warmup
+    if args.capture_at is not None and not 0 <= args.capture_at < warmup:
+        p.error("--capture-at must fall within warmup")
     exe = args.client.resolve()
     if not exe.is_file() or args.repeat < 1:
         p.error("Provide an existing client executable and a positive repeat count")
@@ -77,6 +108,9 @@ def main():
             for name in args.scenes:
                 path = directory / f"{name}-{run}.json"
                 env = dict(base, PERLIN_SCENE_TEST=name, PERLIN_SCENE_TEST_OUTPUT=str(path))
+                if args.capture_at is not None:
+                    env["PERLIN_SCENE_TEST_SCREENSHOT"] = str(path.with_suffix(".png"))
+                    env["PERLIN_SCENE_TEST_SCREENSHOT_AT"] = str(args.capture_at)
                 print(f"Running {name} ({run}/{args.repeat})", flush=True)
                 try:
                     with path.with_suffix(".log").open("wb") as log:
@@ -84,6 +118,10 @@ def main():
                                        stdout=log, stderr=subprocess.STDOUT,
                                        timeout=300 + (args.seconds or 60) + (args.warmup or 15))
                     result = summarize(json.loads(path.read_text(encoding="utf-8")), name)
+                    if args.capture_at is not None and not path.with_suffix(".png").is_file():
+                        raise ValueError("Warmup capture missing")
+                    if args.native96:
+                        validate_native96(result)
                 except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as error:
                     failed = True
                     result = {"status": f"failed ({error})"}

@@ -64,3 +64,17 @@ TEST(CrowdRender, NametagLayout) {
     EXPECT_EQ(NametagLayout::TextOpacity(true, true, false), 32.0f / 255.0f);
     EXPECT_EQ(NametagLayout::TextOpacity(true, false, false), 127.0f / 255.0f);
 }
+
+TEST(CrowdRender, SameFrameTagReuseRequiresExactLayout) {
+    NametagLayout scratch;
+    std::vector<NametagLayout> cache;
+    NametagLayout::Key key{1, 2, false, true, true};
+    auto& first = SelectNametagLayout(cache, scratch, key, "label", "", 1);
+    first.text = "label";
+    first.key = key;
+    EXPECT_EQ(&first, &SelectNametagLayout(cache, scratch, key, "label", "", 1));
+    EXPECT_NE(&first, &SelectNametagLayout(cache, scratch, key, "label", "badge", 1));
+    ++key.revision;
+    EXPECT_NE(&first, &SelectNametagLayout(cache, scratch, key, "label", "", 1));
+    EXPECT_EQ(&scratch, &SelectNametagLayout(cache, scratch, key, std::string(257, 'x'), "", 1));
+}

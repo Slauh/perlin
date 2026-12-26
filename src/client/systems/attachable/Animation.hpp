@@ -57,10 +57,39 @@ namespace perlin::attachable {
         std::vector<AxisTurn> turns;
         // "relative_to": {"rotation": "entity"} turns the bone apart from its parents.
         bool entityRelativeRotation = false;
+        uint64_t namePrint = 0;
     };
 
     struct ParticleCue {
         std::string effect, locator, preScript;
+    };
+
+    // Resolve duplicate names and channel order at load time. Playback reads
+    // contiguous immutable records without traversing the loader's map.
+    class ClipBones {
+        using Entry = std::pair<std::string, BoneAnimation>;
+        std::vector<Entry> entries;
+        friend class AnimationLibrary;
+
+    public:
+        auto begin() const {
+            return entries.begin();
+        }
+        auto end() const {
+            return entries.end();
+        }
+        auto size() const {
+            return entries.size();
+        }
+        bool empty() const {
+            return entries.empty();
+        }
+        const BoneAnimation& at(std::string_view name) const {
+            const auto it = std::ranges::lower_bound(entries, name, {}, &Entry::first);
+            if (it == entries.end() || it->first != name)
+                throw std::out_of_range("clip bone");
+            return it->second;
+        }
     };
 
     struct Animation {
@@ -70,7 +99,7 @@ namespace perlin::attachable {
         std::shared_ptr<molang::Expr> animTimeUpdate;
         std::shared_ptr<molang::Expr> blendWeight;
         std::shared_ptr<molang::Expr> startDelay;
-        std::map<std::string, BoneAnimation> bones;
+        ClipBones bones;
 
         std::vector<std::pair<float, ParticleCue>> particles;
         // A hash of its definition.

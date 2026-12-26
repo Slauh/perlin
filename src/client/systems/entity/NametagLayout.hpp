@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/gfx/RenderContext.hpp"
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,7 @@ namespace perlin::entity {
             bool operator==(const Key&) const = default;
         };
         Key key{};
+        uint64_t lastUse = 0;
         std::string text, badge;
         std::vector<UiVertex> bgV, glyphV, badgeV;
         MeshSphere bgSphere, glyphSphere, badgeSphere;
@@ -23,4 +25,31 @@ namespace perlin::entity {
             return seeThrough || (sneaking && java) ? 32.0f / 255.0f : sneaking ? 127.0f / 255.0f : 1.0f;
         }
     };
+
+    // Layout depends on text, badge and font settings, independent of actor ID.
+    // Keep four choices per hash and compare full strings before sharing.
+    inline NametagLayout& SelectNametagLayout(std::vector<NametagLayout>& cache, NametagLayout& overflow,
+                                              NametagLayout::Key key, const std::string& text,
+                                              const std::string& badge, uint64_t frame) {
+        constexpr size_t ways = 4, sets = 64;
+        if (text.size() > 256 || badge.size() > 128)
+            return overflow;
+        if (cache.empty())
+            cache.resize(sets * ways);
+        const size_t start = (std::hash<std::string>{}(text) % sets) * ways;
+        auto* oldest = &cache[start];
+        for (size_t i = start; i < start + ways; ++i) {
+            auto& entry = cache[i];
+            if (entry.Matches(key, text, badge)) {
+                entry.lastUse = frame;
+                return entry;
+            }
+            if (entry.lastUse < oldest->lastUse)
+                oldest = &entry;
+        }
+        if (oldest->lastUse == frame)
+            return overflow;
+        oldest->lastUse = frame;
+        return *oldest;
+    }
 }

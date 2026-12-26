@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <conduit/upload_order.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -31,9 +32,14 @@ namespace perlin::gpu {
         };
         collect(chunks, false);
         collect(lods, true);
-        std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) {
-            return a.page != b.page ? a.page < b.page : a.chunk->vOff < b.chunk->vOff;
-        });
+        conduit::order_uploads(
+            order,
+            [](const auto& column) {
+                return column.page;
+            },
+            [](const auto& column) {
+                return column.chunk->vOff;
+            });
     }
     template <class Map, class Chunk>
     void OrderCullColumns(const Map& chunks, const Map& lods, std::vector<CullColumn<Chunk>>& order) {

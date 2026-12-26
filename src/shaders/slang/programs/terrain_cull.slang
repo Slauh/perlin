@@ -42,6 +42,15 @@ struct CullParams
 [[vk::binding(6, 0)]] RWStructuredBuffer<Atomic<uint>> counts : register(u6, space0);
 [[vk::binding(7, 0)]] RWStructuredBuffer<float> hiz : register(u7, space0);
 [[vk::binding(8, 0)]] ConstantBuffer<CullParams> params : register(b8, space0);
+struct TerrainTile
+{
+    float minX, minY, minZ;
+    uint live;
+    float maxX, maxY, maxZ;
+    uint bounded;
+    uint reserved0, reserved1, reserved2, reserved3;
+};
+[[vk::binding(9, 0)]] StructuredBuffer<TerrainTile> tiles : register(t9, space0);
 [[vk::binding(10, 0)]] RWStructuredBuffer<uint> commandsShadow : register(u10, space0);
 
 struct PushData
@@ -71,14 +80,14 @@ static const uint kEarlyAccepted = 2u;
 static const uint kEarlyRejected = 3u;
 static const uint kLocalIndexCount = 98298u;
 
-bool insideFrustum(SectionRecord r)
+bool insideBounds(float3 lo, float3 hi)
 {
     for (uint i = 0; i < 6; i++)
     {
         float4 p = params.planes[i];
-        float x = p.x >= 0.0f ? r.maxX : r.minX;
-        float y = p.y >= 0.0f ? r.maxY : r.minY;
-        float z = p.z >= 0.0f ? r.maxZ : r.minZ;
+        float x = p.x >= 0.0f ? hi.x : lo.x;
+        float y = p.y >= 0.0f ? hi.y : lo.y;
+        float z = p.z >= 0.0f ? hi.z : lo.z;
         if (p.x * x + p.y * y + p.z * z + p.w < 0.0f)
             return false;
     }
@@ -105,7 +114,7 @@ bool survivesCoarse(SectionRecord r)
         if ((caveBits[r.caveSlot] & (1u << r.caveBit)) == 0u)
             return false;
     }
-    return insideFrustum(r);
+    return insideBounds(float3(r.minX,r.minY,r.minZ), float3(r.maxX,r.maxY,r.maxZ));
 }
 
 float4 toClip(float3 p)
@@ -120,8 +129,8 @@ bool occluded(SectionRecord r)
     float3 c = params.camera.xyz;
     if (c.x >= r.minX && c.x <= r.maxX && c.y >= r.minY && c.y <= r.maxY && c.z >= r.minZ && c.z <= r.maxZ)
         return false;
-    float2 lo = float2(1.0f, 1.0f);
-    float2 hi = float2(0.0f, 0.0f);
+    float2 minNdc = float2(1.0f, 1.0f);
+    float2 maxNdc = float2(-1.0f, -1.0f);
     float nearest = 0.0f;
     for (uint i = 0; i < 8; i++)
     {
@@ -131,11 +140,14 @@ bool occluded(SectionRecord r)
         if (clip.w <= 1e-3f)
             return false;
         float3 ndc = clip.xyz / clip.w;
-        float2 uv = float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
-        lo = min(lo, uv);
-        hi = max(hi, uv);
+        minNdc = min(minNdc, ndc.xy);
+        maxNdc = max(maxNdc, ndc.xy);
         nearest = max(nearest, ndc.z);
     }
+    // The viewport transform is monotone in X and reverses Y. Transform
+    // only the extrema, retaining the same half-pixel rounding and clamping.
+    float2 lo = float2(minNdc.x * 0.5f + 0.5f, 0.5f - maxNdc.y * 0.5f);
+    float2 hi = float2(maxNdc.x * 0.5f + 0.5f, 0.5f - minNdc.y * 0.5f);
     if (hi.x < 0.0f || hi.y < 0.0f || lo.x > 1.0f || lo.y > 1.0f)
         return false;
     lo = saturate(lo);
@@ -317,14 +329,14 @@ void emit(SectionRecord r, bool late)
     }
 }
 
-bool insideShadow(SectionRecord r)
+bool insideShadow(float3 lo, float3 hi)
 {
     for (uint i = 0; i < 6; i++)
     {
         float4 p = push.shadowPlanes[i];
-        float x = p.x >= 0.0f ? r.maxX : r.minX;
-        float y = p.y >= 0.0f ? r.maxY : r.minY;
-        float z = p.z >= 0.0f ? r.maxZ : r.minZ;
+        float x = p.x >= 0.0f ? hi.x : lo.x;
+        float y = p.y >= 0.0f ? hi.y : lo.y;
+        float z = p.z >= 0.0f ? hi.z : lo.z;
         if (p.x * x + p.y * y + p.z * z + p.w < 0.0f)
             return false;
     }
@@ -369,8 +381,19 @@ void csMain(uint3 id : SV_DispatchThreadID)
         i += push.sliceFirst;
         if (i >= push.sliceEnd || i >= params.recordCount)
             return;
+        // Shadow slices can begin partway through a tile. Use the absolute
+        // record index and the light frustum, never the camera history.
+        if ((params.options & 64u) != 0u)
+        {
+            TerrainTile tile = tiles[i >> 5u];
+            if ((tile.live & (1u << (i & 31u))) == 0u ||
+                (tile.bounded != 0u && !insideShadow(float3(tile.minX,tile.minY,tile.minZ),
+                                                      float3(tile.maxX,tile.maxY,tile.maxZ))))
+                return;
+        }
         SectionRecord sr = records[i];
-        if (sr.bucket != 0xFFFFFFFFu && insideShadow(sr))
+        if (sr.bucket != 0xFFFFFFFFu && insideShadow(float3(sr.minX,sr.minY,sr.minZ),
+                                                       float3(sr.maxX,sr.maxY,sr.maxZ)))
             emitShadow(sr);
         return;
     }
@@ -391,6 +414,22 @@ void csMain(uint3 id : SV_DispatchThreadID)
         if (was == kEarlyRejected)
         {
             visibility[i] = 0u;
+            return;
+        }
+    }
+    // A shared bounding box can only reject. Preserve the per-record test
+    // for survivors and clear history exactly as the scalar late pass does.
+    if ((params.options & 64u) != 0u && was != kEarlyAccepted)
+    {
+        TerrainTile tile = tiles[i >> 5u];
+        if ((tile.live & (1u << (i & 31u))) == 0u ||
+            (tile.bounded != 0u && !insideBounds(float3(tile.minX,tile.minY,tile.minZ),
+                                                 float3(tile.maxX,tile.maxY,tile.maxZ))))
+        {
+            if (push.mode == 2u)
+                visibility[i] = 0u;
+            else if (push.mode == 1u && reuseCoarse)
+                visibility[i] = kEarlyRejected;
             return;
         }
     }

@@ -1,5 +1,7 @@
 // NearStreamPlan never skips a near/far terrain stream the cull shader could write.
 #include "client/systems/renderer/gpu/terrain/NearStreamPlan.hpp"
+#include "client/systems/renderer/gpu/terrain/NearStreamGrid.hpp"
+#include "client/systems/renderer/gpu/terrain/TerrainTiles.hpp"
 
 #include <gtest/gtest.h>
 #include <cmath>
@@ -111,4 +113,108 @@ TEST(NearStreamPlan, NeverSkipsAVisibleRecord) {
 
     EXPECT_NE(skippedNear, 0);
     EXPECT_LT(advertised, original);
+}
+
+TEST(NearStreamPlan, GridCoversBothIndirectStreamsAndCellBoundaries) {
+    using namespace perlin::gpu;
+    std::vector<Rec> records;
+    std::mt19937 random(689);
+    for (unsigned i = 0; i < 4500; ++i) {
+        const float x = float(int(random() % 65) - 32) * 16, z = float(int(random() % 65) - 32) * 16;
+        const float y = float(int(random() % 18) - 9) * 16;
+        const float w = i % 15 == 0 ? 256 : 16;
+        records.push_back({x, y, z, x + w, y + 16, z + w, 3 * (i % 24)});
+    }
+    auto blocks = Blocks(records);
+    NearStreamGrid<RecordBlock> grid;
+    for (auto& [id, b] : blocks)
+        grid.Add(b);
+    std::span<const Rec> data(records);
+    NearStreamPlan cached, original, dirty;
+    cached.Rebuild(blocks, records.size(), 72, 3, 0);
+    float planes[6][4]{};
+    for (int i = 0; i < 400; ++i) {
+        float eye[]{float((i / 2) % 9 - 4) * 128, float(i / 2 % 12 - 6) * 16, float(i / 2 % 11 - 5) * 128};
+        planes[0][0] = (i % 2) ? 1.f : -1.f;
+        planes[0][3] = 1024;
+        cached.BuildSpatial(data, grid, eye, 72, 3, 0, planes);
+        dirty.BuildSpatial(data, grid, eye, 72, 3, 0);
+        original.BuildUncached(data, blocks, eye, 72, 3, 0, true);
+        uint32_t full[72]{}, required[2][72]{};
+        for (const auto& r : records) {
+            auto n = TerrainRecordCommandBound(r.flags, r.faces);
+            full[r.bucket] += n;
+            for (int j = 0; j < 2; ++j)
+                if (ShaderNear(r, eye, true) == bool(j) || ShaderNear(r, eye, false) == bool(j))
+                    required[j][r.bucket] += n;
+        }
+        for (unsigned b = 0; b < 72; b += 3) {
+            for (auto plan : {&cached, &dirty}) {
+                ASSERT_EQ(plan->Near(b), original.Near(b));
+                ASSERT_EQ(plan->Far(b), original.Far(b));
+                for (int j = 0; j < 2; ++j)
+                    ASSERT_GE(plan->CommandLimit(b, j, full[b]), required[j][b]);
+            }
+        }
+    }
+    grid.Clear();
+    dirty.BuildSpatial(data, grid, planes[0], 72, 3, 0);
+    EXPECT_FALSE(dirty.Near(0));
+    EXPECT_FALSE(dirty.Far(0));
+}
+
+TEST(NearStreamPlan, TileHolesAndLastLane) {
+    std::vector<Rec> records(32, Rec{0, 0, 0, 1, 1, 1, ~0u});
+    std::span<const Rec> data(records);
+    EXPECT_EQ(perlin::gpu::BuildTerrainTile(data).live, 0u);
+    records.back().bucket = 0;
+    EXPECT_EQ(perlin::gpu::BuildTerrainTile(data).live, 0x80000000u);
+    EXPECT_EQ(perlin::gpu::BuildTerrainTile(data.first(31)).live, 0u);
+}
+
+TEST(NearStreamPlan, SpatialBoundsSurviveSwapRemovalCompactionAndReset) {
+    using namespace perlin::gpu;
+    std::mt19937 random(551);
+    std::vector<Rec> records;
+    for (unsigned i = 0; i < 2048; ++i) {
+        const float x = float(i % 64) * 16, z = float(i / 64) * 16;
+        records.push_back({x, -16, z, x + 16, 32, z + 16, i % 48});
+    }
+    auto blocks = Blocks(records);
+    NearStreamGrid<RecordBlock> grid;
+    for (auto& entry : blocks)
+        grid.Add(entry.second);
+    NearStreamPlan expected, actual;
+    for (unsigned i = 0; i < 180; ++i) {
+        const auto index = uint32_t(random() % records.size());
+        auto& block = blocks[index].second;
+        grid.Remove(block);
+        auto& r = records[index];
+        r.bucket = random() % 60;
+        r.minY = float(int(random() % 300) - 150);
+        r.maxY = r.minY + 16;
+        block = SummarizeRecords(std::span<const Rec>(records).subspan(index, 1), index);
+        grid.Add(block);
+        if (i % 11 == 0) {
+            std::swap(blocks.front().second.start, blocks.back().second.start);
+            std::swap(records.front(), records.back());
+            grid.Clear();
+            blocks = Blocks(records);
+            for (auto& entry : blocks)
+                grid.Add(entry.second);
+        }
+        const float eye[] = {float(random() % 1024), 32, float(random() % 512)};
+        float planes[6][4]{{1, 0, 0, -eye[0]}, {0, 1, 0, -eye[1]}, {0, 0, -1, eye[2]}};
+        expected.Rebuild(blocks, records.size(), 60, 3, 0);
+        actual.RebuildSpatial(grid, records.size(), 60, 3, 0);
+        EXPECT_FALSE(actual.Matches(records.size(), 60, 3, 0));
+        for (auto* plan : {&expected, &actual})
+            plan->BuildSpatial(std::span<const Rec>(records), grid, eye, 60, 3, 0, planes);
+        for (uint32_t b = 0; b < 60; ++b) {
+            ASSERT_EQ(actual.MayDraw(b), expected.MayDraw(b));
+            ASSERT_EQ(actual.MayDrawInPlanes(b, planes), expected.MayDrawInPlanes(b, planes));
+            ASSERT_EQ(actual.Far(b), expected.Far(b));
+            ASSERT_EQ(actual.Near(b), expected.Near(b));
+        }
+    }
 }

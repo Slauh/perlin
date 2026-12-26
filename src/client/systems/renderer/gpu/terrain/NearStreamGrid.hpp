@@ -1,0 +1,174 @@
+#pragma once
+#include "client/systems/gfx/FrustumPlanes.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+namespace perlin::gpu {
+    // Entries live in node-based storage. Compaction changes their record
+    // offsets in place, so the grid never needs a second set of offsets.
+    template <class Block> class NearStreamGrid {
+        struct Cell {
+            std::vector<const Block*> blocks;
+            float lo[3]{}, hi[3]{};
+            void Add(const Block& b) {
+                // Removals can leave a larger box until the last block exits.
+                // This conservatively retains work and avoids rescanning the cell.
+                for (int i = 0; i < 3; ++i) {
+                    lo[i] = blocks.empty() ? b.lo[i] : std::min(lo[i], b.lo[i]);
+                    hi[i] = blocks.empty() ? b.hi[i] : std::max(hi[i], b.hi[i]);
+                }
+                blocks.push_back(&b);
+            }
+        };
+        std::unordered_map<uint64_t, Cell> cells;
+        Cell spanning;
+        std::vector<uint32_t> counts;
+        // Only edited buckets need new unions after a streaming frame. A slot
+        // on each run makes deletion independent of the bucket population.
+        struct Member {
+            Block* block;
+            uint32_t index;
+        };
+        struct Bucket {
+            std::vector<Member> members;
+            std::array<float, 3> lo{}, hi{};
+            bool dirty = false, finite = true;
+
+            void Refresh() {
+                if (!dirty)
+                    return;
+                dirty = false;
+                finite = true;
+                bool first = true;
+                for (auto [block, i] : members) {
+                    const auto& run = block->runs[i];
+                    finite &= run.finite;
+                    const std::array<float, 3> a{block->lo[0], run.minLo, block->lo[2]};
+                    const std::array<float, 3> b{block->hi[0], run.maxHi, block->hi[2]};
+                    for (size_t axis = 0; axis < 3; ++axis) {
+                        lo[axis] = first ? a[axis] : std::min(lo[axis], a[axis]);
+                        hi[axis] = first ? b[axis] : std::max(hi[axis], b[axis]);
+                    }
+                    first = false;
+                }
+            }
+        };
+        std::vector<Bucket> buckets;
+        static constexpr float width = 128;
+        static uint64_t Key(int x, int z) {
+            return (uint64_t(uint32_t(x)) << 32) | uint32_t(z);
+        }
+        static bool Axis(float v) {
+            return std::abs(v) <= 67108864.0f;
+        }
+        static int Coord(float v) {
+            return static_cast<int>(std::floor(v / width));
+        }
+        static bool Local(const Block& b) {
+            if (!(b.lo[1] <= b.hi[1]))
+                return false;
+            for (int i : {0, 2}) {
+                if (!Axis(b.lo[i]) || !Axis(b.hi[i]) || !(b.lo[i] <= b.hi[i]) ||
+                    b.hi[i] > (Coord(b.lo[i]) + 1) * width)
+                    return false;
+            }
+            return true;
+        }
+        static uint64_t Id(const Block& b) {
+            return Key(Coord(b.lo[0]), Coord(b.lo[2]));
+        }
+
+    public:
+        void Clear() {
+            cells.clear();
+            spanning.blocks.clear();
+            counts.clear();
+            buckets.clear();
+        }
+        void Add(Block& b) {
+            if (!b.size)
+                return;
+            (Local(b) ? cells[Id(b)] : spanning).Add(b);
+            for (uint32_t i = 0; i < b.runs.size(); ++i) {
+                auto& r = b.runs[i];
+                if (!r.count)
+                    continue;
+                if (counts.size() <= r.bucket) {
+                    counts.resize(size_t(r.bucket) + 1);
+                    buckets.resize(counts.size());
+                }
+                auto& bucket = buckets[r.bucket];
+                r.member = counts[r.bucket]++;
+                bucket.members.push_back({&b, i});
+                bucket.dirty = true;
+            }
+        }
+        void Remove(const Block& b) {
+            if (!b.size)
+                return;
+            const bool local = Local(b);
+            auto& cell = (local ? cells.at(Id(b)) : spanning).blocks;
+            auto it = std::find(cell.begin(), cell.end(), &b);
+            *it = cell.back();
+            cell.pop_back();
+            if (local && cell.empty())
+                cells.erase(Id(b));
+            for (const auto& r : b.runs) {
+                if (!r.count)
+                    continue;
+                auto& bucket = buckets[r.bucket];
+                const auto last = bucket.members.back();
+                bucket.members[r.member] = last;
+                last.block->runs[last.index].member = r.member;
+                bucket.members.pop_back();
+                --counts[r.bucket];
+                bucket.dirty = true;
+            }
+        }
+        template <class Bounds> void CopyBounds(uint32_t index, Bounds& out) {
+            out.count = index < counts.size() ? counts[index] : 0;
+            if (!out.count)
+                return;
+            auto& bucket = buckets[index];
+            bucket.Refresh();
+            out.lo = bucket.lo;
+            out.hi = bucket.hi;
+            out.finite = bucket.finite;
+        }
+        const auto& Counts() const {
+            return counts;
+        }
+        template <class Visit> void Visible(const float (&planes)[6][4], Visit visit) const {
+            for (const auto& [key, c] : cells) {
+                auto mask = FrustumPlaneMask(planes, c.lo[0], c.lo[1], c.lo[2], c.hi[0], c.hi[1], c.hi[2]);
+                if (mask != kFrustumOutside)
+                    for (auto b : c.blocks)
+                        visit(*b, mask);
+            }
+            for (auto b : spanning.blocks)
+                visit(*b, kAllFrustumPlanes);
+        }
+        template <class Visit> void Nearby(const float camera[3], Visit visit) const {
+            // 64 blocks covers sqrt(kNearLimit), with slack for rounding.
+            if (Axis(camera[0]) && Axis(camera[2])) {
+                for (int x = Coord(camera[0] - 64); x <= Coord(camera[0] + 64); ++x)
+                    for (int z = Coord(camera[2] - 64); z <= Coord(camera[2] + 64); ++z) {
+                        auto it = cells.find(Key(x, z));
+                        if (it != cells.end())
+                            for (auto b : it->second.blocks)
+                                visit(*b);
+                    }
+            } else {
+                for (const auto& [key, cell] : cells)
+                    for (auto b : cell.blocks)
+                        visit(*b);
+            }
+            for (auto b : spanning.blocks)
+                visit(*b);
+        }
+    };
+}

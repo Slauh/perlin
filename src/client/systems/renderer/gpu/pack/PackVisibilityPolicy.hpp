@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <algorithm>
 #include <vector>
+#include <cmath>
 
 namespace perlin::gpu {
     // Stock CPU cave/face rejection cannot account for programmable position or
@@ -21,6 +22,30 @@ namespace perlin::gpu {
             }
         }
         return frustum;
+    }
+
+    // Preserve page boundaries and draw IDs. Singleton pages use a direct
+    // draw, so only longer spans occupy the frame's indirect command ring.
+    struct PackPageSpan {
+        size_t end, command;
+    };
+    template <class Run>
+    size_t PackIndirectSpans(const std::vector<Run>& runs, std::vector<PackPageSpan>& spans) {
+        spans.clear();
+        size_t commands = 0;
+        for (size_t i = 0; i < runs.size();) {
+            size_t j = i + 1;
+            while (j < runs.size() && runs[j].page == runs[i].page)
+                ++j;
+            spans.push_back({j, commands});
+            if (j - i > 1)
+                commands += j - i;
+            i = j;
+        }
+        return commands;
+    }
+    inline bool ShadowColumnCandidate(float x, float z, float cx, float cz, float reach) {
+        return !(std::abs(x - cx) > reach + 48.f || std::abs(z - cz) > reach + 48.f);
     }
 
     // Culling can run every frame while selecting exactly the same ranges.

@@ -12,6 +12,10 @@ namespace perlin::entity::bedrock {
     namespace {
         constexpr float pi = std::numbers::pi_v<float>;
 
+        constexpr bool IsShield(std::string_view item) {
+            return item == "minecraft:shield";
+        }
+
         float Phase(float t, float begin, float end) {
             return std::clamp((t - begin) / (end - begin), 0.0f, 1.0f);
         }
@@ -182,11 +186,10 @@ namespace perlin::entity::bedrock {
 
     glm::vec2 FirstPersonSwapOffsets(glm::vec2 equip, std::string_view mainItem, std::string_view offhandItem,
                                      bool blocking, bool twoHands) {
-        const bool shield = offhandItem == "minecraft:shield";
         const bool map = offhandItem == "minecraft:filled_map";
         if (twoHands)
-            return {blocking && mainItem != "minecraft:shield" ? 0.0f : equip.x,
-                    !blocking && map ? 0.0f : equip.y};
+            return {blocking && !IsShield(mainItem) ? 0.0f : equip.x, !blocking && map ? 0.0f : equip.y};
+        const bool shield = IsShield(offhandItem);
         return {blocking && shield ? 0.0f : equip.x, !blocking && (shield || map) ? 0.0f : equip.y};
     }
 
@@ -373,9 +376,9 @@ namespace perlin::entity::bedrock {
 
     bool ShieldBlocksInHand(std::string_view mainItem, std::string_view offItem, bool mainHand,
                             bool preferMain) {
-        const bool mainShield = mainItem == "minecraft:shield";
-        const bool offShield = offItem == "minecraft:shield";
-        return mainHand ? mainShield && (preferMain || !offShield) : offShield && !(preferMain && mainShield);
+        if (mainHand)
+            return IsShield(mainItem) && (preferMain || !IsShield(offItem));
+        return IsShield(offItem) && (!preferMain || !IsShield(mainItem));
     }
 
     glm::mat4 FirstPersonShieldTransform(bool mainHand, bool left, bool slim, float attack, float equip,

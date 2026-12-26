@@ -506,10 +506,15 @@ namespace perlin::entity {
             return a.distanceSquared == b.distanceSquared ? a.index < b.index
                                                           : a.distanceSquared > b.distanceSquared;
         });
-        constexpr size_t slots = 256;
-        if (tagLayouts.empty())
-            tagLayouts.resize(slots);
         NametagLayout overflow;
+        const std::string empty;
+        struct TagMeshes {
+            uint32_t background = 0, glyphs = 0, badge = 0;
+        };
+        // Frame meshes are valid only for this invocation. Keep them separate
+        // from the persistent layouts, including across a device reset.
+        static thread_local std::vector<TagMeshes> meshes;
+        meshes.clear();
         const bool java = bool(in.javaNameTag);
         const float kScale = java ? 0.026666667f : 0.025f;
         UiDraw styles[2][2];
@@ -519,19 +524,15 @@ namespace perlin::entity {
         StyleFromMaterial(styles[1][1], "name_tag_text");
         for (const auto& item : order) {
             const Tag& tag = tags[item.index];
-            // Keep short labels in billboard space. Slot collisions only cause
-            // a rebuild. Long server-provided strings use frame-local storage.
-            auto& layout = tag.text.size() <= 256 && tag.badgeName.size() <= 128
-                               ? tagLayouts[tag.runtimeId % slots]
-                               : overflow;
             const NametagLayout::Key key{font.Version(), font.Revision(), font.JavaMetrics(),
                                          in.nametagBackground, in.nametagShadow};
-            const std::string empty;
             const auto& badgeName = badgeTexture ? tag.badgeName : empty;
+            auto& layout = SelectNametagLayout(tagLayouts, overflow, key, tag.text, badgeName, frameSerial);
             auto& bgV = layout.bgV;
             auto& glyphV = layout.glyphV;
             auto& badgeV = layout.badgeV;
-            if (!layout.Matches(key, tag.text, badgeName)) {
+            const bool rebuild = !layout.Matches(key, tag.text, badgeName);
+            if (rebuild) {
                 bool dynamic = false;
                 static thread_local std::vector<std::string_view> rows;
                 rows.clear();
@@ -689,9 +690,20 @@ namespace perlin::entity {
                 renderer->UiSubmit(UiLayer::WorldLate, draw);
             };
             // Both visibility passes use the same mesh. Only instance data changes.
-            const uint32_t backgroundMesh = upload(bgV, layout.bgSphere);
-            const uint32_t glyphMesh = upload(glyphV, layout.glyphSphere);
-            const uint32_t badgeMesh = upload(badgeV, layout.badgeSphere);
+            TagMeshes temporary;
+            auto* shared = &temporary;
+            if (&layout != &overflow && !layout.text.empty()) {
+                if (meshes.empty())
+                    meshes.resize(tagLayouts.size());
+                shared = &meshes[static_cast<size_t>(&layout - tagLayouts.data())];
+            }
+            if (rebuild || !shared->background)
+                shared->background = upload(bgV, layout.bgSphere);
+            if (rebuild || !shared->glyphs)
+                shared->glyphs = upload(glyphV, layout.glyphSphere);
+            if (rebuild || !shared->badge)
+                shared->badge = upload(badgeV, layout.badgeSphere);
+            const auto [backgroundMesh, glyphMesh, badgeMesh] = *shared;
             submit(backgroundMesh, 0, !tag.sneaking);
             if (!tag.sneaking) {
                 submit(glyphMesh, fontTexture, true);

@@ -117,6 +117,8 @@ namespace perlin::gpu {
     // same order. Stable byte passes preserve the original index tie break,
     // including after the stable insertion repair below.
     inline void SortQuadDistances(std::span<QuadSortKey> keys) {
+        if (keys.size() < 2)
+            return;
         static thread_local std::vector<QuadSortKey> scratch;
         scratch.resize(keys.size());
         auto* from = keys.data();
@@ -132,6 +134,9 @@ namespace perlin::gpu {
         }
         for (int pass = 0; pass < 4; ++pass) {
             auto& next = counts[pass];
+            const auto firstDigit = (bits(keys.front().first) >> (8 * pass)) & 255;
+            if (next[firstDigit] == keys.size())
+                continue;
             size_t offset = 0;
             for (int bin = 255; bin >= 0; --bin) {
                 const auto n = next[bin];
@@ -144,6 +149,8 @@ namespace perlin::gpu {
             }
             std::swap(from, to);
         }
+        if (from != keys.data())
+            std::copy_n(from, keys.size(), keys.data());
     }
 
     // Input keys retain the current draw order as their tie breaker. A

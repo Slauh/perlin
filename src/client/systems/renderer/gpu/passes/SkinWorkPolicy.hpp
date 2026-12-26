@@ -5,6 +5,7 @@
 #include <numeric>
 #include <span>
 #include <utility>
+#include <tuple>
 #include <vector>
 
 #include "client/systems/renderer/gpu/passes/KeyGroups.hpp"
@@ -55,6 +56,27 @@ namespace perlin::gpu {
     // Reordering compute jobs is legal: the output slices are disjoint and
     // all of them are consumed only after the final vertex-buffer barrier.
     inline void OrderSkinBatches(std::span<const SkinBatchInput> jobs, std::vector<uint32_t>& order) {
+        // Instanced crowds usually arrive in skin and bone-buffer order.
+        if (std::ranges::is_sorted(jobs, {}, [](const SkinBatchInput& j) {
+                return std::tie(j.skin, j.bones, j.count, j.offset);
+            })) {
+            order.resize(jobs.size());
+            std::iota(order.begin(), order.end(), 0u);
+            return;
+        }
+        // A repeated permutation can survive offset or buffer changes. Strict
+        // order including the original index proves uniqueness and stability.
+        if (order.size() == jobs.size() && !order.empty() && order.front() < jobs.size()) {
+            const auto key = [&](uint32_t i) {
+                const auto& j = jobs[i];
+                return std::tuple{j.skin, j.bones, j.count, j.offset, i};
+            };
+            size_t i = 1;
+            while (i < order.size() && order[i] < jobs.size() && key(order[i - 1]) < key(order[i]))
+                ++i;
+            if (i == order.size())
+                return;
+        }
         static thread_local KeyGroups<3> groups;
         static thread_local std::vector<uint32_t> group, ranked, start;
         groups.Reset(jobs.size());

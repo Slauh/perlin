@@ -13,6 +13,7 @@ def main():
     p.add_argument('reference', type=Path)
     p.add_argument('candidate', type=Path)
     p.add_argument('--output', type=Path, default=Path('shader-frame-diffs'))
+    p.add_argument('--exact', action='store_true', help='Fail on any changed RGB channel')
     args = p.parse_args()
     names = sorted({x.name for root in (args.reference, args.candidate)
                     for x in root.glob('*.png')})
@@ -33,6 +34,9 @@ def main():
             failed = True
             continue
         diff = ImageChops.difference(ar, br)
+        if args.exact and diff.getbbox() is not None:
+            failed = True
+            print(f'{name} has changed RGB pixels')
         count = ar.width * ar.height
         channels = diff.split()
         hist = [c.histogram() for c in channels]

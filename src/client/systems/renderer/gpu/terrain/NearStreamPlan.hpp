@@ -15,6 +15,7 @@ namespace perlin::gpu {
         uint32_t offset = 0, count = 0, bucket = 0, commands = 0;
         float minLo = 0, maxLo = 0, minHi = 0, maxHi = 0;
         bool finite = true;
+        uint32_t member = 0;
     };
     // All records of a chunk. They share their horizontal extent.
     struct RecordBlock {
@@ -66,17 +67,34 @@ namespace perlin::gpu {
         static constexpr float kFarLimit = kNearSquared * 0.99f - 1.0f;
 
         void Invalidate() {
-            valid = frameValid = false;
+            spatial = valid = frameValid = false;
         }
-        bool Matches(size_t records, uint32_t buckets, uint32_t layers, uint32_t solidSlot) const {
-            return valid && recordCount == records && bounds.size() == buckets && layerCount == layers &&
-                   solid == solidSlot;
+        bool Matches(size_t records, uint32_t buckets, uint32_t layers, uint32_t solidSlot,
+                     bool gridOnly = false) const {
+            return valid && spatialBounds == gridOnly && recordCount == records && bounds.size() == buckets &&
+                   layerCount == layers && solid == solidSlot;
+        }
+
+        // Spatial queries read near/far command limits directly from the grid.
+        // Only the outer bounds are needed for camera and shadow rejection.
+        template <class Grid>
+        void RebuildSpatial(Grid& grid, size_t records, uint32_t buckets, uint32_t layers,
+                            uint32_t solidSlot) {
+            Invalidate();
+            bounds.resize(buckets);
+            for (uint32_t b = 0; b < buckets; ++b)
+                grid.CopyBounds(b, bounds[b]);
+            recordCount = records;
+            layerCount = layers;
+            solid = solidSlot;
+            spatialBounds = valid = true;
         }
 
         template <class Blocks>
         void Rebuild(const Blocks& blocks, size_t records, uint32_t buckets, uint32_t layers,
                      uint32_t solidSlot) {
             Invalidate();
+            spatialBounds = false;
             bounds.resize(buckets);
             for (auto& b : bounds) {
                 b.limitValid = false;
@@ -120,6 +138,8 @@ namespace perlin::gpu {
         template <class Record>
         void Update(std::span<const Record> records, const float camera[3], bool split,
                     const float (*planes)[4] = nullptr) {
+            if (spatial)
+                frameValid = spatial = false;
             if (frameValid && lastSplit == split && lastHasPlanes == (planes != nullptr) &&
                 std::memcmp(lastCamera.data(), camera, sizeof(float) * 3) == 0 &&
                 (!planes || std::memcmp(lastPlanes.data(), planes, sizeof(float) * 24) == 0))
@@ -211,6 +231,12 @@ namespace perlin::gpu {
         }
 
         uint32_t CommandLimit(uint32_t bucket, bool nearStream, uint32_t full) const {
+            if (spatial && bucket < spatialLimits.size()) {
+                const auto& cap = spatialLimits[bucket];
+                if (nearStream)
+                    return cap.close ? std::min(full, cap.close) : full;
+                return cap.onlyClose < full ? full - cap.onlyClose : full;
+            }
             if (!valid || !frameValid || !lastSplit || bucket >= bounds.size() || !mayNear[bucket] ||
                 !mayFar[bucket])
                 return full;
@@ -241,6 +267,67 @@ namespace perlin::gpu {
                 }
         }
 
+        template <class Record, class Grid>
+        void BuildSpatial(std::span<const Record> records, const Grid& grid, const float camera[3],
+                          uint32_t buckets, uint32_t layers, uint32_t solidSlot,
+                          const float (*planes)[4] = nullptr) {
+            static_assert(kNearLimit < 64 * 64);
+            const bool cached = valid && planes && bounds.size() == buckets;
+            const bool samePosition =
+                cached && spatial && std::memcmp(lastCamera.data(), camera, 3 * sizeof(float)) == 0;
+            if (samePosition && std::memcmp(lastPlanes.data(), planes, 24 * sizeof(float)) == 0)
+                return;
+            if (cached) {
+                std::memcpy(lastPlanes.data(), planes, 24 * sizeof(float));
+                mayDraw.resize(buckets);
+                for (uint32_t i = 0; i < buckets; ++i) {
+                    const auto& b = bounds[i];
+                    mayDraw[i] = b.count && (!b.finite || !Outside(b, planes));
+                }
+                if (samePosition)
+                    return;
+            } else {
+                Invalidate();
+                mayDraw.assign(buckets, 1);
+            }
+            spatial = true;
+            std::memcpy(lastCamera.data(), camera, 3 * sizeof(float));
+            spatialLimits.assign(buckets, {});
+            mayNear.assign(buckets, 0);
+            mayFar.assign(buckets, 0);
+            remaining = grid.Counts();
+            remaining.resize(buckets);
+            grid.Nearby(camera, [&](const RecordBlock& block) {
+                for (const auto& run : block.runs) {
+                    const auto b = run.bucket;
+                    if (!run.count || b >= buckets || b % layers != solidSlot)
+                        continue;
+                    --remaining[b];
+                    if (Distance({block.lo[0], run.minLo, block.lo[2]}, {block.hi[0], run.maxHi, block.hi[2]},
+                                 camera) > kNearLimit) {
+                        mayFar[b] = 1;
+                        continue;
+                    }
+                    // The command budget starts with all records in the far stream.
+                    // Remove only records guaranteed to be near even under GPU rounding.
+                    for (const auto& r : records.subspan(block.start + run.offset, run.count)) {
+                        const float d2 = Distance({r.minX, r.minY, r.minZ}, {r.maxX, r.maxY, r.maxZ}, camera);
+                        mayFar[b] |= !(d2 < kFarLimit);
+                        if (!(d2 > kNearLimit)) {
+                            mayNear[b] = 1;
+                            auto n = TerrainRecordCommandBound(r.flags, r.faces);
+                            spatialLimits[b].close += n;
+                            if (d2 < kFarLimit)
+                                spatialLimits[b].onlyClose += n;
+                        }
+                    }
+                }
+            });
+            // Every unvisited run is outside the near radius.
+            for (uint32_t b = solidSlot; b < buckets; b += layers)
+                mayFar[b] |= remaining[b] != 0;
+        }
+
         bool Near(uint32_t bucket) const {
             return bucket >= mayNear.size() || mayNear[bucket];
         }
@@ -258,6 +345,12 @@ namespace perlin::gpu {
         }
 
     private:
+        struct SpatialLimit {
+            uint32_t close = 0, onlyClose = 0;
+        };
+        std::vector<SpatialLimit> spatialLimits;
+        bool spatial = false, spatialBounds = false;
+        std::vector<uint32_t> remaining;
         struct Stream {
             uint32_t first, count, commands;
             std::array<float, 3> lo, hi;

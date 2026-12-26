@@ -1,4 +1,5 @@
 #include "terrain_cull_cpu.cpp"
+#include "client/systems/renderer/gpu/terrain/TerrainTiles.hpp"
 
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
@@ -51,6 +52,14 @@ namespace {
         auto* records =
             const_cast<SectionRecord_0*>(reinterpret_cast<const SectionRecord_0*>(terrain.RecordData()));
         g.records_0 = {records, terrain.RecordCount()};
+        std::vector<TerrainTile_0> tiles;
+        static_assert(sizeof(TerrainTile_0) == sizeof(gpu::TerrainTile));
+        std::span<const gpu::GpuTerrain::Record> data(terrain.RecordData(), terrain.RecordCount());
+        for (size_t i = 0; i < data.size(); i += 32) {
+            auto tile = gpu::BuildTerrainTile(data.subspan(i, std::min(size_t(32), data.size() - i)));
+            std::memcpy(&tiles.emplace_back(), &tile, sizeof(tile));
+        }
+        g.tiles_0 = {tiles.data(), tiles.size()};
         std::vector<Vector<uint32_t, 2>> buckets(d.bucketCount);
         for (uint32_t i = 0; i < d.bucketCount; i++)
             buckets[i] = Vector<uint32_t, 2>{d.buckets[i * 2], d.buckets[i * 2 + 1]};

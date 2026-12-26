@@ -102,11 +102,7 @@ namespace perlin::gpu {
         // Migrate an entire resource or keep all its writes on graphics.
         for (const auto& w : bufferWrites)
             bOrder.push_back(&w);
-        const auto bufferOrder = [](const BufferWrite* a, const BufferWrite* b) {
-            return a->buffer.value < b->buffer.value || (a->buffer == b->buffer && a->offset < b->offset);
-        };
-        if (!std::is_sorted(bOrder.begin(), bOrder.end(), bufferOrder))
-            std::sort(bOrder.begin(), bOrder.end(), bufferOrder);
+        OrderBufferWrites(bOrder);
         const auto reserve = [&](uint64_t bytes, uint64_t align, uint64_t& at) {
             at = AlignUp(next, align);
             if (at > limit || bytes > limit - at)
@@ -358,22 +354,13 @@ namespace perlin::gpu {
                     }
                     cmd.copy_buffer_to_texture(tex, task.source, regions);
                 } else {
-                    submission::CopyRange merged{};
-                    const auto emit = [&] {
-                        if (merged.bytes)
-                            cmd.copy_buffer(merged.dst, merged.dstOffset, merged.src, merged.srcOffset,
-                                            merged.bytes);
-                    };
+                    conduit::buffer_copy_batch batch(cmd);
                     for (size_t i = group.begin; i < group.finish; ++i) {
                         const auto& copy = task.buffers[i];
-                        const submission::CopyRange r{copy.write->buffer, task.source, copy.write->offset,
-                                                      copy.at, copy.write->bytes};
-                        if (!submission::MergeCopy(merged, r)) {
-                            emit();
-                            merged = r;
-                        }
+                        batch.add(copy.write->buffer, copy.write->offset, task.source, copy.at,
+                                  copy.write->bytes);
                     }
-                    emit();
+                    batch.flush();
                 }
             }
             cmd.barrier(afterI, afterB);
@@ -635,16 +622,14 @@ namespace perlin::gpu {
         static thread_local std::vector<uint32_t> orderedBuffers, orderedImages;
         orderedBuffers.clear();
         orderedImages.clear();
+        static thread_local std::vector<const BufferWrite*> byOffset;
+        byOffset.clear();
         if ((Api() == api::vulkan || Api() == api::none) && toCopy.size() < bufferWrites.size()) {
-            static thread_local std::vector<const BufferWrite*> byOffset;
-            byOffset.clear();
+
+            byOffset.reserve(bufferWrites.size());
             for (const auto& w : bufferWrites)
                 byOffset.push_back(&w);
-            const auto less = [](const BufferWrite* a, const BufferWrite* b) {
-                return std::tie(a->buffer.value, a->offset) < std::tie(b->buffer.value, b->offset);
-            };
-            if (!std::is_sorted(byOffset.begin(), byOffset.end(), less))
-                std::sort(byOffset.begin(), byOffset.end(), less);
+            OrderBufferWrites(byOffset);
             for (size_t first = 0; first < byOffset.size();) {
                 const auto id = byOffset[first]->buffer.value;
                 uint64_t endOffset = 0;
@@ -683,34 +668,32 @@ namespace perlin::gpu {
             seenBuffers.Clear();
         if (!orderedImages.empty())
             seenTextures.Clear();
-        // Coalesce adjacent source AND destination ranges without changing write order.
-        submission::CopyRange pending{};
-        const auto emit = [&] {
-            if (pending.bytes)
-                list.copy_buffer(pending.dst, pending.dstOffset, pending.src, pending.srcOffset,
-                                 pending.bytes);
-            pending = {};
-        };
-        for (const BufferWrite& w : bufferWrites) {
+        // Reuse the hazard scan's permutation to group interleaved terrain
+        // records and tile headers. Any overlapping destination retains FIFO.
+        conduit::buffer_copy_batch batch(list);
+        const auto recordBufferWrite = [&](const BufferWrite& w) {
             conduit::buffer_handle from = w.staged;
             uint64_t at = w.source;
             if (!from && !stagingFor(w.source, from, at))
-                continue;
-            const submission::CopyRange next{w.buffer, from, w.offset, at, w.bytes};
+                return;
             if (!orderedBuffers.empty() &&
                 std::binary_search(orderedBuffers.begin(), orderedBuffers.end(), w.buffer.value)) {
-                emit();
+                batch.flush();
                 if (!seenBuffers.Insert(w.buffer.value))
                     list.barrier(buffer_barrier{w.buffer, state::copy_dst, state::copy_dst});
-                list.copy_buffer(next.dst, next.dstOffset, next.src, next.srcOffset, next.bytes);
-                continue;
+                list.copy_buffer(w.buffer, w.offset, from, at, w.bytes);
+                return;
             }
-            if (!submission::MergeCopy(pending, next)) {
-                emit();
-                pending = next;
-            }
+            batch.add(w.buffer, w.offset, from, at, w.bytes);
+        };
+        if (orderedBuffers.empty() && !byOffset.empty()) {
+            for (const auto* write : byOffset)
+                recordBufferWrite(*write);
+        } else {
+            for (const auto& write : bufferWrites)
+                recordBufferWrite(write);
         }
-        emit();
+        batch.flush();
         // Backend copy calls accept multiple regions. Batch disjoint consecutive
         // writes sharing a source and destination; never batch overlapping regions.
         std::array<buffer_texture_copy, 16> imageBatch{};

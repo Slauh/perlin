@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/renderer/gpu/terrain/NearStreamGrid.hpp"
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/renderer/gpu/terrain/ChunkMeshStore.hpp"
 #include "client/systems/renderer/gpu/device/GpuCore.hpp"
@@ -218,6 +219,7 @@ namespace perlin::gpu {
         conduit::buffer_handle chunkTable;
         uint32_t chunkTableCapacity = 0, chunkRows = 0;
         bool chunkTableDirty = true;
+        bool tilesValid = false;
 
         conduit::buffer_handle recordBuffer, visibility, bucketBuffer, caveBuffer, commandsEarly,
             commandsLate, counts, hiz, commandsShadow;
@@ -239,6 +241,7 @@ namespace perlin::gpu {
 
         std::vector<Record> mirror;
         NearStreamPlan nearPlan;
+        NearStreamGrid<RecordBlock> nearGrid;
         uint32_t highWater = 0, liveRecords = 0;
         bool trimRequested = false;
         std::unordered_map<uint32_t, std::vector<uint32_t>> freeBlocks;
@@ -246,6 +249,8 @@ namespace perlin::gpu {
         std::vector<uint32_t> caveFree;
         uint32_t caveHigh = 0;
         std::vector<uint32_t> caveBits, caveUploaded;
+        // Valid between SyncChunks and the next mesh mutation. A null slot is free.
+        std::vector<const ChunkMeshStore::Chunk*> caveColumns;
         uint64_t caveBuilt = ~0ull;
         bool cavePending = false;
         bool resync = true;

@@ -157,6 +157,10 @@ namespace perlin::particle {
             bool lit = true;
             bool valid = false;
             float fixedRadius = -1.0f;
+            bool staticUv = false, staticTint = false;
+            std::array<float, 4> insetUv{};
+            std::vector<std::array<float, 4>> frameUv;
+            uint32_t tint = 0;
             int scaleRandom = -1;
             float multiplier = 1, bias = 0;
             int gradientRandom = -1;
@@ -173,6 +177,7 @@ namespace perlin::particle {
             double age = 0;
             double lifetime = 0;
             double spawnDebt = 0;
+            uint64_t randomPrefix = 0xcbf29ce484222325ull;
             bool done = false;
             bool fired = false;
             bool eventBurst = false;
@@ -192,6 +197,8 @@ namespace perlin::particle {
             float random[4] = {0, 0, 0, 0};
             glm::dvec3 origin{0.0};
             uint32_t gradientColor = 0;
+            uint16_t motionRow = 0;
+            bool simpleMotion = false;
         };
 
         struct Live {
@@ -255,6 +262,11 @@ namespace perlin::particle {
         std::unordered_map<std::string, Def> defs;
         std::vector<Live> emitters;
         std::vector<Particle> particles;
+        static constexpr size_t particleLimit = 4096;
+        // One bit per particle requiring expression evaluation. Follow swap removal.
+        std::array<uint64_t, particleLimit / 64> motionMask{};
+        void MarkMotion(size_t index, bool active);
+        void RemoveParticle(size_t index);
         uint64_t nextEmitter = 1;
         std::vector<size_t> ownerRemap;
         molang::Scope spawnScope;

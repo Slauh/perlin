@@ -3,7 +3,7 @@
 #include "client/systems/actor/EntityTracker.hpp"
 #include "client/systems/actor/PropertyQuery.hpp"
 #include "client/systems/actor/PackSettingQuery.hpp"
-#include "client/systems/entity/EntityQuery.hpp"
+#include "client/systems/actor/ItemSlotQuery.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "util/Strings.hpp"
 #include "util/FileIo.hpp"

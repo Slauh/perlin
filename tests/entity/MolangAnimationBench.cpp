@@ -93,6 +93,9 @@ int main(int argc, char** argv) {
                     for (int k = 0; k < 3; ++k)
                         hash = hash * 1000003 + std::bit_cast<uint32_t>(v[k]);
     }
+    if (argc > 3)
+        for (size_t i = 0; i < times.size(); ++i)
+            std::fprintf(stderr, "%zu %.3f %.3f\n", i, times[i], cpu[i]);
     std::sort(cpu.begin(), cpu.end());
     std::sort(times.begin(), times.end());
     std::printf("%.2f %.2f %.2f %.2f %zu %llx\n", times[199], times[395], cpu[199], cpu[395], clips.size(),

@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/actor/ItemSlotQuery.hpp"
 #include "client/systems/actor/Molang.hpp"
 #include "client/systems/actor/EntityTracker.hpp"
 #include "client/systems/resources/PackSettings.hpp"
@@ -44,7 +45,6 @@ namespace perlin::entity {
         std::function<bool(const std::string&, int, double&)> bonePivot;
     };
 
-    molang::Value ItemSlotToBoneName(const molang::Args& args);
     bool EvalEntityQuery(const QueryContext& c, const std::string& name, const molang::Args& args,
                          molang::Value& out);
 }

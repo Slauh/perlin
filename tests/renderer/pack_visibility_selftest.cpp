@@ -93,3 +93,34 @@ TEST(PackVisibility, ShadowSelectionIsCached) {
     cache.reset();
     EXPECT_NE(cache, s);
 }
+
+TEST(PackVisibility, PreservePageOrderAndCompactIndirectOffsets) {
+    using namespace perlin::gpu;
+    struct Run {
+        unsigned page;
+    };
+    std::vector<Run> runs{{0}, {1}, {1}, {2}, {1}, {1}, {1}, {0}};
+    std::vector<PackPageSpan> spans;
+    ASSERT_EQ(PackIndirectSpans(runs, spans), 5u);
+    ASSERT_EQ(spans.size(), 5u);
+    const size_t ends[]{1, 3, 4, 7, 8}, offsets[]{0, 0, 2, 2, 5};
+    for (size_t i = 0; i < spans.size(); ++i) {
+        EXPECT_EQ(spans[i].end, ends[i]);
+        EXPECT_EQ(spans[i].command, offsets[i]);
+    }
+    runs.clear();
+    EXPECT_EQ(PackIndirectSpans(runs, spans), 0u);
+    EXPECT_TRUE(spans.empty());
+}
+TEST(PackVisibility, ShadowCacheIncludesEveryCasterAfterCameraTravel) {
+    for (float center : {-30000000.f, -250.f, 0.f, 31000000.f})
+        for (float reach : {36.f, 216.f, 512.f, 1536.f})
+            for (int x = -1800; x <= 1800; x += 8)
+                for (int z = -1800; z <= 1800; z += 8) {
+                    const float px = center + x, pz = center + z;
+                    const float dx = std::max(0.f, std::abs(px - center) - 32.f);
+                    const float dz = std::max(0.f, std::abs(pz - center) - 32.f);
+                    if (dx * dx + dz * dz <= reach * reach)
+                        ASSERT_TRUE(perlin::gpu::ShadowColumnCandidate(px, pz, center, center, reach));
+                }
+}

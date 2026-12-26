@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
                 cpu.push_back(y - x);
                 render.push_back(z - y);
                 both.push_back(z - x);
-                if (argc > 2)
+                if (argc == 3)
                     std::fprintf(stderr, "%d %d %zu %.2f %.2f\n", round, frame, quads.size(), y - x, z - y);
                 updates.push_back(std::chrono::duration<double, std::micro>(b - a).count());
                 draws.push_back(std::chrono::duration<double, std::micro>(c - b).count());
@@ -84,6 +84,10 @@ int main(int argc, char** argv) {
             }
         }
     }
+    if (argc > 3)
+        for (size_t i = 0; i < updates.size(); ++i)
+            std::fprintf(stderr, "%zu %.3f %.3f %.3f %.3f %.3f %.3f\n", i, updates[i], draws[i], total[i],
+                         cpu[i], render[i], both[i]);
     for (auto* times : {&updates, &draws, &total, &cpu, &render, &both}) {
         std::sort(times->begin(), times->end());
         std::printf("%.2f %.2f ", (*times)[199], (*times)[395]);

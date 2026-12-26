@@ -1,3 +1,4 @@
+#include <bit>
 #include <chrono>
 #include <molang/gpu.hpp>
 #include "client/systems/particle/DataParticles.hpp"
@@ -228,6 +229,7 @@ namespace perlin::particle {
             defs = std::move(loaded.defs);
             emitters.clear();
             particles.clear();
+            motionMask.fill(0);
         }
     }
 
@@ -676,6 +678,49 @@ namespace perlin::particle {
                                    allConstant(d.uvSize) && allConstant(d.baseUv) && allConstant(d.sizeUv) &&
                                    constant(d.maxFrame) && constant(d.fps) && allConstant(d.color);
         }
+        // Evaluate invariant channels once with exactly the same float conversions
+        // as the scalar path. Dynamic flipbooks and RGB lighting remain per particle.
+        const auto fixedValue = [](const ExprPtr& expr, float fallback) {
+            return expr ? static_cast<float>(expr->ConstantValue()) : fallback;
+        };
+        d.staticUv = !d.flipbook && allConstant(d.uv) && allConstant(d.uvSize) && d.texW > 0 && d.texH > 0;
+        if (d.staticUv) {
+            const float u = fixedValue(d.uv[0], 0);
+            const float v = d.uv[0] ? fixedValue(d.uv[1], 0) : 0;
+            const float uw = d.uv[0] ? fixedValue(d.uvSize[0], d.texW) : d.texW;
+            const float vh = d.uv[0] ? fixedValue(d.uvSize[1], d.texH) : d.texH;
+            d.insetUv = {(u + .02f) / d.texW, (v + .02f) / d.texH, (u + uw - .02f) / d.texW,
+                         (v + vh - .02f) / d.texH};
+        }
+        // Keep the original time and loop calculation. Only the UV rectangle
+        // depends solely on the integer frame for these bounded flipbooks.
+        if (d.flipbook && allConstant(d.baseUv) && allConstant(d.sizeUv) && constant(d.maxFrame) &&
+            d.texW > 0 && d.texH > 0) {
+            const double frames = d.maxFrame ? d.maxFrame->ConstantValue() : 1.;
+            if (frames >= 1 && frames <= 256 && frames == std::floor(frames)) {
+                d.frameUv.reserve(static_cast<size_t>(frames));
+                const float uw = fixedValue(d.sizeUv[0], d.texW);
+                const float vh = fixedValue(d.sizeUv[1], d.texH);
+                for (size_t i = 0; i < static_cast<size_t>(frames); ++i) {
+                    float u = fixedValue(d.baseUv[0], 0);
+                    float v = fixedValue(d.baseUv[1], 0);
+                    u += d.stepUv[0] * static_cast<float>(i);
+                    v += d.stepUv[1] * static_cast<float>(i);
+                    d.frameUv.push_back({(u + .02f) / d.texW, (v + .02f) / d.texH, (u + uw - .02f) / d.texW,
+                                         (v + vh - .02f) / d.texH});
+                }
+            }
+        }
+        d.staticTint = !d.hasGradient && allConstant(d.color);
+        if (d.staticTint) {
+            glm::vec4 color(1.f);
+            if (d.hasColor)
+                for (int channel = 0; channel < 4; ++channel)
+                    color[channel] = fixedValue(d.color[channel], 1.f);
+            if (!d.blend)
+                color.a = 1.f;
+            d.tint = Pack(color);
+        }
         // Compile the normal world paths on the resource loader. Variant layouts
         // (no collision callback or unpacked lighting) are checked at binding.
         if (!d.constantMotion && !d.particleUpdate)
@@ -697,6 +742,7 @@ namespace perlin::particle {
     void DataParticles::Clear() {
         emitters.clear();
         particles.clear();
+        motionMask.fill(0);
     }
 
     namespace {
@@ -769,10 +815,7 @@ namespace perlin::particle {
         const auto& sym = ParticleSymbols();
         auto& vars = scope.variables;
         vars.reserve(sym.size() + e.variables.size() + e.def->curves.size());
-        uint64_t seed = 0xcbf29ce484222325ull;
-        for (float r : e.random)
-            seed = Mix(seed, r);
-        seed = Mix(seed, e.age);
+        uint64_t seed = Mix(e.randomPrefix, e.age);
         if (p) {
             // Emitter variables are read through the parent table; writes and
             // curve results stay in this particle's scope.
@@ -987,6 +1030,10 @@ namespace perlin::particle {
         std::erase_if(particles, [this](const Particle& p) {
             return p.emitter >= emitters.size();
         });
+        motionMask.fill(0);
+        for (size_t i = 0; i < particles.size(); ++i)
+            if (!particles[i].def->constantMotion)
+                MarkMotion(i, true);
     }
 
     bool DataParticles::Spawn(const std::string& identifier, const glm::dvec3& at,
@@ -1006,8 +1053,10 @@ namespace perlin::particle {
         live.e.def = &it->second;
         live.e.origin = at;
         live.e.variables = std::move(variables);
-        for (float& i : live.e.random)
+        for (float& i : live.e.random) {
             i = static_cast<float>(Rand());
+            live.e.randomPrefix = Mix(live.e.randomPrefix, i);
+        }
         molang::Scope scope;
         Prepare(scope, live.e, nullptr);
         if (!preScript.empty()) {
@@ -1159,7 +1208,7 @@ namespace perlin::particle {
     void DataParticles::SpawnSample(Live& live) {
         Emitter& e = live.e;
         const Def& d = *e.def;
-        if (particles.size() >= 4096)
+        if (particles.size() >= particleLimit)
             return;
         Particle p;
         p.def = &d;
@@ -1171,10 +1220,7 @@ namespace perlin::particle {
         molang::Scope& scope = spawnScope;
         if (!d.constantSpawn) {
             if (d.independentSpawn) {
-                uint64_t seed = 0xcbf29ce484222325ull;
-                for (float r : e.random)
-                    seed = Mix(seed, r);
-                seed = Mix(seed, e.age);
+                uint64_t seed = Mix(e.randomPrefix, e.age);
                 for (float r : p.random)
                     seed = Mix(seed, r);
                 scope.random.Seed(Mix(seed, p.age));
@@ -1237,8 +1283,25 @@ namespace perlin::particle {
                 color.a = 1;
             p.gradientColor = Pack(color);
         }
+        p.simpleMotion = d.constantMotion && !(d.dynamic && d.collide);
         particles.push_back(std::move(p));
+        if (!d.constantMotion)
+            MarkMotion(particles.size() - 1, true);
         e.alive++;
+    }
+
+    void DataParticles::MarkMotion(size_t index, bool active) {
+        const uint64_t bit = uint64_t{1} << (index % 64);
+        auto& word = motionMask[index / 64];
+        word = active ? word | bit : word & ~bit;
+    }
+
+    void DataParticles::RemoveParticle(size_t index) {
+        const size_t tail = particles.size() - 1;
+        particles[index] = particles.back();
+        MarkMotion(index, !particles[index].def->constantMotion);
+        MarkMotion(tail, false);
+        particles.pop_back();
     }
 
     void DataParticles::Update(float dt, const DataWorld& world) {
@@ -1332,8 +1395,7 @@ namespace perlin::particle {
                         auto& alive = emitters[p.emitter].e.alive;
                         alive = std::max(0, alive - 1);
                     }
-                    p = particles.back();
-                    particles.pop_back();
+                    RemoveParticle(i);
                     continue;
                 }
                 integrate(p, d, v);
@@ -1348,17 +1410,17 @@ namespace perlin::particle {
         // emitter's variables, so every particle of a definition is evaluated
         // in one batch before the sequential update applies the results.
         thread_local Groups groups;
-        thread_local std::vector<uint32_t> rowOf;
         groups.Restart();
-        rowOf.resize(particles.size());
-        for (size_t i = 0; i < particles.size(); ++i) {
-            const Particle& p = particles[i];
-            if (p.def->constantMotion || p.emitter >= emitters.size() ||
-                emitters[p.emitter].id != p.emitterId)
-                continue;
-            auto& g = groups.Of(p.def);
-            rowOf[i] = static_cast<uint32_t>(g.indices.size());
-            g.indices.push_back(static_cast<uint32_t>(i));
+        for (size_t word = 0; word * 64 < particles.size(); ++word) {
+            for (auto bits = motionMask[word]; bits; bits &= bits - 1) {
+                const size_t i = word * 64 + std::countr_zero(bits);
+                Particle& p = particles[i];
+                if (p.emitter >= emitters.size() || emitters[p.emitter].id != p.emitterId)
+                    continue;
+                auto& g = groups.Of(p.def);
+                p.motionRow = static_cast<uint16_t>(g.indices.size());
+                g.indices.push_back(static_cast<uint32_t>(i));
+            }
         }
         groups.DropUnused();
         for (auto& [def, g] : groups.map) {
@@ -1374,12 +1436,20 @@ namespace perlin::particle {
                               ? &emitters[p.emitter]
                               : nullptr;
             bool dead = false;
-            if (owner && d.constantMotion && !(d.dynamic && d.collide && world.solid)) {
-                integrate(p, d, d.motionValues);
-                dead = d.motionValues[Expire] != 0;
-            } else if (owner) {
+            if (owner && (p.simpleMotion || (d.constantMotion && !world.solid))) {
+                p.age += dt;
+                if (!(p.age >= p.lifetime) && d.motionValues[Expire] == 0) {
+                    integrate(p, d, d.motionValues);
+                    ++i;
+                    continue;
+                }
+                owner->e.alive = std::max(0, owner->e.alive - 1);
+                RemoveParticle(i);
+                continue;
+            }
+            if (owner) {
                 const Group* group = d.constantMotion ? nullptr : &groups.Of(p.def);
-                const uint32_t row = rowOf[i];
+                const uint32_t row = p.motionRow;
                 const bool batched = group && group->batched && !group->scalarLanes[row];
                 if (!d.constantMotion && !batched)
                     Prepare(scope, owner->e, &p);
@@ -1440,10 +1510,7 @@ namespace perlin::particle {
             if (dead) {
                 if (owner)
                     owner->e.alive = std::max(0, owner->e.alive - 1);
-                particles[i] = particles.back();
-                particles.pop_back();
-                rowOf[i] = rowOf.back();
-                rowOf.pop_back();
+                RemoveParticle(i);
             } else {
                 i++;
             }
@@ -1475,18 +1542,22 @@ namespace perlin::particle {
     void DataParticles::Collect(const CameraView& cam, const DataWorld& world, std::vector<CustomQuad>& out,
                                 Output mode) const {
         size_t written = mode == Output::Append ? out.size() : 0;
-        out.reserve(written + particles.size());
+
         // Appearance expressions are evaluated per definition as batches over
         // every visible particle, without building a scope per particle.
         thread_local Groups groups;
-        thread_local std::vector<uint32_t> rowOf;
+        struct VisibleParticle {
+            uint32_t index, row;
+            const Group* group;
+        };
+        thread_local std::vector<VisibleParticle> visible;
+        visible.clear();
+        visible.reserve(particles.size());
         groups.Restart();
-        constexpr uint32_t hidden = UINT32_MAX;
-        rowOf.resize(particles.size());
+
         for (size_t index = 0; index < particles.size(); ++index) {
             const Particle& p = particles[index];
             if (p.emitter >= emitters.size() || emitters[p.emitter].id != p.emitterId) {
-                rowOf[index] = hidden;
                 continue;
             }
             // Cull fixed-size billboards before gathering expression columns.
@@ -1496,16 +1567,15 @@ namespace perlin::particle {
                 const glm::vec3 c(p.pos);
                 if (!cam.frustum->Visible(c.x - radius, c.y - radius, c.z - radius, c.x + radius,
                                           c.y + radius, c.z + radius)) {
-                    rowOf[index] = hidden;
                     continue;
                 }
             }
             if (p.def->constantAppearance) {
-                rowOf[index] = 0;
+                visible.push_back({static_cast<uint32_t>(index), 0, nullptr});
                 continue;
             }
             auto& g = groups.Of(p.def);
-            rowOf[index] = static_cast<uint32_t>(g.indices.size());
+            visible.push_back({static_cast<uint32_t>(index), static_cast<uint32_t>(g.indices.size()), &g});
             g.indices.push_back(static_cast<uint32_t>(index));
         }
         groups.DropUnused();
@@ -1515,14 +1585,16 @@ namespace perlin::particle {
             g.batched = g.indices.size() >= 4 && !d.gradient.dynamic && !d.particleUpdate &&
                         !d.particleRender && EvaluateGroup(d, g, exprs);
         }
+        // Node references survive rehash. DropUnused only erases groups
+        // without visible rows. Keep the original blend and script order.
+        out.reserve(written + visible.size());
         molang::Scope scope;
-        for (size_t index = 0; index < particles.size(); ++index) {
+        const glm::vec3 horizontal(cam.right.x, 0.f, cam.right.z);
+        const auto uprightRight =
+            glm::dot(horizontal, horizontal) > 0.f ? glm::normalize(horizontal) : horizontal;
+        for (const auto& [index, row, group] : visible) {
             const Particle& p = particles[index];
-            if (rowOf[index] == hidden)
-                continue;
             const Def& d = *p.def;
-            const Group* group = d.constantAppearance ? nullptr : &groups.Of(p.def);
-            const uint32_t row = rowOf[index];
             const bool batched = group && group->batched && !group->scalarLanes[row];
             const bool cachedGradient =
                 d.gradientRandom >= 0 && (world.lightLevels || !d.lit || !world.light);
@@ -1569,7 +1641,7 @@ namespace perlin::particle {
             const auto f = d.facing;
             using Facing = Def::Facing;
             if (f == Facing::Upright) {
-                right = glm::normalize(glm::vec3(cam.right.x, 0.0f, cam.right.z));
+                right = glm::dot(horizontal, horizontal) > 0.f ? uprightRight : glm::normalize(horizontal);
                 up = {0.0f, 1.0f, 0.0f};
             } else if (f == Facing::XY) {
                 right = {1, 0, 0};
@@ -1598,29 +1670,54 @@ namespace perlin::particle {
                 inlineScale ? glm::vec3(p.random[d.scaleRandom], d.multiplier, d.bias) : glm::vec3(1, 1, 0);
             q.right = inlineScale ? right : right * w;
             q.up = inlineScale ? up : up * h;
-            float u = 0, v = 0, uw = d.texW, vh = d.texH;
-            if (d.flipbook) {
-                u = static_cast<float>(value(BaseUv0, d.baseUv[0], 0));
-                v = static_cast<float>(value(BaseUv1, d.baseUv[1], 0));
-                uw = static_cast<float>(value(SizeUv0, d.sizeUv[0], d.texW));
-                vh = static_cast<float>(value(SizeUv1, d.sizeUv[1], d.texH));
-                const double maxFrame = std::max(1.0, value(MaxFrame, d.maxFrame, 1.0));
-                double frame = d.stretch ? p.age / p.lifetime * maxFrame : value(Fps, d.fps, 0.0) * p.age;
-                frame = d.loop ? std::fmod(frame, maxFrame) : std::min(frame, maxFrame - 1.0);
-                const double index = std::floor(std::max(0.0, frame));
-                u += d.stepUv[0] * static_cast<float>(index);
-                v += d.stepUv[1] * static_cast<float>(index);
-            } else if (d.uv[0]) {
-                u = static_cast<float>(value(Uv0, d.uv[0], 0));
-                v = static_cast<float>(value(Uv1, d.uv[1], 0));
-                uw = static_cast<float>(value(UvSize0, d.uvSize[0], d.texW));
-                vh = static_cast<float>(value(UvSize1, d.uvSize[1], d.texH));
+            if (!d.frameUv.empty()) {
+                const double count = static_cast<double>(d.frameUv.size());
+                double frame = d.stretch ? p.age / p.lifetime * count : value(Fps, d.fps, 0.) * p.age;
+                frame = d.loop ? std::fmod(frame, count) : std::min(frame, count - 1.);
+                const auto& uv = d.frameUv[static_cast<size_t>(std::max(0., frame))];
+                q.u0 = uv[0];
+                q.v0 = uv[1];
+                q.u1 = uv[2];
+                q.v1 = uv[3];
+            } else if (d.staticUv) {
+                q.u0 = d.insetUv[0];
+                q.v0 = d.insetUv[1];
+                q.u1 = d.insetUv[2];
+                q.v1 = d.insetUv[3];
+            } else {
+                float u = 0, v = 0, uw = d.texW, vh = d.texH;
+                if (d.flipbook) {
+                    u = static_cast<float>(value(BaseUv0, d.baseUv[0], 0));
+                    v = static_cast<float>(value(BaseUv1, d.baseUv[1], 0));
+                    uw = static_cast<float>(value(SizeUv0, d.sizeUv[0], d.texW));
+                    vh = static_cast<float>(value(SizeUv1, d.sizeUv[1], d.texH));
+                    const double maxFrame = std::max(1.0, value(MaxFrame, d.maxFrame, 1.0));
+                    double frame = d.stretch ? p.age / p.lifetime * maxFrame : value(Fps, d.fps, 0.0) * p.age;
+                    frame = d.loop ? std::fmod(frame, maxFrame) : std::min(frame, maxFrame - 1.0);
+                    const double index = std::floor(std::max(0.0, frame));
+                    u += d.stepUv[0] * static_cast<float>(index);
+                    v += d.stepUv[1] * static_cast<float>(index);
+                } else if (d.uv[0]) {
+                    u = static_cast<float>(value(Uv0, d.uv[0], 0));
+                    v = static_cast<float>(value(Uv1, d.uv[1], 0));
+                    uw = static_cast<float>(value(UvSize0, d.uvSize[0], d.texW));
+                    vh = static_cast<float>(value(UvSize1, d.uvSize[1], d.texH));
+                }
+                const float inset = 0.02f;
+                q.u0 = (u + inset) / d.texW;
+                q.v0 = (v + inset) / d.texH;
+                q.u1 = (u + uw - inset) / d.texW;
+                q.v1 = (v + vh - inset) / d.texH;
             }
-            const float inset = 0.02f;
-            q.u0 = (u + inset) / d.texW;
-            q.v0 = (v + inset) / d.texH;
-            q.u1 = (u + uw - inset) / d.texW;
-            q.v1 = (v + vh - inset) / d.texH;
+            if ((cachedGradient || d.staticTint) && (world.lightLevels || !d.lit || !world.light)) {
+                if (world.lightLevels) {
+                    const auto l = d.lit ? world.lightLevels(p.pos) : glm::ivec2(15, 15);
+                    q.blockLight = static_cast<int8_t>(l.x);
+                    q.skyLight = static_cast<int8_t>(l.y);
+                }
+                q.abgr = cachedGradient ? p.gradientColor : d.tint;
+                continue;
+            }
             glm::vec4 c(1.0f);
             if (d.hasGradient && !cachedGradient) {
                 c = GradientColor(d, static_cast<float>(value(Interpolant, d.interpolant, 0.0)), scope);

@@ -150,18 +150,10 @@ namespace perlin::gpu {
             if (w.buffer == src || destinations.contains(w.buffer.value))
                 return false;
         list.barrier({}, before);
-        submission::CopyRange pending{};
-        for (const auto& c : copies) {
-            const submission::CopyRange next{c.dst, src, c.dstOffset, c.srcOffset, c.bytes};
-            if (!submission::MergeCopy(pending, next)) {
-                if (pending.bytes)
-                    list.copy_buffer(pending.dst, pending.dstOffset, pending.src, pending.srcOffset,
-                                     pending.bytes);
-                pending = next;
-            }
-        }
-        if (pending.bytes)
-            list.copy_buffer(pending.dst, pending.dstOffset, pending.src, pending.srcOffset, pending.bytes);
+        conduit::buffer_copy_batch batch(list);
+        for (const auto& c : copies)
+            batch.add(c.dst, c.dstOffset, src, c.srcOffset, c.bytes);
+        batch.flush();
         list.barrier({}, after);
         return true;
     }
@@ -471,11 +463,7 @@ namespace perlin::gpu {
         }
         if (candidateBytes < kMinBytes || limit < kMinBytes)
             return;
-        const auto less = [](const auto* a, const auto* b) {
-            return a->buffer.value < b->buffer.value || (a->buffer == b->buffer && a->offset < b->offset);
-        };
-        if (!std::is_sorted(order.begin(), order.end(), less))
-            std::sort(order.begin(), order.end(), less);
+        OrderBufferWrites(order);
         const auto& chunks = rings[FrameSlot()];
         uint64_t bytes = 0;
         for (size_t first = 0; first < order.size();) {
@@ -578,20 +566,10 @@ namespace perlin::gpu {
         const auto recordGroup = [](command_list& cmd, void* context) noexcept {
             const auto& task = *static_cast<const Task*>(context);
             cmd.barrier({}, task.before);
-            submission::CopyRange merged{};
-            const auto emit = [&] {
-                if (merged.bytes)
-                    cmd.copy_buffer(merged.dst, merged.dstOffset, merged.src, merged.srcOffset, merged.bytes);
-            };
-            for (const auto& c : task.copies) {
-                const submission::CopyRange next{c.write->buffer, task.source, c.write->offset, c.source,
-                                                 c.write->bytes};
-                if (!submission::MergeCopy(merged, next)) {
-                    emit();
-                    merged = next;
-                }
-            }
-            emit();
+            conduit::buffer_copy_batch batch(cmd);
+            for (const auto& c : task.copies)
+                batch.add(c.write->buffer, c.write->offset, task.source, c.source, c.write->bytes);
+            batch.flush();
             cmd.barrier({}, task.after);
         };
         std::span<command_list* const> lists;
@@ -629,21 +607,10 @@ namespace perlin::gpu {
             if (!serial)
                 return;
             serial->barrier({}, before);
-            submission::CopyRange merged{};
-            const auto emit = [&] {
-                if (merged.bytes)
-                    serial->copy_buffer(merged.dst, merged.dstOffset, merged.src, merged.srcOffset,
-                                        merged.bytes);
-            };
-            for (const auto& c : copies) {
-                const submission::CopyRange next{c.write->buffer, slot.buffer, c.write->offset, c.source,
-                                                 c.write->bytes};
-                if (!submission::MergeCopy(merged, next)) {
-                    emit();
-                    merged = next;
-                }
-            }
-            emit();
+            conduit::buffer_copy_batch batch(*serial);
+            for (const auto& c : copies)
+                batch.add(c.write->buffer, c.write->offset, slot.buffer, c.source, c.write->bytes);
+            batch.flush();
             serial->barrier({}, after);
             lists = std::span<command_list* const>(&serial, 1);
         }

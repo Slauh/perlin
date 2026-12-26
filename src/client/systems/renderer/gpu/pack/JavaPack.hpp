@@ -803,10 +803,26 @@ namespace perlin::gpu {
         std::array<std::vector<ChunkMeshStore::Run>, kRenderLayerCount> layerRuns;
         std::array<std::vector<ChunkMeshStore::Run>, kRenderLayerCount> shadowRuns, previousShadowRuns;
         std::optional<PackShadowSelection> shadowRunCache;
+        struct ShadowColumn {
+            int page, cx, cz, size;
+            float minY, maxY;
+            std::array<uint32_t, kRenderLayerCount> iOff, layerCount;
+        };
+        std::vector<ShadowColumn> shadowColumns;
+        uint64_t columnEpoch = 0;
+        float columnX = 0, columnZ = 0, columnReach = -1;
         struct CachedIndirectRuns {
             uint64_t frame = ~0ull;
             uint32_t instances = 0;
             RingSlice slice;
+            std::vector<PackPageSpan> spans;
+            size_t commandCount = 0;
+            void Reset() {
+                frame = ~0ull;
+                slice = {};
+                spans.clear();
+                commandCount = 0;
+            }
         };
         std::array<CachedIndirectRuns, kRenderLayerCount> layerIndirect, shadowIndirect;
         bool trace = false;

@@ -111,9 +111,13 @@ namespace perlin::gpu {
 
     void JavaPack::ClearGeometry() {
         terrainCull = nullptr;
-        layerIndirect = {};
-        shadowIndirect = {};
+        for (auto& entry : layerIndirect)
+            entry.Reset();
+        for (auto& entry : shadowIndirect)
+            entry.Reset();
         shadowRunCache.reset();
+        columnReach = -1;
+        shadowColumns.clear();
         for (auto& v : layerRuns)
             v.clear();
         for (auto& v : shadowRuns)
@@ -124,7 +128,8 @@ namespace perlin::gpu {
 
     void JavaPack::GatherGeometry(const GpuChunkCull* cull) {
         terrainCull = cull;
-        layerIndirect = {};
+        for (auto& entry : layerIndirect)
+            entry.Reset();
         // Respect the shader's raster culling state after its vertex/geometry
         // processing. CPU face rejection assumes undeformed vanilla geometry.
         for (int l = 0; l < kRenderLayerCount; l++) {
@@ -140,7 +145,8 @@ namespace perlin::gpu {
 
     void JavaPack::GatherShadowGeometry(float camX, float camZ) {
         // Indirect ring allocations are frame-local even when the CPU ranges match.
-        shadowIndirect = {};
+        for (auto& entry : shadowIndirect)
+            entry.Reset();
         const bool partial = shadowPartial && shadowCacheValid && shadowCacheDepth;
         const bool draw = !shadowReuse && config.shadowEnabled && config.shadowTerrain;
         const auto epoch = meshes.MeshEpoch();
@@ -220,16 +226,15 @@ namespace perlin::gpu {
             }
             return true;
         };
-        for (const auto& entry : meshes.ChunkMap()) {
-            const ChunkMeshStore::Chunk& g = entry.second;
+        const auto collect = [&](const auto& g) {
             if (g.page < 0)
-                continue;
+                return;
             const float dx = static_cast<float>(g.cx) * static_cast<float>(g.size) +
                              static_cast<float>(g.size) * 0.5f - camX;
             const float dz = static_cast<float>(g.cz) * static_cast<float>(g.size) +
                              static_cast<float>(g.size) * 0.5f - camZ;
             if (!shadowProgrammable && dx * dx + dz * dz > reach * reach)
-                continue;
+                return;
 
             if (haveShadowCull) {
                 const float x0 = static_cast<float>(g.cx) * static_cast<float>(g.size),
@@ -240,7 +245,7 @@ namespace perlin::gpu {
                 if (std::ranges::any_of(shadowPlanes, [&](const auto& plane) {
                         return PackBoxOutside(plane, lo, hi);
                     }))
-                    continue;
+                    return;
             }
             bool outOfView = false;
             if (viewCull) {
@@ -262,6 +267,37 @@ namespace perlin::gpu {
                     (!outOfView || (shadowCacheOn && slot == static_cast<size_t>(RenderLayer::Solid))))
                     incoming[slot].push_back(
                         {static_cast<uint32_t>(g.page), g.iOff[slot], g.layerCount[slot]});
+        };
+        // Keep map iteration order, including for transparent shadow casters.
+        // World-space programmable passes can write outside the light volume.
+        if (shadowProgrammable || meshes.ChunkMap().size() < 1024 || !std::isfinite(reach) ||
+            !(std::abs(camX) <= 33554432.f && std::abs(camZ) <= 33554432.f)) {
+            for (const auto& entry : meshes.ChunkMap())
+                collect(entry.second);
+        } else {
+            if (epoch != columnEpoch || columnReach != reach || std::abs(camX - columnX) > 32.f ||
+                std::abs(camZ - columnZ) > 32.f) {
+                shadowColumns.clear();
+                columnX = camX;
+                columnZ = camZ;
+                columnEpoch = epoch;
+                columnReach = reach;
+                for (const auto& entry : meshes.ChunkMap()) {
+                    const auto& c = entry.second;
+                    if (c.page < 0)
+                        continue;
+                    const float size = static_cast<float>(c.size);
+                    const float x = static_cast<float>(c.cx) * size + size * .5f;
+                    const float z = static_cast<float>(c.cz) * size + size * .5f;
+                    // The extra 16 blocks cover coordinate rounding near world limits.
+                    if (!ShadowColumnCandidate(x, z, camX, camZ, reach))
+                        continue;
+                    shadowColumns.push_back(
+                        {c.page, c.cx, c.cz, c.size, c.minY, c.maxY, c.iOff, c.layerCount});
+                }
+            }
+            for (const auto& c : shadowColumns)
+                collect(c);
         }
 
         for (size_t slot = 0; slot < incoming.size(); ++slot)
@@ -644,22 +680,29 @@ namespace perlin::gpu {
         // the exact original per-page draw-ID boundaries, even for shader packs.
         RingSlice all;
         constexpr uint64_t stride = sizeof(conduit::draw_indexed_indirect_command);
-        if (multi && cache && runList.size() > 1 && runList.size() <= UINT32_MAX &&
-            std::adjacent_find(runList.begin(), runList.end(),
-                               [](const auto& a, const auto& b) {
-                                   return a.page == b.page;
-                               }) != runList.end() &&
-            runList.size() <= gpu.Caps().limits.max_buffer_size / stride) {
+        const bool planned = multi && cache && runList.size() > 1 && runList.size() <= UINT32_MAX;
+        if (planned) {
+            if (cache->spans.empty())
+                cache->commandCount = PackIndirectSpans(runList, cache->spans);
             const auto frame = gpu.FrameNumber();
             if (cache->frame == frame && cache->instances == instanceCount)
                 all = cache->slice;
-            else {
-                all = gpu.Ring(runList.size() * stride, 16);
+            else if (cache->commandCount &&
+                     cache->commandCount <= gpu.Caps().limits.max_buffer_size / stride) {
+                all = gpu.Ring(cache->commandCount * stride, 16);
                 if (all.data) {
                     auto* cmds = reinterpret_cast<conduit::draw_indexed_indirect_command*>(all.data);
-                    for (size_t k = 0; k < runList.size(); ++k)
-                        cmds[k] = {runList[k].count, instanceCount, runList[k].first, 0, 0};
-                    *cache = {frame, instanceCount, all};
+                    size_t first = 0;
+                    for (const auto& span : cache->spans) {
+                        if (span.end - first > 1)
+                            for (size_t k = first; k < span.end; ++k)
+                                cmds[span.command + (k - first)] = {runList[k].count, instanceCount,
+                                                                    runList[k].first, 0, 0};
+                        first = span.end;
+                    }
+                    cache->frame = frame;
+                    cache->instances = instanceCount;
+                    cache->slice = all;
                 }
             }
         }
@@ -667,10 +710,17 @@ namespace perlin::gpu {
         // buffer bindings within this invocation.
         conduit::buffer_handle boundVb{};
         conduit::buffer_handle boundIb{};
+        size_t pageIndex = 0;
         for (size_t i = 0; i < runList.size();) {
-            size_t j = i + 1;
-            while (j < runList.size() && runList[j].page == runList[i].page)
-                j++;
+            size_t j = i + 1, command = i;
+            if (planned) {
+                const auto& page = cache->spans[pageIndex++];
+                j = page.end;
+                command = page.command;
+            } else {
+                while (j < runList.size() && runList[j].page == runList[i].page)
+                    ++j;
+            }
             const conduit::buffer_handle vb = meshes.Extension(runList[i].page);
             const conduit::buffer_handle ib = meshes.Indices(runList[i].page, layer);
             if (!vb || !ib) {
@@ -688,7 +738,8 @@ namespace perlin::gpu {
             }
             const size_t n = j - i;
             if (all.data && n > 1) {
-                list.draw_indexed_indirect(all.buffer, all.offset + i * stride, static_cast<uint32_t>(n),
+                list.draw_indexed_indirect(all.buffer, all.offset + command * stride,
+                                           static_cast<uint32_t>(n),
                                            sizeof(conduit::draw_indexed_indirect_command));
                 i = j;
                 continue;
