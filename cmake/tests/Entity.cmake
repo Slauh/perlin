@@ -56,3 +56,9 @@ add_executable(perlin_armor_scene tools/scene_test/Armor.cpp)
 target_link_libraries(perlin_armor_scene PRIVATE perlin_client)
 add_test(NAME armor_scene_smoke COMMAND perlin_armor_scene)
 set_tests_properties(armor_scene_smoke PROPERTIES ENVIRONMENT "PERLIN_SCENE_TEST_ENTITIES=1000;PERLIN_SCENE_TEST_STEPS=3")
+
+# Headless replay tools consume a resource pack supplied on the command line.
+add_executable(perlin_molang_particles tests/entity/MolangSceneBench.cpp)
+target_link_libraries(perlin_molang_particles PRIVATE perlin_client)
+add_executable(perlin_molang_animation tests/entity/MolangAnimationBench.cpp)
+target_link_libraries(perlin_molang_animation PRIVATE perlin_client)

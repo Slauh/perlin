@@ -50,16 +50,27 @@ namespace perlin::attachable {
         size_t slot(std::string_view name) {
             const uint64_t print = fingerprint(name);
             const size_t place = locate(name, print);
-            if (place == marks.size()) {
-                if (place == bones.size()) {
-                    bones.emplace_back();
-                }
-                bones[place].first = name;
-                bones[place].second = {};
-                marks.push_back({print});
-            }
+            return place == marks.size() ? appendKnown(name, print) : place;
+        }
+        // Only for a sequence known to have distinct keys in a fresh pose.
+        size_t appendUnique(std::string_view name) {
+            return appendKnown(name, fingerprint(name));
+        }
+
+    private:
+        size_t appendKnown(std::string_view name, uint64_t print) {
+            const size_t place = marks.size();
+            if (place == bones.size())
+                bones.emplace_back();
+            auto& entry = bones[place];
+            if (entry.first != name)
+                entry.first = name;
+            entry.second = {};
+            marks.push_back({print});
             return place;
         }
+
+    public:
         BoneXform& bone(size_t slot) {
             return bones[slot].second;
         }

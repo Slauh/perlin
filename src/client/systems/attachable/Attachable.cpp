@@ -595,7 +595,7 @@ namespace perlin::attachable {
             if (rc == resources.controllers.end())
                 continue;
             resolved = true;
-            if (condition && !condition->Eval(scope).Truthy())
+            if (condition && !condition->Test(scope))
                 continue;
             enabled = true;
             const double previous = scope.thisValue;
@@ -629,7 +629,7 @@ namespace perlin::attachable {
         for (const auto& [pattern, expr] : controller.parts) {
             if (!expr)
                 continue;
-            const bool show = expr->Eval(scope).Truthy();
+            const bool show = expr->Test(scope);
             if (!pattern.contains('*')) {
                 visibility[pattern] = show;
                 continue;

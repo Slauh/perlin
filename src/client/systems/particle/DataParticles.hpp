@@ -2,6 +2,7 @@
 #include "client/systems/config/ParticleDensity.hpp"
 #include "client/systems/particle/BlockExplosion.hpp"
 #include <cstdint>
+#include <array>
 #include <functional>
 #include <future>
 #include <memory>
@@ -30,6 +31,7 @@ namespace perlin::particle {
         std::string texture;
         int blend = 0;
         int8_t blockLight = -1, skyLight = -1;
+        glm::vec3 drawScale{1, 1, 0};
     };
 
     struct CameraView {
@@ -38,6 +40,7 @@ namespace perlin::particle {
         glm::vec3 up{0.0f, 1.0f, 0.0f};
         glm::vec3 forward{0.0f, 0.0f, 1.0f};
         const Frustum* frustum = nullptr;
+        bool instanceBasis = false;
     };
 
     struct DataWorld {
@@ -93,7 +96,13 @@ namespace perlin::particle {
             bool dynamic = false;
         };
 
+        struct PreparedChannels {
+            std::vector<ExprPtr> sources;
+            std::shared_ptr<const molang::FloatProgram> graph;
+            void Compile(std::span<const ExprPtr* const> channels);
+        };
         struct Def {
+            PreparedChannels motionPlan, appearancePlan;
             std::string identifier;
             std::string texture = "textures/particle/particles";
             int blend = 0;
@@ -123,7 +132,7 @@ namespace perlin::particle {
             bool dynamic = false;
 
             bool collide = false;
-            ExprPtr collideRadius;
+            ExprPtr collideRadius, collisionEnabled, angle;
             float restitution = 0.0f, collideDrag = 0.0f;
             bool expireOnContact = false;
 
@@ -147,8 +156,14 @@ namespace perlin::particle {
             bool lit = true;
             bool valid = false;
             float fixedRadius = -1.0f;
+            int scaleRandom = -1;
+            float multiplier = 1, bias = 0;
+            int gradientRandom = -1;
+            std::array<double, 13> motionValues{};
+            std::array<double, 17> appearanceValues{};
+            uint32_t motionConstants = 0, appearanceConstants = 0;
             bool constantEmitter = false, constantMotion = false, constantAppearance = false,
-                 constantSpawn = false;
+                 constantSpawn = false, independentSpawn = false;
         };
 
         struct Emitter {
@@ -175,6 +190,7 @@ namespace perlin::particle {
             float rotation = 0, rotationRate = 0;
             float random[4] = {0, 0, 0, 0};
             glm::dvec3 origin{0.0};
+            uint32_t gradientColor = 0;
         };
 
         struct Live {
@@ -201,7 +217,21 @@ namespace perlin::particle {
             std::vector<uint32_t> indices;
             std::vector<std::vector<double>> results;
             std::vector<uint8_t> scalarLanes;
+            // Hold source handles so a definition reusing an address after reload
+            // cannot inherit its predecessor's graph.
+            std::vector<ExprPtr> sources;
+            std::shared_ptr<const molang::FloatProgram> graph;
+            std::vector<size_t> fields, channels, redirect;
+            std::vector<std::vector<float>> inputs, outputs;
+            std::vector<const float*> reads;
+            std::vector<float*> writes;
             bool batched = false;
+
+            double Result(size_t slot, size_t row) const {
+                if (!graph)
+                    return results[channels[redirect[slot]]][row];
+                return outputs[redirect[slot]][row];
+            }
         };
         struct Groups;
         void Prepare(molang::Scope& scope, const Emitter& e, const Particle* p) const;
@@ -209,9 +239,7 @@ namespace perlin::particle {
         // structure-of-arrays batches. Returns false when the definition must
         // use per-particle scopes (variable writes or random numbers); lanes
         // whose inputs are not plain numbers are flagged in `scalarLanes`.
-        bool EvaluateGroup(const Def& d, std::span<const uint32_t> indices,
-                           std::span<const ExprPtr* const> exprs, std::vector<std::vector<double>>& results,
-                           std::vector<uint8_t>& scalarLanes) const;
+        bool EvaluateGroup(const Def& d, Group& group, std::span<const ExprPtr* const> exprs) const;
         Density density;
         bool SpawnEmitter(const std::string& identifier, const glm::dvec3& at,
                           molang::VariableTable variables, const std::string& preScript = {});

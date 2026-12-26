@@ -38,14 +38,17 @@ namespace perlin::attachable {
             }
             out.present = true;
             out.uniform = e[0] == e[1] && e[0] == e[2];
-            if (std::ranges::all_of(e, [](const auto& value) {
-                    return value->Ok() && value->IsConstant();
-                }))
-                out.fixed = {static_cast<float>(e[0]->ConstantValue()),
-                             static_cast<float>(e[1]->ConstantValue()),
-                             static_cast<float>(e[2]->ConstantValue())};
-            else
+            out.dynamicAxes = 0;
+            for (int axis = 0; axis < 3; ++axis) {
+                if (e[axis]->Ok() && e[axis]->IsConstant())
+                    out.fixed[axis] = static_cast<float>(e[axis]->ConstantValue());
+                else
+                    out.dynamicAxes |= 1u << axis;
+            }
+            if (out.dynamicAxes)
                 out.expressions = std::make_shared<const std::array<std::shared_ptr<Expr>, 3>>(std::move(e));
+            else
+                out.expressions.reset();
             return true;
         }
 
@@ -154,15 +157,23 @@ namespace perlin::attachable {
             return fixed;
         }
         const auto& e = *expressions;
-        glm::vec3 out;
+        glm::vec3 out = fixed;
         if (uniform) {
             scope.thisValue = scope.thisVec[0];
             return glm::vec3(static_cast<float>(e[0]->Number(scope)));
         }
-        for (int i = 0; i < 3; i++) {
-            scope.thisValue = scope.thisVec[i];
-            out[i] = static_cast<float>(e[static_cast<size_t>(i)]->Number(scope));
+        // Constant axes still affect the final observable value of this.
+        if (dynamicAxes & 1) {
+            scope.thisValue = scope.thisVec[0];
+            out.x = static_cast<float>(e[0]->Number(scope));
         }
+        if (dynamicAxes & 2) {
+            scope.thisValue = scope.thisVec[1];
+            out.y = static_cast<float>(e[1]->Number(scope));
+        }
+        scope.thisValue = scope.thisVec[2];
+        if (dynamicAxes & 4)
+            out.z = static_cast<float>(e[2]->Number(scope));
         return out;
     }
 
@@ -397,10 +408,23 @@ namespace perlin::attachable {
                     c.states[name] = std::move(s);
                 }
             }
-            for (auto& [name, state] : c.states)
+            for (auto& [name, state] : c.states) {
+                // A controller takes only the first successful transition.
+                // Filter unknown targets before pruning unreachable edges.
                 std::erase_if(state.transitions, [&](const auto& transition) {
-                    return !transition.second || !c.states.contains(transition.first);
+                    const auto& condition = transition.second;
+                    return !condition || !c.states.contains(transition.first) ||
+                           (condition->IsConstant() && condition->ConstantValue() == 0);
                 });
+                const auto stop = std::ranges::find_if(state.transitions, [](const auto& transition) {
+                    return transition.second->IsConstant();
+                });
+                if (stop != state.transitions.end())
+                    state.transitions.erase(std::next(stop), state.transitions.end());
+                for (auto& [child, weight] : state.animations)
+                    if (weight && weight->IsConstant() && weight->ConstantValue() == 1)
+                        weight.reset();
+            }
             Controller& loaded = controllers[id];
             c.revision = loaded.revision + 1;
             loaded = std::move(c);
@@ -585,7 +609,7 @@ namespace perlin::attachable {
             frame.anyFinished = frame.anyFinished || child.finished;
         }
         for (const auto& [target, condition] : located.state->transitions)
-            if (condition->Eval(frame.scope).Truthy()) {
+            if (condition->Test(frame.scope)) {
                 Enter(controller, target, frame);
                 return;
             }
@@ -640,18 +664,32 @@ namespace perlin::attachable {
         if (a.overridePrevious)
             for (const auto& entry : a.bones)
                 pose.erase(entry.first);
+        // Ordered map keys are unique. The first layer cannot hit a slot
+        // inserted by another bone in the same clip.
+        const bool firstLayer = pose.empty();
         for (const auto& [bone, anim] : a.bones) {
-            const size_t slot = pose.slot(bone);
+            const size_t slot = firstLayer ? pose.appendUnique(bone) : pose.slot(bone);
             BoneXform& x = pose.bone(slot);
             const auto setThis = [&](const glm::vec3& v) {
                 scope.thisVec[0] = v.x;
                 scope.thisVec[1] = v.y;
                 scope.thisVec[2] = v.z;
             };
+            const auto sample = [&](const Channel& c, float influence = 0.f) {
+                if (c.keys.empty()) {
+                    if (c.plain)
+                        return c.constant.fixed;
+                    if (!c.constant.expressions && c.constant.present) {
+                        scope.thisValue = scope.thisVec[c.constant.uniform ? 0 : 2];
+                        return c.constant.fixed;
+                    }
+                }
+                return c.Eval(scope, time, influence);
+            };
             if (anim.rotation.present) {
                 if (!anim.rotation.plain)
-                    setThis(x.rotation + pose.restRotation(slot));
-                x.rotation += anim.rotation.Eval(scope, time, weight) * weight;
+                    setThis(x.rotation + (pose.skeleton ? pose.restRotation(slot) : glm::vec3(0.f)));
+                x.rotation += sample(anim.rotation, weight) * weight;
                 x.entityRelativeRotation |= anim.entityRelativeRotation && weight != 0.0f;
             }
             if (!anim.turns.empty()) {
@@ -669,12 +707,12 @@ namespace perlin::attachable {
             if (anim.position.present) {
                 if (!anim.position.plain)
                     setThis(pose.skeleton ? x.position + pose.restTranslation(slot) : x.position);
-                x.position += anim.position.Eval(scope, time, weight) * weight;
+                x.position += sample(anim.position, weight) * weight;
             }
             if (anim.scale.present) {
                 if (!anim.scale.plain)
                     setThis(x.scale);
-                x.scale *= glm::mix(glm::vec3(1.0f), anim.scale.Eval(scope, time), weight);
+                x.scale *= glm::mix(glm::vec3(1.0f), sample(anim.scale), weight);
             }
         }
     }

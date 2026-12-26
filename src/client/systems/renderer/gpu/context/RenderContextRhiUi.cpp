@@ -1,3 +1,4 @@
+#include <conduit/instance_stream.hpp>
 #include "client/systems/renderer/gpu/passes/UiBounds.hpp"
 #include "client/systems/renderer/gpu/pack/PackHandPolicy.hpp"
 #include "client/ui/Crosshair.hpp"
@@ -710,25 +711,45 @@ namespace perlin {
         state.cull = conduit::cull_mode::none;
         state.alphaToCoverage = draw.alphaToCoverage;
 
-        const gpu::RingSlice verts = gpu.Ring(4 * 3 * sizeof(float), 4);
-        const gpu::RingSlice inds = gpu.IndexRing(indexCount * sizeof(uint32_t), kUiIndexAlignment);
-        const gpu::RingSlice instances = gpu.Ring(quads.size() * sizeof(ParticleInstance), 4);
-        if (!verts.data || !inds.data || !instances.data)
-            return false;
         constexpr float corners[12] = {0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0};
+        // Both bindings have the same usage and alignment. Keep index storage
+        // separate for devices with dedicated index rings.
+        const auto bytes = static_cast<uint64_t>(quads.size()) * sizeof(ParticleInstance);
+        const gpu::RingSlice verts = gpu.Ring(sizeof(corners) + bytes, 4);
+        const gpu::RingSlice inds = gpu.IndexRing(indexCount * sizeof(uint32_t), kUiIndexAlignment);
+        if (!verts.data || !inds.data)
+            return false;
+        auto instances = verts;
+        instances.offset += sizeof(corners);
+        instances.data += sizeof(corners);
         constexpr uint32_t indices[12] = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2};
         std::memcpy(verts.data, corners, sizeof(corners));
         std::memcpy(inds.data, indices, indexCount * sizeof(uint32_t));
-        for (size_t i = 0; i < quads.size(); ++i)
-            std::memcpy(instances.data + i * sizeof(ParticleInstance), &quads[i].geometry,
-                        sizeof(ParticleInstance));
+        auto stream =
+            std::as_writable_bytes(std::span(instances.data, quads.size() * sizeof(ParticleInstance)));
+        // Slang drops precise on Metal and WGSL. Preserve both binary32
+        // roundings and still use the instanced draw on those backends.
+        bool basis =
+            draw.particleBasis && (gpu.Api() == conduit::api::vulkan || gpu.Api() == conduit::api::d3d12);
+#ifdef PERLIN_PREBUILT_PARTICLE_LAYOUT
+        basis = false;
+#endif
+        if (draw.particleBasis && !basis) {
+            for (size_t i = 0; i < quads.size(); ++i) {
+                ParticleInstance expanded = quads[i].geometry;
+                quads[i].geometry.ExpandCorners(expanded.positions);
+                std::memcpy(instances.data + i * sizeof(expanded), &expanded, sizeof(expanded));
+            }
+        } else if (!conduit::stream_instances(stream, quads, &ParticleQuadInstance::geometry)) {
+            return false;
+        }
         const glm::mat4 matrix = gpu::FromCamera(glm::make_mat4(draw.model), frame.cameraPosition);
         float rows[16];
         for (int r = 0; r < 4; ++r)
             for (int c = 0; c < 4; ++c)
                 rows[r * 4 + c] = matrix[c][r];
         uni.Set("u_particleModel", rows, 16);
-        uni.Vec4("u_particleParams", draw.alphaCutoff, 0.0f, draw.glintStrength,
+        uni.Vec4("u_particleParams", draw.alphaCutoff, basis ? 1.0f : 0.0f, draw.glintStrength,
                  static_cast<float>(draw.emissive));
         uni.Set("u_particleOverlay", draw.overlay, 4);
         uni.Set("u_particleGlint", draw.glintMatrix, 4);

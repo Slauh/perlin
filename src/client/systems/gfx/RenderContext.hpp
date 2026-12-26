@@ -127,6 +127,7 @@ namespace perlin {
         PackKind packKind = PackKind::Auto;
         uint32_t firstIndex = 0, indexCount = 0; // GUI/Top: zero count means entire mesh
         float nametagOpacity = 1.0f;
+        bool particleBasis = false;
     };
 
     struct FrameParams {

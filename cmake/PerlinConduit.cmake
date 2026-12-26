@@ -2,7 +2,13 @@ include_guard(GLOBAL)
 
 if(NOT TARGET conduit::conduit)
     # Conduit is a separate upstream project, including its native UWP backend.
-    set(PERLIN_CONDUIT_DIR "" CACHE PATH "Optional separate local Conduit checkout")
+    # Prefer the matching source archive if the three trees were unpacked together.
+    set(_local_default "")
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../conduit-main/CMakeLists.txt")
+        get_filename_component(_local_default "${CMAKE_CURRENT_LIST_DIR}/../../conduit-main" ABSOLUTE)
+    endif()
+    set(PERLIN_CONDUIT_DIR "${_local_default}" CACHE PATH "Optional separate local Conduit checkout")
+    unset(_local_default)
     set(PERLIN_CONDUIT_TAG "main" CACHE STRING "Conduit Git commit, branch or tag")
     set(CONDUIT_BUILD_TESTS OFF CACHE BOOL "Build Conduit tests")
     set(CONDUIT_INSTALL OFF CACHE BOOL "Generate Conduit install target")

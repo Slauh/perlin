@@ -22,6 +22,9 @@ with tempfile.TemporaryDirectory() as temp:
     assert 'rdOcclusion' not in shader
     for name in ('entity', 'particle', 'particle_instances', 'nametag', 'ui', 'entity_glint'):
         stage = (root / 'out' / (name + '.slang')).read_text()
+        if name == 'particle_instances':
+            assert 'precise float product' in stage and 'precise float sizeFactor' in stage
+            assert 'u_particleParams.y > 0.5' in stage
         assert 'output.v_light' not in stage
         assert ('glintC =' in stage) == (name == 'entity_glint')
         assert ('output.v_fogAmount' in stage) == (name in ('entity', 'particle', 'particle_instances'))

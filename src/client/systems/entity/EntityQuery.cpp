@@ -25,7 +25,7 @@ namespace perlin::entity {
     using molang::Value;
 
     namespace {
-        float ModifiedMoveSpeed(const QueryContext& c, const Entity& e) {
+        float ModifiedMoveSpeedValue(const QueryContext& c, const Entity& e) {
             return std::min(c.limbAmount, 1.0f) * (e.Has(flag::Baby) ? 1.5f : 1.0f);
         }
 
@@ -35,10 +35,14 @@ namespace perlin::entity {
         }
 
         // Horses pass how far the neck may turn. Small numbers are the heads of a wither.
-        float HeadYaw(const QueryContext& c, const Args& args) {
+        float LimitedHeadYaw(const QueryContext& c, float limit) {
             const float turn = math::WrapDegrees(c.headYaw - c.bodyYaw);
-            const float limit = args.empty() ? 0.0f : static_cast<float>(args[0].n);
+
             return limit > 2.0f && c.bedrock ? std::clamp(turn, -limit, limit) : turn;
+        }
+
+        float HeadYaw(const QueryContext& c, const Args& args) {
+            return LimitedHeadYaw(c, args.empty() ? 0.0f : static_cast<float>(args.front().n));
         }
 
         int Axis(const Args& a, size_t i = 0) {
@@ -279,6 +283,17 @@ namespace perlin::entity {
         const std::unordered_map<std::string_view, EntityQuery>& queries() {
             static const auto all = [] {
                 std::unordered_map<std::string_view, EntityQuery> out{
+                    {"can_power_jump"sv, {has<1ull << 45>}},
+                    {"can_dash"sv, {has<1ull << 46>}},
+                    {"is_standing"sv, {has<flag::Rearing>}},
+                    {"is_breathing"sv, {has<flag::Breathing>}},
+                    {"show_bottom"sv, {has<flag::ShowBase>}},
+                    {"trade_tier"sv, {[](const QueryContext& c, const Args&) -> double {
+                         return c.e->tradeTier;
+                     }}},
+                    {"skin_id"sv, {[](const QueryContext& c, const Args&) -> double {
+                         return c.e->skinId;
+                     }}},
                     {"is_baby"sv, {has<flag::Baby>}},
                     {"is_sneaking"sv, {has<flag::Sneaking>}},
                     {"is_sprinting"sv, {has<flag::Sprinting>}},
@@ -390,7 +405,7 @@ namespace perlin::entity {
                          return c.e->spectator;
                      }}},
                     {"is_sleeping"sv, {[](const QueryContext& c, const Args&) -> double {
-                         return c.e->sleeping;
+                         return c.e->sleeping || (c.bedrock && c.e->Has(flag::Extended{1ull << 12}));
                      }}},
                     {"is_levitating"sv, {[](const QueryContext& c, const Args&) -> double {
                          return c.classic ? !c.e->onGround && !c.e->Has(flag::Gravity) && c.e->flags != 0
@@ -412,7 +427,7 @@ namespace perlin::entity {
                          return c.blocking;
                      }}},
                     {"blocking"sv, {[](const QueryContext& c, const Args&) -> double {
-                         return c.blocking;
+                         return c.blocking || (c.bedrock && c.e->Has(flag::Blocking));
                      }}},
                     {"is_shield_powered"sv, {[](const QueryContext& c, const Args&) -> double {
                          return !c.e->aerialAttack;
@@ -421,7 +436,7 @@ namespace perlin::entity {
                          return !EmptyHand(c.e->mainHand);
                      }}},
                     {"modified_move_speed"sv, {[](const QueryContext& c, const Args&) -> double {
-                         return ModifiedMoveSpeed(c, *c.e);
+                         return ModifiedMoveSpeedValue(c, *c.e);
                      }}},
                     {"modified_distance_moved"sv, {[](const QueryContext& c, const Args&) -> double {
                          return c.limbSwing;
@@ -588,7 +603,7 @@ namespace perlin::entity {
                          return std::max(c.e->limitedLife.value_or(22), 0);
                      }}},
                     {"is_crawling"sv, {[](const QueryContext& c, const Args&) -> double {
-                         return c.e->crawling;
+                         return c.e->crawling || (c.bedrock && c.e->Has(flag::Extended{1ull << 50}));
                      }}},
                     {"is_riding_any_entity_of_type"sv, {ridesAny}},
                     {"kinetic_weapon_delay"sv, {spear<&perlin::bedrock::SpearTiming::raiseTicks>}},
@@ -607,6 +622,8 @@ namespace perlin::entity {
                      }}},
                     {"is_item_equipped"sv, {itemEquipped}},
                     {"is_using_item"sv, {[](const QueryContext& c, const Args& args) -> double {
+                         if (args.empty() && c.bedrock && c.e->Has(flag::UsingItem))
+                             return 1;
                          return itemUse("is_using_item", c, args);
                      }}},
                     {"main_hand_item_max_duration"sv, {[](const QueryContext& c, const Args& args) -> double {
@@ -666,7 +683,7 @@ namespace perlin::entity {
                     {"get_default_bone_pivot"sv, {defaultBonePivot}},
                     {"is_first_person"sv, {zero}},
                     {"is_in_ui"sv, {[](const QueryContext& c, const Args&) -> double {
-                         return c.inUi;
+                         return c.inUi || (c.bedrock && c.e->Has(flag::Extended{1ull << 26}));
                      }}},
                     {"get_pack_setting"sv,
                      {nullptr,
@@ -793,6 +810,88 @@ namespace perlin::entity {
 
     molang::Host::Status EntityHost::QueryNumber(molang::Symbol id, molang::QueryCode code,
                                                  std::span<const double> args, double& out) {
+        // Read the live animation snapshot directly. AnimTime can change between
+        // channels, so this path never memoizes an earlier controller's value.
+        if (e) {
+            using enum molang::QueryCode;
+            switch (code) {
+            case AnimTime:
+                out = animTime;
+                return Status::Number;
+            case LifeTime:
+                out = life;
+                return Status::Number;
+            case ModifiedDistanceMoved:
+                out = limbSwing;
+                return Status::Number;
+            case WalkDistance:
+                out = walkDistance;
+                return Status::Number;
+            case ModifiedMoveSpeed:
+                out = ModifiedMoveSpeedValue(*this, *e);
+                return Status::Number;
+            case GroundSpeed:
+                out = groundSpeed;
+                return Status::Number;
+            case VerticalSpeed:
+                out = verticalSpeed;
+                return Status::Number;
+            case DeltaTime:
+            case AverageFrameTime:
+            case MaximumFrameTime:
+            case MinimumFrameTime:
+                out = dt;
+                return Status::Number;
+            case FrameAlpha:
+                out = partial;
+                return Status::Number;
+            case YawSpeed:
+                out = yawSpeed;
+                return Status::Number;
+            case TimeOfDay:
+                out = timeOfDay;
+                return Status::Number;
+            case IsOnGround:
+                out = e->onGround;
+                return Status::Number;
+            case IsBaby:
+                out = e->Has(flag::Baby);
+                return Status::Number;
+            case IsBreathing:
+                out = e->Has(flag::Breathing);
+                return Status::Number;
+            case ShowBottom:
+                out = e->Has(flag::ShowBase);
+                return Status::Number;
+            case TradeTier:
+                out = e->tradeTier;
+                return Status::Number;
+            case SkinId:
+                out = e->skinId;
+                return Status::Number;
+            case IsAlive:
+                out = e->health != 0;
+                return Status::Number;
+            case IsMoving:
+                out = Moving(*this, *e);
+                return Status::Number;
+            case IsFirstPerson:
+                out = 0;
+                return Status::Number;
+            case HeadXRotation:
+            case BodyXRotation:
+                out = pitch;
+                return Status::Number;
+            case HeadYRotation:
+                out = LimitedHeadYaw(*this, args.empty() ? 0.0f : static_cast<float>(args.front()));
+                return Status::Number;
+            case BodyYRotation:
+                out = math::WrapDegrees(bodyYaw);
+                return Status::Number;
+            default:
+                break;
+            }
+        }
         const EntityQuery* query = queryOf(id);
         if (!e || !query || query->value) {
             return Host::QueryNumber(id, code, args, out);

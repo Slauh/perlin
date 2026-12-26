@@ -228,8 +228,13 @@ namespace perlin::entity {
             for (const auto& q : b.quads) {
                 const auto& g = q.geometry;
                 const uint32_t first = static_cast<uint32_t>(vertices.size());
+                float expanded[4][3];
+                if (draw.particleBasis)
+                    g.ExpandCorners(expanded);
+                const auto* positions = draw.particleBasis ? expanded : g.positions;
                 for (unsigned i = 0; i < 4; ++i) {
-                    vertices.push_back({g.positions[i][0], g.positions[i][1], g.positions[i][2], g.abgr,
+                    const auto& position = positions[i];
+                    vertices.push_back({position[0], position[1], position[2], g.abgr,
                                         g.uv[i == 1 || i == 2 ? 2 : 0], g.uv[i < 2 ? 3 : 1]});
                     light.push_back(q.blockLight);
                     light.push_back(q.skyLight);
@@ -293,6 +298,7 @@ namespace perlin::entity {
             view.right = right;
             view.up = up;
             view.forward = forward;
+            view.instanceBasis = true;
             static thread_local std::vector<particle::CustomQuad> custom;
             if (haveCustom)
                 in.dataParticles->Collect(view, in.dataWorld, custom,
@@ -376,14 +382,16 @@ namespace perlin::entity {
                     current = grouped.try_emplace(key, particleBatchPool).first;
                 Batch& b = current->second;
                 const glm::vec3 c = glm::vec3(q.centre - base);
-                const glm::vec3 p0 = c - q.right - q.up, p1 = c + q.right - q.up, p2 = c + q.right + q.up,
-                                p3 = c - q.right + q.up;
-                b.quads.push_back(
-                    {{{{p0.x, p0.y, p0.z}, {p1.x, p1.y, p1.z}, {p2.x, p2.y, p2.z}, {p3.x, p3.y, p3.z}},
-                      q.abgr,
-                      {q.u0, q.v0, q.u1, q.v1}},
-                     q.blockLight,
-                     q.skyLight});
+                // Four existing vec3 attributes carry centre, axes and one
+                // compiled size channel. No extra buffer or draw is needed.
+                b.quads.push_back({{{{c.x, c.y, c.z},
+                                     {q.right.x, q.right.y, q.right.z},
+                                     {q.up.x, q.up.y, q.up.z},
+                                     {q.drawScale.x, q.drawScale.y, q.drawScale.z}},
+                                    q.abgr,
+                                    {q.u0, q.v0, q.u1, q.v1}},
+                                   q.blockLight,
+                                   q.skyLight});
             }
             for (auto& [keyPair, b] : grouped) {
                 std::string textureName(keyPair.first);
@@ -399,6 +407,7 @@ namespace perlin::entity {
                     continue;
                 UiDraw draw;
                 draw.texture = cached->second;
+                draw.particleBasis = true;
                 std::copy_n(&model[0][0], 16, draw.model);
                 draw.premultiplied = false;
                 StyleFromMaterial(draw, keyPair.second == 1

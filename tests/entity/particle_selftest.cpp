@@ -300,6 +300,8 @@ TEST_F(ParticleTest, BurstMovesAndExpires) {
     system.Collect(view, world, reused, Output::Replace);
     EXPECT_TRUE(reused.empty()) << "replace clears all culled quads";
     view.frustum = nullptr;
+    system.Collect(view, world, reused, Output::Replace);
+    EXPECT_EQ(reused.size(), quads.size()) << "previously culled particles return";
     ASSERT_FALSE(quads.empty()) << "texture path";
     EXPECT_EQ(quads[0].texture, "textures/particle/test");
     ASSERT_FALSE(quads.empty()) << "blend material";

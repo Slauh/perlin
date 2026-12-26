@@ -221,7 +221,18 @@ def generate(root, out):
 void main()
 {
     mat4 model = mat4(u_particleModel[0], u_particleModel[1], u_particleModel[2], u_particleModel[3]);
-    vec3 corner = a_position.x < 0.5 ? i_data0 : (a_position.x < 1.5 ? i_data1 : (a_position.x < 2.5 ? i_data2 : i_data3));
+    vec3 corner;
+    if (u_particleParams.y > 0.5) {
+        // Uniform across the draw. Keep the two binary32 operations separate.
+        precise float product = i_data3.x * i_data3.y;
+        precise float sizeFactor = product + i_data3.z;
+        precise vec3 rightAxis = i_data1 * sizeFactor;
+        precise vec3 upAxis = i_data2 * sizeFactor;
+        precise vec3 side = a_position.x > 0.5 && a_position.x < 2.5 ? i_data0 + rightAxis : i_data0 - rightAxis;
+        corner = a_position.x < 1.5 ? side - upAxis : side + upAxis;
+    } else {
+        corner = a_position.x < 0.5 ? i_data0 : (a_position.x < 1.5 ? i_data1 : (a_position.x < 2.5 ? i_data2 : i_data3));
+    }
     vec2 uv = a_position.x < 0.5 ? vec2(a_texcoord0.x, a_texcoord0.w) :
         (a_position.x < 1.5 ? vec2(a_texcoord0.z, a_texcoord0.w) :
         (a_position.x < 2.5 ? vec2(a_texcoord0.z, a_texcoord0.y) : vec2(a_texcoord0.x, a_texcoord0.y)));
@@ -230,7 +241,7 @@ void main()
     v_color0 = a_color0;
     v_texcoord0 = uv;
     v_fogAmount = rdFog(relative);
-    v_uiParams = u_particleParams;
+    v_uiParams = vec4(u_particleParams.x, 0.0, u_particleParams.zw);
     v_uiOverlay = u_particleOverlay;
 }
 ''')

@@ -24,6 +24,8 @@ namespace perlin::attachable {
         bool present = false;
         // One expression for all axes.
         bool uniform = false;
+        // Manually constructed channels default to evaluating every component.
+        uint8_t dynamicAxes = 7;
         glm::vec3 Eval(molang::Scope& scope) const;
     };
 

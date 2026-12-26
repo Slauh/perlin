@@ -5,6 +5,7 @@
 #include "client/systems/particle/DataParticles.hpp"
 
 #include <gtest/gtest.h>
+#include "render/UiPrimitives.hpp"
 #include <algorithm>
 #include <bit>
 #include <filesystem>
@@ -98,4 +99,97 @@ TEST(ParticleBatch, MatchesTheReference) {
             ASSERT_TRUE(SameQuad(a[i], b[i])) << "quad " << i << " differs at frame " << frame;
     }
     EXPECT_GT(batched.Count(), 500) << "particles alive during the comparison";
+}
+
+TEST(ParticleBatch, InstanceSizeAndCpuFallbackAgree) {
+    const perlin::test::TempDirectory temp;
+    const auto dir = temp.Path() / "particles";
+    fs::create_directories(dir);
+    std::ofstream(dir / "linear.json") << R"json({
+        "format_version":"1.10.0",
+        "particle_effect":{
+            "description":{"identifier":"test:linear","basic_render_parameters":{
+                "material":"particles_blend","texture":"textures/particle/test"}},
+            "components":{
+                "minecraft:emitter_rate_instant":{"num_particles":71},
+                "minecraft:emitter_lifetime_once":{"active_time":2},
+                "minecraft:particle_lifetime_expression":{"max_lifetime":3},
+                "minecraft:particle_appearance_billboard":{
+                    "size":["0.05 + v.particle_random_1*0.05","0.05 + v.particle_random_1*0.05"],
+                    "facing_camera_mode":"rotate_xyz"}
+            }
+        }
+    })json";
+    using namespace perlin::particle;
+    DataParticles particles;
+    particles.ConfigureNow({temp.Path().string()});
+    ASSERT_TRUE(particles.Spawn("test:linear", {0, 0, 0}));
+    DataWorld world;
+    particles.Update(1.f / 60, world);
+    CameraView view;
+    std::vector<CustomQuad> normal, packed;
+    particles.Collect(view, world, normal);
+    view.instanceBasis = true;
+    particles.Collect(view, world, packed);
+    ASSERT_EQ(normal.size(), 71u);
+    ASSERT_EQ(packed.size(), normal.size());
+    for (size_t i = 0; i < packed.size(); ++i) {
+        const auto& q = packed[i];
+        ASSERT_EQ(q.drawScale.y, 0.05f);
+        perlin::ParticleInstance geometry{};
+        for (int k = 0; k < 3; ++k) {
+            geometry.positions[0][k] = static_cast<float>(q.centre[k]);
+            geometry.positions[1][k] = q.right[k];
+            geometry.positions[2][k] = q.up[k];
+            geometry.positions[3][k] = q.drawScale[k];
+        }
+        for (unsigned j = 0; j < 4; ++j) {
+            const auto& ref = normal[i];
+            const auto side = glm::vec3(ref.centre) + ((j == 1 || j == 2) ? ref.right : -ref.right);
+            const auto expected = j < 2 ? side - ref.up : side + ref.up;
+            float actual[3];
+            geometry.ExpandCorner(j, actual);
+            float expanded[4][3];
+            geometry.ExpandCorners(expanded);
+            for (int k = 0; k < 3; ++k)
+                EXPECT_EQ(expanded[j][k], actual[k]);
+            for (int k = 0; k < 3; ++k)
+                EXPECT_EQ(actual[k], expected[k]);
+        }
+    }
+}
+
+TEST(ParticleBatch, CollisionExpressionAndParametricAngle) {
+    using namespace perlin::particle;
+    const perlin::test::TempDirectory temp;
+    const auto dir = temp.Path() / "particles";
+    fs::create_directories(dir);
+    for (bool rotate : {false, true}) {
+        auto text = Effect(rotate ? "test:angle" : "test:collision", "");
+        text.insert(text.find("\"minecraft:particle_motion_dynamic\""),
+                    rotate ? R"("minecraft:particle_motion_parametric":{"rotation":"90 + v.particle_age"},)"
+                           : R"("minecraft:particle_motion_collision":{"enabled":"v.particle_age > 0.01"},)");
+        std::ofstream(dir / (rotate ? "angle.json" : "collision.json")) << text;
+    }
+    DataParticles particles;
+    particles.ConfigureNow({temp.Path().string()});
+    DataWorld world;
+    int probes = 0;
+    world.solid = [&](int, int, int) {
+        ++probes;
+        return false;
+    };
+    ASSERT_TRUE(particles.Spawn("test:collision", {0, 0, 0}));
+    particles.Update(.05f, world);
+    EXPECT_EQ(probes, 0);
+    particles.Update(.05f, world);
+    EXPECT_GT(probes, 0);
+    particles.Clear();
+    ASSERT_TRUE(particles.Spawn("test:angle", {0, 0, 0}));
+    particles.Update(.05f, world);
+    std::vector<CustomQuad> quads;
+    particles.Collect(CameraView{}, world, quads);
+    ASSERT_FALSE(quads.empty());
+    EXPECT_NEAR(quads.front().right.x, 0, 1e-5);
+    EXPECT_GT(std::abs(quads.front().right.y), .001f);
 }

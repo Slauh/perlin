@@ -78,6 +78,9 @@ if(NOT TARGET perlin_gpu)
         passes/Atlas.cpp
         passes/Sky.cpp
         ../../../../util/GraphicsDebugger.cpp)
+    if(PERLIN_SHADER_PACK_PREBUILT)
+        target_compile_definitions(perlin_gpu PRIVATE PERLIN_PREBUILT_PARTICLE_LAYOUT=1)
+    endif()
     target_include_directories(perlin_gpu PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../../..")
 
     set(_wg_hlsl "${CMAKE_CURRENT_SOURCE_DIR}/../../../../shaders/hlsl/terrain_cull_graph.hlsl")
