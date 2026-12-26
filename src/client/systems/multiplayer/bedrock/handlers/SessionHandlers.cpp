@@ -174,7 +174,7 @@ namespace perlin {
             case Action::EnterGame:
                 game.World().dimSpawnAnnounced = true;
                 if (session::BeginsSpawnCycle(loading.spawnSeen, loading.initializedSent)) {
-                    loading.repeatSpawn = loading.initializedSent;
+                    loading.repeatSpawn = loading.spawnSeen && loading.initializedSent;
                     loading.initializedSent = false;
                     loading.spawnPlacementPending = false;
                     loading.spawnSeen = true;
