@@ -2,6 +2,7 @@
 #include "client/screen/OverlayScreen.hpp"
 #include "client/screen/ScreenHost.hpp"
 #include "client/screen/Frame.hpp"
+#include <optional>
 #include <chrono>
 #include <functional>
 #include <string>
@@ -70,12 +71,31 @@ namespace perlin::ui {
 
     inline constexpr const char* kFormCloseId = "close";
 
-    // Packs show an item by its number and data value, packed into one integer.
+    // Packs show an item by its number and data value, packed into one integer. The top bit of the
+    // data value asks for the enchantment glint.
     struct PackedItem {
         int id = 0, aux = 0;
+        bool enchanted = false;
+
         static PackedItem From(int packed) {
-            constexpr int auxBits = 16, auxMask = (1 << auxBits) - 1;
-            return {packed >> auxBits, packed & auxMask};
+            constexpr int auxBits = 16, glintBit = 1 << 15;
+            return {packed >> auxBits, packed & (glintBit - 1), (packed & glintBit) != 0};
+        }
+
+        // Newer chest forms (Chest-UI since 1.21.131) divide the packed number of the button by 65536
+        // before they bind it, which leaves the item number alone. That is never a packed item: it would
+        // be air. The button's own number still has the data value and the glint.
+        static PackedItem FromBinding(int bound, std::optional<int> button) {
+            constexpr int firstPacked = 1 << 15;
+            if (bound <= -firstPacked || bound >= firstPacked)
+                return From(bound);
+            if (button) {
+                // Division rounds a negative number towards zero, so it can be one item too high.
+                const PackedItem whole = From(*button);
+                if (whole.id == bound || (bound <= 0 && whole.id == bound - 1))
+                    return whole;
+            }
+            return {bound, 0, false};
         }
     };
 
@@ -239,6 +259,8 @@ namespace perlin::ui {
     SceneDoc BuildFormScene(const FormModel& form, int guiW, int guiH, float scroll, float& contentHeight,
                             float& viewHeight);
     bool FormClick(FormModel& form, const std::string& id, std::string& response);
+    // The number of an item when the whole text of a button picture is one.
+    std::optional<int> PackedNumber(std::string_view text);
     void NameFormItems(FormModel& form, const std::function<std::string(int id)>& nameOf);
 
     bool FormDismissDropdown(FormModel& form, const std::string& hoverId);

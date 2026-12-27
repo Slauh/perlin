@@ -12,6 +12,7 @@
 #include "client/systems/resources/AssetJobs.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 #include "client/ui/GuiViewport.hpp"
 #include "client/ui/ServerLayer.hpp"
 #include "util/Clock.hpp"
@@ -204,6 +205,8 @@ namespace perlin {
         auto& live = f.live;
         TouchState& touchState = frameLocals.touchState;
         touchState.bindings = options.keys;
+        ui::SetTextTokenInput({!live || live->gameEdition() == SessionEdition::Bedrock, input.ActiveDevice(),
+                               options.keys, options.padKeys});
         touchState.flying = player.Flying();
         touchState.inWater = player.InWater() && !player.State().onGround;
         touchState.riding = live && live->Movement().RidingUid() != 0;

@@ -19,7 +19,8 @@ namespace {
         "menu": {"type": "panel", "controls": [
             {"close": {"type": "button", "size": [10, 10], "anchor_from": "top_right", "anchor_to": "top_right",
                 "button_mappings": [{"to_button_id": "button.menu_exit", "mapping_type": "pressed"}]}},
-            {"help@server_form.help": {}}, {"friends@server_form.friends": {}}, {"shop@server_form.shop": {}}]},
+            {"help@server_form.help": {}}, {"friends@server_form.friends": {}}, {"shop@server_form.shop": {}},
+            {"chest@server_form.chest": {}}]},
         "titled": {"type": "panel", "$is|default": "", "bindings": [{"binding_name": "#title_text"},
             {"binding_type": "view", "source_property_name": "(#title_text = $is)",
              "target_property_name": "#visible"}]},
@@ -47,6 +48,15 @@ namespace {
                     "bindings": [{"binding_type": "collection", "binding_collection_name": "form_buttons",
                         "binding_name": "#form_button_texture"},
                         {"binding_type": "view", "source_property_name": "(('~' + #form_button_texture) - '~')",
+                         "target_property_name": "#item_id_aux"}]}}]}}]},
+        "chest@server_form.titled": {"$is": "Chest", "controls": [
+            {"slot@server_form.row_button": {"collection_index": 0, "bindings": [
+                {"binding_type": "collection_details", "binding_collection_name": "form_buttons"}],
+                "controls": [{"icon": {"type": "custom", "renderer": "inventory_item_renderer", "size": [16, 16],
+                    "bindings": [{"binding_type": "collection", "binding_collection_name": "form_buttons",
+                        "binding_name": "#form_button_texture"},
+                        {"binding_type": "view", "source_property_name":
+                         "((#form_button_texture - (#form_button_texture % 65536)) / 65536)",
                          "target_property_name": "#item_id_aux"}]}}]}}]}
     })UI";
 
@@ -155,4 +165,27 @@ TEST_F(PackForm, DrawsTheItemBehindANumber) {
     const auto* item = ItemIn(scene.scene.nodes);
     ASSERT_NE(item, nullptr);
     EXPECT_EQ(item->key, "minecraft:emerald;3");
+}
+
+TEST_F(PackForm, DrawsTheItemOfAChestForm) {
+    // The packed number, as the Chest-UI script sends it: 65536 times the item, 32768 for the glint.
+    struct Case {
+        int packed, id;
+        const char *key, *glint;
+    };
+    for (const auto& c : {Case{259 * 65536, 259, "minecraft:item;0", ""},
+                          Case{259 * 65536 + 32768, 259, "minecraft:item;0", "1"},
+                          Case{35 * 65536 + 14, 35, "minecraft:item;14", ""},
+                          Case{-1281 * 65536, -1281, "minecraft:item;0", ""},
+                          Case{-1281 * 65536 + 32768, -1281, "minecraft:item;0", "1"}}) {
+        Open("Chest", {{"Slot", "path", std::to_string(c.packed)}});
+        ui::NameFormItems(form, [&](int id) {
+            return id == c.id ? std::string("minecraft:item") : std::string();
+        });
+        ASSERT_TRUE(Build()) << ui.Problem();
+        const auto* item = ItemIn(scene.scene.nodes);
+        ASSERT_NE(item, nullptr) << c.packed;
+        EXPECT_EQ(item->key, c.key) << c.packed;
+        EXPECT_EQ(item->glint, c.glint) << c.packed;
+    }
 }

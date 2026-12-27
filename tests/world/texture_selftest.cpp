@@ -1,3 +1,4 @@
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "client/screen/screens/forms/FormImages.hpp"
 #include "util/FileIo.hpp"
@@ -121,6 +122,25 @@ TEST_F(TexturePackTest, OpensFolders) {
     EXPECT_TRUE(pack.Load("textures/blocks/stone.png", probe));
     EXPECT_EQ(probe.width, 64);
     EXPECT_FALSE(pack.Load("textures/blocks/nope.png", probe));
+}
+
+TEST_F(TexturePackTest, ReadsTheAnimationOfAJavaTexture) {
+    const auto java = packs / "Java";
+    const auto blocks = java / "assets/minecraft/textures/block";
+    fs::create_directories(blocks);
+    std::ofstream(java / "pack.mcmeta") << R"({"pack": {"pack_format": 15, "description": ""}})";
+    writePng(blocks / "stone.png", 16, 64, 1, 2, 3);
+    std::ofstream(blocks / "stone.png.mcmeta") << R"({"animation": {"frametime": 3}})";
+    writePng(blocks / "dirt.png", 16, 64, 1, 2, 3);
+    std::ofstream(blocks / "dirt.png.mcmeta") << R"({"texture": {"blur": false}})";
+    ASSERT_TRUE(pack.Open(packs.string(), "Java", error)) << error;
+    Texture probe;
+    ASSERT_TRUE(pack.Load("textures/blocks/stone.png", probe));
+    ASSERT_NE(probe.animation, nullptr);
+    EXPECT_EQ(probe.animation->steps.size(), 4u);
+    EXPECT_EQ(probe.animation->steps.back().end, 12u);
+    ASSERT_TRUE(pack.Load("textures/blocks/dirt.png", probe));
+    EXPECT_EQ(probe.animation, nullptr);
 }
 
 TEST_F(TexturePackTest, OpensArchives) {

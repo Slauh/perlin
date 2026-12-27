@@ -13,6 +13,7 @@
 #include "client/ui/HudRenderers.hpp"
 #include "client/ui/ItemTooltip.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 #include "client/ui/TenFont.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "util/Env.hpp"
@@ -498,7 +499,9 @@ namespace perlin::ui {
         ChestData data(view, assets);
         // Reuse unchanged slot controls. Item artwork, cursor and tooltip still read the live view.
         services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ assets.Generation() ^
-                                     ((uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8);
+                                     ((uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
+                                       (uint64_t(TextTokenRevision()) << 20))
+                                      << 8);
         animations.Sample();
         layout = EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW),
                               static_cast<float>(guiH));

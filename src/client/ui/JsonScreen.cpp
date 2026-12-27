@@ -11,6 +11,7 @@
 #include "client/ui/HudData.hpp"
 #include "client/ui/UiAnimation.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "util/Paths.hpp"
 
@@ -359,7 +360,9 @@ namespace perlin::ui {
         services.scrollOffset = scroll;
         services.contentGeneration = Generation() ^
                                      (static_cast<uint64_t>(UiAssets::Instance().Generation()) << 40) ^
-                                     ((uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8);
+                                     ((uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
+                                       (uint64_t(TextTokenRevision()) << 20))
+                                      << 8);
         const LNode* root = EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW),
                                          static_cast<float>(guiH));
         if (!root)

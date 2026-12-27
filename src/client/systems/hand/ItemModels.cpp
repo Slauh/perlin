@@ -1,4 +1,5 @@
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/resources/ItemVisualDefinition.hpp"
@@ -574,6 +575,19 @@ namespace perlin {
         return true;
     }
 
+    void HandRenderer::PlayTexture(Model& model) {
+        if (!model.frames || !model.texture)
+            return;
+        const uint64_t tick = TextureTick();
+        if (tick == model.shownTick)
+            return;
+        model.shownTick = tick;
+        const auto& animation = *model.frames->animation;
+        if (model.frames->Write(tick, model.shown))
+            renderer->UiUpdateTexture(model.texture, 0, 0, animation.width, animation.height,
+                                      model.shown.data(), animation.width * 4);
+    }
+
     const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item, itemdisplay::Context context,
                                                        int crossbowFrame) {
         if (uiAssets.Generation() != itemGeneration) {
@@ -603,8 +617,10 @@ namespace perlin {
             key += "|bedrock-crossbow-" + std::to_string(crossbowFrame);
         auto it = items.find(key);
         if (it != items.end()) {
-            if (!it->second.pendingBlockTexture)
+            if (!it->second.pendingBlockTexture) {
+                PlayTexture(it->second);
                 return it->second;
+            }
             // Block faces may arrive after the first held-item draw.
             const auto* current = uiAssets.Item(item.Key());
             if (!current || current->generic)
@@ -671,6 +687,8 @@ namespace perlin {
             Texture displayTexture;
             if (uiAssets.ModelTexture("textures/" + display.model, displayTexture) &&
                 displayTexture.width > 0 && displayTexture.height > 0 && !displayTexture.pixels.empty()) {
+                TakeFirstFrame(displayTexture);
+                baked.frames = std::move(displayTexture.frames);
                 baked.ok = true;
                 baked.w = displayTexture.width;
                 baked.h = displayTexture.height;
@@ -692,6 +710,7 @@ namespace perlin {
                 baked.w = icon.width;
                 baked.h = icon.height;
                 baked.rgba = std::move(icon.pixels);
+                baked.frames = std::move(icon.frames);
                 sprite = &baked;
             }
         }
@@ -772,11 +791,16 @@ namespace perlin {
             } else if (sprite->w > 0 && sprite->h > 0 && !sprite->rgba.empty()) {
                 const int w = sprite->w, h = sprite->h;
                 model.texture = renderer->UiCreateTexture(w, h, sprite->rgba.data(), false);
+                model.frames = sprite->frames;
+                // The shape has to hold every frame. Clear pixels of the current one are not drawn.
+                const std::vector<uint8_t> coverage =
+                    model.frames ? model.frames->Coverage() : std::vector<uint8_t>{};
                 const float sx = 16.0f / static_cast<float>(w), sy = 16.0f / static_cast<float>(h);
                 auto alpha = [&](int x, int y) -> int {
                     if (x < 0 || y < 0 || x >= w || y >= h)
                         return 0;
-                    const int a = sprite->rgba[(static_cast<size_t>(y) * w + x) * 4 + 3];
+                    const size_t at = static_cast<size_t>(y) * w + x;
+                    const int a = coverage.empty() ? sprite->rgba[at * 4 + 3] : coverage[at];
                     return a < 26 ? 0 : a;
                 };
                 const float zf = 7.5f / 16.0f, zb = 8.5f / 16.0f;
@@ -893,7 +917,8 @@ namespace perlin {
         return true;
     }
 
-    void HandRenderer::RenderScope(int width, int height, float partial, bool bedrockAnimations) {
+    void HandRenderer::RenderScope(int width, int height, float partial, bool bedrockAnimations,
+                                   bool packMoves) {
         if (!renderer || !use.scoping || width <= 0 || height <= 0)
             return;
         if (uiAssets.Generation() != itemGeneration)
@@ -901,7 +926,7 @@ namespace perlin {
         for (uint32_t mesh : scopeMeshes)
             renderer->UiDestroyMesh(mesh);
         scopeMeshes.clear();
-        const bool bedrockStyle = chooseStyle(*rules, bedrockAnimations) == Style::Bedrock;
+        const bool bedrockStyle = chooseStyle(*rules, bedrockAnimations, packMoves) == Style::Bedrock;
         uint32_t& scope = bedrockStyle ? bedrockScopeTexture : scopeTexture;
         if (!scope) {
             Texture tex;

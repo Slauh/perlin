@@ -3,6 +3,7 @@
 
 #include "client/systems/resources/JavaPack.hpp"
 #include "client/systems/resources/PackRoots.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "util/ZipFile.hpp"
 #include "util/Strings.hpp"
 
@@ -518,6 +519,38 @@ namespace perlin {
             l.sheet = {};
         }
 
+        bool ReadLayerText(const TexturePack::Impl::Layer* l, const std::string& rel, std::string& out) {
+            if (!l->runtimeOwner.empty()) {
+                const auto it = l->memory.find(rel);
+                if (it == l->memory.end())
+                    return false;
+                out.assign(it->second.begin(), it->second.end());
+                return true;
+            }
+            if (l->archive) {
+                const auto found = l->index.find(str::Lower(rel));
+                if (found == l->index.end())
+                    return false;
+                size_t size = 0;
+                void* data = mz_zip_reader_extract_to_heap(&l->archive->zip, found->second, &size, 0);
+                if (!data)
+                    return false;
+                out.assign(static_cast<const char*>(data), size);
+                mz_free(data);
+                return true;
+            }
+            if (l->folder.empty())
+                return false;
+            const auto found = l->folderIndex.find(str::Lower(rel));
+            if (found == l->folderIndex.end())
+                return false;
+            std::ifstream in(paths::PackPath(l->folder) / paths::PackPath(found->second), std::ios::binary);
+            if (!in)
+                return false;
+            file::ReadRest(in, out);
+            return true;
+        }
+
         bool LoadJava(TexturePack::Impl::Layer& l, const std::string& rel, Texture& out) {
             Texture scratch;
             if (javapack::Compose(
@@ -534,6 +567,8 @@ namespace perlin {
                 if (source.Whole()) {
                     if (LoadJavaFile(l, source.path, scratch)) {
                         out = std::move(scratch);
+                        if (std::string mcmeta; ReadLayerText(&l, source.path + ".mcmeta", mcmeta))
+                            out.animation = ParseTextureAnimation(mcmeta, out.width, out.height);
                         return true;
                     }
                 } else if (const Texture* sheet = JavaSheet(l, source.path, scratch);
@@ -616,36 +651,7 @@ namespace perlin {
         std::lock_guard lock(impl->mutex);
         if (layer >= impl->layers.size())
             return false;
-        const auto& l = impl->layers[layer];
-        if (!l->runtimeOwner.empty()) {
-            const auto it = l->memory.find(rel);
-            if (it == l->memory.end())
-                return false;
-            out.assign(it->second.begin(), it->second.end());
-            return true;
-        }
-        if (l->archive) {
-            const auto found = l->index.find(str::Lower(rel));
-            if (found == l->index.end())
-                return false;
-            size_t size = 0;
-            void* data = mz_zip_reader_extract_to_heap(&l->archive->zip, found->second, &size, 0);
-            if (!data)
-                return false;
-            out.assign(static_cast<const char*>(data), size);
-            mz_free(data);
-            return true;
-        }
-        if (l->folder.empty())
-            return false;
-        const auto found = l->folderIndex.find(str::Lower(rel));
-        if (found == l->folderIndex.end())
-            return false;
-        std::ifstream in(paths::PackPath(l->folder) / paths::PackPath(found->second), std::ios::binary);
-        if (!in)
-            return false;
-        file::ReadRest(in, out);
-        return true;
+        return ReadLayerText(impl->layers[layer].get(), rel, out);
     }
 
     std::map<std::string, std::string>

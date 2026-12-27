@@ -16,6 +16,7 @@ perlin_test_program(perlin_world_tests SOURCES
     tests/world/light_store_selftest.cpp
     tests/world/models_selftest.cpp
     tests/world/texture_selftest.cpp
+    tests/world/texture_animation_selftest.cpp
     tests/world/javapack_selftest.cpp
     tests/world/java_grass_selftest.cpp
     tests/world/java_grass_pack_selftest.cpp

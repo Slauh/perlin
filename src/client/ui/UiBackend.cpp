@@ -1,4 +1,5 @@
 #include "client/ui/WidgetOverrides.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "client/ui/UiBackend.hpp"
 #include "client/ui/OverlayTransition.hpp"
 
@@ -129,6 +130,13 @@ namespace perlin::ui {
         uint32_t fontRevision = 0;
         uint64_t headRevision = 0;
         std::unordered_set<std::string> pendingHeadIcons;
+        struct PlayingIcon {
+            uint32_t handle = 0;
+            std::shared_ptr<const TextureFrames> frames;
+            std::vector<uint8_t> shown;
+        };
+        std::vector<PlayingIcon> playingIcons;
+        uint64_t playingTick = 0;
         std::vector<uint8_t> fontScratch;
         bool settled = false;
         uint32_t settledFont = 0;
@@ -406,6 +414,8 @@ namespace perlin::ui {
                 }
             Premultiply(t);
             const auto uploaded = Upload(t, bilinear);
+            if (uploaded.handle && t.frames && !grayscale)
+                playingIcons.push_back({uploaded.handle, std::move(t.frames), {}});
             if (!uploaded.handle && retryPackIcon)
                 missing.push_back({source, *cacheKey, bilinear, grayscale});
             return uploaded;
@@ -820,6 +830,24 @@ namespace perlin::ui {
             Submit(doc);
         }
 
+        void PlayIcons() {
+            const uint64_t tick = TextureTick();
+            if (playingIcons.empty() || tick == playingTick)
+                return;
+            playingTick = tick;
+            Texture frame;
+            for (PlayingIcon& icon : playingIcons) {
+                if (!icon.frames->Write(tick, icon.shown))
+                    continue;
+                frame.width = icon.frames->animation->width;
+                frame.height = icon.frames->animation->height;
+                frame.pixels = icon.shown;
+                Premultiply(frame);
+                renderer->UiUpdateTexture(icon.handle, 0, 0, frame.width, frame.height, frame.pixels.data(),
+                                          frame.width * 4);
+            }
+        }
+
         void RefreshPlayerHeads() {
             const auto revision = playerheads::Revision();
             if (headRevision == revision)
@@ -894,8 +922,12 @@ namespace perlin::ui {
                     }
                     ClearNotification();
                     ClearPackTooltip();
-                    if (previous.handle)
+                    if (previous.handle) {
+                        std::erase_if(playingIcons, [&](const PlayingIcon& icon) {
+                            return icon.handle == previous.handle;
+                        });
                         renderer->UiDestroyTexture(previous.handle);
+                    }
                     previous = replacement;
                     settled = false;
                 }
@@ -922,6 +954,7 @@ namespace perlin::ui {
                     renderer->UiDestroyTexture(info.handle);
             textures.clear();
             pendingHeadIcons.clear();
+            playingIcons.clear();
             if (glintTexture) {
                 renderer->UiDestroyTexture(glintTexture);
                 glintTexture = 0;
@@ -1186,6 +1219,7 @@ namespace perlin::ui {
             return;
         impl->RetryMissingImage();
         impl->RefreshPlayerHeads();
+        impl->PlayIcons();
         impl->UpdateAll();
         for (const int s : kUiDrawSlots)
             if (impl->slots[s].current && impl->Visible(s))

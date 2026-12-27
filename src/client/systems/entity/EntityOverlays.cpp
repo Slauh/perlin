@@ -27,6 +27,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 
 #include <chrono>
 #include <glm/gtc/matrix_transform.hpp>
@@ -76,6 +77,27 @@ namespace perlin::entity {
                              {pos.x - std::sin(yr) * 2.0, eye, pos.z + std::cos(yr) * 2.0},
                              blue,
                              1.5f});
+        }
+    }
+
+    void EntityRenderer::QueueScriptShapes(const std::vector<Entity>& entities, const FrameIn& in) {
+        if (!in.scriptShapes || in.scriptShapes->Empty())
+            return;
+        const auto actor = [&](int64_t uniqueId) -> std::optional<glm::dvec3> {
+            const auto found = std::ranges::find(entities, uniqueId, &Entity::uniqueId);
+            if (found == entities.end())
+                return std::nullopt;
+            const auto view = views.find(found->runtimeId);
+            return view != views.end() ? view->second->pos : found->pos;
+        };
+        in.scriptShapes->Draw(in.dimension, in.camera, actor, ScriptShapes::Clock::now(), scriptDrawing);
+        for (const auto& line : scriptDrawing.lines)
+            lines.push_back({line.a, line.b, line.colour, 1.0f});
+        for (const auto& label : scriptDrawing.labels) {
+            Tag& tag = tags.emplace_back();
+            tag.text = ui::ExpandTextTokens(label.text);
+            tag.at = label.at;
+            tag.script = &label;
         }
     }
 

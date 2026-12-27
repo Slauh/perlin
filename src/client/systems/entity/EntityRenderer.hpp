@@ -4,6 +4,7 @@
 #include "client/systems/entity/HurtOverlay.hpp"
 #include "client/systems/entity/ItemTumble.hpp"
 #include "client/systems/entity/NametagLayout.hpp"
+#include "client/systems/entity/ScriptShapes.hpp"
 #include <unordered_set>
 #include "client/systems/text/FontTexture.hpp"
 #include "client/systems/entity/TextureDecodes.hpp"
@@ -85,6 +86,8 @@ namespace perlin::entity {
             } hurtTint;
             ThreadPool* frameWorkers = nullptr;
             bool bedrockAnimations = false;
+            // Only read for the first person: a pack of the server moves the hands.
+            bool packMovesHands = false;
             bool damageTint = true;
             const float* HurtColor(float remaining, const float (&layerColor)[4]) const {
                 if (!damageTint || remaining <= 0.0f)
@@ -140,6 +143,8 @@ namespace perlin::entity {
                 float width = 1.0f;
             };
             const std::vector<ModLine>* modLines = nullptr;
+            ScriptShapes* scriptShapes = nullptr;
+            int dimension = 0;
             struct ModBone {
                 std::string bone;
                 bool replace = false;
@@ -416,7 +421,11 @@ namespace perlin::entity {
             glm::dvec3 at;
             bool sneaking = false;
             std::string badgeName;
+            // Set for the texts of a server's scripts.
+            const ScriptShapes::Label* script = nullptr;
         };
+        ScriptShapes::Drawing scriptDrawing;
+        void QueueScriptShapes(const std::vector<Entity>& entities, const FrameIn& in);
         std::vector<Tag> tags;
         std::vector<NametagLayout> tagLayouts;
         void DrawNametags(const FrameIn& in);

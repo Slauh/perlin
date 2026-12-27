@@ -1,4 +1,5 @@
 #include "client/systems/sprites/UiImagePath.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "client/systems/sprites/PackFileLookup.hpp"
 #include "client/systems/hud/DialFrames.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
@@ -690,12 +691,9 @@ namespace perlin::ui {
                     continue;
             }
 
-            if (t.width > 0 && t.height > t.width && t.height % t.width == 0 &&
-                t.pixels.size() >= static_cast<size_t>(t.width) * t.width * 4) {
-                t.pixels.resize(static_cast<size_t>(t.width) * t.width * 4);
-                t.height = t.width;
-            }
+            TakeFirstFrame(t);
             if (name.starts_with("leather_")) {
+                t.frames.reset();
                 const uint32_t rgb = dyeColor >= 0 ? static_cast<uint32_t>(dyeColor) & 0xFFFFFFu : 0xA06540u;
                 const float cr = ((rgb >> 16) & 255) / 255.0f, cg = ((rgb >> 8) & 255) / 255.0f,
                             cb = (rgb & 255) / 255.0f;
@@ -720,6 +718,7 @@ namespace perlin::ui {
             out.w = t.width;
             out.h = t.height;
             out.rgba = std::move(t.pixels);
+            out.frames = std::move(t.frames);
             const bool tool = name.contains("sword") || name.contains("pickaxe") || name.contains("_axe") ||
                               name.contains("shovel") || name.contains("hoe") || name == "stick" ||
                               name.starts_with("bow") || name.starts_with("crossbow") ||

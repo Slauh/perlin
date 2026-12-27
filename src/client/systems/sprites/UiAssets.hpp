@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include "client/systems/resources/ServerPacks.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "client/systems/sprites/PackFileLookup.hpp"
 #include "client/systems/sprites/UiTextureMeta.hpp"
 #include <cstdint>
@@ -44,6 +45,7 @@ namespace perlin::ui {
         std::vector<uint8_t> rgba;
         int tile = 0;
         std::vector<uint8_t> top, left, right;
+        std::shared_ptr<const TextureFrames> frames;
         uint32_t tint = 0xffffffff;
     };
 

@@ -23,6 +23,7 @@ perlin_test_program(perlin_bedrock_tests SOURCES
     tests/bedrock/bridge2193_selftest.cpp
     tests/bedrock/sound_packets_wire_selftest.cpp
     tests/bedrock/camera_wire_selftest.cpp
+    tests/bedrock/script_shapes_selftest.cpp
     tests/bedrock/blob_cache_selftest.cpp
     tests/bedrock/scoreboard_ranking_selftest.cpp
     tests/bedrock/game_mode_selftest.cpp

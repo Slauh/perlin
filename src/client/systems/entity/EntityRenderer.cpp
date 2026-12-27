@@ -31,6 +31,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 
 #include <chrono>
 #include <glm/gtc/matrix_transform.hpp>
@@ -575,7 +576,7 @@ namespace perlin::entity {
         const auto hb = HitBox(e);
         Tag t;
         t.runtimeId = e.runtimeId;
-        t.text = label;
+        t.text = java ? std::string(label) : ui::ExpandTextTokens(std::string(label));
         if (!java && !e.scoreTag.empty() && (!style || style->nameTag == 0) && t.text != e.scoreTag &&
             !t.text.ends_with("\n" + e.scoreTag) && !t.text.ends_with("\n§r" + e.scoreTag))
             t.text += "\n§r" + e.scoreTag;
@@ -1072,6 +1073,7 @@ namespace perlin::entity {
         {
             frame::ProfileScope labelsScope(frame::Profiler::EntityLabels);
             EntityProfileScope profile(4);
+            QueueScriptShapes(entities, in);
             DrawNametags(in);
         }
         {

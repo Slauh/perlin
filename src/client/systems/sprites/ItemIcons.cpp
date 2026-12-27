@@ -1,4 +1,5 @@
 #include "client/systems/sprites/UiImagePath.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "client/systems/hud/DialFrames.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/resources/PlayerHeadTextures.hpp"
@@ -238,6 +239,9 @@ namespace perlin::ui {
             const char* path = ui::FlatBlockItemTexture(name);
             Texture texture;
             if (path && FindImage(path, texture)) {
+                if (texture.animation)
+                    TakeFirstFrame(texture);
+                sprite.frames = texture.frames;
                 sprite.ok = true;
                 sprite.w = texture.width;
                 sprite.h = texture.height;
@@ -843,6 +847,7 @@ namespace perlin::ui {
                         out.width = flat.w;
                         out.height = flat.h;
                         out.pixels = std::move(flat.rgba);
+                        out.frames = std::move(flat.frames);
                         return true;
                     }
             }
@@ -853,6 +858,7 @@ namespace perlin::ui {
                 out.width = s->w;
                 out.height = s->h;
                 out.pixels = s->rgba;
+                out.frames = s->frames;
                 return true;
             }
         }
@@ -894,6 +900,7 @@ namespace perlin::ui {
         out.width = s->w;
         out.height = s->h;
         out.pixels = s->rgba;
+        out.frames = s->frames;
         return true;
     }
 

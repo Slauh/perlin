@@ -758,7 +758,7 @@ namespace perlin {
         operator()<HurtArmorPacket, ServerPostMovePacket, SetLastHurtByPacket, SimulationTypePacket,
                    SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket, UpdateEquipmentPacket,
                    ClientboundTextureShiftPacket, SetMovementAuthorityPacket, GraphicsOverrideParameterPacket,
-                   DebugRendererPacket, ServerScriptDebugDrawerPacket, ClientboundAttributeLayerSyncPacket,
-                   CameraAimAssistPacket, CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
+                   DebugRendererPacket, ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket,
+                   CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
     }
 }
