@@ -193,13 +193,20 @@ namespace perlin {
             &notifications
 #if PERLIN_API_REVISION >= 15
             ,
-            [client = std::shared_ptr<discord::Client>{}, appId = std::string{}](
+            [this, client = std::shared_ptr<discord::Client>{}, appId = std::string{}](
                 const std::optional<ModHost::Deps::DiscordPresence>& next) mutable {
                 if (!next) {
-                    if (client)
+                    if (client) {
                         client->Set(std::nullopt);
+                        client.reset();
+                        appId.clear();
+                    }
+                    if (appServices.discord)
+                        appServices.discord->SetOverridden(false);
                     return;
                 }
+                if (appServices.discord)
+                    appServices.discord->SetOverridden(true);
                 if (appId != next->appId) {
                     appId = next->appId;
                     client = std::make_shared<discord::Client>(appId);

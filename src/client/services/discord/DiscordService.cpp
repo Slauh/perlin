@@ -187,6 +187,16 @@ namespace perlin::services {
         link.reset();
     }
 
+    void DiscordService::SetOverridden(bool active) {
+        if (overridden == active)
+            return;
+        overridden = active;
+        if (overridden)
+            link.reset();
+        else
+            nextUpdate = {};
+    }
+
     void DiscordService::HandleJoin(const std::string& secret, const Snapshot& snapshot) {
         if (!secret.starts_with(discord::kJoinPrefix))
             return;
@@ -204,6 +214,10 @@ namespace perlin::services {
     }
 
     void DiscordService::Tick(Clock::time_point now, const Settings& settings, const Snapshot& snapshot) {
+        if (overridden) {
+            link.reset();
+            return;
+        }
         if (!config.supported || !config.supported())
             return;
         if (now < nextUpdate)
