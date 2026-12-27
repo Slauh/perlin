@@ -1,4 +1,4 @@
-[[vk::binding(0, 0)]] RWStructuredBuffer<uint> visibleQuads : register(u0, space0);
+[[vk::binding(0, 0)]] RWStructuredBuffer<Atomic<uint>> visibleQuads : register(u0, space0);
 struct ProbeParams { uint4 layout; };
 [[vk::binding(1, 0)]] ConstantBuffer<ProbeParams> params : register(b1, space0);
 [[vk::binding(0, 1)]] Texture2D<uint> quadIds : register(t0, space1);
@@ -16,7 +16,7 @@ void markQuad(uint id)
     --quad;
     uint page = id >> 24u;
     if (page < params.layout.w && quad / 32u < params.layout.z)
-        InterlockedOr(visibleQuads[page * params.layout.z + quad / 32u], 1u << (quad & 31u));
+        visibleQuads[page * params.layout.z + quad / 32u].or(1u << (quad & 31u));
 }
 
 [numthreads(8, 8, 1)]
