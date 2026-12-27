@@ -328,16 +328,23 @@ namespace perlin::gpu {
     inline bool PackBoxOutside(const std::array<double, 4>& plane, const std::array<float, 3>& lo,
                                const std::array<float, 3>& hi) {
         double maximum = plane[3];
+        std::array<double, 3> a, b;
+        for (std::size_t i = 0; i < 3; ++i) {
+            a[i] = plane[i] * lo[i];
+            b[i] = plane[i] * hi[i];
+            maximum += std::max(a[i], b[i]);
+        }
+        // Only a negative support can reject the box. Validate both endpoints
+        // and compute the rounding margin before accepting any rejection.
+        if (!(maximum < -1.0e-6) || !std::isfinite(maximum))
+            return false;
         double magnitude = std::abs(plane[3]);
         for (std::size_t i = 0; i < 3; ++i) {
-            const double a = plane[i] * lo[i], b = plane[i] * hi[i];
-            if (!std::isfinite(a) || !std::isfinite(b))
+            if (!std::isfinite(a[i]) || !std::isfinite(b[i]))
                 return false;
-            maximum += std::max(a, b);
-            magnitude += std::max(std::abs(a), std::abs(b));
+            magnitude += std::max(std::abs(a[i]), std::abs(b[i]));
         }
-        return std::isfinite(maximum) &&
-               maximum < -std::max(1.0e-6, magnitude * 8.0 * std::numeric_limits<float>::epsilon());
+        return maximum < -(magnitude * 8.0 * std::numeric_limits<float>::epsilon());
     }
 
     // A scene-only attachment never needs an alternate texture. A write

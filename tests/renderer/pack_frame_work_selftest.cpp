@@ -296,6 +296,12 @@ namespace {
         }
         EXPECT_FALSE(PackBoxOutside({1, 0, 0, 0}, {-2, 0, 0}, {0, 1, 1}));
         EXPECT_FALSE(
+            PackBoxOutside({1, 0, 0, 0}, {-2, 0, 0}, {std::numeric_limits<float>::quiet_NaN(), 1, 1}));
+        EXPECT_FALSE(PackBoxOutside({1, 0, 0, -1.0e-6}, {-1, 0, 0}, {0, 1, 1}));
+        EXPECT_TRUE(PackBoxOutside({1, 0, 0, -2.0e-6}, {-1, 0, 0}, {0, 1, 1}));
+        EXPECT_FALSE(PackBoxOutside({1, 0, 0, -1000001}, {999999, 0, 0}, {1000000, 1, 1}));
+        EXPECT_TRUE(PackBoxOutside({1, 0, 0, -1000003}, {999999, 0, 0}, {1000000, 1, 1}));
+        EXPECT_FALSE(
             PackBoxOutside({std::numeric_limits<double>::quiet_NaN(), 0, 0, 0}, {-2, 0, 0}, {-1, 1, 1}));
     }
 }
