@@ -541,13 +541,45 @@ TEST(SettingsPanel, HoveredRowIsExplained) {
     perlin::screen::OptionsModel model;
     model.rows = std::move(rows);
     v.hover = 2;
-    const auto before = panel::Draw(model, state, v, 640, 360, "");
+    auto draw = [&] {
+        perlin::ui::SceneDoc doc;
+        perlin::ui::SceneBuilder b(doc.scene.nodes);
+        panel::DrawRows(b, model, state, v);
+        panel::DrawHint(b, model, v, 640, 360);
+        return doc;
+    };
+    const auto before = draw();
     v.hint = 2;
-    const auto after = panel::Draw(model, state, v, 640, 360, "");
+    const auto after = draw();
     ASSERT_GT(after.scene.nodes.size(), before.scene.nodes.size());
     for (size_t i = 0; i < before.scene.nodes.size(); ++i)
         EXPECT_TRUE(before.scene.nodes[i] == after.scene.nodes[i]) << i;
     EXPECT_EQ(TextsOf(before.scene.nodes).find("Blurs"), std::string::npos);
     EXPECT_NE(TextsOf(after.scene.nodes).find("Blurs"), std::string::npos);
     EXPECT_NE(TextsOf(before.scene.nodes).find("Restart to apply."), std::string::npos);
+}
+
+TEST(SettingsPanel, InlineDescriptionsAndPackControls) {
+    for (const auto [w, h] : sizes) {
+        panel::SettingsView v(w, h);
+        perlin::screen::OptionsModel model;
+        model.rows = EveryKindOfRow();
+        model.rows[2].description = "Blurs menus.";
+        v.Arrange(model.rows);
+        v.layout.bottom = v.layout.top + v.layout.height + 4;
+        panel::State state;
+        state.pendingResources = {"a", "b", "c"};
+        const auto doc = panel::Draw(model, state, v, w, h, "");
+        EXPECT_NE(TextsOf(doc.scene.nodes).find("Blurs"), std::string::npos);
+        EXPECT_EQ(ImagesOf(doc.scene.nodes, "textures/ui/settings_glyph_color_2x"), 2);
+        v.scroll = 17;
+        for (int i = 0; i < int(model.rows.size()); ++i) {
+            const auto& r = model.rows[i];
+            const int left = v.PackEnd() - v.GearOffset(r);
+            const int top = v.ToolY(v.RowY(i), v.Height(i));
+            EXPECT_EQ(v.HitGear(r, left + 10, top + 10, i), bool(r.configure) && !r.selection);
+            EXPECT_FALSE(v.HitGear(r, left + v.packStep, top + 10, i));
+            EXPECT_FALSE(v.HitGear(r, left + 10, top + 20, i));
+        }
+    }
 }
