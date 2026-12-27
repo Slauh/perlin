@@ -541,11 +541,14 @@ namespace perlin::ui {
         lastSignature = signature;
         lastAnimEval = now;
         fontVersion = currentFontVersion;
-        filterVersion = HudFilterVersion();
+        // Where mods move or hide the HUD elements matters only when the controls are drawn.
+        const uint64_t currentFilterVersion = HudFilterVersion();
+        const bool refiltered = filterVersion != currentFilterVersion;
+        filterVersion = currentFilterVersion;
 
         // Language, fonts and UI assets are read outside HudData; a change rebuilds every control.
-        services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
-                                     (fontVersion << 8) ^ filterVersion;
+        services.contentGeneration =
+            (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^ (fontVersion << 8);
         const LNode* evaluated;
         {
             frame::ProfileScope profile(frame::Profiler::HudLayout);
@@ -580,7 +583,7 @@ namespace perlin::ui {
             // An animation tick that changed nothing visible (settled tracks, transparent
             // loading bars): keep last frame's scene and its uploaded draw data.
             const uint64_t digest = CachedLayoutDigest(evalCache);
-            if (!rebuilt && !resized && dumped && digest == lastEmitDigest &&
+            if (!rebuilt && !resized && !refiltered && dumped && digest == lastEmitDigest &&
                 signature == lastEmitSignature) {
                 backend.Update();
                 return scale;
