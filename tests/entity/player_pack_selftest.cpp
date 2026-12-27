@@ -382,7 +382,7 @@ namespace {
             (renderer.*reach(Advance{}))(player, view, in);
             view.fp = firstPerson;
             view.pitch = pitch;
-            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false));
+            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false));
             return layers.at(0).bones;
         };
         EXPECT_GT(distance(pose(false, 0), pose(false, 80)), 1) << "others see where the player looks";
