@@ -3,6 +3,7 @@
 #include <array>
 #include <conduit/device.hpp>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace perlin::gpu {
@@ -41,22 +42,51 @@ namespace perlin::gpu {
         }
         // For a clear in a pass of its own, before something reads the texture.
         std::optional<PackClear> settle(conduit::texture_handle texture) {
-            if (!contains(texture))
-                return std::nullopt;
-            settled.push_back(*take(texture));
-            return settled.back();
-        }
-        // For a new write to the texture.
-        std::optional<PackClear> take(conduit::texture_handle texture) {
-            std::erase_if(settled, [&](const PackClear& clear) {
-                return clear.texture == texture;
-            });
             const auto found = std::ranges::find(pending, texture, &PackClear::texture);
             if (found == pending.end())
                 return std::nullopt;
-            const PackClear clear = *found;
-            pending.erase(found);
+            settled.push_back(*found);
+            *found = pending.back();
+            pending.pop_back();
+            return settled.back();
+        }
+        // A feedback texture has the same extent and format as its source.
+        // Leave the original clear pending for the next attachment load.
+        std::optional<PackClear> snapshot(conduit::texture_handle source,
+                                          conduit::texture_handle destination) const {
+            const auto found = std::ranges::find(pending, source, &PackClear::texture);
+            if (found == pending.end())
+                return std::nullopt;
+            PackClear clear = *found;
+            clear.texture = destination;
             return clear;
+        }
+        // Return just the newly settled inputs, valid until the next mutation.
+        // ClearNow groups compatible dimensions within the device's target limit.
+        template <class Read> std::span<const PackClear> settleReads(const std::vector<Read>& reads) {
+            const size_t first = settled.size();
+            for (const auto& read : reads) {
+                if (pending.empty())
+                    break;
+                settle(read.texture);
+            }
+            return std::span<const PackClear>(settled).subspan(first);
+        }
+        // For a new write to the texture. A target is either pending or settled.
+        std::optional<PackClear> take(conduit::texture_handle texture) {
+            const auto found = std::ranges::find(pending, texture, &PackClear::texture);
+            if (found != pending.end()) {
+                const PackClear clear = *found;
+                *found = pending.back();
+                pending.pop_back();
+                return clear;
+            }
+            const auto ready = std::ranges::find(settled, texture, &PackClear::texture);
+            if (ready != settled.end()) {
+                *ready = settled.back();
+                settled.pop_back();
+            }
+            return std::nullopt;
         }
         void clear() {
             pending.clear();

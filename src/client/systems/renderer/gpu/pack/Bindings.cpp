@@ -313,8 +313,10 @@ namespace perlin::gpu {
             case Kind::Dummy:
                 break;
             }
-            SettleClear(list, t);
             if (t && (isAttached(t) || stored(t))) {
+                // Storage writes cannot consume a deferred attachment clear.
+                if (stored(t))
+                    SettleClear(list, t);
                 const auto* desc = gpu.Dev().get_desc(t);
                 if (!desc || desc->dim != conduit::texture_dim::tex2d || desc->depth_or_layers != 1) {
                     lastError = "unsupported non-2D shader texture feedback: " + s.name;
@@ -354,6 +356,11 @@ namespace perlin::gpu {
                                texture == readOnlyDepth ? conduit::state::depth_read_sampled
                                                         : conduit::state::shader_read);
         });
+        // Feedback and mip generation have already settled their own inputs.
+        // The remaining samplers share their first read at the draw or dispatch.
+        const auto clears = pendingClears.settleReads(transitions);
+        if (!clears.empty())
+            ClearNow(list, clears);
         for (int slot : p.imageSlots) {
             const auto texture = images[static_cast<size_t>(slot)].tex;
             if (texture)

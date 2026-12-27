@@ -88,6 +88,52 @@ TEST(PackTargetPolicy, UntouchedClearedTargetsStayCleared) {
     EXPECT_TRUE(clears.contains(texture));
 }
 
+TEST(PackTargetPolicy, FeedbackKeepsOriginalClearUntilTheAttachmentLoads) {
+    const conduit::texture_handle source{1}, copy{2};
+    perlin::gpu::PackPendingClears clears;
+    for (bool depth : {false, true}) {
+        clears.add({source, {0.25f, 0, 0, 1}, 1920, 1080, depth});
+        const auto snapshot = clears.snapshot(source, copy);
+        ASSERT_TRUE(snapshot);
+        EXPECT_EQ(snapshot->texture, copy);
+        EXPECT_EQ(snapshot->width, 1920u);
+        EXPECT_EQ(snapshot->height, 1080u);
+        EXPECT_EQ(snapshot->depth, depth);
+        EXPECT_FALSE(clears.contains(copy));
+        const auto load = clears.take(source);
+        ASSERT_TRUE(load);
+        EXPECT_EQ(load->texture, source);
+        EXPECT_EQ(load->color, snapshot->color);
+        EXPECT_FALSE(clears.snapshot(source, copy));
+    }
+}
+
+TEST(PackTargetPolicy, BatchOnlySettlesFirstReadsAndPreservesOutstandingClears) {
+    struct Read {
+        conduit::texture_handle texture;
+    };
+    const conduit::texture_handle color{1}, depth{2}, feedback{3}, unused{4};
+    perlin::gpu::PackPendingClears clears;
+    clears.add({color, {0, 1, 0, 1}, 1920, 1080});
+    clears.add({depth, {}, 1920, 1080, true});
+    clears.add({feedback, {}, 960, 540});
+    clears.add({unused, {}, 16, 16});
+    ASSERT_TRUE(clears.settle(feedback));
+    const std::vector<Read> reads{{depth}, {feedback}, {color}, {depth}};
+    const auto batch = clears.settleReads(reads);
+    ASSERT_EQ(batch.size(), 2u);
+    EXPECT_EQ(batch[0].texture, depth);
+    EXPECT_TRUE(batch[0].depth);
+    EXPECT_EQ(batch[1].texture, color);
+    EXPECT_EQ(batch[1].color[1], 1.0f);
+    EXPECT_TRUE(clears.settleReads(reads).empty());
+    EXPECT_TRUE(clears.contains(unused));
+    EXPECT_FALSE(clears.take(color));
+    clears.add({color, {0, 1, 0, 1}, 1920, 1080});
+    EXPECT_EQ(clears.settleReads(reads).size(), 1u);
+    EXPECT_TRUE(clears.take(unused));
+}
+
 TEST(PackTargetPolicy, OnlyWholeWritesOverwriteTargets) {
     using perlin::gpu::PackOverwritesTargets;
     static_assert(PackOverwritesTargets(2, 0b111, 0, 0));
