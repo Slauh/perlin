@@ -68,6 +68,7 @@ namespace perlin::services {
         }
         void Tick(Clock::time_point now, const Settings& settings, const Snapshot& snapshot);
         void Stop();
+        void SetOverridden(bool active);
         bool Connected() const {
             return link != nullptr;
         }
@@ -83,6 +84,7 @@ namespace perlin::services {
         Clock::time_point nextUpdate{};
         uint64_t generation = 0;
         int64_t since = 0;
+        bool overridden = false;
     };
 
     bool IsPrivateHost(const std::string& host);
