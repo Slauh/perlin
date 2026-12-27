@@ -1,2 +1,0 @@
-# Git must see the same unified diff on Windows and Unix checkouts.
-cmake/*.patch text eol=lf
