@@ -32,6 +32,7 @@ namespace perlin::particle {
         int blend = 0;
         int8_t blockLight = -1, skyLight = -1;
         glm::vec3 drawScale{1, 1, 0};
+        glm::vec3 velocity{0.0f};
     };
 
     struct CameraView {

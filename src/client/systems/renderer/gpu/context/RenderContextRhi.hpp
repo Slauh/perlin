@@ -1,4 +1,7 @@
 #pragma once
+#include "client/systems/renderer/gpu/passes/BlurMaskPolicy.hpp"
+#include "client/systems/renderer/gpu/passes/VelocityRegion.hpp"
+#include "client/systems/renderer/gpu/passes/HandBlurBounds.hpp"
 #include "client/systems/renderer/gpu/device/StartupFrameRecovery.hpp"
 #include "client/systems/renderer/gpu/passes/RecentSkinJobs.hpp"
 #include "client/systems/renderer/SoftwareRayQuality.hpp"
@@ -234,6 +237,7 @@ namespace perlin {
         uint32_t UiLiveMeshes() const override {
             return staticUiMeshes;
         }
+        void TrackObjectMotion(std::array<float, 3>, std::array<float, 3>, float, float) override;
         void UiSubmit(UiLayer layer, const UiDraw& draw) override;
         bool UiSubmitParticleQuads(UiLayer, const UiDraw&, std::span<const ParticleQuadInstance>) override;
         void FramebufferSize(int& w, int& h) const override {
@@ -644,6 +648,24 @@ namespace perlin {
         bool PrepareEditorPreview(conduit::texture_handle image);
         void InsertEditorPreview(const Target& screen);
 
+        gpu::HandBlurBounds handBounds;
+        struct HandAnchor {
+            uint32_t texture = 0;
+            glm::vec2 uv{0.0f};
+            float weight = 0.0f;
+        } handAnchor, previousHandAnchor;
+        void RecordHandExposure(float strength, uint32_t w, uint32_t h);
+
+        struct MotionObject {
+            glm::vec3 centre, displacement;
+            float radius, halfHeight;
+        };
+        std::vector<MotionObject> objectMotion;
+        std::vector<std::array<uint8_t, 4>> velocityCells;
+        gpu::VelocityRegion previousVelocity{};
+        TexRec velocityField;
+        bool BuildVelocityField(float shutter);
+
         struct CameraHistory {
             glm::dmat4 view{1.0}, proj{1.0}, prevView{1.0}, prevProj{1.0}, prev2View{1.0};
             glm::dmat4 relativeView{1.0}, prevRelativeView{1.0};
@@ -671,13 +693,18 @@ namespace perlin {
             bool packSpatial = false;
             bool finalAA = false;
             bool fusedSpatial = false;
+            bool colorOnlyBlur = false;
+            bool probeBlurMask = false;
         } plan;
         struct PostTargets {
             conduit::texture_handle worldColor, worldDepth;
             uint32_t worldW = 0, worldH = 0;
             bool worldSampledDepth = false;
             conduit::format worldFormat = conduit::format::unknown;
-            conduit::texture_handle hist[2];
+            conduit::texture_handle hist[2], handColor;
+            conduit::texture_handle blurRange, blurMask;
+            conduit::buffer_handle blurFeedback;
+            gpu::BlurMaskPolicy maskPolicy;
             int read = 0;
             bool histValid = false;
             uint32_t histIdle = 0, bloomIdle = 0, sceneIdle = 0, inactiveFrames = 0;
@@ -713,9 +740,13 @@ namespace perlin {
         void DestroyPostTargets();
         void ReleasePostTexture(conduit::texture_handle& texture);
         void TrimPostTargets(bool blur, bool bloom, bool scene);
+        bool RecordBlurMask();
+        void ReadBlurCoverage();
+        void CopyBlurCoverage(conduit::command_list& list);
+        void ReleaseBlurFeedback();
         void RecordPost();
         void FullscreenPass(View view, Program program, conduit::format colorFormat, uint32_t w, uint32_t h,
-                            bool additive);
+                            bool additive, const conduit::rect* scissor = nullptr);
         conduit::texture_handle RecordUpscale(conduit::texture_handle source, uint32_t sourceW,
                                               uint32_t sourceH);
         void RecordBloom(float strength);

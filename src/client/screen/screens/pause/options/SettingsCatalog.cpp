@@ -706,6 +706,7 @@ namespace perlin::screen {
         case Page::Quality:
             o.antiAliasing = saved.antiAliasing;
             o.motionBlur = saved.motionBlur;
+            o.handMotionBlur = saved.handMotionBlur;
             o.fancyGraphics = saved.fancyGraphics;
             o.betterGrass = saved.betterGrass;
             o.cullInnerLeaves = saved.cullInnerLeaves;

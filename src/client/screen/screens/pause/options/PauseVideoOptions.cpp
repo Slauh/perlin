@@ -201,6 +201,7 @@ namespace perlin::screen {
                      options.motionBlur, [&options](float f) {
                          options.motionBlur = Snap(f, 100.0f);
                      });
+            m.Toggle(i18n::TrOr("perlin.options.handMotionBlur", "Hand Motion Blur"), options.handMotionBlur);
             m.Group(settings::Page::Animations, "Camera");
             m.Toggle(i18n::TrOr("perlin.options.fovAffectsGameplay", "FOV Affects Gameplay"),
                      options.fovEffects);

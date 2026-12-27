@@ -251,6 +251,8 @@ namespace perlin {
         {
             frame::ProfileScope profile(frame::Profiler::FrameAcquire);
             gpu.BeginFrame();
+            if (post.maskPolicy.pending)
+                ReadBlurCoverage();
             // Menus also need to reclaim terrain buffers after leaving a world.
             meshes.ReleaseEmptyPages();
             // Vulkan can recreate a chain during acquire(). Acquire before sizing attachments and
@@ -274,6 +276,10 @@ namespace perlin {
         // Uniform-ring entries are keyed by the monotonic device frame number.
         gpuCullFrame = fixedCullFrame = false;
         frameOpen = true;
+        previousHandAnchor = handAnchor;
+        handAnchor = {};
+        handBounds = {};
+        objectMotion.clear();
         frame = params;
         if (jpack)
             jpack->SetFluidTiles(static_cast<int>(params.waterTile), static_cast<int>(params.waterFlowTile),
@@ -292,7 +298,7 @@ namespace perlin {
                 cam.prevEye = cam.eye;
                 cam.prevRelativeView = cam.relativeView;
                 cam.prevRelativeValid = cam.relativeValid;
-                cam.relativeValid = params.frameGenRequested;
+                cam.relativeValid = params.frameGenRequested || params.motionBlur > 0.001f;
                 cam.prevFirstPerson = cam.firstPerson;
                 const auto widen = [](const float* m) {
                     glm::dmat4 r(1.0);
@@ -312,12 +318,12 @@ namespace perlin {
                 cam.eye =
                     glm::dvec3(params.cameraPosition[0], params.cameraPosition[1], params.cameraPosition[2]);
                 cam.firstPerson = params.firstPerson;
-                if (params.frameGenRequested && params.hasRelativeViewProjection) {
+                if (cam.relativeValid && params.hasRelativeViewProjection) {
                     glm::dmat4 rel = widen(params.relativeViewProjection);
                     for (int c = 0; c < 4; ++c)
                         rel[c][2] = rel[c][3] - rel[c][2];
                     cam.relativeView = glm::inverse(cam.proj) * rel;
-                } else if (params.frameGenRequested) {
+                } else if (cam.relativeValid) {
                     cam.relativeView = cam.view * glm::translate(glm::dmat4(1.0), cam.eye);
                 }
                 cam.prevTime = cam.time;
@@ -482,7 +488,9 @@ namespace perlin {
                                                      "replay_preview",
                                                      "terrain_visibility",
                                                      "terrain_surface",
-                                                     "terrain_surface_bake"};
+                                                     "terrain_surface_bake",
+                                                     "blur_range",
+                                                     "blur_mask"};
         static_assert(std::size(kViewNames) == static_cast<size_t>(View::Count));
         return kViewNames[static_cast<size_t>(v)];
     }
@@ -1046,6 +1054,8 @@ namespace perlin {
         else
             fgen.captureTime = 0.0;
 
+        if (plan.probeBlurMask)
+            CopyBlurCoverage(*list);
         if (!pendingSinks.empty() || !pendingShots.empty())
             ResolveCapture(*list, screen);
         // Vertex relocation is deliberately outside all shadow/world/post

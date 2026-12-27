@@ -113,6 +113,7 @@ namespace perlin {
             bool rgss = false;
             bool fovEffects = true;
             float motionBlur = 0.0f;
+            bool handMotionBlur = true;
             bool thirdPersonCrosshair = false;
             std::string glass = "normal";
             bool thirdPersonNametag = false;
@@ -290,6 +291,7 @@ namespace perlin {
                       o.rgss,
                       o.fovEffects,
                       o.motionBlur,
+                      o.handMotionBlur,
                       o.thirdPersonCrosshair,
                       o.glass,
                       o.thirdPersonNametag,
@@ -395,6 +397,7 @@ namespace perlin {
         o.rgss = false; // migrate the old supersampling toggle to independent edge AA
         o.antiAliasing = antialiasing::FromStored(stored.antiAliasing, stored.rgss);
         o.fovEffects = stored.fovEffects;
+        o.handMotionBlur = stored.handMotionBlur;
         o.motionBlur = std::clamp(stored.motionBlur, 0.0f, 1.0f);
         o.thirdPersonCrosshair = stored.thirdPersonCrosshair;
         o.glass = (stored.glass == "connected" || stored.glass == "connectedClear" || stored.glass == "clear")
@@ -643,6 +646,7 @@ namespace perlin {
                       rgss,
                       fovEffects,
                       motionBlur,
+                      handMotionBlur,
                       thirdPersonCrosshair,
                       glass,
                       thirdPersonNametag,

@@ -1,4 +1,5 @@
 #include "client/systems/entity/EntityView.hpp"
+#include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/actor/ProjectileMotion.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
@@ -212,6 +213,57 @@ namespace perlin::entity {
             Batch(const Batch&) = delete;
             Batch& operator=(const Batch&) = delete;
         };
+        // Alpha-blended particles often have no depth sample. Integrate their
+        // own velocity inside the existing instance batch, without a new pass.
+        const float exposure = in.paused || shadowOnlyPass || renderer->JavaPackDrawing()
+                                   ? 0.0f
+                                   : gpu::ShutterSeconds(in.motionBlur);
+        const auto sweepParticle = [&](Batch& batch, const glm::dvec3& pos, glm::vec3 velocity,
+                                       float half, bool basis, int blend) {
+            if (!(exposure > 0.0f) || !(half > 0.00001f))
+                return;
+            const glm::vec3 relative(pos - in.camera);
+            const float distance = glm::dot(relative, forward);
+            if (!(distance > 0.01f))
+                return;
+            const glm::vec3 sweep = (velocity - forward * glm::dot(velocity, forward)) * exposure;
+            const float span = glm::length(sweep);
+            if (!(span > std::max(0.0007f * distance, half * 0.10f) && std::isfinite(span)))
+                return;
+            if (blend == 0) {
+                const glm::vec3 movement = -velocity * in.dt;
+                renderer->TrackObjectMotion({relative.x, relative.y, relative.z},
+                                            {movement.x, movement.y, movement.z}, half, half);
+                return;
+            }
+            const auto original = batch.quads.back();
+            const unsigned alpha = original.geometry.abgr >> 24;
+            if (alpha < 24)
+                return;
+            const int side = span > half && alpha > 90 ? 2 : 1;
+            const glm::vec3 offset = sweep * (std::min(span, 2.5f * half) / (span * (side + 1)));
+            const float strength = std::min(1.0f, span / half);
+            // Symmetric weights. Preserve additive energy, and retain a
+            // denser core for source-over materials with opaque centres.
+            const float tail = strength * (blend == 1 ? 0.30f : 0.22f);
+            const auto sample = [&](int i, float weight) {
+                ParticleQuadInstance q = original;
+                q.geometry.abgr = (q.geometry.abgr & 0xffffffu) |
+                                  (static_cast<uint32_t>(std::lround(alpha * weight)) << 24);
+                if (i != 0)
+                    for (int corner = 0; corner < (basis ? 1 : 4); ++corner)
+                        for (int axis = 0; axis < 3; ++axis)
+                            q.geometry.positions[corner][axis] += static_cast<float>(i) * offset[axis];
+                batch.quads.push_back(q);
+            };
+            batch.quads.pop_back();
+            for (int i = side; i > 0; --i) {
+                const float weight = side == 1 ? tail : i == 1 ? tail * 0.7f : tail * 0.3f;
+                sample(-i, weight);
+                sample(i, weight);
+            }
+            sample(0, 1.0f - (blend == 1 ? 2.0f : 2.0f * (1.0f - alpha / 255.0f)) * tail);
+        };
         // Legacy/pack submission consumes these arrays synchronously. Reuse
         // them across batches, instead of allocating three buffers per draw.
         auto& vertices = particleVertices;
@@ -289,6 +341,8 @@ namespace perlin::entity {
                   {q.u0, q.v0, q.u1, q.v1}},
                  q.blockLight,
                  q.skyLight});
+            if (exposure > 0.0f)
+                sweepParticle(b, q.centre, q.velocity, q.half, false, q.terrainTile < 0 ? 2 : 0);
         }
         const glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(base));
         if (haveCustom || haveFire) {
@@ -392,6 +446,11 @@ namespace perlin::entity {
                                     {q.u0, q.v0, q.u1, q.v1}},
                                    q.blockLight,
                                    q.skyLight});
+                if (exposure > 0.0f) {
+                    const float size = std::abs(q.drawScale.x * q.drawScale.y + q.drawScale.z);
+                    const float half = size * std::max(glm::length(q.right), glm::length(q.up));
+                    sweepParticle(b, q.centre, q.velocity, half, true, q.blend);
+                }
             }
             for (auto& [keyPair, b] : grouped) {
                 std::string textureName(keyPair.first);

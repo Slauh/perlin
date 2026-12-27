@@ -8,8 +8,8 @@ namespace perlin::gpu {
     template <class Plan>
     constexpr bool ColorOnlyPost(const Plan& plan, int antiAliasing, bool customPipeline,
                                  bool generate) noexcept {
-        return plan.active && !plan.temporal && !plan.sceneCopy && !plan.finalAA && !antiAliasing &&
-               !customPipeline && !generate;
+        return plan.active && (!plan.blur || plan.colorOnlyBlur) && !plan.temporal && !plan.sceneCopy &&
+               !plan.finalAA && !antiAliasing && !customPipeline && !generate;
     }
 
     template <class Stage, class Handle>

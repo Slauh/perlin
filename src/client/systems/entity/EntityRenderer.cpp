@@ -939,6 +939,21 @@ namespace perlin::entity {
         QueueNameTag(e, look, v, style, delta, in);
         if (modelHidden && !equipmentVisible)
             return;
+        if (in.motionBlur > 0.001f && !shadowOnlySelf && renderer) {
+            const glm::dvec3 movement = v.motionPosition - v.pos;
+            const double distance2 = glm::dot(movement, movement);
+            if (v.motionFrame && v.motionFrame + 1 == frameSerial && !in.paused &&
+                distance2 > 1.0e-14 && distance2 < 16.0) {
+                const auto [width, height] = HitBox(e);
+                const float half = std::max(height * 0.5f, 0.08f);
+                const glm::vec3 centre = glm::vec3(delta) + glm::vec3(0, half, 0);
+                const glm::vec3 step(movement);
+                renderer->TrackObjectMotion({centre.x, centre.y, centre.z}, {step.x, step.y, step.z},
+                                            std::max(width * 0.65f, 0.12f), half);
+            }
+            v.motionFrame = frameSerial;
+            v.motionPosition = v.pos;
+        }
         if (look.Block() && itemRenderer)
             DrawBlockEntity(e, look, v, in);
         else if (e.isItem) {

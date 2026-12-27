@@ -2,7 +2,7 @@
 
 UNIFORMS_BEGIN
     vec4 u_post;
-    vec4 u_bloom;
+    vec4 u_bloom; // strength, use motion depth mask, depth reduction phase, reserved
     vec4 u_postFx;
     vec4 u_aaSize;
     vec4 u_blurOffsets;
@@ -12,10 +12,15 @@ UNIFORMS_BEGIN
     vec4 u_modTint;
     vec4 u_modExtra;
     vec4 u_modEnabled;
+    vec4 u_shutter; // half exposure in frames, motion enabled, current jitter UV
+    mat4 u_blurReprojection;
+    mat4 u_blurForward;
+    vec4 u_velocity; // actor cells enabled, inverse cell size, depth independent, stationary camera
+    vec4 u_handSweep;
 UNIFORMS_END
 
 SAMPLER2D(s_cur, 28, 29);
-SAMPLER2D(s_hist, 30, 31);
+SAMPLER2D(s_hist, 30, 31); // actor velocity cells
 SAMPLER2D(s_bloom, 32, 33);
 SAMPLER2D(s_depth, 34, 35);
 #include "edge_aa.slang"
@@ -55,6 +60,9 @@ bool perlinGeometryEdge(vec2 uv, vec2 texel)
     // cleared background is 0 everywhere and never counts as an edge.
     return bend > scale * 1.0e-4;
 }
+
+#include "motion_blur.slang"
+#include "motion_depth.slang"
 
 struct VsIn
 {
@@ -105,6 +113,20 @@ vec3 applyModColor(vec3 color, vec2 uv) {
 }
 void stageMain()
 {
+    [branch] if (u_bloom.z > 0.5)
+    {
+        ivec2 cell = ivec2(gl_FragCoord.xy);
+        if (u_bloom.z < 1.5)
+            gl_FragColor = shutterRange(cell);
+        else
+            gl_FragColor = shutterMask(cell);
+        return;
+    }
+    [branch] if (u_handSweep.w > 0.5)
+    {
+        gl_FragColor = perlinHandBlur(v_texcoord0);
+        return;
+    }
     [branch] if (u_post.z > 0.01)
     {
         vec2 texel = vec2(1.0 / u_viewRect.z, 1.0 / u_viewRect.w);
@@ -150,6 +172,11 @@ void stageMain()
         uv += wobble * 0.0021 * u_postFx.x * fade;
     }
     vec3 color = texture2D(s_cur, uv).rgb;
+    [branch] if (u_shutter.x > 0.0)
+    {
+        gl_FragColor = vec4(perlinMotionBlur(uv, color), 1.0);
+        return;
+    }
     vec2 aaTexel = 1.0 / max(u_aaSize.xy, vec2_splat(1.0));
     [branch] if (u_aaSize.z > 0.5)
     {
@@ -165,15 +192,14 @@ void stageMain()
     {
         color = perlinEdgeAA(uv, aaTexel, color, u_postFx.w);
     }
-    [branch] if (u_post.x > 0.0)
-        color = mix(color, texture2D(s_hist, uv).rgb, u_post.x);
     [branch] if (u_bloom.x > 0.0)
     {
         vec3 glow = texture2D(s_bloom, uv).rgb * u_bloom.x;
         color = vec3_splat(1.0) - (vec3_splat(1.0) - color) * (vec3_splat(1.0) - clamp(glow, 0.0, 1.0));
     }
 
-    color += perlinPostDither(gl_FragCoord.xy);
+    [branch] if (u_shutter.y < 0.5)
+        color += perlinPostDither(gl_FragCoord.xy);
     gl_FragColor = vec4(applyModColor(color,v_texcoord0), 1.0);
 }
 }
