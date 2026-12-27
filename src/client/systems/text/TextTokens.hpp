@@ -16,6 +16,7 @@ namespace perlin::ui {
         bool operator==(const TextTokenInput&) const = default;
     };
 
+    // Labels are laid out on the render thread, which also sets the controls.
     // The controls that ":_input_key.jump:" and its siblings name.
     void SetTextTokenInput(const TextTokenInput& input);
     // Changes with the controls, so that a cached label can be laid out again.

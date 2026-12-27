@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cctype>
-#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -300,9 +298,8 @@ namespace perlin::ui {
         }
 
         struct Current {
-            std::mutex mutex;
             TextTokenInput input;
-            std::atomic<uint32_t> revision{0};
+            uint32_t revision = 0;
         };
 
         Current& State() {
@@ -318,22 +315,20 @@ namespace perlin::ui {
 
     void SetTextTokenInput(const TextTokenInput& input) {
         Current& current = State();
-        std::lock_guard lock(current.mutex);
         if (current.input == input)
             return;
         current.input = input;
-        current.revision.fetch_add(1, std::memory_order_relaxed);
+        ++current.revision;
     }
 
     uint32_t TextTokenRevision() {
-        return State().revision.load(std::memory_order_relaxed);
+        return State().revision;
     }
 
     std::string ExpandTextTokens(std::string text) {
         if (!HasToken(text))
             return text;
         Current& current = State();
-        std::lock_guard lock(current.mutex);
         return ExpandTextTokens(std::move(text), current.input);
     }
 

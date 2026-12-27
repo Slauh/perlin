@@ -205,8 +205,8 @@ namespace perlin {
         auto& live = f.live;
         TouchState& touchState = frameLocals.touchState;
         touchState.bindings = options.keys;
-        ui::SetTextTokenInput({!live || live->gameEdition() == SessionEdition::Bedrock, input.ActiveDevice(),
-                               options.keys, options.padKeys});
+        ui::SetTextTokenInput(
+            {!live || live->hasBedrockContent(), input.ActiveDevice(), options.keys, options.padKeys});
         touchState.flying = player.Flying();
         touchState.inWater = player.InWater() && !player.State().onGround;
         touchState.riding = live && live->Movement().RidingUid() != 0;

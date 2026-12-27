@@ -174,6 +174,8 @@ namespace perlin {
 
         // Connection and identity
         [[nodiscard]] virtual SessionEdition gameEdition() const noexcept = 0;
+        // Packs of the server can move the player's hands, and its texts can name keys and symbols.
+        [[nodiscard]] virtual bool hasBedrockContent() const noexcept = 0;
         [[nodiscard]] const session::VersionRules& Rules() const noexcept {
             return rules;
         }
