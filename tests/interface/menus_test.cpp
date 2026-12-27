@@ -67,6 +67,45 @@ namespace {
         }
     }
 
+    TEST(PauseMenus, GalleryReadsTopDownPerlinScreenshots) {
+        namespace fs = std::filesystem;
+        const auto root = fs::temp_directory_path() /
+                          ("perlin-shot-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ASSERT_TRUE(fs::create_directory(root));
+        struct Cleanup {
+            fs::path path;
+            ~Cleanup() {
+                std::error_code ec;
+                fs::remove_all(path, ec);
+            }
+        } cleanup{root};
+        // One red pixel over a blue pixel, in the old top-down BGRA format.
+        std::string bmp(62, '\0');
+        bmp[0] = 'B';
+        bmp[1] = 'M';
+        bmp[2] = 62;
+        bmp[10] = 54;
+        bmp[14] = 40;
+        bmp[18] = 1;
+        bmp.replace(22, 4, "\xfe\xff\xff\xff", 4);
+        bmp[26] = 1;
+        bmp[28] = 32;
+        bmp[34] = 8;
+        bmp[56] = bmp[57] = bmp[58] = bmp[61] = static_cast<char>(255);
+        ASSERT_TRUE(file::Write(root / "old.bmp", bmp));
+        screen::screenshots::Gallery gallery;
+        gallery.Scan(root);
+        ASSERT_EQ(gallery.shots.size(), 1u);
+        gallery.visible.insert(0);
+        gallery.Poll({});
+        gallery.Poll({});
+        ASSERT_TRUE(gallery.ready.contains(0));
+        const auto& picture = gallery.ready.at(0);
+        EXPECT_EQ(picture.width, 1);
+        EXPECT_EQ(picture.height, 2);
+        EXPECT_EQ(picture.pixels.pixels, (std::vector<unsigned char>{255, 0, 0, 255, 0, 0, 255, 255}));
+    }
+
     TEST(PauseMenus, CatalogPreservesOriginalsFavoritesAndFilters) {
         namespace fs = std::filesystem;
         const auto root =

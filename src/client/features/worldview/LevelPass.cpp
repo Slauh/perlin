@@ -93,8 +93,7 @@ namespace perlin::worldview {
             HandRenderer::FrameIn handFrame;
             handFrame.owner = fpSelf;
             handFrame.resources = &resources;
-            handFrame.packMoves = f.packMovesHands;
-            handFrame.bedrockAnimations = options.bedrockAnimations || f.packMovesHands;
+            handFrame.bedrockAnimations = options.bedrockAnimations;
             handFrame.armHurtColor = entity::ArmHurtColor(options.bedrockAnimations, options.entityDamageTint,
                                                           stage.loop.damage.Active());
             if (live) {
@@ -182,13 +181,12 @@ namespace perlin::worldview {
             handRenderer.Move(handFrame, settings);
             const bool packPlayer = entityRenderer.PackMovesPlayer();
             if (fpSelf && (packPlayer || !fpSelf->serverAnimations.empty()) &&
-                handRenderer.WantsRig(handFrame.bedrockAnimations, settings, packPlayer, f.packMovesHands)) {
+                handRenderer.WantsRig(handFrame.bedrockAnimations, settings, packPlayer)) {
                 const HandRenderer::RigState rs = handRenderer.Rig(partial);
                 fpSelf->mainHand = rs.main;
                 fpSelf->offHand = settings.showOffhand ? rs.off : std::string();
                 entity::EntityRenderer::FrameIn fin;
                 fin.bedrockAnimations = handFrame.bedrockAnimations;
-                fin.packMovesHands = f.packMovesHands;
                 fin.bedrockStyle = options.BedrockRendering();
                 fin.damageTint = options.entityDamageTint;
                 fin.time = f.gameSeconds;
@@ -229,7 +227,7 @@ namespace perlin::worldview {
             {
                 int sw = 0, sh = 0;
                 stage.renderer.FramebufferSize(sw, sh);
-                handRenderer.RenderScope(sw, sh, partial, handFrame.bedrockAnimations, handFrame.packMoves);
+                handRenderer.RenderScope(sw, sh, partial, handFrame.bedrockAnimations);
             }
         }
     }

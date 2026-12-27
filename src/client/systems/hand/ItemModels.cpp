@@ -931,8 +931,7 @@ namespace perlin {
         return true;
     }
 
-    void HandRenderer::RenderScope(int width, int height, float partial, bool bedrockAnimations,
-                                   bool packMoves) {
+    void HandRenderer::RenderScope(int width, int height, float partial, bool bedrockAnimations) {
         if (!renderer || !use.scoping || width <= 0 || height <= 0)
             return;
         if (uiAssets.Generation() != itemGeneration)
@@ -940,7 +939,7 @@ namespace perlin {
         for (uint32_t mesh : scopeMeshes)
             renderer->UiDestroyMesh(mesh);
         scopeMeshes.clear();
-        const bool bedrockStyle = chooseStyle(*rules, bedrockAnimations, packMoves) == Style::Bedrock;
+        const bool bedrockStyle = chooseStyle(*rules, bedrockAnimations) == Style::Bedrock;
         uint32_t& scope = bedrockStyle ? bedrockScopeTexture : scopeTexture;
         if (!scope) {
             Texture tex;

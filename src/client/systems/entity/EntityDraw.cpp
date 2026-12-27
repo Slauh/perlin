@@ -696,8 +696,6 @@ namespace perlin::entity {
         if (!assetsReady)
             return false;
         ChooseAnimations(in);
-        if (in.packMovesHands)
-            animations.firstPerson = animations.thirdPerson = PlayerLook::Bedrock;
         const bool packPlayer = animations.firstPerson == PlayerLook::Bedrock && assets.PackMovesPlayer();
         packHands.reset();
         auto& slot = packPlayer ? handView : views[e.runtimeId];

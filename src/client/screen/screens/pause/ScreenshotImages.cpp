@@ -4,17 +4,56 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 
 namespace perlin::screen::screenshots {
     namespace {
+        // Older Perlin captures are 32-bit top-down BI_RGB. Some stb versions
+        // reject the signed height before converting it to a positive row count.
+        bool LoadLegacyShot(const std::string& path, Texture& image) {
+            std::ifstream in(paths::PackPath(path), std::ios::binary);
+            unsigned char header[54];
+            if (!in.read(reinterpret_cast<char*>(header), sizeof(header)))
+                return false;
+            const auto word = [&](int i) {
+                return uint32_t(header[i]) | (uint32_t(header[i + 1]) << 8) |
+                       (uint32_t(header[i + 2]) << 16) | (uint32_t(header[i + 3]) << 24);
+            };
+            if (header[0] != 'B' || header[1] != 'M' || word(10) != 54 || word(14) != 40 ||
+                word(26) != 0x00200001u || word(30) != 0 || !(word(22) & 0x80000000u))
+                return false;
+            const uint32_t width = word(18), height = 0u - word(22);
+            const uint64_t pixels = uint64_t(width) * height;
+            if (!pixels || pixels > 40000000 || word(34) != pixels * 4 || word(2) != 54 + pixels * 4)
+                return false;
+            in.seekg(0, std::ios::end);
+            if (in.tellg() != std::streamoff(word(2)))
+                return false;
+            in.seekg(54);
+            std::vector<unsigned char> data(size_t(pixels) * 4);
+            if (!in.read(reinterpret_cast<char*>(data.data()), data.size()))
+                return false;
+            for (size_t i = 0; i < data.size(); i += 4) {
+                std::swap(data[i], data[i + 2]);
+                data[i + 3] = 255;
+            }
+            image = {static_cast<int>(width), static_cast<int>(height), std::move(data)};
+            return true;
+        }
+
+        bool LoadShot(const std::string& path, Texture& image) {
+            int w = 0, h = 0;
+            if (!ProbeTextureSize(path, w, h))
+                return LoadLegacyShot(path, image);
+            return w > 0 && h > 0 && int64_t(w) * h <= 40000000 && LoadTexture(path, image);
+        }
+
         Picture Decode(int index, const std::string& path, bool full) {
             Picture result;
             result.index = index;
             result.full = full;
-            int w = 0, h = 0;
             Texture src;
-            if (!ProbeTextureSize(path, w, h) || w <= 0 || h <= 0 || static_cast<int64_t>(w) * h > 40000000 ||
-                !LoadTexture(path, src))
+            if (!LoadShot(path, src))
                 return result;
             result.width = src.width;
             result.height = src.height;
@@ -102,11 +141,9 @@ namespace perlin::screen::screenshots {
         exportName = paths::PackName(name.replace_extension(".png"));
         message = "Exporting...";
         exporting = Schedule(run, [path] {
-            int w = 0, h = 0;
             Texture image;
             std::string png;
-            if (ProbeTextureSize(path, w, h) && static_cast<int64_t>(w) * h <= 40000000 &&
-                LoadTexture(path, image)) {
+            if (LoadShot(path, image)) {
                 const auto append = [](void* dst, void* data, int bytes) {
                     static_cast<std::string*>(dst)->append(static_cast<const char*>(data), bytes);
                 };

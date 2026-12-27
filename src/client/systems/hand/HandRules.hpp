@@ -55,5 +55,5 @@ namespace perlin::hand {
         bool flatBeds = false;
     };
 
-    Style chooseStyle(const Rules& rules, bool bedrockAnimations, bool packMoves = false);
+    Style chooseStyle(const Rules& rules, bool bedrockAnimations);
 }

@@ -189,6 +189,8 @@ namespace perlin {
         void openUrl(const std::string& url);
         bool pickFile(const char* kind);
         void takeScreenshot();
+        void captureScreenshotPng();
+        bool pendingPauseScreenshot = false;
         void vibrateBlockBroken();
         LocalBreakState localBreak() const;
 

@@ -22,6 +22,9 @@
 #include "util/Clock.hpp"
 #include "util/Env.hpp"
 #include "util/FileIo.hpp"
+#include "util/PackPath.hpp"
+#include "client/systems/resources/SkinDownload.hpp"
+#include <stb_image_write.h>
 #include "util/Log.hpp"
 #include "util/Paths.hpp"
 #include <filesystem>
@@ -400,6 +403,15 @@ namespace perlin {
     }
 
     void ClientApplication::takeScreenshot() {
+        // The pause button is handled after the world pass was planned.
+        if (pause.IsOpen() && OwnedSession()) {
+            pendingPauseScreenshot = true;
+            return;
+        }
+        captureScreenshotPng();
+    }
+
+    void ClientApplication::captureScreenshotPng() {
         const std::string dir = paths::DataDir() + "/screenshots";
         paths::EnsureDir(dir);
         const std::time_t now = std::time(nullptr);
@@ -420,8 +432,58 @@ namespace perlin {
                 if (sequence)
                     path += "_" + std::to_string(sequence);
                 ++sequence;
-            } while (std::filesystem::exists(path + ".bmp", ec) && !ec);
+            } while (std::filesystem::exists(paths::PackPath(path + ".png"), ec) && !ec);
         }
-        renderer->RequestScreenshot(path + ".bmp");
+        renderer->RequestFrameCapture(
+            [this, path = paths::PackPath(path + ".png")](uint32_t width, uint32_t height, uint32_t pitch,
+                                                        const uint8_t* bgra, bool flipY) {
+                if (!bgra || !width || !height || uint64_t(width) * 4 > pitch ||
+                    uint64_t(height) * pitch > SIZE_MAX)
+                    return;
+                // Mapped readback memory belongs to the renderer only during the callback.
+                auto save = [path, width, height, pitch, flipY,
+                             pixels = std::vector<uint8_t>(bgra, bgra + size_t(height) * pitch)]() mutable {
+                    // Compact padded BGRA rows into opaque RGB in place.
+                    for (uint32_t y = 0; y < height; ++y) {
+                        const auto* src = pixels.data() + size_t(y) * pitch;
+                        auto* dst = pixels.data() + size_t(y) * width * 3;
+                        for (uint32_t x = 0; x < width; ++x) {
+                            const auto blue = src[0], green = src[1], red = src[2];
+                            dst[0] = red;
+                            dst[1] = green;
+                            dst[2] = blue;
+                            src += 4;
+                            dst += 3;
+                        }
+                    }
+                    const int stride = static_cast<int>(width * 3);
+                    const auto* first = pixels.data() + (flipY ? size_t(height - 1) * stride : 0);
+                    std::string png;
+                    const auto append = [](void* out, void* data, int count) {
+                        static_cast<std::string*>(out)->append(static_cast<const char*>(data), count);
+                    };
+                    if (!stbi_write_png_to_func(append, &png, width, height, 3, first, flipY ? -stride : stride)) {
+                        Log("capture", "PNG encoding failed: {}", paths::PackName(path));
+                        return;
+                    }
+                    // Publish only complete files so gallery scans never cache a partial image.
+                    auto temp = path;
+                    temp += ".tmp";
+                    std::error_code error;
+                    if (file::Write(temp, png)) {
+                        std::filesystem::rename(temp, path, error);
+                        if (!error) {
+#ifdef __EMSCRIPTEN__
+                            platform::DownloadScreenshot(paths::PackName(path.filename()), std::move(png));
+#endif
+                            return;
+                        }
+                    }
+                    std::filesystem::remove(temp, error);
+                    Log("capture", "PNG write failed: {}", paths::PackName(path));
+                };
+                if (!tasks.Run(std::move(save)))
+                    Log("capture", "Could not queue screenshot");
+            });
     }
 }

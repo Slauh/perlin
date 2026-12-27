@@ -253,9 +253,6 @@ namespace perlin {
         uiAssets.SetBedrockRendering(options.BedrockRendering());
         {
             frame::ProfileScope p(frame::Profiler::Prep);
-            const HandSettings& hand = modHost.ModHand();
-            f.packMovesHands = f.live && f.live->hasBedrockContent() && entityRenderer.PackMovesPlayer() &&
-                               hand.bedrockRig && !hand.leftHanded;
             frameParams.PrepareView(f, stage());
         }
         // Never synthesize loading screens, inventories, menus, or unfocused windows.
@@ -263,10 +260,12 @@ namespace perlin {
         const bool frameGenSafe = (f.live || loop->previewLevel) && frameGenScreenSafe() && !holdPicture;
         if (!frameGenSafe)
             fgActive = 1;
+        const bool cleanShot = pendingPauseScreenshot && f.live;
+        pendingPauseScreenshot = false;
         frameParams.BuildFrameParams(
             f, stage(),
             {.frameGen = fgActive,
-             .menuScale = pause.IsOpen() && hud ? std::max(1, hud->OverlayScale()) : 0});
+             .menuScale = !cleanShot && pause.IsOpen() && hud ? std::max(1, hud->OverlayScale()) : 0});
         f.params.holdPicture = holdPicture;
         const bool recording = benchmark && benchmark->Current().Current() == bench::Phase::Recording;
         f.params.measureFrameStages = recording;
@@ -311,11 +310,15 @@ namespace perlin {
 #ifdef __ANDROID__
         const auto hudStart = timeAndroid ? Clock::now() : Clock::time_point{};
 #endif
-        updateHudAndScreens(f);
+        if (cleanShot)
+            captureScreenshotPng();
+        else
+            updateHudAndScreens(f);
         // Screens are routed late in the frame; publish their new state now,
         // not a frame later (or after the next movement packet).
         syncEmbeddedPause();
-        updateTouch(f);
+        if (!cleanShot)
+            updateTouch(f);
 #ifdef __ANDROID__
         using Millis = std::chrono::duration<double, std::milli>;
         const double hudMs = timeAndroid ? Millis(Clock::now() - hudStart).count() : 0;

@@ -87,8 +87,6 @@ namespace perlin::entity {
             } hurtTint;
             ThreadPool* frameWorkers = nullptr;
             bool bedrockAnimations = false;
-            // Only read for the first person: a pack of the server moves the hands.
-            bool packMovesHands = false;
             bool damageTint = true;
             const float* HurtColor(float remaining, const float (&layerColor)[4]) const {
                 if (!damageTint || remaining <= 0.0f)
