@@ -27,6 +27,7 @@
 #include "util/Platform.hpp"
 #include "util/Paths.hpp"
 #include "util/Resources.hpp"
+#include "util/ThreadPool.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -498,8 +499,31 @@ namespace perlin {
                 }
                 for (CaptureSink& sink : r.sinks)
                     sink(r.w, r.h, r.pitch, bgra, false);
+#ifdef __EMSCRIPTEN__
                 for (const std::string& path : r.paths)
                     SaveBmp(path, r.w, r.h, r.pitch, bgra);
+#else
+                if (!r.paths.empty()) {
+                    // Bound the outstanding screenshot storage and preserve file write order.
+                    if (screenshotWrite.valid())
+                        screenshotWrite.get();
+                    const size_t bytes = static_cast<size_t>(r.pitch) * r.h;
+                    const auto pixels = std::make_shared<std::vector<uint8_t>>(bgra, bgra + bytes);
+                    const auto write = [paths = std::move(r.paths), pixels, w = r.w, h = r.h,
+                                        pitch = r.pitch] {
+                        for (const std::string& path : paths)
+                            SaveBmp(path, w, h, pitch, pixels->data());
+                    };
+                    try {
+                        screenshotWrite = std::async(std::launch::async, [write] {
+                            LowerThreadPriority();
+                            write();
+                        });
+                    } catch (const std::system_error&) {
+                        write();
+                    }
+                }
+#endif
             }
             gpu.ForgetBuffer(r.buffer);
             const uint64_t bytes = static_cast<uint64_t>(r.pitch) * r.h;
@@ -516,6 +540,10 @@ namespace perlin {
     }
 
     void RenderContext_rhi::ClearCapturePool() {
+#ifndef __EMSCRIPTEN__
+        if (screenshotWrite.valid())
+            screenshotWrite.get();
+#endif
         for (auto& b : capturePool) {
             gpu.ForgetBuffer(b.handle);
             gpu.Dev().destroy(b.handle);

@@ -1160,6 +1160,9 @@ namespace perlin {
         };
         std::vector<CaptureBuffer> capturePool;
         std::vector<uint8_t> captureSwizzle;
+#ifndef __EMSCRIPTEN__
+        std::future<void> screenshotWrite;
+#endif
         void ClearCapturePool();
     };
 }

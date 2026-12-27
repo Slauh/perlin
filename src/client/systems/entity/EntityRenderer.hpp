@@ -338,10 +338,15 @@ namespace perlin::entity {
         uint32_t TextureFor(const Entity& e, const std::string& key);
         void Track(const Entity& e, View& v, const FrameIn& in);
         bool BeginFrame();
+        struct ActorVisibility {
+            double distanceSquared = 0.0;
+            bool tooFar = false, outsideFrustum = false;
+        };
         struct PreparedActor {
             View* view = nullptr;
             const ActorLook* look = nullptr;
             bool hidden = false, equipment = false;
+            ActorVisibility visibility{};
         };
         AnimationSet animations;
         void ChooseAnimations(const FrameIn& in) {
@@ -350,15 +355,17 @@ namespace perlin::entity {
         }
         PreparedActor PrepareActor(const Entity& e, const ActorLook& look, const FrameIn& in);
         bool AdvanceView(const Entity& e, View& v, const FrameIn& in) const;
-        void RenderEntity(const Entity& e, const FrameIn& in, PreparedActor actor, bool advanced);
+        void RenderEntity(const Entity& e, const FrameIn& in, const PreparedActor& actor, bool advanced);
         std::vector<PreparedActor> preparedActors;
         BlockEntityPieces blockEntityPieces;
         uint64_t trackingBatch = 0;
-        bool OutsideFrustum(const Entity& e, const ActorLook& look, const View& v, const FrameIn& in);
+        ActorVisibility CheckActorVisibility(const Entity& e, const View& v, const FrameIn& in) const;
+        static bool InUnreachedSection(const Entity& e, const ActorLook& look, const View& v,
+                                       const FrameIn& in);
         void QueueBlobShadow(const Entity& e, const ActorLook& look, const View& v, bool modelHidden,
                              const FrameIn& in);
         void QueueNameTag(const Entity& e, const ActorLook& look, const View& v,
-                          const FrameIn::ModStyle* style, const glm::dvec3& delta, const FrameIn& in);
+                          const FrameIn::ModStyle* style, double distanceSquared, const FrameIn& in);
         void SetPackLightAt(const glm::dvec3& at, const FrameIn& in);
         void DrawBlockEntity(const Entity& e, const ActorLook& look, const View& v, const FrameIn& in);
         void DrawCargo(const Entity& e, const ActorLook& look, const View& v, const FrameIn& in);
@@ -383,7 +390,7 @@ namespace perlin::entity {
         std::vector<uint32_t> retiredSkins;
         uint64_t frameSerial = 0;
         void DrawModelEntity(const Entity& e, const ActorLook& look, View& v, const FrameIn::ModStyle* style,
-                             const glm::dvec3& delta, const FrameIn& in);
+                             double distanceSquared, const FrameIn& in);
         static void ReportProfile();
         void QueueHitboxes(const std::vector<Entity>& entities, const FrameIn& in);
         void QueueChunkBorders(const FrameIn& in);

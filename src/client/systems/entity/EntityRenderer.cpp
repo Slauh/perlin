@@ -503,8 +503,15 @@ namespace perlin::entity {
         return true;
     }
 
-    bool EntityRenderer::OutsideFrustum(const Entity& e, const ActorLook& look, const View& v,
-                                        const FrameIn& in) {
+    EntityRenderer::ActorVisibility EntityRenderer::CheckActorVisibility(const Entity& e, const View& v,
+                                                                         const FrameIn& in) const {
+        const glm::dvec3 delta = v.pos - in.camera;
+        ActorVisibility visibility;
+        visibility.distanceSquared = glm::dot(delta, delta);
+        visibility.tooFar = visibility.distanceSquared > static_cast<double>(in.maxDistance) * in.maxDistance;
+        if (visibility.tooFar || !in.frustum || (e.isSelf && in.firstPerson))
+            return visibility;
+
         float w = 0.5f, h = 0.5f;
         if (!e.isItem) {
             const auto hb = HitBox(e);
@@ -514,11 +521,19 @@ namespace perlin::entity {
         const float r = std::max(w, h) * 0.5f + 0.75f + (e.isItem ? 0.0f : 0.5f * h);
         const float x = static_cast<float>(v.pos.x), y = static_cast<float>(v.pos.y),
                     z = static_cast<float>(v.pos.z);
-        if (!in.frustum->Visible(x - r, y - 0.5f, z - r, x + r, y + std::max(h, 0.5f) + r, z + r))
-            return true;
-        return in.sectionReached && !e.isSelf && !e.isPlayer && e.nameTag.empty() && !look.predictedFlight &&
-               !in.sectionReached(static_cast<int>(std::floor(x)) >> 4, static_cast<int>(std::floor(y)) >> 4,
-                                  static_cast<int>(std::floor(z)) >> 4);
+        visibility.outsideFrustum =
+            !in.frustum->Visible(x - r, y - 0.5f, z - r, x + r, y + std::max(h, 0.5f) + r, z + r);
+        return visibility;
+    }
+
+    bool EntityRenderer::InUnreachedSection(const Entity& e, const ActorLook& look, const View& v,
+                                            const FrameIn& in) {
+        if (!in.sectionReached || e.isSelf || e.isPlayer || !e.nameTag.empty() || look.predictedFlight)
+            return false;
+        const auto section = [](double position) {
+            return static_cast<int>(std::floor(static_cast<float>(position))) >> 4;
+        };
+        return !in.sectionReached(section(v.pos.x), section(v.pos.y), section(v.pos.z));
     }
 
     void EntityRenderer::QueueBlobShadow(const Entity& e, const ActorLook& look, const View& v,
@@ -536,19 +551,18 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::QueueNameTag(const Entity& e, const ActorLook& look, const View& v,
-                                      const FrameIn::ModStyle* style, const glm::dvec3& delta,
+                                      const FrameIn::ModStyle* style, double distanceSquared,
                                       const FrameIn& in) {
         const bool java = bool(in.javaNameTag);
         if (!in.nametags || e.isItem || e.dying || e.spectator || (!java && !e.NameAllowedByMetadata()) ||
             (e.isSelf && (in.firstPerson || !in.ownNametag)))
             return;
-        const double d2 = glm::dot(delta, delta);
         const double range = java ? (e.Has(flag::Sneaking) ? 32. : 64.) : (e.isPlayer ? 64. : 16.);
-        if (d2 >= range * range)
+        if (distanceSquared >= range * range)
             return;
         std::optional<std::string> javaLabel;
         if (java)
-            javaLabel = in.javaNameTag(e, in.javaPointedEntity == e.runtimeId, d2 < 100.,
+            javaLabel = in.javaNameTag(e, in.javaPointedEntity == e.runtimeId, distanceSquared < 100.,
                                        ridden.contains(e.uniqueId));
         if (java && !javaLabel)
             return;
@@ -772,29 +786,14 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::PrebuildActor(const Entity& e, const PreparedActor& actor, const FrameIn& in) {
-        // Mirrors the early exits of RenderEntity and DrawModelEntity. Anything
-        // not built here is built (or skipped) by the draw pass as before.
-        if (!actor.view || (actor.hidden && !actor.equipment))
+        if ((actor.hidden && !actor.equipment) || actor.visibility.tooFar ||
+            actor.visibility.outsideFrustum || e.isItem || actor.look->model != ActorModel::Rig)
             return;
         View& v = *actor.view;
-        if (e.isItem || (e.dying && v.deathTime >= v.deathSeconds) || actor.look->model != ActorModel::Rig)
-            return;
-        const glm::dvec3 delta = v.pos - in.camera;
-        const double dist2 = glm::dot(delta, delta);
-        if (dist2 > static_cast<double>(in.maxDistance) * in.maxDistance)
-            return;
-        if (in.frustum) {
-            const auto hb = HitBox(e);
-            const float r = std::max(hb.first, hb.second) * 0.5f + 0.75f + 0.5f * hb.second;
-            const float x = static_cast<float>(v.pos.x), y = static_cast<float>(v.pos.y),
-                        z = static_cast<float>(v.pos.z);
-            if (!in.frustum->Visible(x - r, y - 0.5f, z - r, x + r, y + std::max(hb.second, 0.5f) + r, z + r))
-                return;
-        }
         if (in.modStyle)
             if (const FrameIn::ModStyle* style = in.modStyle(e); style && style->hidden)
                 return;
-        if (PoseReusable(e, *actor.look, v, in, dist2))
+        if (PoseReusable(e, *actor.look, v, in, actor.visibility.distanceSquared))
             return;
         v.cachedLayers.clear();
         float scale = 1.0f;
@@ -817,7 +816,7 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::DrawModelEntity(const Entity& e, const ActorLook& look, View& v,
-                                         const FrameIn::ModStyle* style, const glm::dvec3& delta,
+                                         const FrameIn::ModStyle* style, double distanceSquared,
                                          const FrameIn& in) {
         const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
         const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
@@ -830,7 +829,7 @@ namespace perlin::entity {
             built = v.prebuiltOk;
             scale = v.prebuiltScale;
         } else {
-            if (PoseReusable(e, look, v, in, glm::dot(delta, delta))) {
+            if (PoseReusable(e, look, v, in, distanceSquared)) {
                 DrawStyledLayers(e, look, v, v.cachedLayers, v.cachedScale, style, in);
                 drawn++;
                 return;
@@ -894,7 +893,7 @@ namespace perlin::entity {
         return {slot.get(), &look, modelHidden, equipmentVisible};
     }
 
-    void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in, PreparedActor actor,
+    void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in, const PreparedActor& actor,
                                       bool advanced) {
         const bool shadowOnlySelf = e.isSelf && in.firstPerson;
         const bool hiddenSelf = shadowOnlySelf && (!in.selfShadow || e.spectator);
@@ -926,17 +925,17 @@ namespace perlin::entity {
         const FrameIn::ModStyle* style = in.modStyle ? in.modStyle(e) : nullptr;
         if (style && style->hidden)
             return;
-        const glm::dvec3 delta = v.pos - in.camera;
-        if (glm::dot(delta, delta) > static_cast<double>(in.maxDistance) * in.maxDistance)
-            return;
         if (e.dying && v.deathTime >= v.deathSeconds)
             return;
-        if (in.frustum && !shadowOnlySelf && OutsideFrustum(e, look, v, in)) {
+        const ActorVisibility visibility = advanced ? actor.visibility : CheckActorVisibility(e, v, in);
+        if (visibility.tooFar)
+            return;
+        if (visibility.outsideFrustum || (in.frustum && InUnreachedSection(e, look, v, in))) {
             culled++;
             return;
         }
         QueueBlobShadow(e, look, v, modelHidden, in);
-        QueueNameTag(e, look, v, style, delta, in);
+        QueueNameTag(e, look, v, style, visibility.distanceSquared, in);
         if (modelHidden && !equipmentVisible)
             return;
         if (look.Block() && itemRenderer)
@@ -947,7 +946,7 @@ namespace perlin::entity {
         } else if (look.model == ActorModel::ExperienceOrb)
             DrawExperienceOrb(e, look, v, in);
         else {
-            DrawModelEntity(e, look, v, style, delta, in);
+            DrawModelEntity(e, look, v, style, visibility.distanceSquared, in);
             DrawCargo(e, look, v, in);
         }
     }
@@ -1044,8 +1043,11 @@ namespace perlin::entity {
                     [&](size_t i) {
                         if (!parallel(i))
                             return;
-                        AdvanceView(actors[i], *preparedActors[i].view, in);
-                        PrebuildActor(actors[i], preparedActors[i], in);
+                        const Entity& e = actors[i];
+                        auto& actor = preparedActors[i];
+                        AdvanceView(e, *actor.view, in);
+                        actor.visibility = CheckActorVisibility(e, *actor.view, in);
+                        PrebuildActor(e, actor, in);
                     },
                     (eligible + 3) / 4); // at least four poses per helper; the pool caps helpers
             }
