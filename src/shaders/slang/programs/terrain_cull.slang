@@ -153,6 +153,8 @@ bool occluded(SectionRecord r)
     lo = saturate(lo);
     hi = saturate(hi);
     float2 size = float2(float(params.depthWidth), float(params.depthHeight));
+    // hiz_build only stores corner texels of mip zero. The one-pixel
+    // expansion on both sides makes every interior interval >= 3 pixels.
     int2 p0 = max(int2(lo * size) - 1, int2(0, 0));
     int2 p1 = min(int2(hi * size) + 1, int2(params.depthWidth, params.depthHeight) - 1);
     int extent = max(p1.x - p0.x, p1.y - p0.y) + 1;
@@ -161,11 +163,12 @@ bool occluded(SectionRecord r)
     uint level = min(uint(firstbithigh(uint(max(extent - 1, 1)))), params.hizLevels - 1u);
     int shift = int(level) + 1;
     uint w = ((params.depthWidth - 1u) >> shift) + 1u;
-    uint h = ((params.depthHeight - 1u) >> shift) + 1u;
-    int x0 = min(p0.x >> shift, int(w) - 1);
-    int y0 = min(p0.y >> shift, int(h) - 1);
-    int x1 = min(p1.x >> shift, int(w) - 1);
-    int y1 = min(p1.y >> shift, int(h) - 1);
+    // Both endpoints are already in [0, size - 1]. The mip uses ceil
+    // division, so shifting them cannot produce an out-of-range address.
+    int x0 = p0.x >> shift;
+    int y0 = p0.y >> shift;
+    int x1 = p1.x >> shift;
+    int y1 = p1.y >> shift;
     // The old min reduction read every sample, even if the first already
     // proved the box potentially visible. Preserve the strict reversed-Z
     // comparison and err on the visible side for non-finite depth values.

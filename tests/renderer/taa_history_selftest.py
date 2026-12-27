@@ -55,3 +55,40 @@ for _ in range(20000):
     old_reads += a
     new_reads += b
 print(f'20000 modeled TAA neighborhoods: {old_reads} -> {new_reads} depth samples (mixed history validity)')
+
+
+# A gather centered at (x / width, y / height) covers the four texels
+# straddling this grid intersection. Retain the source coordinates so a
+# channel permutation cannot accidentally pass on a flat depth buffer.
+programs = Path(__file__).resolve().parents[2] / 'src/shaders/slang/programs'
+post = (programs / 'post.slang').read_text()
+hiz = (programs / 'hiz_build.slang').read_text()
+assert shader.count('s_depth.GatherRed') == 4 and post.count('s_depth.GatherRed') == 2
+assert 'float3(a.wz, b.z), float3(a.xy, b.y), float3(c.xy, d.y)' in shader
+assert 'float w = upper.x, e = lower.z' in post and 'float n = upper.z, s = lower.x' in post
+assert 'depthTex.GatherRed' in hiz
+
+
+def check_gathers(width, height):
+    def at(x, y):
+        return (min(width - 1, max(x, 0)), min(height - 1, max(y, 0)))
+
+    def gather(x, y):
+        return at(x-1, y), at(x, y), at(x, y-1), at(x-1, y-1)
+
+    # Include the one-texel overshoot allowed by temporal jitter.
+    xs = {-1, 0, 1, width//2, width-2, width-1, width}
+    ys = {-1, 0, 1, height//2, height-2, height-1, height}
+    for y in ys:
+        for x in xs:
+            a, b = gather(x, y), gather(x+1, y)
+            c, d = gather(x, y+1), gather(x+1, y+1)
+            taps = [at(x+i, y+j) for j in (-1, 0, 1) for i in (-1, 0, 1)]
+            assert [a[3], a[2], b[2], a[0], a[1], b[1], c[0], c[1], d[1]] == taps
+            assert [a[1], a[0], d[2], a[2], d[0]] == [taps[i] for i in (4, 3, 5, 1, 7)]
+            assert [d[3], d[2], d[0], d[1]] == [taps[i] for i in (4, 5, 7, 8)]
+
+
+for dimensions in [(1, 1), (2, 1), (1, 73), (3, 5), (1919, 1079), (1920, 1080), (3840, 2160)]:
+    check_gathers(*dimensions)
+print('Hi-Z, geometry AA and TAA gather addresses agree at clamped edges and interior samples')

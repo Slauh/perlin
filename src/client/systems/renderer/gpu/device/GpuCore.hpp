@@ -269,6 +269,7 @@ namespace perlin::gpu {
         }
 
         int Program(std::string_view name) const;
+        bool UseDepthGather() const;
         bool GraphicsProgramAvailable(int program) const {
             return program >= 0 && static_cast<size_t>(program) < vertexShaders.size() &&
                    static_cast<size_t>(program) < fragmentShaders.size() && vertexShaders[program] &&

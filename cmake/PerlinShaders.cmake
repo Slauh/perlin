@@ -1,5 +1,6 @@
 option(PERLIN_BUILD_SOFTWARE_RT "Build experimental software ray shader variants" ON)
 option(PERLIN_BUILD_INDEXED_ATLAS "Build native descriptor-indexed terrain variants" ON)
+option(PERLIN_BUILD_DEPTH_GATHER "Build Vulkan and Direct3D depth gather variants" ON)
 set(PERLIN_SLANG_VERSION "2026.20" CACHE STRING "Slang release used to compile the shaders")
 set(PERLIN_DXC_RELEASE "v1.8.2502" CACHE STRING "DirectX Shader Compiler release (DXIL output)")
 set(PERLIN_DXC_STAMP "2025_02_20" CACHE STRING "Date stamp in the DXC release file names")
@@ -86,6 +87,12 @@ if(NOT PERLIN_SHADER_TARGETS)
     message(FATAL_ERROR "Perlin: no graphics backend enabled (CONDUIT_VULKAN / D3D12 / D3D11 / METAL / WEBGPU / GLES)")
 endif()
 list(JOIN PERLIN_SHADER_TARGETS "," _targets)
+set(_depth_variants)
+if(PERLIN_BUILD_DEPTH_GATHER AND (CONDUIT_VULKAN OR CONDUIT_D3D12 OR CONDUIT_D3D11))
+    foreach(_program hiz_build post taa)
+        list(APPEND _depth_variants --optional-variant "${_program}:_depth_gather:PERLIN_DEPTH_GATHER:spirv,dxil,hlsl")
+    endforeach()
+endif()
 set(_atlas_variants)
 foreach(_program terrain_solid terrain_cutout terrain_translucent)
     list(APPEND _atlas_variants --optional-variant "${_program}:_hardware_lod:PERLIN_TERRAIN_HARDWARE_LOD:${_targets}")
@@ -155,7 +162,7 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
     COMMAND "${Python3_EXECUTABLE}" "${CONDUIT_PACK_SHADERS}"
             --slangc "${PERLIN_SLANGC}" -I "${PERLIN_SLANG_ROOT}" -I "${PERLIN_RD_SHADER_DIR}" ${_dxc_args}
-            --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}" ${_atlas_variants} ${_shader_jobs}
+            --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}" ${_atlas_variants} ${_depth_variants} ${_shader_jobs}
             --cache "${CMAKE_CURRENT_BINARY_DIR}/shaders/cache"
             -o "${PERLIN_SHADER_PACK}" ${_pack_args} "${PERLIN_RD_SHADER_DIR}"
     DEPENDS ${PERLIN_SLANG_SOURCES} "${PERLIN_SLANG_ROOT}/texture_slots.json" "${CONDUIT_PACK_SHADERS}" ${_shader_compiler_dependency}

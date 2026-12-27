@@ -154,17 +154,37 @@ namespace perlin::gpu {
     }
 
     bool GpuTerrain::CreateHizPipeline() {
+        if (gpu->UseDepthGather() && gpu->Sampler(SamplerKind::PointClamp)) {
+            if (TryHizPipeline(true))
+                return true;
+            ReleaseHizPipeline();
+        }
+        return TryHizPipeline(false);
+    }
+
+    void GpuTerrain::ReleaseHizPipeline() {
+        auto& dev = gpu->Dev();
+        dev.destroy(std::exchange(hizPipeline, {}));
+        dev.destroy(std::exchange(hizPipelineLayout, {}));
+        dev.destroy(std::exchange(hizLayout, {}));
+        dev.destroy(std::exchange(hizShader, {}));
+        hizGather = false;
+    }
+
+    bool GpuTerrain::TryHizPipeline(bool gather) {
         conduit::device& dev = gpu->Dev();
-        hizShader = MakeCompute(*gpu, "hiz_build");
+        const char* name = gather ? "hiz_build_depth_gather" : "hiz_build";
+        hizShader = MakeCompute(*gpu, name);
         if (!hizShader)
             return false;
         const auto compute = conduit::shader_stage::compute;
         const conduit::bind_layout_entry entries[] = {
             {0, conduit::binding_type::sampled_texture, compute},
             {1, conduit::binding_type::storage_buffer_rw, compute},
+            {2, conduit::binding_type::sampler, compute},
         };
         conduit::bind_layout_desc bindings;
-        bindings.entries = entries;
+        bindings.entries = std::span(entries, gather ? 3u : 2u);
         bindings.name = "depth pyramid bindings";
         hizLayout = dev.create_bind_layout(bindings);
         if (!hizLayout)
@@ -180,9 +200,13 @@ namespace perlin::gpu {
         conduit::compute_pipeline_desc pipeline;
         pipeline.compute = hizShader;
         pipeline.layout = hizPipelineLayout;
-        pipeline.name = "hiz_build";
+        pipeline.name = name;
         hizPipeline = dev.create_compute_pipeline(pipeline);
-        return static_cast<bool>(hizPipeline);
+        if (!hizPipeline ||
+            (gather && dev.get_pipeline_status(hizPipeline) != conduit::pipeline_status::ready))
+            return false;
+        hizGather = gather;
+        return true;
     }
 
     bool GpuTerrain::Init(Gpu& g, ChunkMeshStore& store) {
@@ -326,13 +350,10 @@ namespace perlin::gpu {
             for (conduit::buffer_handle b : paramBuffers)
                 dev.destroy(b);
             dev.destroy(cullPipeline);
-            dev.destroy(hizPipeline);
+            ReleaseHizPipeline();
             dev.destroy(cullPipelineLayout);
-            dev.destroy(hizPipelineLayout);
             dev.destroy(cullLayout);
-            dev.destroy(hizLayout);
             dev.destroy(cullShader);
-            dev.destroy(hizShader);
             dev.destroy(probePipeline);
             dev.destroy(probePipelineLayout);
             dev.destroy(probeLayout);
@@ -480,14 +501,18 @@ namespace perlin::gpu {
         if (hizGroup && hizGroupDepth == depth && hizGroupTextureEpoch == epoch)
             return hizGroup;
         ReleaseHizGroup();
-        conduit::bind_group_entry entries[2]{};
+        conduit::bind_group_entry entries[3]{};
         entries[0].binding = 0;
         entries[0].texture.texture = depth;
         entries[1].binding = 1;
         entries[1].buffer = {hiz, 0, 0};
+        if (hizGather) {
+            entries[2].binding = 2;
+            entries[2].sampler = gpu->Sampler(SamplerKind::PointClamp);
+        }
         conduit::bind_group_desc bg;
         bg.layout = hizLayout;
-        bg.entries = entries;
+        bg.entries = std::span(entries, hizGather ? 3u : 2u);
         bg.name = "depth pyramid group";
         hizGroup = gpu->Dev().create_bind_group(bg);
         if (hizGroup) {
