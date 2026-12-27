@@ -148,7 +148,7 @@ namespace perlin::entity {
 
     void EntityRenderer::Draw(const Entity& e, const ActorLook& look, const View& v,
                               std::span<const Layer> layers, float scale, const FrameIn& in,
-                              const FrameIn::ModStyle* style) {
+                              const FrameIn::ModStyle* style, bool paperDoll) {
         const bool builtinPlayer = e.isPlayer && bedrock::UsePlayerPose(false, v.fp, in.bedrockAnimations);
         const bool nativeActions = builtinPlayer && look.nativeActions;
         const ClientEntityDef* bd = builtinPlayer ? nullptr : assets.Entity(e.type);
@@ -234,7 +234,7 @@ namespace perlin::entity {
             const float dollRotation = dollFacing ? *dollFacing : rotation;
             model =
                 *dollModel * glm::rotate(glm::mat4(1.0f), dollRotation * kDeg, glm::vec3(0, 1, 0)) * mirrorZ;
-            if (dollLayer == UiLayer::HudDoll && rotateBody)
+            if (paperDoll && rotateBody)
                 model *= bodyRotation;
             model = glm::scale(model, glm::vec3(scale / 16.0f) * v.axisScale);
             light = glm::vec3(1.0f);
@@ -262,8 +262,7 @@ namespace perlin::entity {
                 return blendLess(*a, *b);
             });
         }
-        const bool hideBody =
-            e.Has(flag::Invisible) && !e.spectator && !v.fp && (!dollModel || dollLayer == UiLayer::HudDoll);
+        const bool hideBody = e.Has(flag::Invisible) && !e.spectator && !v.fp && (!dollModel || paperDoll);
         for (size_t layerIndex = 0; layerIndex < layers.size(); ++layerIndex) {
             const Layer& layer = ordered.empty() ? layers[layerIndex] : *ordered[layerIndex];
             if (hideBody && layer.body && layer.material.emissive != 3)
@@ -715,9 +714,18 @@ namespace perlin::entity {
             const glm::mat4 rig = flip * glm::scale(glm::mat4(1.0f), glm::vec3(scale / 16.0f)) *
                                   glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -eyePx, 0.0f));
             glm::mat4 m = state.viewEffect * rig;
-            if (packPlayer)
-                packHands = {rig * v.itemR, rig * v.itemL,  v.hasItemR,
-                             v.hasItemL,    &*v.scriptHost, &v.scope.variables};
+            if (packPlayer) {
+                const auto armPixels = glm::scale(glm::mat4(1), glm::vec3(1, -1, 1) / 16.0f);
+                packHands = attachable::RigHands{
+                    .right = rig * v.itemR,
+                    .left = rig * v.itemL,
+                    .hasRight = v.hasItemR,
+                    .hasLeft = v.hasItemL,
+                    .ownerHost = &*v.scriptHost,
+                    .ownerVariables = &v.scope.variables,
+                    .rightShoulder = rig * v.armR * armPixels,
+                    .leftShoulder = v.hasArmL ? std::optional(rig * v.armL * armPixels) : std::nullopt};
+            }
             fpModel = &m;
             Draw(e, LookOf(e), v, layers, scale, in);
             fpModel = nullptr;
@@ -730,7 +738,7 @@ namespace perlin::entity {
 
     void EntityRenderer::RenderDoll(const Entity& e, const FrameIn& in, float cx, float feetY,
                                     float pxPerBlock, const int clip[4], std::optional<float> facing,
-                                    bool hudLayer) {
+                                    DollTarget target) {
         if (!renderer)
             return;
         const std::string& root = uiAssets.VanillaRoot();
@@ -746,25 +754,26 @@ namespace perlin::entity {
         v.lastSeen = in.time;
         ChooseAnimations(in);
         AdvanceView(e, v, in);
+        const bool paperDoll = target == DollTarget::PaperDoll;
         const bool bedrockPlayer = e.isPlayer && animations.thirdPerson == PlayerLook::Bedrock;
         // A menu turns the body itself: it must not trail behind the head.
-        if (bedrockPlayer && !hudLayer) {
+        if (bedrockPlayer && !paperDoll) {
             v.yaw = e.yaw;
             v.gait.Face(e.yaw);
         }
-        if (bedrockPlayer && hudLayer && (e.flags & flag::Swimming))
+        if (bedrockPlayer && paperDoll && (e.flags & flag::Swimming))
             feetY -= 0.8f * pxPerBlock;
         auto& layers = previewLayers;
         layers.clear();
         float scale = 1.0f;
-        if (Build(e, v, in, layers, scale, hudLayer)) {
+        if (Build(e, v, in, layers, scale, paperDoll, true)) {
             glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(cx, feetY, 0.0f)) *
                           glm::scale(glm::mat4(1.0f), glm::vec3(pxPerBlock, -pxPerBlock, pxPerBlock));
             dollModel = &m;
             dollClip = clip;
             dollFacing = facing;
-            dollLayer = hudLayer ? UiLayer::HudDoll : UiLayer::Doll;
-            Draw(e, LookOf(e), v, layers, scale, in);
+            dollLayer = target == DollTarget::Overlay ? UiLayer::Doll : UiLayer::HudDoll;
+            Draw(e, LookOf(e), v, layers, scale, in, nullptr, paperDoll);
             dollModel = nullptr;
             dollClip = nullptr;
             dollFacing.reset();

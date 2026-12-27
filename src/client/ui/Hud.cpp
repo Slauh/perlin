@@ -151,6 +151,7 @@ namespace perlin::ui {
         };
         data = std::make_unique<HudData>(state);
         RegisterHudRenderers(emitter, state, services);
+        RegisterPlayerPreviews(emitter);
         emitter.Register("cursor_renderer", [this](const LNode& n, SceneWriter&) {
             hudCursor = {n.ax + n.w * 0.5f, n.ay + n.h * 0.5f};
         });

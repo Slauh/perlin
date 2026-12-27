@@ -234,6 +234,41 @@ TEST(Attachable, MountedLayers) {
     EXPECT_FALSE(items.Has("test:late"));
 }
 
+TEST(Attachable, RecognizesTheCopiedPlayerArmForHeldModels) {
+    test::TempDirectory pack;
+    ASSERT_TRUE(file::Write(pack.Path() / "attachables/probe.json", R"json({
+        "minecraft:attachable": {"description": {
+            "identifier": "test:arm_probe", "textures": {"default": "probe"},
+            "geometry": {"default": "geometry.arm_probe"}
+        }}
+    })json"));
+    attachable::GeometryLibrary geometry;
+    geometry.Load(R"json({"format_version":"1.16.0","minecraft:geometry":[{
+        "description":{"identifier":"geometry.arm_probe","texture_width":16,"texture_height":16},
+        "bones":[
+            {"name":"body","pivot":[0,24,0]},
+            {"name":"rightArm","parent":"body","pivot":[-5,22,0]},
+            {"name":"item","parent":"rightArm","cubes":[{"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]}]}
+        ]}]})json");
+    attachable::AnimationLibrary animations;
+    entity::RenderControllers controllers;
+    const entity::RenderResources resources{geometry, animations, controllers};
+    auto& packs = ServerPacks::Instance();
+    packs.AddDirectory(pack.Path().string());
+    attachable::Attachables items([](const std::string&, Texture&) {
+        return false;
+    });
+    attachable::ItemState item;
+    item.identifier = "test:arm_probe";
+    item.resources = &resources;
+    const auto frame = items.Evaluate(item, 0);
+    packs.Clear();
+    ASSERT_TRUE(frame.valid);
+    ASSERT_EQ(frame.parts.size(), 1);
+    EXPECT_FALSE(frame.parts.front().bound);
+    EXPECT_EQ(frame.parts.front().legacyArmPivot, glm::vec3(-5, 22, 0));
+}
+
 TEST(Attachable, ItemsOfPacksFollowTheirOwner) {
     test::TempDirectory pack;
     ASSERT_TRUE(file::Write(pack.Path() / "attachables/blade.json", R"json({

@@ -297,8 +297,9 @@ namespace perlin::ui {
             return set(B(spectator));
         if (name == "#paper_doll_visible"sv)
             return set(B(hud && s.paperDoll));
+        // HUD images use this value as the fraction removed from the XP bar.
         if (name == "#exp_progress"sv)
-            return set(N(std::clamp(s.xpProgress, 0.0f, 1.0f)));
+            return set(N(1.0f - std::clamp(s.xpProgress, 0.0f, 1.0f)));
         if (name == "#level_number"sv)
             return set(json::Value(std::to_string(s.xpLevel)));
         if (name == "#level_number_visible"sv)

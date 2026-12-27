@@ -360,7 +360,8 @@ namespace perlin {
             doll.flags = flags;
             in.time += in.dt;
             recorder.draws.clear();
-            renderer.RenderDoll(doll, in, 50, 50, 30, clip, 22.5f, true);
+            renderer.RenderDoll(doll, in, 50, 50, 30, clip, 22.5f,
+                                entity::EntityRenderer::DollTarget::PaperDoll);
             return recorder.draws.at(0).model[13];
         };
         const float standing = height(0);

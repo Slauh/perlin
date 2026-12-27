@@ -618,6 +618,26 @@ namespace perlin::attachable {
         return frame;
     }
 
+    namespace {
+        std::optional<glm::vec3> LegacyArmPivot(const Geometry& geometry) {
+            const auto& bones = geometry.bones;
+            const Bone* arm = nullptr;
+            for (const Bone& bone : bones) {
+                if (bone.neverRender ||
+                    (bone.cubes.empty() && bone.meshes.empty() && bone.polys.empty() && bone.voxels.empty()))
+                    continue;
+                const Bone* joint = &bone;
+                while (joint && joint->name != "rightarm" && joint->name != "leftarm")
+                    joint = joint->parent < 0 ? nullptr : &bones[joint->parent];
+                if (!joint || joint->parent < 0 || bones[joint->parent].name != "body" ||
+                    (arm && joint != arm))
+                    return std::nullopt;
+                arm = joint;
+            }
+            return arm ? std::optional(arm->pivot) : std::nullopt;
+        }
+    }
+
     void Attachables::AppendLayer(Frame& frame, const Entry& entry, molang::Scope& scope, const Pose& pose,
                                   const GeometryLibrary& models,
                                   const entity::RenderControllerDef& controller) {
@@ -657,6 +677,8 @@ namespace perlin::attachable {
         const bool bound = std::ranges::any_of(geometry->bones, [](const Bone& bone) {
             return bone.parent < 0 && !bone.binding.empty();
         });
+        // Older held models copy the player arm and use its model-space coordinates.
+        const auto legacyArmPivot = entry.mounted && !bound ? LegacyArmPivot(*geometry) : std::nullopt;
         BuiltMesh mesh;
         BuildMesh(
             *geometry, pose,
@@ -674,13 +696,13 @@ namespace perlin::attachable {
         if (texture != entry.textures.end() && !texture->second.empty()) {
             frame.valid = true;
             if (!mesh.body.empty())
-                frame.parts.push_back({texture->second, std::move(mesh.body), bound, tint});
+                frame.parts.push_back({texture->second, std::move(mesh.body), bound, tint, legacyArmPivot});
         }
         for (auto& extra : mesh.extras) {
             const auto p = entry.textures.find(extra.texture);
             if (p == entry.textures.end())
                 continue;
-            frame.parts.push_back({p->second, std::move(extra.quads), bound, tint});
+            frame.parts.push_back({p->second, std::move(extra.quads), bound, tint, legacyArmPivot});
             frame.valid = true;
         }
     }

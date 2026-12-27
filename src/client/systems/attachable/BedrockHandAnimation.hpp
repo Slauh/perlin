@@ -43,6 +43,7 @@ namespace perlin::entity::bedrock {
     attachable::BoneXform BrushGrip(float usedTicks, bool left);
     glm::mat4 FirstPersonBrushTransform(float usedTicks, float attack, float equip, bool left);
     constexpr float kSpyglassScopeScale = 1.125f;
+    glm::mat4 FirstPersonArmJoint(float attack, float equip, bool left, bool slim, float bob);
     glm::mat4 FirstPersonWrist(float attack, float equip, bool left, bool slim, float bob);
     glm::mat4 FirstPersonSpyglassTransform(float attack, float equip, bool left, bool slim, float bob);
     glm::mat4 SpyglassAttachmentTransform(bool scoped, bool left);

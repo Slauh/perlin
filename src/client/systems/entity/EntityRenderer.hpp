@@ -242,10 +242,10 @@ namespace perlin::entity {
         bool PackMovesPlayer() const {
             return assetsReady && assets.PackMovesPlayer();
         }
-        // hudLayer: the HUD paper doll, drawn with the rest of the HUD and under the debug screen,
-        // instead of on top of the GUI like the inventory doll.
+        enum class DollTarget { Overlay, PaperDoll, HudActor };
         void RenderDoll(const Entity& doll, const FrameIn& in, float cx, float feetY, float pxPerBlock,
-                        const int clip[4], std::optional<float> facing = std::nullopt, bool hudLayer = false);
+                        const int clip[4], std::optional<float> facing = std::nullopt,
+                        DollTarget target = DollTarget::Overlay);
 
         size_t Drawn() const {
             return drawn;
@@ -318,11 +318,12 @@ namespace perlin::entity {
         };
         std::vector<Layer> previewLayers;
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale,
-                   bool paperDoll = false);
+                   bool paperDoll = false, bool inUi = false);
         bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
                            const attachable::Geometry* bindGeometry, bool nativePlayer);
         void Draw(const Entity& e, const ActorLook& look, const View& v, std::span<const Layer> layers,
-                  float scale, const FrameIn& in, const FrameIn::ModStyle* style = nullptr);
+                  float scale, const FrameIn& in, const FrameIn::ModStyle* style = nullptr,
+                  bool paperDoll = false);
         const FpState* fp = nullptr;
         std::optional<attachable::RigHands> packHands;
         // Apart from the body in the world, which the same pack moves in another way.

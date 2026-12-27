@@ -5,6 +5,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -43,6 +44,7 @@ namespace perlin::attachable {
         bool hasRight = false, hasLeft = false;
         molang::Host* ownerHost = nullptr;
         const molang::VariableTable* ownerVariables = nullptr;
+        std::optional<glm::mat4> rightShoulder, leftShoulder;
     };
 
     struct Part {
@@ -50,6 +52,7 @@ namespace perlin::attachable {
         std::vector<Quad> quads;
         bool bound = false;
         glm::vec4 tint{1.0f};
+        std::optional<glm::vec3> legacyArmPivot;
     };
 
     struct Frame {

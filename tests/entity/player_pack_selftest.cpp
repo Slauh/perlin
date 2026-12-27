@@ -224,7 +224,7 @@ namespace {
             float scale = 0;
             std::vector<Layer> layers;
             (renderer.*reach(Advance{}))(player, view, in);
-            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, inMenu));
+            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, inMenu, inMenu));
             return layers;
         };
         const auto bodies = [&] {
@@ -315,7 +315,7 @@ namespace {
             float scale = 0;
             std::vector<Layer> layers;
             (renderer.*reach(Advance{}))(player, view, in);
-            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false));
+            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false));
             return std::pair(assets.PackMovesPlayer(), layers.at(0).bones);
         };
         ServerPacks none, local, same, moved;

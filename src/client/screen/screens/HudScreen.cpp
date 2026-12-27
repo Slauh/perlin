@@ -625,20 +625,21 @@ namespace perlin::screen {
         const auto din = dollFrame(f, doll.pos);
         const int clip[4] = {0, 0, fbW, fbH};
         entityRenderer.RenderDoll(doll, din, placement.centerX, placement.feetY, placement.pixelsPerBlock,
-                                  clip, 22.5f, true);
+                                  clip, 22.5f, entity::EntityRenderer::DollTarget::PaperDoll);
     }
 
     void HudScreen::DrawPackPlayer(FrameContext& f, int fbW, int fbH) {
         const bool container = inventory.IsOpen() && inventory.jsonPanel;
-        if (!form.IsOpen() && !container)
+        const bool overlay = form.IsOpen() || container;
+        if (!overlay && (!hudState.visible || !f.live))
             return;
-        const float mouseX = container ? inventory.mouseX : form.mouseX,
-                    mouseY = container ? inventory.mouseY : form.mouseY;
-        const bool held = container ? inventory.leftDown : form.leftDown;
-        const auto previews = hud->Overlay().OverlayModels();
-        const auto local = std::ranges::find_if(previews, [](const auto& model) {
-            return !model.actorId;
-        });
+        auto& backend = hud->Overlay();
+        const auto previews = overlay ? backend.OverlayModels() : backend.HudModels();
+        auto local = previews.end();
+        if (overlay)
+            local = std::ranges::find_if(previews, [](const auto& model) {
+                return !model.actorId;
+            });
         if (local == previews.end() || !local->turnsWithDrag)
             previewTurn = {};
         if (previews.empty())
@@ -653,6 +654,9 @@ namespace perlin::screen {
                               pixels(model.clipBottom - model.clipTop)};
         };
         const auto din = dollFrame(f, {0, 0, 0});
+        const auto target = overlay ? entity::EntityRenderer::DollTarget::Overlay
+                                    : entity::EntityRenderer::DollTarget::HudActor;
+        constexpr float eyesToFeet = 1.42f;
         for (const auto& model : previews) {
             if (!model.actorId || !f.live)
                 continue;
@@ -665,16 +669,22 @@ namespace perlin::screen {
             // The server provides the model's facing and pose. Use screen-space placement
             // independently of its position in the world.
             const float unitsPerBlock = std::min(model.w, model.h);
-            entityRenderer.RenderDoll(actor, din, (model.x + model.w * 0.5f) * scale,
-                                      (model.y + model.h) * scale, unitsPerBlock * scale, clip.data());
+            const float feetY = !overlay && actor.isPlayer
+                                    ? model.y + model.h * 0.5f + eyesToFeet * unitsPerBlock
+                                    : model.y + model.h;
+            entityRenderer.RenderDoll(actor, din, (model.x + model.w * 0.5f) * scale, feetY * scale,
+                                      unitsPerBlock * scale, clip.data(), std::nullopt, target);
         }
         if (local == previews.end() || !dollSelf)
             return;
         const auto& preview = *local;
+        const float mouseX = container ? inventory.mouseX : form.mouseX,
+                    mouseY = container ? inventory.mouseY : form.mouseY;
+        const bool held = container ? inventory.leftDown : form.leftDown;
         // The live model is as many units per block as its control is wide, looks 20 or 40 degrees
         // per unit of angle towards the pointer, and stands with its eyes near the centre. A paper
         // doll fills its control's height and turns slowly instead.
-        constexpr float eyesToFeet = 1.42f, dollBlocksPerHeight = 2.6f, degreesPerSecond = 45.0f;
+        constexpr float dollBlocksPerHeight = 2.6f, degreesPerSecond = 45.0f;
         constexpr float lookDistance = 40.0f, bodyDegrees = 20.0f, headDegrees = 40.0f, degreesPerUnit = 2.0f;
         const float centerX = preview.x + preview.w * 0.5f, centerY = preview.y + preview.h * 0.5f;
         const float unitsPerBlock =

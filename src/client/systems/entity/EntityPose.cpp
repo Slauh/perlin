@@ -198,7 +198,7 @@ namespace perlin::entity {
     }
 
     bool EntityRenderer::Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers,
-                               float& outScale, bool paperDoll) {
+                               float& outScale, bool paperDoll, bool inUi) {
         const AnimationRules& rules = animations.For(e);
         const PlayerLook look = v.fp ? animations.firstPerson : animations.thirdPerson;
         const bool javaLook = animations.thirdPerson == PlayerLook::Java;
@@ -272,7 +272,7 @@ namespace perlin::entity {
         host.cameraYaw = in.cameraYaw;
         host.cameraPitch = in.cameraPitch;
         host.firstPerson = v.fp;
-        host.inUi = paperDoll;
+        host.inUi = inUi;
         host.packSettings = &assets.packSettings;
         host.offhandParity = rules.offhandParity;
         {

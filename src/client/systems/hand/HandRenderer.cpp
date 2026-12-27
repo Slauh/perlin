@@ -762,17 +762,32 @@ namespace perlin {
             return false;
 
         currentItem = item.name;
-        const auto wrist = entity::bedrock::FirstPersonWrist(motion.swing, motion.equip, !motion.right,
-                                                             in.Slim(), main ? in.breathingBob : 0.0f);
+        const float bob = main ? in.breathingBob : 0.0f;
+        const auto wrist =
+            entity::bedrock::FirstPersonWrist(motion.swing, motion.equip, !motion.right, in.Slim(), bob);
+        const auto scale = S(pass.settings.scale);
         const auto model =
             (rigged ? pass.ItemSpace(motion.right) * (motion.right ? in.packHands->right : in.packHands->left)
                     : pass.AttachmentSpace(motion.right) * wrist) *
-            S(pass.settings.scale);
+            scale;
         for (const auto& part : frame.parts) {
             const uint32_t texture = AttachableTexture(part.texture);
-            if (texture)
-                DrawModel(part.quads, texture, part.bound ? model * T(0, -24, 0) : model, in.light, 0.1f,
-                          frame.glint, nullptr, 0.0f, false, nullptr, part.tint);
+            if (!texture)
+                continue;
+            auto placement = part.bound ? model * T(0, -24, 0) : model;
+            if (part.legacyArmPivot) {
+                const auto shoulder =
+                    in.packHands ? (motion.right ? in.packHands->rightShoulder : in.packHands->leftShoulder)
+                                 : std::nullopt;
+                const auto arm =
+                    shoulder ? pass.ItemSpace(motion.right) * *shoulder
+                             : pass.AttachmentSpace(motion.right) *
+                                   entity::bedrock::FirstPersonArmJoint(motion.swing, motion.equip,
+                                                                        !motion.right, in.Slim(), bob);
+                placement = glm::translate(arm * scale, -*part.legacyArmPivot);
+            }
+            DrawModel(part.quads, texture, placement, in.light, 0.1f, frame.glint, nullptr, 0.0f, false,
+                      nullptr, part.tint);
         }
         return true;
     }

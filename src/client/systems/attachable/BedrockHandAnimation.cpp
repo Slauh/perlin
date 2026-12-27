@@ -358,6 +358,10 @@ namespace perlin::entity::bedrock {
         return m * SpriteGrip(false);
     }
 
+    glm::mat4 FirstPersonArmJoint(float attack, float equip, bool left, bool slim, float bob) {
+        return glm::translate(FirstPersonShoulder(attack, equip, left, slim), glm::vec3(0, bob, 0));
+    }
+
     glm::mat4 FirstPersonWrist(float attack, float equip, bool left, bool slim, float bob) {
         return glm::translate(FirstPersonShoulder(attack, equip, left, slim), kWrist + glm::vec3(0, bob, 0));
     }

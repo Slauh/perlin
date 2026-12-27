@@ -58,6 +58,7 @@ namespace perlin::ui {
             SceneDoc document;
             std::unique_ptr<Scene> unmodified;
             draw::Rendered rendered;
+            std::optional<std::vector<ModelPreview>> previews;
             draw::HoverSet hover;
             bool dirty = true;
             bool upload = false;
@@ -422,6 +423,7 @@ namespace perlin::ui {
             frame::ProfileScope profile(frame::Profiler::UiGeometry);
             d.hitValid = false;
             d.hoverValid = false;
+            d.previews.reset();
             draw::RenderScene(d.document.scene, d.hover, *this, guiW, guiH, d.rendered);
             d.upload = true;
         }
@@ -588,6 +590,7 @@ namespace perlin::ui {
             doc.hitValid = false;
             doc.hoverValid = false;
             doc.rendered.hits.clear();
+            doc.previews.reset();
             doc.dirty = true;
         }
 
@@ -644,6 +647,41 @@ namespace perlin::ui {
                 if (d->upload || (hover && !d->hoverValid))
                     settled = false;
             }
+        }
+
+        std::span<const ModelPreview> Models(int slot) {
+            Doc* doc = slots[slot].current.get();
+            if (!doc || !Visible(slot))
+                return {};
+            UpdateAll();
+            if (doc->previews)
+                return *doc->previews;
+            auto& previews = doc->previews.emplace();
+            // Only painted nodes are listed, so hidden button artwork cannot create a preview.
+            bool haveLocalPlayer = false;
+            for (const draw::Hit& hit : doc->rendered.hits) {
+                if (!hit.node)
+                    continue;
+                std::optional<int64_t> actorId;
+                if (draw::HasClass(*hit.node, "actor-preview")) {
+                    const auto& text = hit.node->key;
+                    int64_t id;
+                    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), id);
+                    if (ec != std::errc{} || end != text.data() + text.size())
+                        continue;
+                    actorId = id;
+                } else if (haveLocalPlayer || !draw::HasClass(*hit.node, "player")) {
+                    continue;
+                } else {
+                    haveLocalPlayer = true;
+                }
+                previews.push_back({hit.x0, hit.y0, hit.node->w, hit.node->h, std::max(hit.cx0, 0.0f),
+                                    std::max(hit.cy0, 0.0f), std::min(hit.cx1, static_cast<float>(guiW)),
+                                    std::min(hit.cy1, static_cast<float>(guiH)),
+                                    draw::HasClass(*hit.node, "look"), draw::HasClass(*hit.node, "drag"),
+                                    actorId});
+            }
+            return previews;
         }
 
         template <class S> bool Load(int slotIndex, S&& scene, std::string& error) {
@@ -1062,36 +1100,12 @@ namespace perlin::ui {
         return {};
     }
 
-    std::vector<UiBackend::ModelPreview> UiBackend::OverlayModels() {
-        std::vector<ModelPreview> previews;
-        if (!impl || !impl->slots[kSlotOverlay].current)
-            return previews;
-        impl->UpdateAll();
-        // Only painted nodes are listed, so hidden button artwork cannot create a preview.
-        bool haveLocalPlayer = false;
-        for (const draw::Hit& hit : impl->slots[kSlotOverlay].current->rendered.hits) {
-            if (!hit.node)
-                continue;
-            std::optional<int64_t> actorId;
-            if (draw::HasClass(*hit.node, "actor-preview")) {
-                const auto& text = hit.node->key;
-                int64_t id;
-                const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), id);
-                if (ec != std::errc{} || end != text.data() + text.size())
-                    continue;
-                actorId = id;
-            } else if (haveLocalPlayer || !draw::HasClass(*hit.node, "player")) {
-                continue;
-            } else {
-                haveLocalPlayer = true;
-            }
-            previews.push_back({hit.x0, hit.y0, hit.node->w, hit.node->h, std::max(hit.cx0, 0.0f),
-                                std::max(hit.cy0, 0.0f), std::min(hit.cx1, static_cast<float>(impl->guiW)),
-                                std::min(hit.cy1, static_cast<float>(impl->guiH)),
-                                draw::HasClass(*hit.node, "look"), draw::HasClass(*hit.node, "drag"),
-                                actorId});
-        }
-        return previews;
+    std::span<const UiBackend::ModelPreview> UiBackend::OverlayModels() {
+        return impl ? impl->Models(kSlotOverlay) : std::span<const ModelPreview>();
+    }
+
+    std::span<const UiBackend::ModelPreview> UiBackend::HudModels() {
+        return impl ? impl->Models(kSlotDocument) : std::span<const ModelPreview>();
     }
 
     std::string UiBackend::OverlayHoveredAnimatedWidget() {

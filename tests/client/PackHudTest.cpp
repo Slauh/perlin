@@ -135,6 +135,45 @@ TEST_F(PackHud, ListsMessagesFromOldToNew) {
     EXPECT_EQ(texts.back(), "third") << "a full list drops its oldest message";
 }
 
+TEST(HudBindings, ExperienceBarClipsTheUnfilledFraction) {
+    ui::HudState state;
+    const ui::HudData source(state);
+    json::Value clipped;
+    for (const float filled : {0.0f, 0.25f, 1.0f}) {
+        state.xpProgress = filled;
+        ASSERT_TRUE(source.Global("#exp_progress", clipped));
+        EXPECT_DOUBLE_EQ(clipped.NumberOr(), 1.0 - filled);
+    }
+}
+
+TEST(HudModels, ActorPreviewUsesTheHudDocumentAndItsClip) {
+    test::UiRenderer renderer;
+    ui::UiBackend backend;
+    ASSERT_TRUE(backend.Initialize(renderer));
+    backend.Resize(320, 180, 1);
+    ui::SceneWriter writer;
+    writer.BeginBox(180, 10, 12, 12, 0, "", "", true);
+    writer.BeginBox(177, 6, 18, 18, 1, "actor-preview", "", false).key = "42";
+    writer.EndBox();
+    writer.EndBox();
+    ui::Scene scene;
+    scene.theme = ui::Theme::Hud;
+    scene.nodes = std::move(writer.Nodes());
+
+    std::string error;
+    ASSERT_TRUE(backend.SetDocument(scene, error)) << error;
+    ASSERT_TRUE(backend.OverlayModels().empty());
+    const auto models = backend.HudModels();
+    ASSERT_EQ(models.size(), 1);
+    EXPECT_EQ(models[0].actorId, 42);
+    EXPECT_FLOAT_EQ(models[0].x, 177);
+    EXPECT_FLOAT_EQ(models[0].clipLeft, 180);
+    EXPECT_FLOAT_EQ(models[0].clipRight, 192);
+    scene.nodes.clear();
+    ASSERT_TRUE(backend.SetDocument(scene, error)) << error;
+    EXPECT_TRUE(backend.HudModels().empty());
+}
+
 TEST(HudTextures, RecoversTextAndImagesAfterAFailedUpload) {
     struct Renderer : test::UiRenderer {
         bool ready = false;

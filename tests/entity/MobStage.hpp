@@ -50,7 +50,7 @@ namespace perlin::test {
     template <class View, class Layer>
     std::type_identity<Layer> layerOf(bool (EntityRenderer::*)(const Entity&, View&,
                                                                const EntityRenderer::FrameIn&,
-                                                               std::vector<Layer>&, float&, bool));
+                                                               std::vector<Layer>&, float&, bool, bool));
     using View = decltype(viewOf(reach(Advance{})))::type;
     using Layer = decltype(layerOf(reach(BuildLayers{})))::type;
 
@@ -192,7 +192,7 @@ namespace perlin::test {
             tracker.Find(id, actor);
             (renderer().*reach(Advance{}))(actor, view, in);
             layers.clear();
-            built = (renderer().*reach(BuildLayers{}))(actor, view, in, layers, scale, false);
+            built = (renderer().*reach(BuildLayers{}))(actor, view, in, layers, scale, false, false);
             std::vector<glm::mat4> bones;
             for (const auto& layer : layers)
                 bones.insert(bones.end(), layer.bones.begin(), layer.bones.end());
