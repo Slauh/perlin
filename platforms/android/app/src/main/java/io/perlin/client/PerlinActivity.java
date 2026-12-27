@@ -25,6 +25,8 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 import android.view.Display;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
@@ -167,8 +169,32 @@ public class PerlinActivity extends SDLActivity {
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        // The Quest controller's back button also reports a mouse source and belongs to SDL.
+        if (mSurface != null && !isVRHeadset() && capturedMouse.forwardKey(event))
+            return true;
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (mSurface != null)
+            capturedMouse.observe(event);
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (mSurface != null)
+            capturedMouse.observe(event);
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && mSurface != null)
+            capturedMouse.releaseSideButtons();
         if (hasFocus) {
             getWindow().getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE

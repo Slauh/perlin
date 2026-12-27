@@ -1,5 +1,7 @@
 package io.perlin.client;
 
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import org.libsdl.app.SDLActivity;
 
@@ -55,6 +57,75 @@ public final class CapturedMouseSelfTest {
         e.action = MotionEvent.ACTION_CANCEL;
         if (!mouse.forward(e) || SDLActivity.calls != 12 || SDLActivity.buttons != 0)
             throw new AssertionError("cancel must release each held button");
+        sideButtons();
         System.out.println("Android captured mouse checks passed");
+    }
+
+    private static void expect(int calls, int buttons, int action, String message) {
+        if (SDLActivity.calls != calls || SDLActivity.buttons != buttons || SDLActivity.action != action
+                || SDLActivity.dx != 0 || SDLActivity.dy != 0)
+            throw new AssertionError(message);
+        SDLActivity.calls = 0;
+    }
+
+    private static MotionEvent motion(int action, int buttons) {
+        MotionEvent e = new MotionEvent();
+        e.action = action;
+        e.buttons = buttons;
+        return e;
+    }
+
+    private static void sideButtons() {
+        final int down = MotionEvent.ACTION_DOWN, up = MotionEvent.ACTION_UP;
+        final int press = MotionEvent.ACTION_BUTTON_PRESS, lift = MotionEvent.ACTION_BUTTON_RELEASE;
+        final int back = MotionEvent.BUTTON_BACK, forward = MotionEvent.BUTTON_FORWARD;
+        final int left = MotionEvent.BUTTON_PRIMARY;
+        CapturedMouse mouse = new CapturedMouse();
+        SDLActivity.calls = 0;
+
+        // Android sends the key around the motion event for the same click.
+        for (int source : new int[]{InputDevice.SOURCE_MOUSE, InputDevice.SOURCE_MOUSE_RELATIVE}) {
+            if (!mouse.forwardKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, source)))
+                throw new AssertionError("side button became the Back key");
+            mouse.forward(motion(press, back));
+            expect(1, back, down, "one side click must press once");
+            mouse.forward(motion(lift, 0));
+            mouse.forwardKey(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, source));
+            expect(1, 0, up, "one side click must release once");
+        }
+
+        // Some devices send only the key. Mining must continue through it.
+        mouse.forward(motion(down, left));
+        expect(1, left, down, "left press lost");
+        mouse.forwardKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_FORWARD, InputDevice.SOURCE_MOUSE_RELATIVE));
+        expect(1, left | forward, down, "key-only side press lost");
+        mouse.forward(motion(up, 0));
+        expect(1, forward, up, "left release must keep the side button held");
+        mouse.release();
+        expect(1, 0, up, "losing capture must release the side button");
+
+        // In menus SDL sends the main buttons itself.
+        mouse.observe(motion(down, left));
+        expect(0, 0, up, "SDL already sends the left button in menus");
+        mouse.observe(motion(press, left | forward));
+        expect(1, left | forward, down, "side press in a menu lost");
+        mouse.observe(motion(lift, left));
+        expect(1, left, up, "side release in a menu lost");
+        mouse.observe(motion(up, 0));
+        mouse.observe(motion(press, back));
+        expect(1, back, down, "side press after a menu click lost");
+        mouse.releaseSideButtons();
+        expect(1, 0, up, "losing focus must release the side button");
+
+        KeyEvent fallback = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_MOUSE);
+        fallback.flags = KeyEvent.FLAG_FALLBACK;
+        if (mouse.forwardKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0x101))
+                || mouse.forwardKey(fallback) || SDLActivity.calls != 0)
+            throw new AssertionError("the phone's Back key must stay a key");
+        MotionEvent finger = motion(press, back);
+        finger.tool = 1;
+        mouse.observe(finger);
+        if (SDLActivity.calls != 0)
+            throw new AssertionError("touch became a mouse button");
     }
 }
