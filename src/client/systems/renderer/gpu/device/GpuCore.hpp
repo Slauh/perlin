@@ -599,7 +599,7 @@ namespace perlin::gpu {
         // overlap, and none targets a texture that also has pending copies.
         ScatterCoverage scatterCoverage;
         std::vector<ScatterWrite> scatterWrites;
-        std::vector<uint32_t> scatterTexels;
+        std::vector<uint8_t> scatterTexels;
         struct ScatterStaged {
             ScatterBatch batch;
             conduit::bind_group_handle group;

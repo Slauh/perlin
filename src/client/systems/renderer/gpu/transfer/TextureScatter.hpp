@@ -1,4 +1,6 @@
 #pragma once
+#include "client/systems/gfx/AtlasGrid.hpp"
+#include <array>
 #include <algorithm>
 #include <bitset>
 #include <cstddef>
@@ -20,7 +22,7 @@
 namespace perlin::gpu {
     struct ScatterWrite {
         uint32_t texture = 0, mip = 0, layer = 0, x = 0, y = 0, width = 0, height = 0;
-        size_t texel = 0; // first texel in the staged texel array
+        size_t byteOffset = 0;
     };
 
     struct ScatterBatch {
@@ -77,16 +79,63 @@ namespace perlin::gpu {
         bool saturated = false;
     };
 
+    // Animation ticks interleave the native pages and the Java atlas, one mip
+    // chain per tile. Sort just the textures and scatter indices in input order.
+    inline bool OrderAtlasWrites(std::span<const ScatterWrite> writes, std::span<uint32_t> order) {
+        if (order.size() != writes.size())
+            return false;
+        struct Atlas {
+            uint32_t texture;
+            std::array<uint32_t, 16> offsets;
+        };
+        std::array<Atlas, kAtlasMaxPages + 1> atlases{};
+        size_t used = 0;
+        for (const auto& w : writes) {
+            if (w.mip >= atlases.front().offsets.size())
+                return false;
+            size_t slot = 0;
+            while (slot < used && atlases[slot].texture != w.texture)
+                ++slot;
+            if (slot == used) {
+                if (used == atlases.size())
+                    return false;
+                atlases[used++].texture = w.texture;
+            }
+            ++atlases[slot].offsets[w.mip];
+        }
+        std::sort(atlases.begin(), atlases.begin() + used, [](const Atlas& a, const Atlas& b) {
+            return a.texture < b.texture;
+        });
+        uint32_t offset = 0;
+        for (size_t slot = 0; slot < used; ++slot)
+            for (auto& bin : atlases[slot].offsets) {
+                const auto count = bin;
+                bin = offset;
+                offset += count;
+            }
+        for (uint32_t i = 0; i < writes.size(); ++i) {
+            const auto& w = writes[i];
+            size_t slot = 0;
+            while (atlases[slot].texture != w.texture)
+                ++slot;
+            order[atlases[slot].offsets[w.mip]++] = i;
+        }
+        return true;
+    }
+
     // Groups writes by texture and mip. Within a group no two writes overlap (the
     // caller guarantees it), so the order of their stores does not matter.
     inline void PlanScatterBatches(std::span<const ScatterWrite> writes, std::vector<uint32_t>& order,
                                    std::vector<ScatterBatch>& batches, uint32_t maxJobs = kScatterMaxJobs) {
         order.resize(writes.size());
-        for (uint32_t i = 0; i < order.size(); ++i)
-            order[i] = i;
-        std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
-            return std::tie(writes[a].texture, writes[a].mip) < std::tie(writes[b].texture, writes[b].mip);
-        });
+        if (writes.size() < 32 || !OrderAtlasWrites(writes, order)) {
+            for (uint32_t i = 0; i < order.size(); ++i)
+                order[i] = i;
+            std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
+                return std::tie(writes[a].texture, writes[a].mip) <
+                       std::tie(writes[b].texture, writes[b].mip);
+            });
+        }
         batches.clear();
         maxJobs = std::max<uint32_t>(1, maxJobs);
         for (uint32_t i = 0; i < order.size();) {
@@ -109,8 +158,21 @@ namespace perlin::gpu {
         }
     }
 
+    inline void AppendScatterPixels(std::vector<uint8_t>& pixels, const uint8_t* src, uint32_t width,
+                                    uint32_t height, uint32_t pitch) {
+        const size_t rowBytes = size_t{width} * 4;
+        if (pitch == rowBytes) {
+            pixels.insert(pixels.end(), src, src + rowBytes * height);
+            return;
+        }
+        const size_t start = pixels.size();
+        pixels.resize(start + rowBytes * height);
+        for (uint32_t row = 0; row < height; ++row)
+            std::memcpy(pixels.data() + start + row * rowBytes, src + size_t{row} * pitch, rowBytes);
+    }
+
     inline void PackScatterBatch(const ScatterBatch& batch, std::span<const uint32_t> order,
-                                 std::span<const ScatterWrite> writes, std::span<const uint32_t> texels,
+                                 std::span<const ScatterWrite> writes, std::span<const uint8_t> pixels,
                                  uint32_t* out) {
         uint32_t at = batch.count * kScatterJobWords;
         for (uint32_t j = 0; j < batch.count; ++j) {
@@ -121,7 +183,7 @@ namespace perlin::gpu {
             job[1] = w.x | (w.y << 16);
             job[2] = w.width | (w.height << 16);
             job[3] = at * 4u;
-            std::memcpy(out + at, texels.data() + w.texel, size_t{n} * sizeof(uint32_t));
+            std::memcpy(out + at, pixels.data() + w.byteOffset, size_t{n} * sizeof(uint32_t));
             at += n;
         }
     }

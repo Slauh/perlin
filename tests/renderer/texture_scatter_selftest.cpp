@@ -11,7 +11,30 @@
 
 using namespace perlin::gpu;
 
-namespace {}
+TEST(TextureScatter, PreservesTheStableOrderAcrossAtlasPagesAndDispatchLimits) {
+    std::vector<ScatterWrite> writes;
+    std::vector<uint32_t> order, expected;
+    std::vector<ScatterBatch> batches;
+    for (uint32_t pages : {1u, 2u, 5u, 6u}) {
+        writes.clear();
+        for (uint32_t i = 0; i < 80; ++i)
+            writes.push_back({UINT32_MAX - i % pages, (i / pages) % 4, i, 0, 0, 1, 1, i * 4});
+        for (uint32_t mip : {15u, 16u}) {
+            writes.back().mip = mip;
+            expected.clear();
+            for (uint32_t i = 0; i < writes.size(); ++i)
+                expected.push_back(i);
+            std::stable_sort(expected.begin(), expected.end(), [&](uint32_t a, uint32_t b) {
+                return std::tie(writes[a].texture, writes[a].mip) <
+                       std::tie(writes[b].texture, writes[b].mip);
+            });
+            PlanScatterBatches(writes, order, batches, 3);
+            EXPECT_EQ(order, expected);
+            for (const auto& batch : batches)
+                EXPECT_LE(batch.count, 3u);
+        }
+    }
+}
 
 TEST(TextureScatter, MatchesTheReference) {
     // The shader stores float(byte) / 255 to an RGBA8 UNORM texel. Graphics APIs
@@ -54,7 +77,7 @@ TEST(TextureScatter, MatchesTheReference) {
         viaScatter = viaCopy;
 
         std::vector<ScatterWrite> writes;
-        std::vector<uint32_t> texels;
+        std::vector<uint8_t> pixels;
         const uint32_t count = rng() % 300;
         for (uint32_t i = 0; i < count; ++i) {
             ScatterWrite w;
@@ -72,15 +95,18 @@ TEST(TextureScatter, MatchesTheReference) {
             EXPECT_TRUE(coverage.MayOverlap(w, writes.empty()) || !overlaps);
             if (overlaps)
                 continue; // the renderer turns overlapping writes into ordinary copies
-            w.texel = texels.size();
-            for (uint32_t k = 0; k < w.width * w.height; ++k)
-                texels.push_back(rng());
+            w.byteOffset = pixels.size();
+            const uint32_t stride = w.width + i % 2;
+            std::vector<uint32_t> texels(stride * w.height);
+            for (auto& pixel : texels)
+                pixel = rng();
+            AppendScatterPixels(pixels, reinterpret_cast<const uint8_t*>(texels.data()), w.width, w.height,
+                                stride * 4);
             writes.push_back(w);
             auto& image = viaCopy[w.texture][w.mip];
             for (uint32_t y = 0; y < w.height; ++y)
                 for (uint32_t x = 0; x < w.width; ++x)
-                    image[(size_t{w.layer} * s + w.y + y) * s + w.x + x] =
-                        texels[w.texel + size_t{y} * w.width + x];
+                    image[(size_t{w.layer} * s + w.y + y) * s + w.x + x] = texels[size_t{y} * stride + x];
         }
 
         std::vector<uint32_t> order;
@@ -105,7 +131,7 @@ TEST(TextureScatter, MatchesTheReference) {
             EXPECT_EQ(words, b.words);
             covered += b.count;
             std::vector<uint32_t> packed(b.words);
-            PackScatterBatch(b, order, writes, texels, packed.data());
+            PackScatterBatch(b, order, writes, pixels, packed.data());
             const uint32_t s = std::max(1u, tile >> b.mip);
             ApplyScatterBatch(packed, b.count, s, s, viaScatter[b.texture][b.mip]);
         }

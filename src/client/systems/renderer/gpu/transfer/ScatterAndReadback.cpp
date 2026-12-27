@@ -106,7 +106,8 @@ namespace perlin::gpu {
         if (eligible) {
             const uint32_t mw = std::max(1u, td->width >> mip), mh = std::max(1u, td->height >> mip);
             eligible = mw <= kScatterMaxExtent && mh <= kScatterMaxExtent && x < mw && y < mh &&
-                       width <= mw - x && height <= mh - y;
+                       width <= mw - x && height <= mh - y &&
+                       uint64_t{width} * height * 4 <= scatterTexels.max_size() - scatterTexels.size();
         }
         // Pending copies to this texture must land first: keep the whole texture on copies.
         for (size_t i = 0; eligible && i < imageWrites.size(); ++i)
@@ -127,11 +128,7 @@ namespace perlin::gpu {
             WriteTexture(texture, layer, x, y, width, height, rgba, rowBytes, mip);
             return;
         }
-        scatterTexels.resize(w.texel + size_t{width} * height);
-        const auto* src = static_cast<const uint8_t*>(rgba);
-        for (uint32_t row = 0; row < height; ++row)
-            std::memcpy(scatterTexels.data() + w.texel + size_t{row} * width, src + size_t{row} * pitch,
-                        size_t{width} * 4);
+        AppendScatterPixels(scatterTexels, static_cast<const uint8_t*>(rgba), width, height, pitch);
         scatterWrites.push_back(w);
     }
 
@@ -149,7 +146,7 @@ namespace perlin::gpu {
             return;
         for (const ScatterWrite& w : moved)
             WriteTexture(texture_handle{w.texture}, w.layer, w.x, w.y, w.width, w.height,
-                         scatterTexels.data() + w.texel, w.width * 4, w.mip);
+                         scatterTexels.data() + w.byteOffset, w.width * 4, w.mip);
         if (scatterWrites.empty())
             scatterTexels.clear();
     }
@@ -160,7 +157,7 @@ namespace perlin::gpu {
         scatterStaged.clear();
         for (const ScatterWrite& w : moved)
             WriteTexture(texture_handle{w.texture}, w.layer, w.x, w.y, w.width, w.height,
-                         scatterTexels.data() + w.texel, w.width * 4, w.mip);
+                         scatterTexels.data() + w.byteOffset, w.width * 4, w.mip);
         scatterTexels.clear();
     }
 
