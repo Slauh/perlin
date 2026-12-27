@@ -606,14 +606,18 @@ namespace perlin::ui {
                    mode->StringOrEmpty() == "global";
         }
 
-        bool HasHoverText(const LNode& n) {
+        // The text of the first visible hover_text control below `n`, or nothing without one.
+        std::optional<std::string> FindHoverText(const LNode& n) {
             if (!n.visible)
-                return false;
-            if (n.type == "custom" && n.Str("renderer") == "hover_text_renderer")
-                return true;
-            return std::ranges::any_of(n.kids, [](const auto& kid) {
-                return HasHoverText(*kid);
-            });
+                return std::nullopt;
+            if (n.type == "custom" && n.Str("renderer") == "hover_text_renderer") {
+                const auto* text = n.bag.Find("#hover_text");
+                return text ? text->StringOrEmpty() : std::string();
+            }
+            for (const auto& kid : n.kids)
+                if (auto text = FindHoverText(*kid))
+                    return text;
+            return std::nullopt;
         }
 
         const LNode* FindKid(const LNode& n, const std::string& name) {
@@ -815,7 +819,7 @@ namespace perlin::ui {
         const SceneHit command = enabled ? ButtonCommand(n, currentSlot) : SceneHit{};
         // A pack can build a slot from a plain panel, which leaves its button to stand for the slot.
         if (slotFinder && !currentSlot && !command.Empty())
-            slotHoverText[command] = HasHoverText(n);
+            slotHoverText[command] = FindHoverText(n);
         if (const auto* mappings = n.Get("button_mappings");
             emitLayout == EmitLayout::Chest && !command.Empty() && mappings) {
             auto& actions = pointerActions[command];
@@ -1369,7 +1373,7 @@ namespace perlin::ui {
                 Visit(n, out);
                 currentSlot.reset();
                 out.EndBox();
-                slotHoverText[{{}, *slot}] = HasHoverText(n);
+                slotHoverText[{{}, *slot}] = FindHoverText(n);
                 return;
             }
         }

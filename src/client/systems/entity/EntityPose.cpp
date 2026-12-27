@@ -39,6 +39,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <string>
 #include <deque>
@@ -565,13 +566,63 @@ namespace perlin::entity {
             // The game itself draws a spear without a model of the pack.
             rules.bedrockPose(host, v.attackTime, e.isSelf && in.ownLeftHanded, false, &v.spearAttachment,
                               {});
+        const bool ownRig = e.isPlayer && javaLook && !classicRig;
         if (firstPose) {
             // The controllers of a player start in first person and leave it in the next frame.
-            RunAnimations(e, v, scripts, pose, bindGeometry, nativePlayer);
+            RunAnimations(e, v, scripts, pose, bindGeometry, nativePlayer, ownRig);
             pose.clear();
         }
-        const bool serverPosed =
-            RunAnimations(e, v, nativePlayer && extras ? *extras : scripts, pose, bindGeometry, nativePlayer);
+        emotes::Pose gesture;
+        if (!v.fp && e.isPlayer && e.emote.id != emotes::Id::None && !e.dying && !e.sleeping)
+            gesture = emotes::Sample(e.emote, SimClock::Now());
+
+        v.classicLimbs.reset();
+        const bool javaPose = classicRig && !v.fp && javaLook;
+        static constexpr std::array kLimbs = {"head", "body", "rightarm", "leftarm", "rightleg", "leftleg"};
+        std::array<attachable::BoneXform, kLimbs.size()> limbs;
+        const auto poseBody = [&] {
+            if (javaPose && bindGeometry && v.swimAmount < 0.01f && v.lieAmount < 0.01f &&
+                !e.Has(flag::Gliding) && !e.Has(flag::SpinAttack) && !e.sleeping && !e.dying) {
+                java::PlayerPose jp = JavaLookPose(rules, host, static_cast<float>((v.now - v.born) * 20.0),
+                                                   v.attackTime, e.isSelf && in.ownLeftHanded);
+                if (gesture.weight > 0)
+                    gesture.Blend(jp.rightArm.rotation, jp.leftArm.rotation, jp.head.rotation,
+                                  jp.body.rotation, jp.rightLeg.rotation, jp.leftLeg.rotation,
+                                  glm::radians(1.f));
+                // Only a seat moves the whole body. Packs also bend it to sneak, which the Java pose does itself.
+                const attachable::BoneXform root =
+                    e.Has(flag::Riding) ? pose["root"] : attachable::BoneXform{};
+                if (java::ApplyPlayerPose(jp, bindGeometry, pose)) {
+                    pose["root"] = root;
+                    if (e.Has(flag::Sneaking) && !e.Has(flag::Riding))
+                        pose["root"].position.y -= 2.0f;
+                    v.classicLimbs = jp;
+                }
+            }
+            if (!v.classicLimbs && javaPose && e.Has(flag::Riding) && v.swimAmount < 0.01f &&
+                v.lieAmount < 0.01f) {
+
+                pose["rightleg"].rotation = {-81.0f, 18.0f, 0.0f};
+                pose["leftleg"].rotation = {-81.0f, -18.0f, 0.0f};
+                pose["rightarm"].rotation.x += -36.0f;
+                pose["leftarm"].rotation.x += -36.0f;
+            }
+            if (!v.classicLimbs && javaPose && e.Has(flag::Sneaking) && v.swimAmount < 0.01f &&
+                v.lieAmount < 0.01f && !e.Has(flag::Riding))
+                ApplyJavaCrouch(pose, bindGeometry);
+            if (v.classicLimbs)
+                for (size_t i = 0; i < kLimbs.size(); ++i)
+                    limbs[i] = pose[kLimbs[i]];
+        };
+        const bool serverPosed = RunAnimations(e, v, nativePlayer && extras ? *extras : scripts, pose,
+                                               bindGeometry, nativePlayer, ownRig, poseBody);
+        // Layers with other joints repeat the Java pose, unless a clip of the server moved it.
+        bool refitLimbs = v.classicLimbs.has_value();
+        for (size_t i = 0; refitLimbs && serverPosed && i < kLimbs.size(); ++i) {
+            const auto& now = pose[kLimbs[i]];
+            refitLimbs = now.rotation == limbs[i].rotation && now.position == limbs[i].position &&
+                         now.scale == limbs[i].scale;
+        }
         if (!serverPosed && v.traits.paddles && (rules.java || !javaLook)) {
             for (int side = 0; side < 2; ++side) {
                 const auto angles = rules.java ? physics::java1201::PaddleAngles(e.javaRowing[side],
@@ -585,39 +636,6 @@ namespace perlin::entity {
 
         if (v.fp && !serverPosed && !packPlayer)
             return false;
-        emotes::Pose gesture;
-        if (!v.fp && e.isPlayer && e.emote.id != emotes::Id::None && !e.dying && !e.sleeping)
-            gesture = emotes::Sample(e.emote, SimClock::Now());
-
-        v.classicLimbs.reset();
-        const bool javaPose = !serverPosed && classicRig && !v.fp && javaLook;
-        if (javaPose && bindGeometry && v.swimAmount < 0.01f && v.lieAmount < 0.01f &&
-            !e.Has(flag::Gliding) && !e.Has(flag::SpinAttack) && !e.sleeping && !e.dying) {
-            java::PlayerPose jp = JavaLookPose(rules, host, static_cast<float>((v.now - v.born) * 20.0),
-                                               v.attackTime, e.isSelf && in.ownLeftHanded);
-            if (gesture.weight > 0)
-                gesture.Blend(jp.rightArm.rotation, jp.leftArm.rotation, jp.head.rotation, jp.body.rotation,
-                              jp.rightLeg.rotation, jp.leftLeg.rotation, glm::radians(1.f));
-            // Only a seat moves the whole body. Packs also bend it to sneak, which the Java pose does itself.
-            const attachable::BoneXform root = e.Has(flag::Riding) ? pose["root"] : attachable::BoneXform{};
-            if (java::ApplyPlayerPose(jp, bindGeometry, pose)) {
-                pose["root"] = root;
-                if (e.Has(flag::Sneaking) && !e.Has(flag::Riding))
-                    pose["root"].position.y -= 2.0f;
-                v.classicLimbs = jp;
-            }
-        }
-        if (!v.classicLimbs && javaPose && e.Has(flag::Riding) && v.swimAmount < 0.01f &&
-            v.lieAmount < 0.01f) {
-
-            pose["rightleg"].rotation = {-81.0f, 18.0f, 0.0f};
-            pose["leftleg"].rotation = {-81.0f, -18.0f, 0.0f};
-            pose["rightarm"].rotation.x += -36.0f;
-            pose["leftarm"].rotation.x += -36.0f;
-        }
-        if (!v.classicLimbs && javaPose && e.Has(flag::Sneaking) && v.swimAmount < 0.01f &&
-            v.lieAmount < 0.01f && !e.Has(flag::Riding))
-            ApplyJavaCrouch(pose, bindGeometry);
         if (e.isPlayer && e.isSelf) {
             const SkinParts& parts = in.ownParts;
             const auto hide = [&](bool shown, const char* bone) {
@@ -788,7 +806,7 @@ namespace perlin::entity {
                 }
             }
             const attachable::Pose* layerPose = &pose;
-            if (v.classicLimbs && geometry != bindGeometry && ClassicRig(e, geometry)) {
+            if (refitLimbs && geometry != bindGeometry && ClassicRig(e, geometry)) {
                 Pose& fittedPose = scratch.fitted;
                 fittedPose = pose;
                 if (java::ApplyPlayerPose(*v.classicLimbs, geometry, fittedPose)) {

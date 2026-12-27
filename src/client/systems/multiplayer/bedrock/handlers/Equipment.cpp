@@ -276,16 +276,17 @@ namespace perlin {
                 uiState.titleText.Reset(now);
                 break;
             case SetTitlePacketType::SetTitle:
-                uiState.titleText.SetTitle(p.text, now);
+                uiState.titleText.SetTitle(p.text, now, TitleTextState::SubtitleTime::Own);
                 break;
             case SetTitlePacketType::SetTitleJson:
-                uiState.titleText.SetTitle(ui::FormatRawText(p.text), now);
+                uiState.titleText.SetTitle(ui::FormatRawText(p.text), now, TitleTextState::SubtitleTime::Own);
                 break;
             case SetTitlePacketType::SetSubtitle:
-                uiState.titleText.SetSubtitle(p.text, now);
+                uiState.titleText.SetSubtitle(p.text, now, TitleTextState::SubtitleTime::Own);
                 break;
             case SetTitlePacketType::SetSubtitleJson:
-                uiState.titleText.SetSubtitle(ui::FormatRawText(p.text), now);
+                uiState.titleText.SetSubtitle(ui::FormatRawText(p.text), now,
+                                              TitleTextState::SubtitleTime::Own);
                 break;
             case SetTitlePacketType::ActionBarMessage:
                 uiState.titleText.SetAction(p.text, now);

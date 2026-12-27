@@ -160,7 +160,7 @@ namespace perlin::ui {
             case FormElement::Kind::Dropdown:
                 return e.text + ": " + e.options[static_cast<size_t>(e.index)];
             case FormElement::Kind::Slider:
-                return e.text + ": " + FormatFormNumber(e.number);
+                return e.text + ": " + FormSliderText(e.number);
             case FormElement::Kind::StepSlider:
                 return e.text + ": " + e.options[static_cast<size_t>(e.index)];
             case FormElement::Kind::Input: {
@@ -469,6 +469,10 @@ namespace perlin::ui {
             if (!packed || !packed->IsNumber() || !shown)
                 return;
             const auto* texture = n.bag.Find("#form_button_texture");
+            // A slot without a picture is empty. The division in Chest-UI packs still gives it a number,
+            // which would be read as the item with that id.
+            if (texture && texture->IsString() && texture->StringOrEmpty().empty())
+                return;
             const auto button = texture && texture->IsString()
                                     ? PackedNumber(texture->StringOrEmpty().c_str())
                                     : std::nullopt;

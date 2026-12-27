@@ -55,6 +55,12 @@ namespace perlin::ui {
         return buf;
     }
 
+    std::string FormSliderText(double v) {
+        char buf[48];
+        const auto end = std::to_chars(buf, buf + sizeof(buf), static_cast<float>(v));
+        return {buf, end.ptr};
+    }
+
     namespace {
         // Form text is either a plain string or, from the Script API's server-ui module, a
         // RawMessage: {"rawtext":[{"text":..},{"translate":..,"with":[..] or {"rawtext":[..]}}]}.
@@ -366,7 +372,7 @@ namespace perlin::ui {
         out.ddui = true;
         out.type = FormModel::Type::Custom;
         out.title = DduiText(root.Find("title"));
-        out.showClose = Flag(root.Find("closeButton"), true);
+        out.showClose = Flag(root.Find("top_close_button_visible"), Flag(root.Find("closeButton"), true));
         auto addButton = [&](const json::Value& row, const std::string& base) {
             FormElement e;
             e.kind = FormElement::Kind::Button;
@@ -377,8 +383,20 @@ namespace perlin::ui {
             e.description = DduiText(row.Find("description"));
             e.wirePath = FieldPath(root, base, "onClick");
             const auto* click = DduiState::At(root, e.wirePath);
-            e.disabled = Flag(row.Find("disabled")) || e.wirePath.empty() || !click || !click->IsBool();
+            e.countsClicks = click && click->IsNumber();
+            e.number = e.countsClicks ? click->NumberOr() : 0;
+            e.disabled = Flag(row.Find("disabled")) || !click || !(click->IsBool() || click->IsNumber());
             out.elements.push_back(std::move(e));
+        };
+        const auto count = [](const json::Value& holder) {
+            const auto* layout = holder.Find("layout");
+            const size_t listed = !layout             ? 0
+                                  : layout->IsArray() ? layout->ArrayOrEmpty().size()
+                                                      : layout->ObjectOrEmpty().size();
+            const auto* length = holder.Find("length");
+            if (!length && layout)
+                length = layout->Find("length");
+            return static_cast<int>(std::clamp(Number(length, static_cast<double>(listed)), 0.0, 2048.0));
         };
         if (screen.screenId == "minecraft:message_box") {
             FormElement body;
@@ -388,14 +406,7 @@ namespace perlin::ui {
                 if (const auto* row = root.Find(key); row && row->IsObject())
                     addButton(*row, key);
         } else {
-            const auto* layout = root.Find("layout");
-            int count = static_cast<int>(std::clamp(
-                Number(root.Find("length"),
-                       layout ? static_cast<double>(layout->IsArray() ? layout->ArrayOrEmpty().size()
-                                                                      : layout->ObjectOrEmpty().size())
-                              : 0),
-                0.0, 2048.0));
-            for (int i = 0; i < count; ++i) {
+            for (int i = 0, rows = count(root); i < rows; ++i) {
                 const std::string base = "layout[" + std::to_string(i) + "]";
                 const auto* row = DduiState::At(root, base);
                 if (!row || !row->IsObject())
@@ -454,9 +465,26 @@ namespace perlin::ui {
                     e.kind = FormElement::Kind::Divider;
                 else if (Flag(row->Find("spacer_visible")))
                     e.kind = FormElement::Kind::Spacer;
-                else if (Flag(row->Find("row_visible")) && row->Find("onClick")) {
+                else if (Flag(row->Find("button_visible")) ||
+                         (Flag(row->Find("row_visible")) && row->Find("onClick"))) {
                     addButton(*row, base);
                     continue;
+                } else if (Flag(row->Find("row_visible"))) {
+                    // Several buttons that the game puts side by side.
+                    for (int k = 0, cells = count(*row); e.visible && k < cells; ++k) {
+                        const std::string cell = base + ".layout[" + std::to_string(k) + "]";
+                        if (const auto* button = DduiState::At(root, cell); button && button->IsObject())
+                            addButton(*button, cell);
+                    }
+                    continue;
+                } else if (Flag(row->Find("image_visible")) && Flag(row->Find("image_clickable"))) {
+                    e.kind = FormElement::Kind::Button;
+                    e.text = DduiText(row->Find("image_tooltip"));
+                    e.wirePath = FieldPath(root, base, "image_onClick");
+                    const auto* click = DduiState::At(root, e.wirePath);
+                    e.countsClicks = click && click->IsNumber();
+                    e.number = e.countsClicks ? click->NumberOr() : 0;
+                    e.disabled = e.disabled || !click;
                 } else if (Flag(row->Find("label_visible")))
                     e.kind = FormElement::Kind::Label;
                 else {
@@ -473,6 +501,9 @@ namespace perlin::ui {
                 }
                 out.elements.push_back(std::move(e));
             }
+            if (const auto* close = root.Find("closeButton");
+                close && close->IsObject() && Flag(close->Find("visible")))
+                addButton(*close, "closeButton");
         }
         // Preserve edit focus only if the same writable control still exists.
         auto remap = [&](int old) {
@@ -490,6 +521,9 @@ namespace perlin::ui {
         out.openDropdown = remap(model.openDropdown);
         model = std::move(out);
         return true;
+    }
+    json::Value DduiClickValue(const FormElement& button) {
+        return button.countsClicks ? json::Value(button.number + 1) : json::Value(true);
     }
     json::Value DduiControlValue(const FormElement& e) {
         switch (e.kind) {
@@ -574,7 +608,12 @@ namespace perlin::ui {
                 };
                 switch (e.kind) {
                 case FormElement::Kind::Button:
-                    Button(b, action("a:" + n), e.text, 10, y, inner, 20);
+                    Button(b, action("a:" + n),
+                           (e.disabled ? "\xC2\xA7"
+                                         "8"
+                                       : "") +
+                               e.text,
+                           10, y, inner, 20);
                     y += 24;
                     break;
                 case FormElement::Kind::Spacer:
@@ -644,7 +683,7 @@ namespace perlin::ui {
                     const float knobX = 10.0f + 1.0f + static_cast<float>(frac) * (inner - 10.0f);
                     Button(b, action("k:" + n),
                            e.text + ": " +
-                               (plain ? FormatFormNumber(e.number) : e.options[static_cast<size_t>(e.index)]),
+                               (plain ? FormSliderText(e.number) : e.options[static_cast<size_t>(e.index)]),
                            10, y, inner, 20, [&] {
                                kit::Begin(b, knobX - 10.0f, 0, 8, 20, "knob", {}, "7");
                                kit::Rect(b, 0, 0, 8, 20, "#000000");

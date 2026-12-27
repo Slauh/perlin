@@ -48,6 +48,8 @@ namespace perlin::ui {
         std::string text, placeholder, value, wirePath, description;
         bool visible = true, disabled = false;
         bool flag = false;
+        // This button reports a click by raising its number, not by setting a flag.
+        bool countsClicks = false;
         double number = 0, min = 0, max = 1, step = 1;
         int index = 0;
         std::vector<std::string> options;

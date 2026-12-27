@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace perlin::ui {
@@ -112,6 +113,7 @@ namespace perlin::ui {
     SceneDoc WithInventoryClose(SceneDoc doc, int guiW);
     SceneDoc BuildInventoryScreen(const InventoryView& view, glm::vec2 pointer, int guiW, int guiH);
     void AddInventoryCursor(SceneBuilder& builder, const HudItem& stack, glm::vec2 pointer);
+    // `packText` replaces the hovered item's tooltip.
     void AddInventoryTooltip(SceneBuilder& builder, const InventoryView& view, glm::vec2 pointer, int guiW,
-                             int guiH);
+                             int guiH, std::string_view packText = {});
 }

@@ -81,7 +81,7 @@ namespace perlin::screen {
 
     void FormScreen::Respond(GameSession* live, const std::string* response) {
         if (live && ddui) {
-            live->CloseDduiScreen(ddui->formId, "ClientCanceled");
+            live->CloseDduiScreen(ddui->formId, "clientcanceled");
             ddui.reset();
         } else if (live)
             live->SendFormResponse(model.id, response, false);
@@ -190,7 +190,7 @@ namespace perlin::screen {
         if (live && IsOpen() && !answeredUntil) {
             ui::DduiScreen extra;
             while (live->ServerUi().TakeDduiScreen(extra))
-                live->CloseDduiScreen(extra.formId, "UserBusy");
+                live->CloseDduiScreen(extra.formId, "userbusy");
         }
         if (uiRevision != ui.Revision()) {
             uiRevision = ui.Revision();
@@ -228,7 +228,7 @@ namespace perlin::screen {
                 if (live) {
                     ui::DduiScreen extra;
                     while (live->ServerUi().TakeDduiScreen(extra))
-                        live->CloseDduiScreen(extra.formId, "UserBusy");
+                        live->CloseDduiScreen(extra.formId, "userbusy");
                 }
                 return;
             }
@@ -241,7 +241,7 @@ namespace perlin::screen {
                 model = {};
                 if (!live->ServerUi().ReadDduiScreen(incoming, root, dduiRevision) ||
                     !ui::ParseDdui(incoming, root, model)) {
-                    live->CloseDduiScreen(incoming.formId, "InvalidForm");
+                    live->CloseDduiScreen(incoming.formId, "invalidform");
                     return;
                 }
                 ddui = incoming;
@@ -319,7 +319,7 @@ namespace perlin::screen {
             json::Value root;
             const uint64_t before = dduiRevision;
             if (!live->ServerUi().ReadDduiScreen(*ddui, root, dduiRevision)) {
-                live->CloseDduiScreen(ddui->formId, "InvalidForm");
+                live->CloseDduiScreen(ddui->formId, "invalidform");
                 ddui.reset();
                 CloseOverlay(host, hud, *this);
                 return;
@@ -496,7 +496,7 @@ namespace perlin::screen {
                 if (index >= 0 && static_cast<size_t>(index) < model.elements.size()) {
                     const auto& e = model.elements[index];
                     if (e.kind == ui::FormElement::Kind::Button && !e.disabled && e.visible)
-                        live->SendDduiUpdate(*ddui, e.wirePath, json::Value(true));
+                        live->SendDduiUpdate(*ddui, e.wirePath, ui::DduiClickValue(e));
                 }
             }
             if (!hover.empty()) {

@@ -353,14 +353,17 @@ namespace perlin::screen {
         s.tipAge = s.tipVisible ? TitleTextState::Elapsed(text.tipAt, now) / 20.0 : 0.0;
         s.title = titleTicks > 0 ? text.title : std::string{};
         s.recentTitles = text.recentTitles;
-        s.titleSerial = text.titleSerial;
-        s.titleAge = titleTicks > 0 ? TitleTextState::Elapsed(text.titleAt, now) / 20.0 : 0.0;
-        s.titleFadeIn = text.fadeIn;
-        s.titleStay = text.stay;
-        s.titleFadeOut = text.fadeOut;
+        const auto phase = text.ShownPhase();
+        const double phaseRemaining = std::max(0.0, phase.Total() - TitleTextState::Elapsed(phase.at, now));
+        const int phaseTicks = titleTicks > 0 ? static_cast<int>(std::ceil(phaseRemaining)) : 0;
+        s.titleSerial = phase.serial;
+        s.titleAge = titleTicks > 0 ? TitleTextState::Elapsed(phase.at, now) / 20.0 : 0.0;
+        s.titleFadeIn = phase.fadeIn;
+        s.titleStay = phase.stay;
+        s.titleFadeOut = phase.fadeOut;
         s.subtitle = titleTicks > 0 ? text.subtitle : std::string{};
-        s.titleAlpha = ui::TitleAlpha({titleTicks, text.fadeIn, text.stay, text.fadeOut},
-                                      static_cast<float>(titleTicks - titleRemaining));
+        s.titleAlpha = ui::TitleAlpha({phaseTicks, phase.fadeIn, phase.stay, phase.fadeOut},
+                                      static_cast<float>(phaseTicks - phaseRemaining));
     }
 
     void HudScreen::FillHudPickNotice(ui::HudState& s, GameSession& live) {

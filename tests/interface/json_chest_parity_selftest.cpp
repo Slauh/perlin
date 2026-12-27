@@ -420,6 +420,60 @@ TEST(JsonChestParity, HoverTextNeedsAVisibleLabel) {
     EXPECT_FALSE(HasClassAnywhere(doc.scene.nodes, "hl"));
 }
 
+TEST(JsonChestParity, SlotTooltipIsTheTextThePackShows) {
+    // A menu can pack an icon, a label and a tooltip into one item name, padded to fixed widths.
+    struct PackedNames : ChestItems {
+        bool CollectionValue(const std::string&, int index, const std::string& binding,
+                             json::Value& out) const override {
+            if (binding != "#hover_text")
+                return false;
+            const auto pad = [](std::string text, size_t width) {
+                text.resize(width, '|');
+                return text;
+            };
+            const std::string tip = index == 0 ? "\u00a7bCrates\nOwned: 1/313" : "";
+            out = json::Value(pad("textures/items/ender_eye", 80) + pad("CRATES", 240) + "-|||" +
+                              pad(tip, 400));
+            return true;
+        }
+    };
+    auto library = UiLibrary::WithDocument(nullptr, Parse(R"json({
+        "namespace":"test",
+        "screen":{"type":"panel","size":[60,20],"collection_name":"container_items","controls":[
+            {"packed@test.slot":{"collection_index":0}},
+            {"no_tip@test.slot":{"collection_index":1,"offset":[30,0]}}
+        ]},
+        "slot":{"type":"panel","size":[20,20],"controls":[
+            {"button":{"type":"button","size":[20,20],"hover_control":"hover","button_mappings":[
+                {"from_button_id":"button.menu_select","to_button_id":"button.container_take_all_place_all","mapping_type":"pressed"}
+            ],"controls":[{"hover":{"type":"panel","controls":[
+                {"tip":{"type":"custom","renderer":"hover_text_renderer","visible":false,
+                    "property_bag":{"#hover_text":""},"bindings":[
+                    {"binding_name":"#hover_text","binding_name_override":"#cell","binding_type":"collection",
+                     "binding_collection_name":"container_items"},
+                    {"binding_type":"view","source_property_name":"(('%.724s' * #cell) - ('%.324s' * #cell) - '|')",
+                     "target_property_name":"#hover_text"},
+                    {"binding_type":"view","source_property_name":"(not (#hover_text = ''))",
+                     "target_property_name":"#visible"}
+                ]}}
+            ]}}]}}
+        ]}
+    })json"));
+    BuildReport report;
+    const auto tree = BuildTree(*library, "test.screen", EngineRootVariables(), report);
+    ASSERT_TRUE(tree);
+    const PackedNames data;
+    const auto layout = EvaluateTree(*tree, data, UiServices{}, 60, 20);
+    ASSERT_TRUE(layout);
+    SceneEmitter emitter;
+    emitter.SetSlotFinder(PanelSlot);
+    (void)emitter.Emit(*layout, 60, 20, EmitLayout::Chest);
+    EXPECT_TRUE(emitter.SlotShowsHoverText(Slot(0)));
+    EXPECT_EQ(emitter.SlotHoverText(Slot(0)), "\u00a7bCrates\nOwned: 1/313");
+    EXPECT_FALSE(emitter.SlotShowsHoverText(Slot(1)));
+    EXPECT_EQ(emitter.SlotHoverText(Slot(1)), "");
+}
+
 TEST(JsonChestParity, MenusReadTheirPageFromAMarker) {
     // A menu can read its page from a marker stack and nest interactive slots under that row.
     auto library = UiLibrary::WithDocument(nullptr, Parse(R"json({

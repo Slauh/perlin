@@ -209,7 +209,14 @@ namespace perlin::ui {
         // draws an item tooltip in Bedrock. Anything that was not a slot reports true.
         bool SlotShowsHoverText(const SceneHit& hit) const {
             const auto it = slotHoverText.find(hit);
-            return it == slotHoverText.end() || it->second;
+            return it == slotHoverText.end() || it->second.has_value();
+        }
+        // The text of that control. A menu can keep data in its item names and show only a part of it.
+        // Empty when the control has no text of its own.
+        std::string_view SlotHoverText(const SceneHit& hit) const {
+            const auto it = slotHoverText.find(hit);
+            return it != slotHoverText.end() && it->second ? std::string_view(*it->second)
+                                                           : std::string_view{};
         }
         void SetElements(std::unordered_map<std::string, std::string> map) {
             elements = std::move(map);
@@ -325,7 +332,7 @@ namespace perlin::ui {
         ScrollThumb thumb, fallbackThumb;
         std::function<std::optional<SlotRef>(const LNode&)> slotFinder;
         std::function<std::string(const LNode&)> widgetNamer;
-        std::map<SceneHit, bool> slotHoverText;
+        std::map<SceneHit, std::optional<std::string>> slotHoverText;
         std::optional<SlotRef> currentSlot;
         std::unordered_map<std::string, std::string> elements;
         const LNode* grouped = nullptr;

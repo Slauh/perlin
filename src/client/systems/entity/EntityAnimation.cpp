@@ -385,7 +385,8 @@ namespace perlin::entity {
     }
 
     bool EntityRenderer::RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, Pose& pose,
-                                       const attachable::Geometry* bindGeometry, bool nativePlayer) {
+                                       const attachable::Geometry* bindGeometry, bool nativePlayer,
+                                       bool ownRig, const std::function<void()>& poseBody) {
         const PlayerLook look = v.fp ? animations.firstPerson : animations.thirdPerson;
         const bool added = &def == assets.PlayerExtras();
         if (nativePlayer) {
@@ -400,7 +401,9 @@ namespace perlin::entity {
         }
         const bool classic = look == PlayerLook::Java;
         const auto findAnimation = [&](const std::string& id) {
-            return assets.animations.Find(id, classic ? &assets.javaAnimationOverrides : nullptr);
+            // The Java clip is empty, as the Java pose bends the body. A rig of its own does not get that pose.
+            const bool java = classic && !(ownRig && id == "animation.player.sneaking");
+            return assets.animations.Find(id, java ? &assets.javaAnimationOverrides : nullptr);
         };
         const auto routeOf = [&](const std::string& shortName) -> attachable::Playable {
             const auto found = def.animations.find(shortName);
@@ -408,10 +411,10 @@ namespace perlin::entity {
                 return {};
             return {findAnimation(found->second), assets.animations.FindController(found->second)};
         };
-        if (v.routes.def != &def || v.routes.classic != classic) {
+        if (v.routes.def != &def || v.routes.classic != classic || v.routes.ownRig != ownRig) {
             if (v.routes.def != &def)
                 v.playing.clear();
-            v.routes = {&def, classic, v.routes.serial + 1};
+            v.routes = {&def, classic, ownRig, v.routes.serial + 1};
             for (const auto& entry : def.animate) {
                 auto& route = v.routes.animate.emplace_back();
                 if (!entry.controller)
@@ -468,6 +471,8 @@ namespace perlin::entity {
         for (const auto& [bone, transform] : parts)
             if (!pose.contains(bone) && !assets.NativePlayerBone(bone))
                 pose[bone] = transform;
+        if (poseBody)
+            poseBody();
         if (e.serverAnimations.empty()) {
             v.serverAnimations = {};
             return false;

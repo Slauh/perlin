@@ -388,6 +388,84 @@ namespace {
         EXPECT_GT(distance(pose(false, 0), pose(false, 80)), 1) << "others see where the player looks";
         EXPECT_EQ(distance(pose(true, 0), pose(true, 80)), 0) << "the camera already turns the hand";
     }
+
+    constexpr const char* kWings = R"json({"format_version": "1.8.0", "animations": {
+        "animation.test.wings": {"loop": true, "bones": {"wing": {"rotation": [0, 45, 0]}}},
+        "animation.test.wave": {"loop": true, "bones": {"rightArm": {"rotation": [-90, 0, 0]}}}}})json";
+    constexpr const char* kWingedSkin = R"({"format_version": "1.12.0", "minecraft:geometry": [{
+        "description": {"identifier": "geometry.humanoid.custom", "texture_width": 64, "texture_height": 64},
+        "bones": [{"name": "root", "pivot": [0, 0, 0]},
+                  {"name": "waist", "parent": "root", "pivot": [0, 12, 0]},
+                  {"name": "body", "parent": "waist", "pivot": [0, 24, 0],
+                   "cubes": [{"origin": [-4, 12, -2], "size": [8, 12, 4], "uv": [16, 16]}]},
+                  {"name": "head", "parent": "body", "pivot": [0, 24, 0]},
+                  {"name": "rightArm", "parent": "body", "pivot": [-5, 22, 0]},
+                  {"name": "leftArm", "parent": "body", "pivot": [5, 22, 0]},
+                  {"name": "rightLeg", "parent": "root", "pivot": [-1.9, 12, 0]},
+                  {"name": "leftLeg", "parent": "root", "pivot": [1.9, 12, 0]},
+                  {"name": "wing", "parent": "body", "pivot": [0, 20, 2],
+                   "cubes": [{"origin": [0, 14, 2], "size": [8, 8, 1], "uv": [0, 0]}]}]}]})";
+
+    TEST_F(PlayerPack, OfAServerLeavesTheJavaPoseUnderItsClips) {
+        const std::string root = vanillaPack();
+        if (root.empty())
+            GTEST_SKIP() << "no vanilla pack";
+        write("Wings/animations/wings.json", kWings);
+        ServerPacks packs;
+        packs.AddDirectory((directory.Path() / "packs/Wings").string());
+        ui::UiAssets ui;
+        ui::McFont font;
+        material::Registry materials;
+        EntityRenderer renderer{ui, font, BlockRegistry::Instance(), packs, materials};
+        (renderer.*reach(Assets{})).Configure(root);
+        auto winged = std::make_shared<SkinData>();
+        winged->geometryName = "geometry.humanoid.custom";
+        winged->geometryJson = kWingedSkin;
+        const auto pose = [&](bool sneaking, bool wings, const char* clip) {
+            Entity player;
+            player.type = "minecraft:player";
+            player.runtimeId = 5;
+            player.isPlayer = player.onGround = true;
+            if (sneaking)
+                player.SetFlag(flag::Sneaking);
+            if (wings)
+                player.skin = winged;
+            if (*clip)
+                player.serverAnimations = {
+                    std::make_shared<ServerAnimation>(ServerAnimation{.animation = clip, .controller = "c"})};
+            EntityRenderer::FrameIn in;
+            in.playerModel = PlayerModel::Java1201;
+            in.bedrockAnimations = false;
+            in.firstPerson = false;
+            in.time = 100;
+            in.dt = 0.01f;
+            (renderer.*reach(Choose{}))(in);
+            View view;
+            float scale = 0;
+            std::vector<Layer> layers;
+            // The controllers of a player start in first person and leave it after a frame.
+            for (int frame = 0; frame < 3; ++frame) {
+                layers.clear();
+                in.time += 0.05;
+                (renderer.*reach(Advance{}))(player, view, in);
+                EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false));
+            }
+            return layers.at(0).bones;
+        };
+        const float bend = distance(pose(false, false, ""), pose(true, false, ""));
+        ASSERT_GT(bend, 3);
+        EXPECT_NEAR(
+            distance(pose(false, false, "animation.test.wings"), pose(true, false, "animation.test.wings")),
+            bend, 0.01f)
+            << "a clip for the wings keeps the body bent";
+        EXPECT_GT(distance(pose(false, false, ""), pose(false, false, "animation.test.wave")), 5)
+            << "a clip still moves the arm";
+        EXPECT_GT(distance(pose(false, true, ""), pose(true, true, "")), 3) << "a rig of its own bends too";
+        EXPECT_GT(
+            distance(pose(false, true, "animation.test.wings"), pose(true, true, "animation.test.wings")), 3);
+        EXPECT_GT(distance(pose(true, true, ""), pose(true, true, "animation.test.wings")), 3)
+            << "the wings of a skin move";
+    }
 }
 
 TEST(ActorView, KeepsItsAgeWhileNobodyLooks) {

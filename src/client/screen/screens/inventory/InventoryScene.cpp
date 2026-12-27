@@ -161,7 +161,7 @@ namespace perlin::ui {
     }
 
     void AddInventoryTooltip(SceneBuilder& b, const InventoryView& view, glm::vec2 pointer, int guiW,
-                             int guiH) {
+                             int guiH, std::string_view packText) {
         if (!view.cursor.Empty())
             return;
         std::vector<TooltipLine> lines;
@@ -174,7 +174,9 @@ namespace perlin::ui {
         } else if (const auto slot = SlotOf(view.hovered.target)) {
             item = ItemAt(view, *slot);
         }
-        if (item && !item->Empty())
+        if (!packText.empty())
+            lines = {{std::string(packText)}};
+        else if (item && !item->Empty())
             lines = BuildItemTooltip(*item, view.advancedTooltips, {}, view.javaTooltips);
         if (!lines.empty())
             AddTooltip(b, lines, static_cast<int>(pointer.x), static_cast<int>(pointer.y), guiW, guiH);

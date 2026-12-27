@@ -36,7 +36,8 @@ namespace perlin::ui {
                                     std::string_view path) const;
         // Protocol 2259 and later send a store flattened: every leaf is a variable
         // named "minecraft.<store>.<path>" with its own update count, and a rawtext
-        // text field is a JSON string beside a "<path>.__is_object" marker. The
+        // text field or option list is a JSON string beside a "<path>.__is_object"
+        // or "<path>.__is_array" marker. The
         // leaves rebuild the tree under (store, kVariableProperty), so screens read
         // it the same way as a property sent whole.
         static constexpr std::string_view kVariableProperty = "modalForm";
@@ -57,7 +58,7 @@ namespace perlin::ui {
             json::Value value;
             uint32_t generation = 0;
             std::map<std::string, uint32_t, std::less<>> paths;
-            std::map<std::string, bool, std::less<>> rawText;
+            std::map<std::string, bool, std::less<>> jsonText;
         };
         using Key = std::pair<std::string, std::string>;
         std::map<Key, Property> properties;
