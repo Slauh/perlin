@@ -1,6 +1,8 @@
 #include "client/systems/javashaders/UniformTable.hpp"
 
 #include <gtest/gtest.h>
+#include <array>
+#include <cstring>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -87,4 +89,39 @@ TEST(CustomUniforms, EvaluatesFunctionsAndKeepsSmoothedValues) {
     frame.worldTime = 160;
     f.custom.Evaluate(frame, f.table);
     EXPECT_FLOAT_EQ(f.Get("smoothed").at(0), static_cast<float>(60.0 + 100.0 * (1.0 - std::exp(-0.25))));
+}
+
+TEST(CustomUniforms, RegisterBindingsMatchNaturalPackingAndLeaveAdjacentRegistersAlone) {
+    Formulas f(std::vector<std::pair<std::string, std::string>>{{"uniform.float.testValue", "3.5"}});
+    FrameState frame;
+    frame.cameraPosition[2] = -12.5;
+    frame.dynamicLights[7][3] = 9.0f;
+    PackDrawState draw;
+    draw.textureMatrix1[0] = -0.0f;
+    f.custom.Evaluate(frame, f.table);
+    const UniformTable::Context ctx{&frame, &draw};
+    const auto check = [&](const UniformDecl& decl, bool direct) {
+        SCOPED_TRACE(decl.name + " " + decl.type);
+        std::array<float, 1024> natural{}, scratch;
+        std::array<float, 1026> expected, actual;
+        expected.fill(-1.0f);
+        actual = expected;
+        scratch.fill(42.0f);
+        int components = 0;
+        f.table.Evaluate(decl.name, ctx, natural.data(), components);
+        PackUniform(decl, natural.data(), expected.data() + 1);
+        const auto binding = f.table.BindRegisters(decl);
+        EXPECT_EQ(binding.direct, direct);
+        f.table.WriteRegisters(binding, decl, ctx, actual.data() + 1, scratch.data());
+        EXPECT_EQ(std::memcmp(expected.data(), actual.data(), expected.size() * sizeof(float)), 0);
+    };
+    check({"cameraPosition", "vec3", {}, 0, 0, 1, 1, 3}, true);
+    check({"cameraPosition", "vec2", {}, 0, 0, 1, 1, 2}, false);
+    check({"cameraPosition", "float", {}, 3, 0, 3, 1, 1}, false);
+    check({"iris_TextureMat", "mat4", {}, 2, 0, 8, 4, 16}, true);
+    check({"iris_TextureMat", "mat4", {}, 0, 0, 4, 4, 16}, false);
+    check({"normalMatrix", "mat3", {}, 0, 0, 3, 3, 9}, false);
+    check({"perlinDynamicLights", "vec4", {}, 256, 0, 256, 1, 4}, true);
+    check({"testValue", "float", {}, 0, 0, 1, 1, 1}, false);
+    check({"unknown", "vec4", {}, 0, 0, 1, 1, 4}, false);
 }

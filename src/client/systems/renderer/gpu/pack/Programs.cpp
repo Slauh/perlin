@@ -156,6 +156,7 @@ namespace perlin::gpu {
                 continue;
             }
             if (drawValue) {
+                slot.binding = table.BindRegisters(d);
                 p.dynamicRegisters.include(d.reg, d.regs);
                 p.anyPerDraw = true;
                 p.drawSlots.push_back(std::move(slot));

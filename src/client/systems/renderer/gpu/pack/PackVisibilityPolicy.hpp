@@ -1,7 +1,10 @@
 #pragma once
 #include <cstdint>
+#include <cstring>
+#include <type_traits>
 #include <array>
 #include <optional>
+#include <span>
 #include <cstddef>
 #include <algorithm>
 #include <vector>
@@ -22,6 +25,21 @@ namespace perlin::gpu {
             }
         }
         return frustum;
+    }
+
+    // A nonzero revision identifies one immutable run list from the mesh store.
+    // Moving selections write directly into the destination and use revision zero.
+    template <class Run>
+    bool UpdatePackRuns(std::vector<Run>& runs, std::span<const Run> view, uint64_t revision,
+                        uint64_t& previous) {
+        if (revision && revision == previous)
+            return false;
+        previous = revision;
+        if (view.empty())
+            runs.clear();
+        else if (view.data() != runs.data())
+            runs.assign(view.begin(), view.end());
+        return true;
     }
 
     // Preserve page boundaries and draw IDs. Singleton pages use a direct
@@ -48,15 +66,28 @@ namespace perlin::gpu {
         return !(std::abs(x - cx) > reach + 48.f || std::abs(z - cz) > reach + 48.f);
     }
 
+    template <class Run> bool SameShadowRuns(const std::vector<Run>& a, const std::vector<Run>& b) {
+        if (a.size() != b.size())
+            return false;
+        if constexpr (sizeof(Run) == 3 * sizeof(uint32_t) && std::is_trivially_copyable_v<Run> &&
+                      std::is_same_v<decltype(Run::page), uint32_t> &&
+                      std::is_same_v<decltype(Run::first), uint32_t> &&
+                      std::is_same_v<decltype(Run::count), uint32_t>) {
+            if (a.size() >= 4)
+                return !std::memcmp(a.data(), b.data(), a.size() * sizeof(Run));
+        }
+        return std::ranges::equal(a, b, [](const Run& x, const Run& y) {
+            return x.page == y.page && x.first == y.first && x.count == y.count;
+        });
+    }
+
     // Culling can run every frame while selecting exactly the same ranges.
     // Compare the complete pre-sort list, including page relocation and
     // index counts. GPU ring allocations are always rebuilt for the new frame.
     template <class Run>
     bool UpdateShadowRuns(const std::vector<Run>& incoming, std::vector<Run>& previous,
                           std::vector<Run>& runs) {
-        if (std::ranges::equal(incoming, previous, [](const Run& a, const Run& b) {
-                return a.page == b.page && a.first == b.first && a.count == b.count;
-            }))
+        if (SameShadowRuns(incoming, previous))
             return false;
         previous = incoming;
         runs = incoming;

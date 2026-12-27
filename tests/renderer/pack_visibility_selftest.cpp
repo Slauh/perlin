@@ -29,6 +29,62 @@ TEST(PackVisibility, ShadowRuns) {
     EXPECT_TRUE(output.empty());
 }
 
+TEST(PackVisibility, ShadowComparisonIncludesEveryRunAndIgnoresUnrelatedState) {
+    using namespace perlin::gpu;
+    struct Run {
+        uint32_t page, first, count;
+    };
+    std::vector<Run> a(128, {2, 60, 30}), b = a;
+    EXPECT_TRUE(SameShadowRuns(a, b));
+    for (auto& run : b) {
+        for (auto member : {&Run::page, &Run::first, &Run::count}) {
+            ++(run.*member);
+            EXPECT_FALSE(SameShadowRuns(a, b));
+            --(run.*member);
+        }
+    }
+    b.pop_back();
+    EXPECT_FALSE(SameShadowRuns(a, b));
+    struct Extended {
+        uint32_t page, first, count, extra;
+    };
+    std::vector<Extended> left(8, {2, 60, 30, 0}), right(8, {2, 60, 30, 1});
+    EXPECT_TRUE(SameShadowRuns(left, right));
+}
+
+TEST(PackVisibility, IndirectPagePlanRequiresAnUnchangedCachedSelection) {
+    using namespace perlin::gpu;
+    struct Run {
+        uint32_t page;
+    };
+    uint64_t revision = 0;
+    std::vector<Run> runs, source{{1}, {1}, {2}};
+    std::vector<PackPageSpan> spans;
+    const auto gather = [&](const std::vector<Run>& view, uint64_t current) {
+        if (UpdatePackRuns(runs, std::span<const Run>(view), current, revision))
+            spans.clear();
+    };
+    gather(source, 1);
+    ASSERT_EQ(PackIndirectSpans(runs, spans), 2u);
+    gather(source, 1);
+    ASSERT_EQ(spans.size(), 2u);
+    source[1].page = 3;
+    gather(source, 2);
+    EXPECT_TRUE(spans.empty());
+    ASSERT_EQ(PackIndirectSpans(runs, spans), 0u);
+    runs[1].page = 2;
+    gather(runs, 0);
+    EXPECT_TRUE(spans.empty());
+    EXPECT_EQ(PackIndirectSpans(runs, spans), 2u);
+    runs[0].page = 2;
+    gather(runs, 0);
+    EXPECT_TRUE(spans.empty());
+    EXPECT_EQ(PackIndirectSpans(runs, spans), 3u);
+    gather({}, 3);
+    EXPECT_TRUE(runs.empty());
+    EXPECT_TRUE(spans.empty());
+}
+
 TEST(PackVisibility, PaddedFrustum) {
     using namespace perlin;
     using namespace perlin::gpu;

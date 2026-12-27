@@ -761,6 +761,23 @@ namespace perlin::jshader {
         return d.components;
     }
 
+    UniformTable::RegisterBinding UniformTable::BindRegisters(const UniformDecl& d) const {
+        const auto* entry = static_cast<const Entry*>(Lookup(d.name));
+        if (!entry || d.regs <= 0 || d.regs > 256 || entry->components <= 0 || entry->components > d.regs * 4)
+            return {entry, false};
+
+        // Natural values occupy consecutive floats. Register arrays and matrix
+        // columns are padded to four floats, and narrower declarations truncate.
+        const int count = std::max(1, d.arrayCount);
+        if (d.type == "mat4")
+            return {entry,
+                    d.components == 16 && d.regsPerElement == 4 && d.regs % 4 == 0 && d.regs / 4 == count};
+        if (d.type.starts_with("mat") || d.regsPerElement != 1 || d.regs != count)
+            return {entry, false};
+        return {entry,
+                d.components == 4 || (count == 1 && d.components >= entry->components && d.components < 4)};
+    }
+
     void PackUniform(const UniformDecl& d, const float* natural, float* regs) {
         const int count = std::max(1, d.arrayCount);
         const bool matrix = d.type.starts_with("mat");

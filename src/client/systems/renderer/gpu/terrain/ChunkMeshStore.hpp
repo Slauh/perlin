@@ -188,6 +188,8 @@ namespace perlin::gpu {
         // The returned view is consumed immediately, before the next selection or mesh mutation.
         std::span<const Run> CollectRunsView(RenderLayer layer, bool farToNear, std::vector<Run>& scratch,
                                              const float* faceCamera = nullptr);
+        // Nonzero only for the exact cached view returned by CollectRunsView.
+        uint64_t RunRevision(RenderLayer layer, std::span<const Run> runs) const;
         // Consumed with the same direct opaque run list, before any cache mutation.
         GatheredTerrain GatherDirectTerrain(RenderLayer layer, std::span<const Run> runs,
                                             uint32_t indexBudget);
@@ -347,7 +349,6 @@ namespace perlin::gpu {
         std::array<BlendCache, 2> blendCaches;
         void InvalidateGatheredTerrain();
         void DestroyGatheredTerrain();
-        uint64_t RunRevision(RenderLayer layer, std::span<const Run> runs) const;
         void BuildRuns(SelectionCache& selection, RenderLayer layer, bool farToNear, std::vector<Run>& out,
                        const float* faceCamera) const;
         struct Page {

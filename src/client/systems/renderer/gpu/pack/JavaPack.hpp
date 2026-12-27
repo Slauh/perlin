@@ -321,13 +321,12 @@ namespace perlin::gpu {
         struct UniformSlot {
             jshader::UniformDecl decl;
             bool known = false;
-            bool resolved = false;
-            const void* entry = nullptr;
+            jshader::UniformTable::RegisterBinding binding;
         };
         // Programs declare mostly the same uniforms, so each is evaluated once per frame.
         struct FrameUniform {
             jshader::UniformDecl decl;
-            const void* entry = nullptr;
+            jshader::UniformTable::RegisterBinding binding;
             size_t values = 0;
         };
         // Neighbouring uniforms in the shared values and in the registers of a program, in floats.
@@ -813,15 +812,23 @@ namespace perlin::gpu {
         float columnX = 0, columnZ = 0, columnReach = -1;
         struct CachedIndirectRuns {
             uint64_t frame = ~0ull;
+            uint64_t runRevision = 0;
             uint32_t instances = 0;
             RingSlice slice;
             std::vector<PackPageSpan> spans;
             size_t commandCount = 0;
-            void Reset() {
+            void ResetSlice() {
                 frame = ~0ull;
                 slice = {};
+            }
+            void ResetPlan() {
                 spans.clear();
                 commandCount = 0;
+            }
+            void Reset() {
+                ResetSlice();
+                ResetPlan();
+                runRevision = 0;
             }
         };
         std::array<CachedIndirectRuns, kRenderLayerCount> layerIndirect, shadowIndirect;

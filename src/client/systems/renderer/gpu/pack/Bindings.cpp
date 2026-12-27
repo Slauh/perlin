@@ -50,7 +50,7 @@ namespace perlin::gpu {
                    d.components == decl.components;
         });
         if (known == frameUniforms.end()) {
-            known = frameUniforms.insert(known, {decl, table.Lookup(decl.name), frameUniformValues.size()});
+            known = frameUniforms.insert(known, {decl, table.BindRegisters(decl), frameUniformValues.size()});
             frameUniformValues.resize(frameUniformValues.size() + count);
         }
         const size_t target = static_cast<size_t>(decl.reg) * 4;
@@ -72,13 +72,7 @@ namespace perlin::gpu {
         float natural[256 * 4];
         for (; frameUniformsReady < frameUniforms.size(); ++frameUniformsReady) {
             const FrameUniform& u = frameUniforms[frameUniformsReady];
-            std::fill_n(natural, u.decl.regs * 4, 0.0f);
-            int comps = 0;
-            if (u.entry)
-                jshader::UniformTable::EvaluateLookup(u.entry, ctx, natural);
-            else
-                table.Evaluate(u.decl.name, ctx, natural, comps);
-            jshader::PackUniform(u.decl, natural, frameUniformValues.data() + u.values);
+            table.WriteRegisters(u.binding, u.decl, ctx, frameUniformValues.data() + u.values, natural);
         }
     }
 
@@ -88,23 +82,13 @@ namespace perlin::gpu {
         ctx.draw = &draw;
         // Declared arrays can span the full 256-register program limit.
         float natural[256 * 4];
-        for (UniformSlot& s : p.drawSlots) {
+        for (const UniformSlot& s : p.drawSlots) {
             // Unknown slots are zeroed at program creation. Only clear the portion
             // the declaration may consume, including array and matrix padding.
             if (!s.known || s.decl.regs <= 0 || s.decl.regs > 256)
                 continue;
-            std::fill_n(natural, s.decl.regs * 4, 0.0f);
-            int comps = 0;
-            if (!s.resolved) {
-                s.entry = table.Lookup(s.decl.name);
-                s.resolved = true;
-            }
-            if (s.entry)
-                comps = jshader::UniformTable::EvaluateLookup(s.entry, ctx, natural);
-            else
-                table.Evaluate(s.decl.name, ctx, natural, comps);
             float* dst = p.drawRegs.data() + s.decl.reg * 4;
-            jshader::PackUniform(s.decl, natural, dst);
+            table.WriteRegisters(s.binding, s.decl, ctx, dst, natural);
         }
     }
 

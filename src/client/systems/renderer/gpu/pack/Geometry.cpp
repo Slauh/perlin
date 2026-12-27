@@ -128,25 +128,29 @@ namespace perlin::gpu {
 
     void JavaPack::GatherGeometry(const GpuChunkCull* cull) {
         terrainCull = cull;
-        for (auto& entry : layerIndirect)
-            entry.Reset();
         // Respect the shader's raster culling state after its vertex/geometry
         // processing. CPU face rejection assumes undeformed vanilla geometry.
         for (int l = 0; l < kRenderLayerCount; l++) {
             const RenderLayer layer = static_cast<RenderLayer>(l);
             const bool ordered = layer == RenderLayer::Translucent || layer == RenderLayer::TranslucentCull;
             auto& runs = layerRuns[static_cast<size_t>(l)];
-            if (cull && GpuChunkCull::Handles(layer))
+            auto& cache = layerIndirect[static_cast<size_t>(l)];
+            if (cull && GpuChunkCull::Handles(layer)) {
+                cache.Reset();
                 runs.clear();
-            else
-                meshes.CollectRuns(layer, ordered, runs);
+                continue;
+            }
+            cache.ResetSlice();
+            const auto view = meshes.CollectRunsView(layer, ordered, runs);
+            if (UpdatePackRuns(runs, view, meshes.RunRevision(layer, view), cache.runRevision))
+                cache.ResetPlan();
         }
     }
 
     void JavaPack::GatherShadowGeometry(float camX, float camZ) {
         // Indirect ring allocations are frame-local even when the CPU ranges match.
         for (auto& entry : shadowIndirect)
-            entry.Reset();
+            entry.ResetSlice();
         const bool partial = shadowPartial && shadowCacheValid && shadowCacheDepth;
         const bool draw = !shadowReuse && config.shadowEnabled && config.shadowTerrain;
         const auto epoch = meshes.MeshEpoch();
@@ -301,7 +305,8 @@ namespace perlin::gpu {
         }
 
         for (size_t slot = 0; slot < incoming.size(); ++slot)
-            UpdateShadowRuns(incoming[slot], previousShadowRuns[slot], shadowRuns[slot]);
+            if (UpdateShadowRuns(incoming[slot], previousShadowRuns[slot], shadowRuns[slot]))
+                shadowIndirect[slot].ResetPlan();
         shadowRunCache = selection;
     }
 

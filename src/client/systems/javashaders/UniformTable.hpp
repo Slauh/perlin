@@ -1,6 +1,7 @@
 #pragma once
 #include "client/systems/javashaders/Transform.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -115,6 +116,8 @@ namespace perlin::jshader {
         std::unique_ptr<Impl> impl;
     };
 
+    void PackUniform(const UniformDecl& decl, const float* natural, float* registers);
+
     class UniformTable {
     public:
         UniformTable();
@@ -135,6 +138,24 @@ namespace perlin::jshader {
             e->fn(ctx, out);
             return e->components;
         }
+        struct RegisterBinding {
+            const void* entry = nullptr;
+            bool direct = false;
+        };
+        RegisterBinding BindRegisters(const UniformDecl& decl) const;
+        void WriteRegisters(RegisterBinding binding, const UniformDecl& decl, const Context& ctx, float* dst,
+                            float* scratch) const {
+            float* values = binding.direct ? dst : scratch;
+            std::fill_n(values, decl.regs * 4, 0.0f);
+            if (binding.entry)
+                EvaluateLookup(binding.entry, ctx, values);
+            else {
+                int components = 0;
+                Evaluate(decl.name, ctx, values, components);
+            }
+            if (!binding.direct)
+                PackUniform(decl, values, dst);
+        }
         bool Known(const std::string& name) const;
         bool Scalar(const std::string& name, const Context& ctx, double& out) const;
 
@@ -153,6 +174,5 @@ namespace perlin::jshader {
         const CustomUniforms* custom = nullptr;
     };
 
-    void PackUniform(const UniformDecl& decl, const float* natural, float* registers);
     int NaturalComponents(const UniformDecl& decl);
 }
