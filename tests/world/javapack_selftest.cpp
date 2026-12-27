@@ -130,6 +130,9 @@ TEST(JavaPack, KnowsBothTextureNames) {
     EXPECT_TRUE(gold);
     EXPECT_TRUE(sheet);
     EXPECT_TRUE(javapack::Sources("textures/entity/unknown_thing").empty());
+    const auto crystal = javapack::Sources("textures/entity/endercrystal/endercrystal");
+    ASSERT_EQ(crystal.size(), 1u);
+    EXPECT_EQ(crystal[0].path, "textures/entity/end_crystal/end_crystal.png");
 }
 
 TEST_F(JavaPackTest, ServerOverlayStaysUnderThePacks) {

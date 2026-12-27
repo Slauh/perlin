@@ -687,6 +687,8 @@ namespace perlin::javapack {
             Add(out, "textures/entity/signs/hanging/" + n5.substr(0, n5.size() - 13) + ".png");
         } else if (n5.ends_with("_sign")) {
             Add(out, "textures/entity/signs/" + n5.substr(0, n5.size() - 5) + ".png");
+        } else if (n5 == "endercrystal/endercrystal") {
+            Add(out, "textures/entity/end_crystal/end_crystal.png");
         } else if (path == "textures/entity/shield") {
             Add(out, "textures/entity/shield_base_nopattern.png");
             Add(out, "textures/entity/shield_base.png");
