@@ -74,9 +74,9 @@ static const uint kOptHiz = 4u;
 static const uint kOptLocalIndices = 8u;
 static const uint kOptNearFirst = 16u;
 static const uint kOptReuseCoarse = 32u;
-// Only the ordinary early compute dispatch uses these transient markers.
-// A completed late pass normalizes history back to zero or one.
-static const uint kEarlyAccepted = 2u;
+// Ordinary early compute visits every previously visible section, so its
+// existing one bit already certifies acceptance. Only rejects need a marker.
+static const uint kEarlyAccepted = 1u;
 static const uint kEarlyRejected = 3u;
 static const uint kLocalIndexCount = 98298u;
 
@@ -405,8 +405,13 @@ void csMain(uint3 id : SV_DispatchThreadID)
     // The early occlusion pass only emits previously visible sections.
     // Read the compact history first, before fetching an 80-byte record
     // or testing its radius, cave visibility and frustum.
-    if (push.mode == 1u && visibility[i] == 0u)
-        return;
+    uint previous = 0u;
+    if (push.mode == 1u)
+    {
+        previous = visibility[i];
+        if (previous == 0u)
+            return;
+    }
     bool reuseCoarse = (params.options & kOptReuseCoarse) != 0u;
     uint was = 0u;
     if (push.mode == 2u && reuseCoarse)
@@ -429,7 +434,8 @@ void csMain(uint3 id : SV_DispatchThreadID)
             (tile.bounded != 0u && !insideBounds(float3(tile.minX,tile.minY,tile.minZ),
                                                  float3(tile.maxX,tile.maxY,tile.maxZ))))
         {
-            if (push.mode == 2u)
+            // With reuse, an unmarked late candidate already holds zero.
+            if (push.mode == 2u && !reuseCoarse)
                 visibility[i] = 0u;
             else if (push.mode == 1u && reuseCoarse)
                 visibility[i] = kEarlyRejected;
@@ -442,7 +448,7 @@ void csMain(uint3 id : SV_DispatchThreadID)
         alive = survivesCoarse(r);
     if (push.mode == 0u || push.mode == 1u)
     {
-        if (push.mode == 1u && reuseCoarse)
+        if (push.mode == 1u && reuseCoarse && (!alive || previous != kEarlyAccepted))
             visibility[i] = alive ? kEarlyAccepted : kEarlyRejected;
         if (alive)
             emit(r, false);
@@ -450,13 +456,18 @@ void csMain(uint3 id : SV_DispatchThreadID)
     }
     if (!alive)
     {
-        visibility[i] = 0u;
+        if (!reuseCoarse)
+            visibility[i] = 0u;
         return;
     }
     bool seen = (params.options & kOptHiz) == 0u || push.hizValid == 0u || !occluded(r);
     if (!reuseCoarse)
         was = visibility[i];
-    visibility[i] = seen ? 1u : 0u;
+    // A stable value needs neither a history store nor a late command.
+    uint next = seen ? 1u : 0u;
+    if (was == next)
+        return;
+    visibility[i] = next;
     if (seen && was == 0u)
         emit(r, true);
 }

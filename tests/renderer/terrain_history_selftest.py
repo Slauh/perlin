@@ -5,11 +5,12 @@ import random
 root = Path(__file__).resolve().parents[2]
 shader = (root / 'src/shaders/slang/programs/terrain_cull.slang').read_text()
 graph = (root / 'src/shaders/hlsl/terrain_cull_graph.hlsl').read_text()
-for text in (shader, graph):
+for text, predicate in ((shader, 'if (previous == 0u)'), (graph, 'if (push.mode == 1u && visibility[i] == 0u)')):
     # The shared early section path, not the independent shadow branch.
-    gate = text.index('if (push.mode == 1u && visibility[i] == 0u)')
+    gate = text.index(predicate)
     assert gate < text.index('SectionRecord r = records[i];', gate)
-    assert text.count('if (push.mode == 1u && visibility[i] == 0u)') == 1
+    assert text.count(predicate) == 1
+assert shader.index('previous = visibility[i];') < shader.index('if (previous == 0u)')
 
 rng = random.Random(729343)
 old_reads = new_reads = 0
