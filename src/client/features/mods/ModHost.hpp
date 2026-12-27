@@ -135,6 +135,10 @@ namespace perlin {
                 std::string largeText;
                 std::string smallImage;
                 std::string smallText;
+                std::string button1Label;
+                std::string button1Url;
+                std::string button2Label;
+                std::string button2Url;
                 bool operator==(const DiscordPresence&) const = default;
             };
             std::function<void(const std::optional<DiscordPresence>&)> setDiscordPresence;
