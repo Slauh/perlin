@@ -21,6 +21,10 @@ namespace perlin::worldview {
                interaction::SessionGameMode(f.live) != ui::GameMode::Spectator;
     }
 
+    bool localPlayerShowsHand(const FrameContext& f) {
+        return !f.live || (!f.live->Spectator() && !f.live->Player().DeathPending());
+    }
+
     void LocalPlayerView::update(FrameContext& f, uint32_t swings, std::optional<entity::Entity>& doll) {
         entity::Entity& self = shown;
         build(self, f);

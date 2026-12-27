@@ -139,6 +139,34 @@ namespace {
 }
 
 namespace perlin::test {
+    TEST(Worldview, FirstPersonHandFollowsSpectatorAndDeathState) {
+        bedrock::GameSession session;
+        FrameContext frame;
+        EXPECT_TRUE(worldview::localPlayerShowsHand(frame));
+
+        frame.live = &session;
+        EXPECT_TRUE(worldview::localPlayerShowsHand(frame));
+
+        auto& player = session.Player();
+        player.gameType = static_cast<int>(proto::GameMode::Creative);
+        player.mayFly = player.isFlying = true;
+        EXPECT_TRUE(worldview::localPlayerShowsHand(frame));
+
+        player.noClip = true;
+        EXPECT_FALSE(worldview::localPlayerShowsHand(frame));
+
+        player.noClip = false;
+        player.gameType = static_cast<int>(proto::GameMode::Spectator);
+        EXPECT_FALSE(worldview::localPlayerShowsHand(frame));
+
+        player.gameType = static_cast<int>(proto::GameMode::Survival);
+        player.deathPending = true;
+        EXPECT_FALSE(worldview::localPlayerShowsHand(frame));
+
+        player.deathPending = false;
+        EXPECT_TRUE(worldview::localPlayerShowsHand(frame));
+    }
+
     TEST(WorldviewPreview, HudTicksWithoutASession) {
         if (!std::getenv("PERLIN_PREVIEW"))
             GTEST_SKIP() << "Set PERLIN_PREVIEW to run the preview tests";

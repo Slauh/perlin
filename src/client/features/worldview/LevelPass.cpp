@@ -1,5 +1,4 @@
 #include "client/features/worldview/LevelPass.hpp"
-#include "client/features/interaction/PlayerInteraction.hpp"
 #include "client/features/worldview/LocalPlayerView.hpp"
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
@@ -88,8 +87,7 @@ namespace perlin::worldview {
         const bool preview = stage.loop.preview;
         auto& handSky = stage.loop.handSky;
         auto& handBlock = stage.loop.handBlock;
-        if ((live || preview) && OwnEyes(f) && options.showHud &&
-            interaction::SessionGameMode(live) != ui::GameMode::Spectator && !deathOpen &&
+        if ((live || preview) && OwnEyes(f) && options.showHud && localPlayerShowsHand(f) && !deathOpen &&
             !uiAssets.VanillaRoot().empty()) {
             const auto resources = entityRenderer.Resources();
             HandRenderer::FrameIn handFrame;

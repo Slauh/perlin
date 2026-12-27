@@ -13,6 +13,7 @@
 
 namespace perlin::worldview {
     bool localPlayerBurns(const FrameContext& f);
+    bool localPlayerShowsHand(const FrameContext& f);
 
     // Shows the local player as an actor, the way the other actors of the frame are given to the renderer.
     class LocalPlayerView {
