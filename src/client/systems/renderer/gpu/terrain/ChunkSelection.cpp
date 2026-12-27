@@ -189,12 +189,15 @@ namespace perlin::gpu {
         }
         const int cullCx = static_cast<int>(std::floor(camX / 16.0f)),
                   cullCz = static_cast<int>(std::floor(camZ / 16.0f));
+        const FrustumMaskBatch masks(frustum.planes);
+        // PackTerrainFrustum zeros every plane when a shader pack disables culling.
+        constexpr float disabledPlanes[6][4]{};
+        const bool disabled = std::memcmp(frustum.planes, disabledPlanes, sizeof(disabledPlanes)) == 0;
         for (const Candidate& c : translucentOnly ? blended : candidates) {
             if (cullRadius > 0 && !InJavaViewDistance(cullCx, cullCz, c.cx, c.cz, cullRadius))
                 continue;
             const float x0 = c.cx * 16.0f, z0 = c.cz * 16.0f;
-            const uint8_t mask =
-                FrustumPlaneMask(frustum.planes, x0, c.minY, z0, x0 + 16.0f, c.maxY, z0 + 16.0f);
+            const uint8_t mask = disabled ? 0 : masks.Mask(x0, c.minY, z0, x0 + 16.0f, c.maxY, z0 + 16.0f);
             if (mask == kFrustumOutside)
                 continue;
             const Chunk& g = *c.chunk;
@@ -218,7 +221,7 @@ namespace perlin::gpu {
                 const float x0 = g->cx * s, z0 = g->cz * s;
                 uint8_t mask = 0;
                 if (groupResult != Frustum::Result::Inside) {
-                    mask = FrustumPlaneMask(frustum.planes, x0, g->minY, z0, x0 + s, g->maxY, z0 + s);
+                    mask = masks.Mask(x0, g->minY, z0, x0 + s, g->maxY, z0 + s);
                     if (mask == kFrustumOutside)
                         continue;
                 }

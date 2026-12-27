@@ -2,6 +2,7 @@
 #include "client/systems/gfx/FrustumPlanes.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
@@ -38,6 +39,45 @@ namespace perlin::gpu {
             std::array<float, 3> lo{}, hi{};
             bool dirty = false, finite = true;
 
+            void IncludeBounds(const Block& block, const auto& run, bool first) {
+                finite &= run.finite;
+                const std::array<float, 3> a{block.lo[0], run.minLo, block.lo[2]};
+                const std::array<float, 3> b{block.hi[0], run.maxHi, block.hi[2]};
+                for (size_t axis = 0; axis < 3; ++axis) {
+                    lo[axis] = first ? a[axis] : std::min(lo[axis], a[axis]);
+                    hi[axis] = first ? b[axis] : std::max(hi[axis], b[axis]);
+                }
+            }
+
+            void RemoveBounds(const Block& block, const auto& run, Member moved) {
+                if (dirty)
+                    return;
+                if (!finite) {
+                    dirty = true;
+                    return;
+                }
+                const std::array<float, 3> a{block.lo[0], run.minLo, block.lo[2]};
+                const std::array<float, 3> b{block.hi[0], run.maxHi, block.hi[2]};
+                // A swap often keeps an extremum (especially a common floor)
+                // in the same slot. A lost extremum needs a full rescan.
+                const bool distinct = run.member != members.size() - 1;
+                const auto& movedRun = moved.block->runs[moved.index];
+                const std::array<float, 3> c{moved.block->lo[0], movedRun.minLo, moved.block->lo[2]};
+                const std::array<float, 3> d{moved.block->hi[0], movedRun.maxHi, moved.block->hi[2]};
+                const auto changes = [distinct](float bound, float removed, float replacement) {
+                    if (distinct && std::bit_cast<uint32_t>(bound) == std::bit_cast<uint32_t>(replacement))
+                        return false;
+                    // Only signed zeros can change a finite tied value's representation.
+                    return bound == removed || (distinct && bound == 0.f && replacement == 0.f);
+                };
+                for (size_t axis = 0; axis < 3; ++axis) {
+                    if (changes(lo[axis], a[axis], c[axis]) || changes(hi[axis], b[axis], d[axis])) {
+                        dirty = true;
+                        return;
+                    }
+                }
+            }
+
             void Refresh() {
                 if (!dirty)
                     return;
@@ -45,14 +85,7 @@ namespace perlin::gpu {
                 finite = true;
                 bool first = true;
                 for (auto [block, i] : members) {
-                    const auto& run = block->runs[i];
-                    finite &= run.finite;
-                    const std::array<float, 3> a{block->lo[0], run.minLo, block->lo[2]};
-                    const std::array<float, 3> b{block->hi[0], run.maxHi, block->hi[2]};
-                    for (size_t axis = 0; axis < 3; ++axis) {
-                        lo[axis] = first ? a[axis] : std::min(lo[axis], a[axis]);
-                        hi[axis] = first ? b[axis] : std::max(hi[axis], b[axis]);
-                    }
+                    IncludeBounds(*block, block->runs[i], first);
                     first = false;
                 }
             }
@@ -104,7 +137,11 @@ namespace perlin::gpu {
                 auto& bucket = buckets[r.bucket];
                 r.member = counts[r.bucket]++;
                 bucket.members.push_back({&b, i});
-                bucket.dirty = true;
+                // Defer the initial union so bulk loads still make one pass.
+                if (bucket.members.size() == 1)
+                    bucket.dirty = true;
+                else if (!bucket.dirty)
+                    bucket.IncludeBounds(b, r, false);
             }
         }
         void Remove(const Block& b) {
@@ -122,11 +159,11 @@ namespace perlin::gpu {
                     continue;
                 auto& bucket = buckets[r.bucket];
                 const auto last = bucket.members.back();
+                bucket.RemoveBounds(b, r, last);
                 bucket.members[r.member] = last;
                 last.block->runs[last.index].member = r.member;
                 bucket.members.pop_back();
                 --counts[r.bucket];
-                bucket.dirty = true;
             }
         }
         template <class Bounds> void CopyBounds(uint32_t index, Bounds& out) {
@@ -143,8 +180,9 @@ namespace perlin::gpu {
             return counts;
         }
         template <class Visit> void Visible(const float (&planes)[6][4], Visit visit) const {
+            const FrustumMaskBatch masks(planes);
             for (const auto& [key, c] : cells) {
-                auto mask = FrustumPlaneMask(planes, c.lo[0], c.lo[1], c.lo[2], c.hi[0], c.hi[1], c.hi[2]);
+                auto mask = masks.Mask(c.lo[0], c.lo[1], c.lo[2], c.hi[0], c.hi[1], c.hi[2]);
                 if (mask != kFrustumOutside)
                     for (auto b : c.blocks)
                         visit(*b, mask);

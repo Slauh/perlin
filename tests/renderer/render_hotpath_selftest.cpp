@@ -80,12 +80,26 @@ TEST(RenderHotpath, SectionsMatchTheirParent) {
             planes[1][2] = 0;
             planes[1][3] = 0;
         }
+        const FrustumMaskBatch batch(planes);
+        EXPECT_EQ(batch.Mask(x, y, z, x + 16, y + height, z + 16),
+                  FrustumPlaneMask(planes, x, y, z, x + 16, y + height, z + 16));
         for (int sy = 0; sy < 12; ++sy) {
             // Real chunk section bounds may protrude beyond minY and maxY.
             const float lo = y - 16 + height * float(sy) / 10;
             Compare(planes, parent, {x, lo, z, x + 16, lo + 16, z + 16});
         }
     }
+}
+
+TEST(RenderHotpath, BatchKeepsUnorderedPlanesOnlyWhenAnotherPlaneIntersects) {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float planes[6][4]{{nan, 0, 0, 0}, {0, 1, 0, 0}, {}, {}, {0, 0, 1, 0}, {nan, 0, 0, 0}};
+    const FrustumMaskBatch batch(planes);
+    EXPECT_EQ(batch.Mask(0, 0, 0, 1, 1, 1), 0);
+    EXPECT_EQ(batch.Mask(0, -1, 0, 1, 0, 1), 0x23);
+    EXPECT_EQ(batch.Mask(0, 0, -1, 1, 1, 0), 0x31);
+    EXPECT_EQ(batch.Mask(0, -2, 0, 1, -1, 1), kFrustumOutside);
+    EXPECT_EQ(batch.Mask(0, -1, -2, 1, 1, -1), kFrustumOutside);
 }
 
 TEST(RenderHotpath, QuadIndices) {

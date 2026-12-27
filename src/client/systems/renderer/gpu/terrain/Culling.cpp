@@ -875,6 +875,7 @@ namespace perlin::gpu {
         }
         const int camX = static_cast<int>(std::floor(in.camera[0] / 16.0f));
         const int camZ = static_cast<int>(std::floor(in.camera[2] / 16.0f));
+        const FrustumMaskBatch masks(in.frustum.planes);
         const auto visit = [&](const RecordBlock& e, uint8_t parent) {
             if (!e.size)
                 return;
@@ -882,9 +883,8 @@ namespace perlin::gpu {
             if (!(head.flags & kFlagLod) && in.cullRadius > 0 &&
                 !InJavaViewDistance(camX, camZ, head.chunkX, head.chunkZ, in.cullRadius))
                 return;
-            const uint8_t planes = parent ? FrustumPlaneMask(in.frustum.planes, e.lo[0], e.lo[1], e.lo[2],
-                                                             e.hi[0], e.hi[1], e.hi[2])
-                                          : 0;
+            const uint8_t planes =
+                parent ? masks.Mask(e.lo[0], e.lo[1], e.lo[2], e.hi[0], e.hi[1], e.hi[2]) : 0;
             if (planes == kFrustumOutside)
                 return;
             for (const Record& r : std::span(mirror).subspan(e.start, e.size)) {

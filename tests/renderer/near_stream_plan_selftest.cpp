@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -170,6 +171,48 @@ TEST(NearStreamPlan, TileHolesAndLastLane) {
     records.back().bucket = 0;
     EXPECT_EQ(perlin::gpu::BuildTerrainTile(data).live, 0x80000000u);
     EXPECT_EQ(perlin::gpu::BuildTerrainTile(data.first(31)).live, 0u);
+}
+
+TEST(NearStreamPlan, IncrementalBoundsPreserveTiesAndRecoverAfterInvalidRecords) {
+    using namespace perlin::gpu;
+    struct {
+        size_t count = 0;
+        std::array<float, 3> lo{}, hi{};
+        bool finite = true;
+    } bounds;
+    const std::vector<Rec> records{{16, 16, 16, 32, 32, 32, 0},
+                                   {0, 0.0f, 0, 16, 16, 16, 0},
+                                   {32, -0.0f, 32, 48, 48, 48, 0},
+                                   {48, -64, 48, 64, 80, 64, 0},
+                                   {64, 0, 64, 80, std::numeric_limits<float>::infinity(), 80, 0}};
+    auto blocks = Blocks(records);
+    NearStreamGrid<RecordBlock> grid;
+    for (size_t i = 0; i < 3; ++i)
+        grid.Add(blocks[i].second);
+    grid.CopyBounds(0, bounds);
+    EXPECT_FALSE(std::signbit(bounds.lo[1]));
+    grid.Remove(blocks[0].second);
+    grid.CopyBounds(0, bounds);
+    EXPECT_TRUE(std::signbit(bounds.lo[1]));
+    grid.Add(blocks[3].second);
+    grid.CopyBounds(0, bounds);
+    EXPECT_EQ(bounds.lo[1], -64);
+    EXPECT_EQ(bounds.hi[1], 80);
+    grid.Add(blocks[4].second);
+    grid.CopyBounds(0, bounds);
+    EXPECT_FALSE(bounds.finite);
+    grid.Remove(blocks[4].second);
+    grid.Remove(blocks[3].second);
+    grid.CopyBounds(0, bounds);
+    EXPECT_TRUE(bounds.finite);
+    EXPECT_EQ(bounds.hi[1], 48);
+    grid.Remove(blocks[2].second);
+    grid.CopyBounds(0, bounds);
+    EXPECT_FALSE(std::signbit(bounds.lo[1]));
+    EXPECT_EQ(bounds.hi[1], 16);
+    grid.Remove(blocks[1].second);
+    grid.CopyBounds(0, bounds);
+    EXPECT_EQ(bounds.count, 0u);
 }
 
 TEST(NearStreamPlan, SpatialBoundsSurviveSwapRemovalCompactionAndReset) {
