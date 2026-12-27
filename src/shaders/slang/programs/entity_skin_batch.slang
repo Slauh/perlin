@@ -5,7 +5,8 @@
 void csMain(uint3 id : SV_DispatchThreadID)
 {
     uint4 tail = batchParams.Load4(id.y * 112u + 96u);
-    if (id.x >= tail.x)
+    uint first = id.x * kSkinCorners;
+    if (first >= tail.x)
         return;
-    skinVertex(id.x, loadSkinParams(id.y, tail));
+    skinVertex(first, loadSkinParams(id.y, tail));
 }

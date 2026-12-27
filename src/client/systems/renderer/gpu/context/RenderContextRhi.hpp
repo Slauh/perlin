@@ -360,6 +360,7 @@ namespace perlin {
             uint32_t boneCount = 0, skinToken = 0;
             size_t poseOffset = 0;
             bool recorded = false;
+            bool rigidQuads = false;
             SkinParams params{};
         };
         struct SkinGpu {
@@ -367,6 +368,7 @@ namespace perlin {
             uint32_t count = 0;
             uint32_t generation = 0;
             bool used = false;
+            bool rigidQuads = false;
             gpu::RecentSkinJobs recent;
         };
         struct Skinning {
@@ -387,6 +389,8 @@ namespace perlin {
             conduit::bind_layout_handle batchBindLayout;
             conduit::pipeline_layout_handle batchLayout;
             conduit::pipeline_handle batchPipeline;
+            conduit::shader_handle quadShader, batchQuadShader;
+            conduit::pipeline_handle quadPipeline, batchQuadPipeline;
             bool batchAttempted = false;
             std::vector<gpu::SkinBatchInput> batchInputs;
             std::vector<uint32_t> batchOrder, batchJobs;

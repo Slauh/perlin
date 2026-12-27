@@ -93,6 +93,13 @@ if(PERLIN_BUILD_DEPTH_GATHER AND (CONDUIT_VULKAN OR CONDUIT_D3D12 OR CONDUIT_D3D
         list(APPEND _depth_variants --optional-variant "${_program}:_depth_gather:PERLIN_DEPTH_GATHER:spirv,dxil,hlsl")
     endforeach()
 endif()
+set(_skin_variants)
+if(CONDUIT_VULKAN OR CONDUIT_D3D12 OR CONDUIT_D3D11 OR CONDUIT_GLES)
+    list(APPEND _skin_variants --optional-variant "entity_skin:_quads:PERLIN_SKIN_QUADS:spirv,dxil,hlsl")
+endif()
+if(CONDUIT_VULKAN OR CONDUIT_D3D12)
+    list(APPEND _skin_variants --optional-variant "entity_skin_batch:_quads:PERLIN_SKIN_QUADS:spirv,dxil")
+endif()
 set(_atlas_variants)
 foreach(_program terrain_solid terrain_cutout terrain_translucent)
     list(APPEND _atlas_variants --optional-variant "${_program}:_hardware_lod:PERLIN_TERRAIN_HARDWARE_LOD:${_targets}")
@@ -162,7 +169,8 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
     COMMAND "${Python3_EXECUTABLE}" "${CONDUIT_PACK_SHADERS}"
             --slangc "${PERLIN_SLANGC}" -I "${PERLIN_SLANG_ROOT}" -I "${PERLIN_RD_SHADER_DIR}" ${_dxc_args}
-            --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}" ${_atlas_variants} ${_depth_variants} ${_shader_jobs}
+            --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}"
+            ${_atlas_variants} ${_depth_variants} ${_skin_variants} ${_shader_jobs}
             --cache "${CMAKE_CURRENT_BINARY_DIR}/shaders/cache"
             -o "${PERLIN_SHADER_PACK}" ${_pack_args} "${PERLIN_RD_SHADER_DIR}"
     DEPENDS ${PERLIN_SLANG_SOURCES} "${PERLIN_SLANG_ROOT}/texture_slots.json" "${CONDUIT_PACK_SHADERS}" ${_shader_compiler_dependency}

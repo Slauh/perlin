@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numeric>
@@ -8,6 +9,8 @@
 #include <tuple>
 #include <vector>
 
+#include "client/systems/gfx/QuadIndices.hpp"
+#include "client/systems/gfx/SkinVertex.hpp"
 #include "client/systems/renderer/gpu/passes/KeyGroups.hpp"
 
 namespace perlin::gpu {
@@ -48,6 +51,26 @@ namespace perlin::gpu {
             return true;
         }
     };
+
+    // Validate once at upload. Position and UV vary by corner, but sharing
+    // lighting requires byte-identical normal components and bone indices.
+    inline bool RigidSkinQuads(std::span<const SkinVertex> vertices) noexcept {
+        if (vertices.empty() || vertices.size() % kVerticesPerQuad)
+            return false;
+        const auto attributes = [](const SkinVertex& v) {
+            return std::as_bytes(std::span(&v, 1)).subspan(offsetof(SkinVertex, nx));
+        };
+        for (size_t i = 0; i < vertices.size(); i += kVerticesPerQuad)
+            for (size_t k = 1; k < kVerticesPerQuad; ++k)
+                if (!std::ranges::equal(attributes(vertices[i]), attributes(vertices[i + k])))
+                    return false;
+        return true;
+    }
+
+    constexpr uint32_t SkinWorkgroups(uint32_t count, bool rigidQuads) noexcept {
+        const uint32_t lanes = rigidQuads ? count / kVerticesPerQuad : count;
+        return lanes / 64 + (lanes % 64 != 0);
+    }
 
     struct SkinBatchInput {
         uint32_t skin, bones, count;

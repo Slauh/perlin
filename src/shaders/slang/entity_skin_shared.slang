@@ -68,6 +68,12 @@ uint quantize(float x)
     return uint(saturate(x) * 255.0f + 0.5f);
 }
 
+#ifdef PERLIN_SKIN_QUADS
+static const uint kSkinCorners = 4u;
+#else
+static const uint kSkinCorners = 1u;
+#endif
+
 void skinVertex(uint i, PushData push)
 {
     if (i >= push.count)
@@ -86,7 +92,6 @@ void skinVertex(uint i, PushData push)
     float4 c2 = asfloat(bones.Load4(b + 32u));
     float4 c3 = asfloat(bones.Load4(b + 48u));
 #endif
-    float3 p = c0.xyz * s.x + c1.xyz * s.y + c2.xyz * s.z + c3.xyz;
     float3 color = push.tint.rgb;
     if (push.flat == 0u)
     {
@@ -115,13 +120,21 @@ void skinVertex(uint i, PushData push)
         color = push.light.rgb * lit * push.tint.rgb;
     }
     uint abgr = (quantize(push.tint.a) << 24) | (quantize(color.b) << 16) | (quantize(color.g) << 8) | quantize(color.r);
-    uint at = push.outBase + i * 6u;
-    output[at + 0u] = asuint(p.x);
-    output[at + 1u] = asuint(p.y);
-    output[at + 2u] = asuint(p.z);
-    output[at + 3u] = abgr;
-    output[at + 4u] = asuint(s.u * push.uv.x + push.uv.z);
-    output[at + 5u] = asuint(s.v * push.uv.y + push.uv.w);
+    // Rigid quads share a bone and normal. Each corner keeps its own
+    // position, UV and output slot in the original vertex order.
+    [unroll] for (uint k = 0u; k < kSkinCorners; ++k)
+    {
+        if (k != 0u)
+            s = skin[i + k];
+        float3 p = c0.xyz * s.x + c1.xyz * s.y + c2.xyz * s.z + c3.xyz;
+        uint at = push.outBase + (i + k) * 6u;
+        output[at + 0u] = asuint(p.x);
+        output[at + 1u] = asuint(p.y);
+        output[at + 2u] = asuint(p.z);
+        output[at + 3u] = abgr;
+        output[at + 4u] = asuint(s.u * push.uv.x + push.uv.z);
+        output[at + 5u] = asuint(s.v * push.uv.y + push.uv.w);
+    }
 }
 
 #if !defined(PERLIN_SKIN_BATCH)
@@ -131,6 +144,6 @@ void skinVertex(uint i)
     p.rot0 = push.rot0; p.rot1 = push.rot1; p.rot2 = push.rot2;
     p.light = push.light; p.tint = push.tint; p.uv = push.uv;
     p.count = push.count; p.flat = push.flat; p.outBase = push.outBase; p.pad = push.pad;
-    skinVertex(i, p);
+    skinVertex(i * kSkinCorners, p);
 }
 #endif
