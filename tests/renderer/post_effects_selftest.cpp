@@ -1,7 +1,5 @@
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
 
-#include "client/systems/renderer/gpu/passes/BlurMaskPolicy.hpp"
-#include "client/systems/renderer/gpu/passes/VelocityRegion.hpp"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
@@ -64,90 +62,6 @@ namespace {
         return a.active == b.active && a.scaled == b.scaled && a.temporal == b.temporal &&
                a.bloom == b.bloom && a.blur == b.blur && a.sceneCopy == b.sceneCopy && a.w == b.w &&
                a.h == b.h;
-    }
-
-    TEST(PostEffects, MovingVelocityRegion) {
-        unsigned cells[6 * 4] = {};
-        VelocityRegion old{0, 0, 2, 2};
-        cells[0] = cells[7] = 5;
-        cells[8] = 42;
-        old.Clear(cells, 6);
-        EXPECT_EQ(cells[0], 0u);
-        EXPECT_EQ(cells[7], 0u);
-        EXPECT_EQ(cells[8], 42u);
-        VelocityRegion dirty{6, 4, 0, 0};
-        dirty.Include({4, 1, 6, 4});
-        dirty.Include(old);
-        EXPECT_EQ(dirty.left, 0);
-        EXPECT_EQ(dirty.top, 0);
-        EXPECT_EQ(dirty.right, 6);
-        EXPECT_EQ(dirty.bottom, 4);
-    }
-
-    TEST(PostEffects, BlurMaskSchedule) {
-        BlurMaskPolicy policy;
-        uint8_t pixels[2 * 64] = {};
-        // Padding and direction-specific flags must not count as full coverage.
-        for (unsigned i = 0; i < 128; ++i)
-            pixels[i] = (i % 64 >= 40 || i % 4 != 0) ? 255 : 0;
-        EXPECT_TRUE(policy.UseMask(0));
-        EXPECT_TRUE(policy.Probe(0));
-        policy.Issued(0);
-        EXPECT_FALSE(policy.Ready(2, 3));
-        EXPECT_TRUE(policy.Ready(3, 3));
-        policy.Observe(pixels, 64, 10, 2);
-        EXPECT_FALSE(policy.UseMask(23));
-        EXPECT_TRUE(policy.UseMask(24));
-        policy.Issued(24);
-        EXPECT_FALSE(policy.UseMask(25));
-        EXPECT_FALSE(policy.Probe(48));
-        for (unsigned i = 0; i < 5; ++i)
-            pixels[4 * i] = 255;
-        policy.Observe(pixels, 64, 10, 2);
-        EXPECT_FALSE(policy.UseMask(27));
-        policy.Issued(48);
-        pixels[20] = 255;
-        policy.Observe(pixels, 64, 10, 2);
-        EXPECT_TRUE(policy.UseMask(51));
-        policy.Issued(72);
-        pixels[20] = 0;
-        policy.Observe(pixels, 64, 10, 2);
-        EXPECT_TRUE(policy.UseMask(75));
-        policy.Issued(96);
-        policy.Observe(nullptr, 64, 10, 2);
-        EXPECT_FALSE(policy.pending);
-        EXPECT_TRUE(policy.UseMask(99));
-    }
-
-    TEST(PostEffects, MotionBlurDepthMaskMargins) {
-        // Keep synchronized with the shutter curve and the 16 px tile reduction.
-        constexpr float reach = 24.0f * (1.0f + 0.24f);
-        static_assert(reach + 1.0f < 2 * 16);
-        // Allow one half-precision ULP of error at each normal endpoint.
-        constexpr float error = 1.0f / 1024.0f;
-        constexpr float minimumRatio = 0.928f * (1.0f - error) / (1.0f + error);
-        static_assert(1.0f - minimumRatio < 0.075f);
-        static_assert(0.0001f * (1.0f - error) > 1.0f / 16384.0f);
-    }
-
-    TEST(PostEffects, MotionShutterTracksRealTimeAcrossRefreshRates) {
-        for (int fps : {30, 60, 120, 240, 480}) {
-            const double interval = 1.0 / fps;
-            EXPECT_NEAR(MotionShutter(1.0f, interval) * interval, 0.075, 1.0e-7);
-            const double weight = std::pow(0.95 * 0.15, interval * 60.0);
-            const double spread = std::sqrt(weight) / (1.0 - weight);
-            EXPECT_NEAR(MotionShutter(0.15f, interval) / std::sqrt(7.0), spread, 1.0e-6);
-            EXPECT_LT(MotionShutter(0.14f, interval), MotionShutter(0.15f, interval));
-            EXPECT_GT(MotionShutter(0.16f, interval), MotionShutter(0.15f, interval));
-        }
-    }
-
-    TEST(PostEffects, MotionShutterResetsOnDiscontinuitiesAndCapsExtremeRates) {
-        EXPECT_EQ(MotionShutter(0.0f, 0.01), 0.0f);
-        EXPECT_EQ(MotionShutter(1.0f, -0.01), 0.0f);
-        EXPECT_EQ(MotionShutter(1.0f, 0.0), 0.0f);
-        EXPECT_EQ(MotionShutter(1.0f, 0.101), 0.0f);
-        EXPECT_EQ(MotionShutter(1.0f, 0.0001), 36.0f);
     }
 
     TEST(PostEffects, BloomRejection) {

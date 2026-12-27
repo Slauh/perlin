@@ -57,7 +57,6 @@ namespace perlin::particle {
         bool additive = false;
         bool lookAtCamera = false;
         int8_t blockLight = -1, skyLight = -1;
-        glm::vec3 velocity{0.0f}; // world units per second
     };
 
     struct WorldAccess {

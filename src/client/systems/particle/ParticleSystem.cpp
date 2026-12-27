@@ -1010,7 +1010,6 @@ namespace perlin::particle {
         if (!(hiddenKinds & (1u << static_cast<unsigned>(Kind::Terrain)))) {
             for (const auto& fragment : debris) {
                 Quad q = fragment.quad;
-                q.velocity = glm::vec3(fragment.velocity);
                 if (world.frustum) {
                     const glm::vec3 c(q.centre);
                     const float r = q.half * 1.415f + .125f;
@@ -1035,7 +1034,6 @@ namespace perlin::particle {
 
             Quad q;
             q.centre = p.prev + (p.pos - p.prev) * static_cast<double>(partial);
-            q.velocity = glm::vec3(p.pos - p.prev) * 20.0f;
             const float t =
                 (static_cast<float>(p.age) + partial) / static_cast<float>(std::max(p.lifetime, 1));
             float size = p.quadSize;

@@ -926,19 +926,6 @@ namespace perlin {
             return;
 
         const glm::mat4 modelMatrix = glm::make_mat4(draw.model);
-        // The largest visible held mesh supplies the independent swing vector.
-        if (layer == UiLayer::Hand && frame.handMotionBlur && plan.blur && frame.motionBlur > 0.001f &&
-            !glint && draw.texture && draw.material != DrawMaterial::Particle && mesh.bounds[3] > 0.0f) {
-            const auto& projection = views[static_cast<size_t>(View::Hand)].proj;
-            const glm::vec4 local(mesh.bounds[0], mesh.bounds[1], mesh.bounds[2], 1.0f);
-            const glm::vec4 clip = projection * (modelMatrix * local);
-            if (clip.w > 0.001f) {
-                const glm::vec2 uv = glm::vec2(clip.x, -clip.y) * (0.5f / clip.w) + glm::vec2(0.5f);
-                const float weight = mesh.bounds[3] * glm::length(glm::vec3(modelMatrix[0])) / clip.w;
-                if (weight > handAnchor.weight && uv.x > -0.5f && uv.x < 1.5f && uv.y > -0.5f && uv.y < 1.5f)
-                    handAnchor = {draw.texture, uv, weight};
-            }
-        }
 
         const bool world = layer == UiLayer::World || layer == UiLayer::WorldLate;
         const bool entityView =
@@ -947,19 +934,6 @@ namespace perlin {
         const DrawMaterial domain =
             draw.material == DrawMaterial::Auto && entityView ? DrawMaterial::Entity : draw.material;
         const Program program = UiProgram(draw, domain, glint);
-        if (view == View::Hand && frame.handMotionBlur && plan.blur && frame.motionBlur > 0.001f &&
-            !handBounds.fallback) {
-            // A single draw with unbounded vertex motion invalidates the union.
-            const bool native = gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan;
-            if (!native || mesh.skinned || glint || domain != DrawMaterial::Entity || packActive ||
-                javaActive || !builtinPrograms[static_cast<size_t>(program)] || PackRunning()) {
-                handBounds.fallback = true;
-            } else {
-                const auto& vd = views[static_cast<size_t>(view)];
-                const glm::mat4 clip = vd.proj * vd.view * placement;
-                handBounds.Include(glm::value_ptr(clip), mesh.bounds);
-            }
-        }
 
         DrawState state = Base(program, draw.depth && !glint, draw.depthWrite, ToRhi(draw.depthFunc));
         state.layout = gpu::VertexLayout::Ui;

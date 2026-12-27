@@ -236,11 +236,6 @@ namespace perlin {
         if (!blur)
             post.histValid = false;
         if (idle(blur, post.histIdle)) {
-            velocityField.Reset();
-            ReleasePostTexture(post.handColor);
-            ReleasePostTexture(post.blurRange);
-            ReleasePostTexture(post.blurMask);
-            ReleaseBlurFeedback();
             for (auto& t : post.hist)
                 ReleasePostTexture(t);
             post.read = 0;
@@ -256,12 +251,6 @@ namespace perlin {
     }
 
     void RenderContext_rhi::DestroyPostTargets() {
-        velocityField.Reset();
-        ReleasePostTexture(post.handColor);
-        ReleasePostTexture(post.blurRange);
-        ReleasePostTexture(post.blurMask);
-        ReleaseBlurFeedback();
-        handAnchor = previousHandAnchor = {};
         ReleasePostTexture(editorPreviewColor);
         editorPreviewW = editorPreviewH = 0;
         for (conduit::texture_handle* t :

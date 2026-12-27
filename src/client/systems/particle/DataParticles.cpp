@@ -1633,7 +1633,6 @@ namespace perlin::particle {
                 out.emplace_back();
             CustomQuad& q = out[written++];
             q.centre = p.pos;
-            q.velocity = glm::vec3(p.vel);
             q.blend = d.blend;
             q.blockLight = q.skyLight = -1;
             if (q.texture != d.texture)

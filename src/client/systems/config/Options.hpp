@@ -131,7 +131,6 @@ namespace perlin {
         bool rgss = false; // legacy texture-filter option
         int antiAliasing = 0;
         float motionBlur = 0.0f;
-        bool handMotionBlur = true;
         bool thirdPersonCrosshair = false;
         // Java 1.9+ attack indicator: "off", "crosshair" (vanilla default) or "hotbar".
         std::string attackIndicator = "crosshair";

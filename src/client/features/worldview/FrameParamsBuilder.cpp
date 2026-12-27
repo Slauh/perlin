@@ -328,7 +328,6 @@ namespace perlin::worldview {
         auto& dynMode = f.dynMode;
         auto& params = f.params;
         params.motionBlur = options.motionBlur;
-        params.handMotionBlur = options.handMotionBlur;
         params.bloom = options.bloom;
         params.glintSpeed = options.glintSpeed;
         params.glintStrength = options.glintStrength;

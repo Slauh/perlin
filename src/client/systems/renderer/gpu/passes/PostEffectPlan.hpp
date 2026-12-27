@@ -1,37 +1,9 @@
 #pragma once
 #include "client/systems/config/Upscaler.hpp"
 
-#include <cmath>
 #include <cstdint>
 
 namespace perlin::gpu {
-
-    // Match the original 15% exponential trail at 60 Hz by its second
-    // central moment. A biweight shutter of radius R has variance R^2 / 7.
-    // Extend the upper range without the old unbounded history tail.
-    constexpr float ShutterSeconds(float strength) noexcept {
-        if (!(strength > 0.001f))
-            return 0.0f;
-        constexpr float reference = 0.019412035f;
-        if (strength <= 0.15f)
-            return reference * (strength / 0.15f);
-        const float t = strength < 1.0f ? (strength - 0.15f) / 0.85f : 1.0f;
-        return reference + (0.075f - reference) * t;
-    }
-
-    inline float MotionShutter(float strength, double seconds) noexcept {
-        if (!(strength > 0.001f && seconds > 0.0 && seconds <= 0.1))
-            return 0.0f;
-        const double dt = seconds < 1.0 / 480.0 ? 1.0 / 480.0 : seconds;
-        if (strength >= 1.0f)
-            return static_cast<float>(0.075 / dt);
-        const double history = std::pow(0.95 * 0.15, dt * 60.0);
-        const double reference = std::sqrt(7.0 * history) / (1.0 - history);
-        if (strength <= 0.15f)
-            return static_cast<float>(reference * (strength / 0.15f));
-        const double t = (strength - 0.15f) / 0.85f;
-        return static_cast<float>(reference + (0.075 / dt - reference) * t);
-    }
 
     inline constexpr float kBloomKnee = 0.18f;
 

@@ -96,7 +96,6 @@ namespace perlin::entity {
             double time = 0;
             float dt = 0.016f;
 
-            float motionBlur = 0.0f;
             float partialTick = 1.0f;
             bool replay = false;
             // The local game is paused: hold every pose, cape, hurt flash and

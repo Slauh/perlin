@@ -1,6 +1,5 @@
 #include "client/systems/entity/NametagGlyphMesh.hpp"
 #include "client/systems/renderer/gpu/passes/DepthClearPolicy.hpp"
-#include "client/systems/renderer/gpu/passes/HandBlurBounds.hpp"
 #include <gtest/gtest.h>
 #include <conduit/types.hpp>
 #include "client/systems/gfx/QuadIndices.hpp"
@@ -12,44 +11,13 @@
 using namespace perlin;
 
 namespace {
-    TEST(RenderCapturePolicy, HandBlurScissor) {
-        gpu::HandBlurBounds bounds;
-        const float clip[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-        const float right[4] = {0.5f, -0.5f, 0, 0.125f};
-        bounds.Include(clip, right);
-        const auto one = bounds.Scissor(1920, 1080);
-        EXPECT_GT(one.x, 960);
-        EXPECT_GT(one.y, 540);
-        EXPECT_LE(one.x, 1320 - 10);
-        EXPECT_GE(one.x + one.width, 1560u + 10);
-        EXPECT_LE(one.y, 742 - 10);
-        EXPECT_GE(one.y + one.height, 878u + 10);
-        const float left[4] = {-0.5f, 0.5f, 0, 0.125f};
-        bounds.Include(clip, left);
-        const auto both = bounds.Scissor(1920, 1080);
-        EXPECT_LE(both.x, 360 - 10);
-        EXPECT_GE(both.x + both.width, 1560u + 10);
-        const float unknown[4] = {0, 0, 0, -1};
-        bounds.Include(clip, unknown);
-        const auto full = bounds.Scissor(1920, 1080);
-        EXPECT_EQ(full.width, 1920u);
-        EXPECT_EQ(full.height, 1080u);
-    }
-
     TEST(RenderCapturePolicy, DepthLifetime) {
         struct Plan {
-            bool active = true, blur = false, temporal = false, sceneCopy = false, finalAA = false;
-            bool colorOnlyBlur = false;
+            bool active = true, temporal = false, sceneCopy = false, finalAA = false;
         };
         static_assert(gpu::ColorOnlyPost(Plan{}, 0, false, false));
         static_assert(!gpu::ColorOnlyPost(Plan{.active = false}, 0, false, false));
         static_assert(!gpu::ColorOnlyPost(Plan{.temporal = true}, 0, false, false));
-        static_assert(!gpu::ColorOnlyPost(Plan{.blur = true}, 0, false, false));
-        constexpr Plan turn{.blur = true, .colorOnlyBlur = true};
-        static_assert(gpu::ColorOnlyPost(turn, 0, false, false));
-        static_assert(!gpu::ColorOnlyPost(turn, 2, false, false));
-        static_assert(!gpu::ColorOnlyPost(turn, 0, true, false));
-        static_assert(!gpu::ColorOnlyPost(turn, 0, false, true));
         static_assert(!gpu::ColorOnlyPost(Plan{.sceneCopy = true}, 0, false, false));
         static_assert(!gpu::ColorOnlyPost(Plan{.finalAA = true}, 0, false, false));
         static_assert(!gpu::ColorOnlyPost(Plan{}, 2, false, false));

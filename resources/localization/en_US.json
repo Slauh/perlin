@@ -339,7 +339,6 @@
   "options.viewBobbing": "View Bobbing",
   "perlin.options.bobCamera": "Camera Bobbing",
   "options.motionBlur": "Motion Blur",
-  "perlin.options.handMotionBlur": "Hand Motion Blur",
   "perlin.options.fovAffectsGameplay": "FOV Affects Gameplay",
   "options.damageTilt": "Damage Tilt",
   "perlin.options.entityDamageTint": "Entity Hurt Tint",

@@ -96,8 +96,6 @@ namespace perlin {
         TerrainVisibility,
         TerrainSurface,
         TerrainSurfaceBake,
-        BlurRange,
-        BlurMask,
         Count
     };
     const char* ViewName(View v);

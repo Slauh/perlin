@@ -151,7 +151,6 @@ namespace perlin {
         CloudDraw cloud;
         float timeSeconds;
         float motionBlur = 0.0f;
-        bool handMotionBlur = true;
         float bloom = 0.0f;
         float glintSpeed = 1.0f, glintStrength = 1.0f;
         int shadowQuality = 2;
@@ -461,9 +460,6 @@ namespace perlin {
         virtual uint32_t UiLiveMeshes() const {
             return 0;
         }
-        // Actor motion is relative to the current eye. Displacement runs
-        // from the current rendered position to the previous one.
-        virtual void TrackObjectMotion(std::array<float, 3>, std::array<float, 3>, float, float) {}
         virtual void UiSubmit(UiLayer layer, const UiDraw& draw) = 0;
         // Optional fast path. On false, expand the same corners for the legacy/pack renderer.
         virtual bool UiSubmitParticleQuads(UiLayer, const UiDraw&, std::span<const ParticleQuadInstance>) {

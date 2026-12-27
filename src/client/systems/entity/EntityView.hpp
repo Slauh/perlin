@@ -16,8 +16,6 @@
 namespace perlin::entity {
     struct EntityRenderer::View {
         uint64_t trackingBatch = 0;
-        uint64_t motionFrame = 0;
-        glm::dvec3 motionPosition{0.0};
         bool init = false;
         EntityTraits traits;
         glm::dvec3 pos{0.0}, lastPos{0.0};

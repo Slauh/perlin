@@ -123,7 +123,6 @@ namespace perlin::worldview {
             }
         }
         ein.frameWorkers = f.frameWorkers;
-        ein.motionBlur = options.motionBlur;
         ein.bedrockAnimations = options.bedrockAnimations;
         ein.bedrockStyle = options.BedrockRendering();
         ein.damageTint = options.entityDamageTint;
