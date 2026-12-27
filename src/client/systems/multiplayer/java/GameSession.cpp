@@ -273,7 +273,7 @@ namespace perlin {
         if (index < 0 || static_cast<size_t>(index) >= recipes.size())
             return {};
         const auto& recipe = recipes[index];
-        session::RecipeDetail result;
+        perlin::session::RecipeDetail result;
         result.id = recipe.id;
         result.kind = recipe.type;
         result.width = recipe.width;

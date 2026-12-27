@@ -184,6 +184,27 @@ namespace perlin::test {
         EXPECT_EQ(manager.Axis(Action::Right, Action::Left), 0);
     }
 
+    TEST(InputReporting, AlternateAnalogBindingsPreserveTheStrongestInput) {
+        Input input;
+        Options options;
+        InputManager manager(input, options);
+        input.NoteDevice(InputDevice::Gamepad);
+        auto& alternates = options.alternateKeys[static_cast<size_t>(Action::Forward)];
+        alternates = {Binding::PadButton(Pad::RightStickUp), Binding::PadButton(Pad::A),
+                      Binding::KeyboardKey(Pad::RightStickDown)};
+
+        input.SetPadMove(0.0f, -0.25f);
+        input.SetPadLook(0.0f, -0.75f);
+        EXPECT_FLOAT_EQ(manager.AnalogMovement().forward, 0.75f);
+        input.SetPadMove(0.0f, -0.9f);
+        EXPECT_FLOAT_EQ(manager.AnalogMovement().forward, 0.9f);
+
+        options.SetPadKey(Action::Forward, Binding{});
+        EXPECT_FLOAT_EQ(manager.AnalogMovement().forward, 0.75f);
+        input.SetPadLook(0.0f, 0.8f);
+        EXPECT_FLOAT_EQ(manager.AnalogMovement().forward, 0.0f);
+    }
+
     TEST(InputReporting, AnalogInputReachesPhysics) {
         const auto approxEqual = [](float a, float b) {
             return std::fabs(a - b) < 0.00001f;

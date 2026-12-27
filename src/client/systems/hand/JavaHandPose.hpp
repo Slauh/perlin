@@ -23,7 +23,7 @@ namespace perlin::hand {
     glm::mat4 javaSpearAttack(glm::mat4 m, bool right, float attack);
 
     struct Java189Use {
-        std::optional<float> bowTicks, eatRemaining;
+        std::optional<float> bowTicks{}, eatRemaining{};
         bool swordRaised = false;
         bool swingWhileBlocking = false;
     };

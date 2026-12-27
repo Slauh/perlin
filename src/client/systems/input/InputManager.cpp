@@ -297,7 +297,6 @@ namespace perlin {
 
     float InputManager::PadMovementValue(Action action) const {
         const auto value = [&](const Binding& binding) -> float {
-            const Binding& binding = options.GetPadKey(action);
             if (!AnalogBinding(binding))
                 return 0.f;
             switch (binding.code) {
