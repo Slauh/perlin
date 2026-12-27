@@ -222,8 +222,9 @@ namespace perlin {
 
     void RenderContext_rhi::ResetSkinScratch() {
         static const bool noHistory = PERLIN_ENV("PERLIN_NO_SKIN_HISTORY") != nullptr;
-        skinning.historyEnabled =
-            !noHistory && (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+        const bool sharedQueue = gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan ||
+                                 gpu.Api() == conduit::api::metal;
+        skinning.historyEnabled = !noHistory && sharedQueue;
         if (!skinning.historyCommitted || !skinning.historyEnabled)
             skinning.history.Clear();
         skinning.historyCommitted = false;

@@ -304,6 +304,7 @@ namespace perlin {
             float bounds[4] = {};
             conduit::index_type indexType = conduit::index_type::u32;
             bool scissor = false;
+            bool usesDepth = false;
             bool compactParticles = false;
             bool builtinInstances = false;
             bool builtinUiOffsets = false;
@@ -592,7 +593,7 @@ namespace perlin {
                              conduit::texture_handle texture, bool glint);
 
         struct Stage {
-            enum class Kind : uint8_t { Pass, Copy, Occlusion } kind = Kind::Pass;
+            enum class Kind : uint8_t { Pass, Copy, Occlusion, ReadVisibility } kind = Kind::Pass;
             Target target;
             bool toScreen = false, useScreenDepth = false;
             std::vector<View> views;
@@ -604,8 +605,38 @@ namespace perlin {
             bool reuseDepth = false;
             bool overwrite = false;
             uint32_t copyW = 0, copyH = 0;
+            uint32_t visibilityPages = 0, visibilityPageWords = 0;
         };
         std::vector<Stage> stages, overlayStageScratch;
+        uint64_t lightmapRevision = 0;
+        Target terrainVisibilityTarget;
+        bool QueueVisibilityProbe(uint32_t w, uint32_t h, bool includeCutout);
+        struct SurfaceCache {
+            struct Key {
+                glm::mat4 clip{1.0f};
+                glm::vec3 origin{};
+                std::array<float, 5> fog{};
+                uint64_t meshes = 0;
+                int radius = 0;
+                bool cavesEnabled = false;
+                bool operator==(const Key&) const = default;
+            } key{};
+            Target target{};
+            conduit::format parameterFormat = conduit::format::rgba16_float;
+            uint64_t atlas = 0;
+            uint32_t stableFrames = 0;
+            bool saved = false;
+            conduit::texture_handle bakedColor;
+            conduit::format bakeFormat = conduit::format::unknown;
+            std::array<float, 3> bakeFog{};
+            uint64_t bakeLightmap = 0;
+            uint32_t bakeFrames = 0;
+            bool baked = false;
+        } surfaceCache;
+        void DestroyStationaryTerrainTargets();
+        bool CanCacheStockTerrain() const;
+        bool DrawCachedTerrainSurface();
+        bool PrepareBakedTerrainSurface(const ViewData& world, bool sourceFresh, DrawCall& resolve);
         std::array<int, 4> editorPreviewRect{};
         conduit::texture_handle editorPreviewColor;
         uint32_t editorPreviewW = 0, editorPreviewH = 0;
@@ -690,6 +721,12 @@ namespace perlin {
         void RecordBloom(float strength);
         void RecordSunRays(float W, float H);
         void RunStage(conduit::command_list& list, const Stage& stage);
+        void RecordStageViews(conduit::command_list& list, const Stage& stage, float depthMin = 0.0f,
+                              float depthMax = 1.0f);
+        bool TryFuseScreenOverlay(conduit::command_list& list, const gpu::ModGpu::Screen& modScreen);
+        bool EnsureOverlayDepthReset(conduit::format color);
+        conduit::pipeline_handle overlayDepthReset;
+        conduit::format overlayDepthResetFormat = conduit::format::unknown;
         struct FrameGenState {
             conduit::texture_handle final, hudless, depth, previousColor, previousDepth, flow;
             conduit::texture_handle depthSource;
@@ -836,7 +873,8 @@ namespace perlin {
         bool AllocUiMesh(uint32_t vertices, uint32_t indices, UiMeshGpu& out);
         void DestroyUi();
 
-        void DrawSky(bool afterTerrain = false);
+        bool DrawDepthSkyBackground();
+        void DrawSky(bool afterTerrain = false, bool drawBackground = true);
         View skyView = View::World;
         bool lateSkyFrame = false;
         void DrawClouds();
@@ -1044,6 +1082,13 @@ namespace perlin {
         std::vector<uint8_t> tileFlagData;
         std::vector<uint8_t> atlasSource;
         uint64_t atlasShadowRevision = 0;
+        uint64_t atlasCoverageRevision = 0;
+        uint64_t surfaceAtlasRevision = 0;
+        std::array<int, 3> terrainHardwareLodPrograms{-1, -1, -1};
+        std::array<int, 3> terrainCellLodPrograms{-1, -1, -1};
+        std::array<uint16_t, 32> changingCutoutTextures{};
+        size_t changingCutoutCount = 0;
+        bool changingCutoutOverflow = false;
         int atlasTiles = 0;
         Texture sunSource, moonSource, endSkySource, cloudSource, iconSource;
 

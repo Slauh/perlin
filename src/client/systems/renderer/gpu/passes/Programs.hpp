@@ -46,6 +46,13 @@ namespace perlin {
         ParticleCutoutInstances,
         FrameGenMotion,
         TerrainDepth,
+        TerrainVisibility,
+        TerrainVisibilityCutout,
+        TerrainSurface,
+        TerrainSurfaceCutout,
+        TerrainSurfaceShade,
+        TerrainSurfaceBake,
+        TerrainSurfaceCopy,
         Count
     };
 
@@ -86,6 +93,9 @@ namespace perlin {
         HudDoll,
         Debug,
         ReplayPreview,
+        TerrainVisibility,
+        TerrainSurface,
+        TerrainSurfaceBake,
         Count
     };
     const char* ViewName(View v);

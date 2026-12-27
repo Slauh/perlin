@@ -110,6 +110,7 @@ namespace perlin::gpu {
             old.Destroy(gpu->Dev());
         }
         retiredPatterns.clear();
+        DestroyGatheredTerrain();
     }
 
     bool ChunkMeshStore::EnsurePattern(uint32_t quads) {
@@ -242,6 +243,42 @@ namespace perlin::gpu {
         extConvert = std::move(convert);
     }
 
+    void ChunkMeshStore::InvalidateGatheredTerrain() {
+        for (auto& cache : gatheredLayers) {
+            cache.runRevision = 0;
+            std::vector<Run>().swap(cache.runs);
+            std::vector<GatheredTerrainBatch>().swap(cache.batches);
+            cache.stableFrames = 0;
+            cache.attempted = false;
+            if (cache.indices && !cache.retireFrames)
+                cache.retireFrames = std::max(8u, gpu->Frames() + 2u);
+        }
+        for (auto& cache : blendCaches) {
+            cache.runRevision = 0;
+            cache.runs.clear();
+            cache.copies.clear();
+            cache.batches.clear();
+            cache.stableFrames = 0;
+            cache.uploaded = 0;
+            cache.attempted = false;
+            if (cache.buffer && !cache.retireFrames)
+                cache.retireFrames = std::max(8u, gpu->Frames() + 2u);
+        }
+    }
+
+    void ChunkMeshStore::DestroyGatheredTerrain() {
+        for (auto& cache : gatheredLayers) {
+            if (cache.indices)
+                gpu->Dev().destroy(cache.indices);
+            cache = {};
+        }
+        for (auto& cache : blendCaches) {
+            if (cache.buffer)
+                gpu->Dev().destroy(cache.buffer);
+            cache = {};
+        }
+    }
+
     void ChunkMeshStore::ClearMeshData() {
         chunks.clear();
         std::vector<Candidate>().swap(candidates);
@@ -259,6 +296,7 @@ namespace perlin::gpu {
         NoteAll();
         if (gpu) {
             gpu->Dev().wait_idle();
+            DestroyGatheredTerrain();
             for (Page& p : pages) {
                 if (!p.live)
                     continue;
@@ -278,6 +316,7 @@ namespace perlin::gpu {
     void ChunkMeshStore::Clear() {
         trimFrames = trimCopyDelay = 0;
         meshEpoch++;
+        InvalidateGatheredTerrain();
         NoteAll();
         ClearMeshData();
 
@@ -306,6 +345,7 @@ namespace perlin::gpu {
 
     void ChunkMeshStore::ReleaseGpu() {
         DiscardPrefetch(true);
+        DestroyGatheredTerrain();
         meshEpoch++;
         const auto drop = [&](Arena& a) {
             if (a.Buffer()) {
@@ -481,6 +521,7 @@ namespace perlin::gpu {
         // Called after an explicit distance contraction, before selection.
         // Leave live geometry untouched and clear only transient CPU caches.
         ClearSelections();
+        InvalidateGatheredTerrain();
         caveGeneration = ~0ull;
         caveLastRun = -1e30;
         trimFrames = std::max(120u, gpu ? gpu->Frames() + 8u : 120u);
@@ -612,6 +653,45 @@ namespace perlin::gpu {
                         static_cast<unsigned long long>(old.vb.Bytes()));
     }
 
+    void ChunkMeshStore::RecordBlendCopies(conduit::command_list& list) {
+        for (auto& cache : blendCaches) {
+            if (!cache.buffer || cache.retireFrames || cache.uploaded >= cache.copies.size() ||
+                cache.meshEpoch != meshEpoch || cache.sortEpoch != translucentRevision)
+                continue;
+            const size_t first = cache.uploaded;
+            constexpr size_t limit = 1024;
+            constexpr uint64_t budget = 2u << 20;
+            const size_t maxEnd = std::min(first + limit, cache.copies.size());
+            size_t end = first + 1;
+            while (end < maxEnd &&
+                   cache.copies[end].to + cache.copies[end].bytes - cache.copies[first].to <= budget)
+                ++end;
+            const auto transfers = std::span(cache.copies).subspan(first, end - first);
+            std::vector<conduit::buffer_handle> sources;
+            for (const auto& copy : transfers)
+                sources.push_back(copy.source);
+            std::ranges::sort(sources, {}, &conduit::buffer_handle::value);
+            sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
+            std::vector<conduit::buffer_barrier> before, after;
+            before.reserve(sources.size() + 1);
+            after.reserve(sources.size() + 1);
+            for (const auto source : sources) {
+                before.push_back({source, conduit::state::vertex_buffer, conduit::state::copy_src});
+                after.push_back({source, conduit::state::copy_src, conduit::state::vertex_buffer});
+            }
+            before.push_back({cache.buffer, first ? conduit::state::vertex_buffer : conduit::state::undefined,
+                              conduit::state::copy_dst});
+            after.push_back({cache.buffer, conduit::state::copy_dst, conduit::state::vertex_buffer});
+            list.barrier({}, before);
+            conduit::buffer_copy_batch copyList(list);
+            for (const auto& copy : transfers)
+                copyList.add(cache.buffer, copy.to, copy.source, copy.from, copy.bytes);
+            copyList.flush();
+            list.barrier({}, after);
+            cache.uploaded = end;
+        }
+    }
+
     void ChunkMeshStore::ReleaseEmptyPages() {
         for (size_t i = 0; i < retiredPatterns.size();) {
             if (++retiredPatterns[i].second < static_cast<int>(std::max(8u, gpu->Frames() + 2u))) {
@@ -622,13 +702,30 @@ namespace perlin::gpu {
             retiredPatterns[i].first.Destroy(gpu->Dev());
             retiredPatterns.erase(retiredPatterns.begin() + static_cast<std::ptrdiff_t>(i));
         }
+        // One immutable buffer per layer includes retired buffers. A new
+        // visibility key uses direct draws until the old commands have finished.
+        for (auto& cache : gatheredLayers)
+            if (cache.retireFrames && --cache.retireFrames == 0) {
+                gpu->Dev().destroy(cache.indices);
+                cache.indices = {};
+            }
+        for (auto& cache : blendCaches)
+            if (cache.retireFrames && --cache.retireFrames == 0) {
+                gpu->Dev().destroy(cache.buffer);
+                cache.buffer = {};
+            }
         const bool trimming = trimFrames != 0;
         if (trimFrames)
             --trimFrames;
         if ((memoryProbeTick++ % 120u) == 0 &&
-            (gpu->Api() == conduit::api::vulkan || gpu->Api() == conduit::api::d3d12)) {
+            (gpu->Api() == conduit::api::vulkan || gpu->Api() == conduit::api::d3d12 ||
+             gpu->Api() == conduit::api::metal)) {
             const auto b = gpu->Dev().query_memory_budget();
-            memoryPressure = TerrainMemoryPressure(memoryPressure, b.valid, b.device_budget, b.device_usage);
+            const bool pressured =
+                TerrainMemoryPressure(memoryPressure, b.valid, b.device_budget, b.device_usage);
+            if (pressured && !memoryPressure)
+                InvalidateGatheredTerrain();
+            memoryPressure = pressured;
         }
         if (trimming || memoryPressure)
             DiscardPrefetch(false);

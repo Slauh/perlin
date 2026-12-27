@@ -1,6 +1,10 @@
 #pragma once
 #include "compat.slang"
 
+#if defined(PERLIN_TERRAIN_HARDWARE_LOD) || defined(PERLIN_TERRAIN_HARDWARE_LOD_CELLS) || defined(PERLIN_TERRAIN_IMPLICIT_LOD)
+#define PERLIN_TERRAIN_SINGLE_PAGE 1
+#endif
+
 #define PERLIN_ATLAS_PAGE_LAYERS 2048.0
 #ifdef PERLIN_INDEXED_ATLAS
 [[vk::binding(96, 1)]] Texture2DArray<float4> perlinAtlasPages[5] : register(t96, space1);
@@ -8,15 +12,20 @@
 uint perlinAtlasPageIndex(float page) { return uint(clamp(page, 0.0, 3.0)) + 1u; }
 #else
 SAMPLER2DARRAY(s_atlas, 0, 1);
+#ifndef PERLIN_TERRAIN_SINGLE_PAGE
 SAMPLER2DARRAY(s_atlas2, 86, 87);
 SAMPLER2DARRAY(s_atlas3, 88, 89);
 SAMPLER2DARRAY(s_atlas4, 90, 91);
+#endif
 #endif
 
 // Devices with fewer than 2048 texture layers keep a square of tiles in every layer.
 // Wrap inside the tile here, since the sampler can only wrap the whole layer.
 float3 perlinAtlasPlace(float2 uv, float index)
 {
+#if defined(PERLIN_TERRAIN_SINGLE_PAGE) && !defined(PERLIN_TERRAIN_HARDWARE_LOD_CELLS)
+    return float3(uv, index);
+#else
     [branch] if (u_atlasGrid.x <= 1.0)
         return float3(uv, index);
     float layer = floor(index / u_atlasGrid.z);
@@ -26,12 +35,15 @@ float3 perlinAtlasPlace(float2 uv, float index)
     // Half a texel from the edge is still the same texel in every nearest-filtered mip.
     float margin = 0.5 * u_textureInfo.x;
     return float3((corner + clamp(frac(uv), margin, 1.0 - margin)) * u_atlasGrid.y, layer);
+#endif
 }
 
 float4 perlinAtlasLod(float3 uvl, float lod)
 {
-
     float tile = floor(uvl.z + 0.5);
+#ifdef PERLIN_TERRAIN_SINGLE_PAGE
+    return s_atlas.SampleLevel(s_atlas_s, perlinAtlasPlace(uvl.xy, tile), lod);
+#else
     float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
     float3 local = perlinAtlasPlace(uvl.xy, tile - page * PERLIN_ATLAS_PAGE_LAYERS);
 #ifdef PERLIN_INDEXED_ATLAS
@@ -44,6 +56,7 @@ float4 perlinAtlasLod(float3 uvl, float lod)
     [branch] if (page < 2.5)
         return s_atlas3.SampleLevel(s_atlas3_s, local, lod);
     return s_atlas4.SampleLevel(s_atlas4_s, local, lod);
+#endif
 #endif
 }
 
@@ -67,6 +80,10 @@ float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod, int t
     float2 second = tapPattern == 4 ? float2(-0.375, 0.125) :
                     tapPattern == 5 ? float2(0.375, -0.125) : float2(-0.125, -0.375);
     float tile = floor(layer + 0.5);
+#ifdef PERLIN_TERRAIN_SINGLE_PAGE
+    float local = tile;
+    PERLIN_ROTATED_TAPS(s_atlas, s_atlas_s)
+#else
     float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
     float local = tile - page * PERLIN_ATLAS_PAGE_LAYERS;
 #ifdef PERLIN_INDEXED_ATLAS
@@ -78,12 +95,21 @@ float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod, int t
     [branch] if (page < 2.5) PERLIN_ROTATED_TAPS(s_atlas3, s_atlas3_s)
     PERLIN_ROTATED_TAPS(s_atlas4, s_atlas4_s)
 #endif
+#endif
 }
 #undef PERLIN_ROTATED_TAPS
 
 float4 perlinAtlas(float3 uvl)
 {
-
+#ifdef PERLIN_TERRAIN_HARDWARE_LOD_CELLS
+    float3 local = perlinAtlasPlace(uvl.xy, floor(uvl.z + 0.5));
+    return s_atlas.SampleGrad(s_atlas_s, local, ddx(uvl.xy) * u_atlasGrid.y, ddy(uvl.xy) * u_atlasGrid.y);
+#elif defined(PERLIN_TERRAIN_IMPLICIT_LOD)
+    // The terrain vertex shader emits the integer tile ID with flat interpolation.
+    return s_atlas.Sample(s_atlas_s, uvl);
+#elif defined(PERLIN_TERRAIN_SINGLE_PAGE)
+    return s_atlas.SampleGrad(s_atlas_s, float3(uvl.xy, floor(uvl.z + 0.5)), ddx(uvl.xy), ddy(uvl.xy));
+#else
     float scale = u_atlasGrid.x > 1.0 ? u_atlasGrid.y : 1.0;
     float2 gx = ddx(uvl.xy) * scale;
     float2 gy = ddy(uvl.xy) * scale;
@@ -100,5 +126,6 @@ float4 perlinAtlas(float3 uvl)
     if (page < 2.5)
         return s_atlas3.SampleGrad(s_atlas3_s, local, gx, gy);
     return s_atlas4.SampleGrad(s_atlas4_s, local, gx, gy);
+#endif
 #endif
 }

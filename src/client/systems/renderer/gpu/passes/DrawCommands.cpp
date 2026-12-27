@@ -105,7 +105,21 @@ namespace perlin {
         gpu::PipelineKey key = KeyFor(vd, state);
         conduit::pipeline_handle pipeline;
         conduit::bind_group_handle textureGroup;
-        if (const int variant = gpu.IndexedAtlasProgram(program); variant >= 0 && !PackRunning()) {
+        const auto terrainProgram = static_cast<size_t>(state.program);
+        const auto& variants = atlasGrid == 1 ? terrainHardwareLodPrograms : terrainCellLodPrograms;
+        if (terrainProgram < variants.size() && variants[terrainProgram] >= 0 && !frame.rgss &&
+            atlasTiles > 0 && atlasTiles <= kAtlasPageTiles && !javaActive && !packActive && !PackRunning() &&
+            gpu::SafeModeLevel().load() == 0 && !CanCacheStockTerrain()) {
+            auto specialist = key;
+            specialist.program = static_cast<uint16_t>(variants[terrainProgram]);
+            const auto shader = gpu.Pipeline(specialist);
+            if (gpu.Dev().get_pipeline_status(shader) == conduit::pipeline_status::ready) {
+                pipeline = shader;
+                program = specialist.program;
+            }
+        }
+        if (const int variant = gpu.IndexedAtlasProgram(program);
+            !pipeline && variant >= 0 && !PackRunning()) {
             // The indexed shader uses one sampler for all four atlas pages.
             // Do not change sampling semantics for nonstandard bindings.
             const bool compatible = std::ranges::all_of(gpu::kAtlasSlots, [&](uint32_t slot) {
@@ -173,6 +187,7 @@ namespace perlin {
 
         dc = {};
         dc.pipeline = pipeline;
+        dc.usesDepth = state.depthTest || state.depthWrite;
         dc.builtinInstances = builtin && state.layout == gpu::VertexLayout::UiInstanced;
         dc.builtinUiOffsets = builtin && (state.layout == gpu::VertexLayout::Ui || dc.builtinInstances);
         if (info.uniform_bytes) {

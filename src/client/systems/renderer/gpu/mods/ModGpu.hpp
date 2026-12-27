@@ -26,7 +26,8 @@ namespace perlin::gpu {
         void Start(const std::string& rendererName);
         void Shutdown();
         void BeginFrame(uint32_t screenWidth, uint32_t screenHeight);
-        void Record(conduit::command_list& list, ModStage stage, const Screen* screen);
+        bool Record(conduit::command_list& list, ModStage stage, const Screen* screen,
+                    void (*beforeLayers)(conduit::command_list&) = nullptr);
         void EndFrame();
         bool Active() const {
             return started;

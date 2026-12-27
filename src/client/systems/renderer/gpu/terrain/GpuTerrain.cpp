@@ -119,8 +119,7 @@ namespace perlin::gpu {
     bool GpuTerrain::CreatePipelines() {
         conduit::device& dev = gpu->Dev();
         cullShader = MakeCompute(*gpu, "terrain_cull");
-        hizShader = MakeCompute(*gpu, "hiz_build");
-        if (!cullShader || !hizShader)
+        if (!cullShader || !CreateHizPipeline())
             return false;
         const auto cs = conduit::shader_stage::compute;
         const conduit::bind_layout_entry cullEntries[] = {
@@ -140,36 +139,50 @@ namespace perlin::gpu {
         bl.entries = cullEntries;
         bl.name = "terrain cull bindings";
         cullLayout = dev.create_bind_layout(bl);
-        const conduit::bind_layout_entry hizEntries[] = {
-            {0, conduit::binding_type::sampled_texture, cs},
-            {1, conduit::binding_type::storage_buffer_rw, cs},
-        };
-        bl.entries = hizEntries;
-        bl.name = "depth pyramid bindings";
-        hizLayout = dev.create_bind_layout(bl);
-
         conduit::pipeline_layout_desc pl;
         pl.sets[0] = cullLayout;
         pl.push_constant_bytes = sizeof(CullPush);
         pl.push_constant_stages = cs;
         pl.name = "terrain cull layout";
         cullPipelineLayout = dev.create_pipeline_layout(pl);
-        pl.sets[0] = hizLayout;
-        pl.push_constant_bytes = sizeof(HizPush);
-        pl.name = "depth pyramid layout";
-        hizPipelineLayout = dev.create_pipeline_layout(pl);
-
         conduit::compute_pipeline_desc cp;
         cp.compute = cullShader;
         cp.layout = cullPipelineLayout;
         cp.name = "terrain_cull";
         cullPipeline = dev.create_compute_pipeline(cp);
-        cp.compute = hizShader;
-        cp.layout = hizPipelineLayout;
-        cp.name = "hiz_build";
-        hizPipeline = dev.create_compute_pipeline(cp);
-        return cullLayout && hizLayout && cullPipelineLayout && hizPipelineLayout && cullPipeline &&
-               hizPipeline;
+        return cullLayout && cullPipelineLayout && cullPipeline;
+    }
+
+    bool GpuTerrain::CreateHizPipeline() {
+        conduit::device& dev = gpu->Dev();
+        hizShader = MakeCompute(*gpu, "hiz_build");
+        if (!hizShader)
+            return false;
+        const auto compute = conduit::shader_stage::compute;
+        const conduit::bind_layout_entry entries[] = {
+            {0, conduit::binding_type::sampled_texture, compute},
+            {1, conduit::binding_type::storage_buffer_rw, compute},
+        };
+        conduit::bind_layout_desc bindings;
+        bindings.entries = entries;
+        bindings.name = "depth pyramid bindings";
+        hizLayout = dev.create_bind_layout(bindings);
+        if (!hizLayout)
+            return false;
+        conduit::pipeline_layout_desc layout;
+        layout.sets[0] = hizLayout;
+        layout.push_constant_bytes = sizeof(HizPush);
+        layout.push_constant_stages = compute;
+        layout.name = "depth pyramid layout";
+        hizPipelineLayout = dev.create_pipeline_layout(layout);
+        if (!hizPipelineLayout)
+            return false;
+        conduit::compute_pipeline_desc pipeline;
+        pipeline.compute = hizShader;
+        pipeline.layout = hizPipelineLayout;
+        pipeline.name = "hiz_build";
+        hizPipeline = dev.create_compute_pipeline(pipeline);
+        return static_cast<bool>(hizPipeline);
     }
 
     bool GpuTerrain::Init(Gpu& g, ChunkMeshStore& store) {
@@ -214,6 +227,85 @@ namespace perlin::gpu {
         return true;
     }
 
+    bool GpuTerrain::CreateDepthCellsPipeline() {
+        if (probePipelineAttempted)
+            return static_cast<bool>(probePipeline);
+        probePipelineAttempted = true;
+        if (!gpu->Caps().features.compute_dispatch ||
+            !conduit::has(gpu->Caps().format_support(conduit::format::d32_float),
+                          conduit::format_use::sampled))
+            return false;
+        auto& dev = gpu->Dev();
+        probeShader = MakeCompute(*gpu, "terrain_depth_cells");
+        if (!probeShader)
+            return false;
+        const auto compute = conduit::shader_stage::compute;
+        const conduit::bind_layout_entry storage{0, conduit::binding_type::storage_buffer_rw, compute};
+        const conduit::bind_layout_entry texture{0, conduit::binding_type::sampled_texture, compute};
+        conduit::bind_layout_desc bindings;
+        bindings.entries = std::span(&storage, 1);
+        bindings.name = "terrain depth cells output";
+        probeLayout = dev.create_bind_layout(bindings);
+        bindings.entries = std::span(&texture, 1);
+        bindings.name = "terrain depth cells source";
+        probeTextureLayout = dev.create_bind_layout(bindings);
+        if (!probeLayout || !probeTextureLayout)
+            return false;
+        conduit::pipeline_layout_desc layout;
+        layout.sets[0] = probeLayout;
+        layout.sets[1] = probeTextureLayout;
+        probePipelineLayout = dev.create_pipeline_layout(layout);
+        if (!probePipelineLayout)
+            return false;
+        conduit::compute_pipeline_desc pipeline;
+        pipeline.compute = probeShader;
+        pipeline.layout = probePipelineLayout;
+        pipeline.name = "terrain depth cells";
+        probePipeline = dev.create_compute_pipeline(pipeline);
+        return static_cast<bool>(probePipeline);
+    }
+
+    bool GpuTerrain::CreateVisibilityMaskPipeline() {
+        if (probeMaskAttempted)
+            return static_cast<bool>(probeMaskPipeline);
+        probeMaskAttempted = true;
+        if (!gpu->Caps().features.compute_dispatch ||
+            !conduit::has(gpu->Caps().format_support(conduit::format::r32_uint),
+                          conduit::format_use::sampled))
+            return false;
+        auto& dev = gpu->Dev();
+        probeMaskShader = MakeCompute(*gpu, "terrain_visibility_mask");
+        if (!probeMaskShader)
+            return false;
+        const auto compute = conduit::shader_stage::compute;
+        const conduit::bind_layout_entry entries[] = {
+            {0, conduit::binding_type::storage_buffer_rw, compute},
+            {1, conduit::binding_type::uniform_buffer, compute},
+        };
+        const conduit::bind_layout_entry texture{0, conduit::binding_type::sampled_texture, compute};
+        conduit::bind_layout_desc bindings;
+        bindings.entries = entries;
+        bindings.name = "terrain visibility mask output";
+        probeMaskLayout = dev.create_bind_layout(bindings);
+        bindings.entries = std::span(&texture, 1);
+        bindings.name = "terrain visibility mask source";
+        probeMaskTextureLayout = dev.create_bind_layout(bindings);
+        if (!probeMaskLayout || !probeMaskTextureLayout)
+            return false;
+        conduit::pipeline_layout_desc layout;
+        layout.sets[0] = probeMaskLayout;
+        layout.sets[1] = probeMaskTextureLayout;
+        probeMaskPipelineLayout = dev.create_pipeline_layout(layout);
+        if (!probeMaskPipelineLayout)
+            return false;
+        conduit::compute_pipeline_desc pipeline;
+        pipeline.compute = probeMaskShader;
+        pipeline.layout = probeMaskPipelineLayout;
+        pipeline.name = "terrain visibility mask";
+        probeMaskPipeline = dev.create_compute_pipeline(pipeline);
+        return static_cast<bool>(probeMaskPipeline);
+    }
+
     void GpuTerrain::Shutdown() {
         if (meshes)
             meshes->TrackChanges(false);
@@ -225,7 +317,8 @@ namespace perlin::gpu {
             dev.destroy(graphPipeline);
             for (conduit::buffer_handle b :
                  {recordBuffer, visibility, bucketBuffer, caveBuffer, commandsEarly, commandsLate, counts,
-                  hiz, chunkTable, commandsShadow})
+                  hiz, chunkTable, commandsShadow, probeReadback, probeCells, probeIdReadback,
+                  probeMaskBuffer, probeMaskReadback})
                 if (b) {
                     gpu->ForgetBuffer(b);
                     dev.destroy(b);
@@ -240,6 +333,16 @@ namespace perlin::gpu {
             dev.destroy(hizLayout);
             dev.destroy(cullShader);
             dev.destroy(hizShader);
+            dev.destroy(probePipeline);
+            dev.destroy(probePipelineLayout);
+            dev.destroy(probeLayout);
+            dev.destroy(probeTextureLayout);
+            dev.destroy(probeShader);
+            dev.destroy(probeMaskPipeline);
+            dev.destroy(probeMaskPipelineLayout);
+            dev.destroy(probeMaskLayout);
+            dev.destroy(probeMaskTextureLayout);
+            dev.destroy(probeMaskShader);
         }
         *this = GpuTerrain{};
     }
@@ -350,7 +453,9 @@ namespace perlin::gpu {
         if (!hiz || total > hizFloats) {
             ReleaseHizGroup();
             Drop(*gpu, hiz);
-            hiz = MakeBuffer(*gpu, uint64_t{total} * 4, conduit::buffer_usage::storage, 4, "depth pyramid");
+            hiz = MakeBuffer(*gpu, uint64_t{total} * 4,
+                             conduit::buffer_usage::storage | conduit::buffer_usage::copy_src, 4,
+                             "depth pyramid");
             if (!hiz)
                 return false;
             hizFloats = total;

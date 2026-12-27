@@ -123,6 +123,13 @@ namespace perlin {
             {"particle_cutout_instances", nullptr, gpu::VertexLayout::ParticleInstanced},
             {"framegen_motion", nullptr, gpu::VertexLayout::Position},
             {"terrain_depth", "vv_terrain_depth", gpu::VertexLayout::Terrain},
+            {"terrain_visibility", nullptr, gpu::VertexLayout::Terrain},
+            {"terrain_visibility_cutout", nullptr, gpu::VertexLayout::Terrain},
+            {"terrain_surface", nullptr, gpu::VertexLayout::Terrain},
+            {"terrain_surface_cutout", nullptr, gpu::VertexLayout::Terrain},
+            {"terrain_surface_shade", nullptr, gpu::VertexLayout::Position},
+            {"terrain_surface_bake", nullptr, gpu::VertexLayout::Position},
+            {"terrain_surface_copy", nullptr, gpu::VertexLayout::Position},
         };
 
         bool LoadPackBytes(std::vector<uint8_t>& out) {
@@ -446,6 +453,11 @@ namespace perlin {
             s.present = conduit::present_mode::fifo;
 #endif
             s.framesInFlight = presentation.framesInFlight;
+            // A short mailbox queue keeps uncapped Metal rendering fed without
+            // changing the queue depth for FIFO or conservative recovery modes.
+            if (api == conduit::api::metal && !vsync && !s.offscreen && !debugger &&
+                !s.validation && gpu::SafeModeLevel().load() == 0)
+                s.framesInFlight = std::max(s.framesInFlight, 4u);
             s.hdr = selected.hdr;
 #ifdef PERLIN_UWP
             // The game's tone-mapping/UI output is SDR. Do not ask DXGI for an
@@ -668,6 +680,22 @@ namespace perlin {
                 return false;
             }
         }
+        const auto nativeMipProgram = [&](const char* gradients, const char* implicit) {
+            if (gpu.Api() == conduit::api::metal) {
+                const int program = gpu.Program(implicit);
+                if (gpu.GraphicsProgramAvailable(program))
+                    return program;
+            }
+            return gpu.Program(gradients);
+        };
+        terrainHardwareLodPrograms = {
+            nativeMipProgram("terrain_solid_hardware_lod", "terrain_solid_implicit_lod"),
+            nativeMipProgram("terrain_cutout_hardware_lod", "terrain_cutout_implicit_lod"),
+            nativeMipProgram("terrain_translucent_hardware_lod", "terrain_translucent_implicit_lod"),
+        };
+        terrainCellLodPrograms = {gpu.Program("terrain_solid_hardware_lod_cells"),
+                                   gpu.Program("terrain_cutout_hardware_lod_cells"),
+                                   gpu.Program("terrain_translucent_hardware_lod_cells")};
         if (packActive && !javaActive) {
             for (Program required : {Program::TerrainSolid, Program::TerrainCutout, Program::TerrainTranslucent, Program::Sky}) {
                 if (!gpu.GraphicsProgramAvailable(programIds[static_cast<size_t>(required)])) {

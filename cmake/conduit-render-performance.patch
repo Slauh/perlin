@@ -1,0 +1,468 @@
+diff --git a/src/gles/gles_device.cpp b/src/gles/gles_device.cpp
+index 5f4008e..150f85b 100644
+--- a/src/gles/gles_device.cpp
++++ b/src/gles/gles_device.cpp
+@@ -319,11 +319,14 @@ namespace conduit::gles {
+
+         for (size_t i = 1; i < static_cast<size_t>(format::count); i++) {
+             const format fmt = static_cast<format>(i);
+-            if (!format_supported(fmt))
++            format_use use = supports_vertex_format(fmt) ? format_use::vertex : format_use::none;
++            if (!format_supported(fmt)) {
++                caps_.formats[i] = use;
+                 continue;
++            }
+             const format_info& info = get_format_info(fmt);
+             const format_gl& g = format_of(fmt);
+-            format_use use = format_use::sampled;
++            use = use | format_use::sampled;
+             const bool wide_float =
+                 info.floating && info.bytes_per_block / std::max<uint8_t>(info.channels, 1) == 4 && !info.depth;
+             if (!g.integer && !info.depth && !info.compressed && (!wide_float || features_.float_linear))
+diff --git a/src/gles/gles_internal.hpp b/src/gles/gles_internal.hpp
+index 1540f51..bd96280 100644
+--- a/src/gles/gles_internal.hpp
++++ b/src/gles/gles_internal.hpp
+@@ -49,6 +49,7 @@ namespace conduit::gles {
+         bool needs_s3tc = false, needs_bptc = false, needs_norm16 = false;
+     };
+     const format_gl& format_of(format f);
++    bool supports_vertex_format(format value);
+
+     struct buffer {
+         GLuint gl = 0;
+diff --git a/src/gles/gles_pipeline.cpp b/src/gles/gles_pipeline.cpp
+index 23157fb..8d186ae 100644
+--- a/src/gles/gles_pipeline.cpp
++++ b/src/gles/gles_pipeline.cpp
+@@ -167,6 +167,11 @@ namespace conduit::gles {
+         }
+     }
+
++    bool supports_vertex_format(format value) {
++        vertex_attribute_gl attribute;
++        return vertex_format(value, attribute);
++    }
++
+     bind_layout_handle device::create_bind_layout(const bind_layout_desc& desc) {
+         bind_layout l;
+         l.entries.assign(desc.entries.begin(), desc.entries.end());
+diff --git a/src/metal/metal_device.mm b/src/metal/metal_device.mm
+index 703709c..dcd3de0 100644
+--- a/src/metal/metal_device.mm
++++ b/src/metal/metal_device.mm
+@@ -163,10 +163,14 @@ void parse_threads(const std::string& src, uint32_t out[3]) {
+
+         for (uint32_t i = 1; i < static_cast<uint32_t>(format::count); i++) {
+             const format fmt = static_cast<format>(i);
+-            if (to_pixel_format(fmt) == MTLPixelFormatInvalid)
++            format_use use = to_vertex_format(fmt) != MTLVertexFormatInvalid ? format_use::vertex
++                                                                            : format_use::none;
++            if (to_pixel_format(fmt) == MTLPixelFormatInvalid) {
++                caps_.formats[i] = use;
+                 continue;
++            }
+             const format_info& info = get_format_info(fmt);
+-            format_use use = format_use::sampled;
++            use = use | format_use::sampled;
+             if (info.compressed) {
+                 if (bc)
+                     use = use | format_use::sampled_linear;
+@@ -683,6 +687,18 @@ void parse_threads(const std::string& src, uint32_t out[3]) {
+             dispatch_group_wait(compile_group_, DISPATCH_TIME_FOREVER);
+     }
+
++    pipeline_status device::get_pipeline_status(pipeline_handle h) const {
++        const auto* p = pipelines_.get(h);
++        if (!p)
++            return pipeline_status::invalid;
++        if (!p->build)
++            return (p->render || p->comp) ? pipeline_status::ready : pipeline_status::failed;
++        const int state = p->build->state.load(std::memory_order_acquire);
++        if (state == 0)
++            return pipeline_status::pending;
++        return state > 0 ? pipeline_status::ready : pipeline_status::failed;
++    }
++
+     pipeline_handle device::create_graphics_pipeline(const graphics_pipeline_desc& desc) {
+         if (uses_tessellation(desc)) {
+             report_error("CreateGraphicsPipeline: tessellation is not implemented on this backend");
+diff --git a/src/metal/metal_instance.mm b/src/metal/metal_instance.mm
+index 25aeb5d..79d8207 100644
+--- a/src/metal/metal_instance.mm
++++ b/src/metal/metal_instance.mm
+@@ -68,7 +68,7 @@ bool acquire(image& out) override {
+                 id<MTLTexture> texture = nil;
+ #if TARGET_OS_OSX
+                 if (use_mailbox())
+-                    texture = mailbox_.acquire(layer_, width_, height_, desc_.on_presented);
++                    texture = mailbox_.acquire(layer_, device_.queue(), width_, height_, desc_.on_presented);
+ #endif
+                 if (!texture) {
+                     drawable_ = [layer_ nextDrawable];
+@@ -101,7 +101,7 @@ void present() override {
+                 device_.set_surface_texture(handle_, nil);
+ #if TARGET_OS_OSX
+                 if (use_mailbox())
+-                    mailbox_.submitted(layer_, device_.queue());
++                    mailbox_.submitted(layer_);
+ #endif
+             }
+
+diff --git a/src/metal/metal_internal.hpp b/src/metal/metal_internal.hpp
+index 66e90d1..3c2b0d2 100644
+--- a/src/metal/metal_internal.hpp
++++ b/src/metal/metal_internal.hpp
+@@ -370,6 +370,7 @@ namespace conduit::metal {
+         bind_group_handle create_bind_group(const bind_group_desc& desc) override;
+         pipeline_layout_handle create_pipeline_layout(const pipeline_layout_desc& desc) override;
+         pipeline_handle create_graphics_pipeline(const graphics_pipeline_desc& desc) override;
++        pipeline_status get_pipeline_status(pipeline_handle h) const override;
+         pipeline_handle create_compute_pipeline(const compute_pipeline_desc& desc) override;
+         query_set_handle create_query_set(const query_set_desc& desc) override;
+         void calibrate_timestamps();
+diff --git a/src/metal/metal_mailbox.hpp b/src/metal/metal_mailbox.hpp
+index 589ff3a..ef54c77 100644
+--- a/src/metal/metal_mailbox.hpp
++++ b/src/metal/metal_mailbox.hpp
+@@ -21,8 +21,9 @@ namespace conduit::metal {
+             std::mutex mutex;
+             dispatch_queue_t presenter = dispatch_queue_create("conduit.metal.present", DISPATCH_QUEUE_SERIAL);
+             presentation_callback callback = nullptr;
++            id<MTLCommandQueue> renderer = nil;
+             id<MTLCommandQueue> copies = nil;
+-            // The renderer signals each frame's number here; its copy waits for it.
++            // Each selected frame signals its number on the renderer's queue.
+             id<MTLEvent> rendered = nil;
+             uint64_t frame = 0;
+             id<CAMetalDrawable> ready = nil;
+@@ -51,7 +52,8 @@ namespace conduit::metal {
+                           slot->fetching = false;
+                           return;
+                       }
+-                      copy(slot, slot->pending, slot->pending_frame, drawable);
++                      if (!copy(slot, slot->pending, slot->pending_frame, drawable))
++                          [slot->spares addObject:slot->pending];
+                       slot->pending = nil;
+                   }
+               }
+@@ -75,15 +77,25 @@ namespace conduit::metal {
+         }
+
+         // Call with the slot locked. The source is reused once the copy has read it.
+-        static void copy(const std::shared_ptr<state_t>& slot, id<MTLTexture> source, uint64_t frame,
++        static bool copy(const std::shared_ptr<state_t>& slot, id<MTLTexture> source, uint64_t frame,
+                          id<CAMetalDrawable> drawable) {
+             id<MTLTexture> target = drawable.texture;
+             if (source.width != target.width || source.height != target.height ||
+                 source.pixelFormat != target.pixelFormat)
+-                return;
++                return false;
++
++            // The frame is already committed to the renderer. The slot lock keeps its
++            // source out of the spare pool until the copy takes ownership.
++            id<MTLCommandBuffer> done = [slot->renderer commandBuffer];
++            if (!done)
++                return false;
+             id<MTLCommandBuffer> cb = [slot->copies commandBuffer];
++            if (!cb)
++                return false;
+             [cb encodeWaitForEvent:slot->rendered value:frame];
+             id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
++            if (!blit)
++                return false;
+             const MTLOrigin origin = MTLOriginMake(0, 0, 0);
+             [blit copyFromTexture:source
+                       sourceSlice:0
+@@ -103,7 +115,11 @@ namespace conduit::metal {
+             }];
+             track(drawable, slot->callback);
+             schedule(slot, cb, drawable);
++
++            [done encodeSignalEvent:slot->rendered value:frame];
++            [done commit];
+             [cb commit];
++            return true;
+         }
+
+     public:
+@@ -139,14 +155,15 @@ namespace conduit::metal {
+         // Returns the offscreen target for the next frame. Without one, the caller waits for
+         // `drawable` itself: on the first frame, and after a timed-out acquisition so that a
+         // hidden window cannot cause a spin.
+-        id<MTLTexture> acquire(CAMetalLayer* layer, NSUInteger width, NSUInteger height,
++        id<MTLTexture> acquire(CAMetalLayer* layer, id<MTLCommandQueue> renderer, NSUInteger width, NSUInteger height,
+                                presentation_callback callback) {
+             if (!state) {
+                 state = std::make_shared<state_t>();
+                 state->callback = callback;
++                state->renderer = renderer;
+                 state->copies = copies ? copies : [layer.device newCommandQueue];
+                 state->rendered = [layer.device newEvent];
+-                if (!state->copies || !state->rendered) {
++                if (!state->renderer || !state->copies || !state->rendered) {
+                     reset();
+                     return nil;
+                 }
+@@ -177,21 +194,19 @@ namespace conduit::metal {
+             return rendering;
+         }
+
+-        // Call after the frame is committed to `queue`.
+-        void submitted(CAMetalLayer* layer, id<MTLCommandQueue> queue) {
++        // Call after the frame is committed to the renderer's queue.
++        void submitted(CAMetalLayer* layer) {
+             if (!state)
+                 return;
+             std::lock_guard lock(state->mutex);
+             if (rendering) {
+                 const uint64_t frame = ++state->frame;
+-                id<MTLCommandBuffer> done = [queue commandBuffer];
+-                [done encodeSignalEvent:state->rendered value:frame];
+-                [done commit];
+                 if (state->ready) {
+-                    copy(state, rendering, frame, state->ready);
++                    if (!copy(state, rendering, frame, state->ready))
++                        [state->spares addObject:rendering];
+                     state->ready = nil;
+                 } else {
+-                    // The skipped frame's target is only ever written by `queue`, in order.
++                    // The skipped frame's target is only ever written on the renderer's queue, in order.
+                     if (state->pending)
+                         [state->spares addObject:state->pending];
+                     state->pending = rendering;
+diff --git a/tests/metal_mailbox_test.mm b/tests/metal_mailbox_test.mm
+index 201b131..030a514 100644
+--- a/tests/metal_mailbox_test.mm
++++ b/tests/metal_mailbox_test.mm
+@@ -25,21 +25,26 @@ - (void)addPresentedHandler:(MTLDrawablePresentedHandler)handler {
+ }
+ @end
+
+-// Record the source selected for presentation without submitting to a display.
++// Record both queues on one timeline without submitting to a display.
+ @interface RecordingQueue : NSObject
++@property(nonatomic, copy) NSString* name;
++@property(nonatomic, strong) NSMutableArray<NSString*>* operations;
+ @property(nonatomic, strong) id<MTLTexture> copied;
+-@property(nonatomic) uint64_t signalled;
+-@property(nonatomic) uint64_t awaited;
++@property(nonatomic, strong) id<MTLEvent> event;
++@property(nonatomic) BOOL failCommandBuffer;
++@property(nonatomic) BOOL failBlit;
+ @property(nonatomic, copy) MTLCommandBufferHandler scheduled;
+ @property(nonatomic, copy) MTLCommandBufferHandler completed;
+ @end
+
+ @implementation RecordingQueue
+ - (id<MTLCommandBuffer>)commandBuffer {
+-    return (id<MTLCommandBuffer>)self;
++    [self.operations addObject:[self.name stringByAppendingString:@" buffer"]];
++    return self.failCommandBuffer ? nil : (id<MTLCommandBuffer>)self;
+ }
+ - (id<MTLBlitCommandEncoder>)blitCommandEncoder {
+-    return (id<MTLBlitCommandEncoder>)self;
++    [self.operations addObject:@"blit encoder"];
++    return self.failBlit ? nil : (id<MTLBlitCommandEncoder>)self;
+ }
+ - (void)copyFromTexture:(id<MTLTexture>)source
+             sourceSlice:(NSUInteger)slice
+@@ -50,15 +55,19 @@ - (void)copyFromTexture:(id<MTLTexture>)source
+        destinationSlice:(NSUInteger)dstSlice
+        destinationLevel:(NSUInteger)dstLevel
+       destinationOrigin:(MTLOrigin)dstOrigin {
++    [self.operations addObject:@"blit copy"];
+     self.copied = source;
+ }
+ - (void)endEncoding {
++    [self.operations addObject:@"blit end"];
+ }
+ - (void)encodeSignalEvent:(id<MTLEvent>)event value:(uint64_t)value {
+-    self.signalled = value;
++    [self.operations addObject:[NSString stringWithFormat:@"signal %llu", (unsigned long long)value]];
++    self.event = event;
+ }
+ - (void)encodeWaitForEvent:(id<MTLEvent>)event value:(uint64_t)value {
+-    self.awaited = value;
++    [self.operations addObject:[NSString stringWithFormat:@"wait %llu", (unsigned long long)value]];
++    self.event = event;
+ }
+ - (void)addScheduledHandler:(MTLCommandBufferHandler)handler {
+     self.scheduled = handler;
+@@ -67,6 +76,7 @@ - (void)addCompletedHandler:(MTLCommandBufferHandler)handler {
+     self.completed = handler;
+ }
+ - (void)commit {
++    [self.operations addObject:[self.name stringByAppendingString:@" commit"]];
+ }
+ @end
+
+@@ -90,42 +100,64 @@ int main() {
+                                                                        height:8
+                                                                     mipmapped:NO];
+         layer.texture = [device newTextureWithDescriptor:desc];
++        NSMutableArray<NSString*>* operations = [NSMutableArray array];
+         auto* recorder = [RecordingQueue new];
+-        id<MTLCommandQueue> copies = (id<MTLCommandQueue>)recorder;
++        recorder.name = @"copy";
++        recorder.operations = operations;
+         auto* renderer = [RecordingQueue new];
++        renderer.name = @"render";
++        renderer.operations = operations;
+         id<MTLCommandQueue> queue = (id<MTLCommandQueue>)renderer;
++        id<MTLCommandBuffer> recordedCopy = (id<MTLCommandBuffer>)recorder;
++        const auto checkOperations = [&](NSArray<NSString*>* expected) {
++            const bool matched = [operations isEqualToArray:expected];
++            if (!matched)
++                NSLog(@"Expected operations %@, got %@", expected, operations);
++            [operations removeAllObjects];
++            return matched;
++        };
++        const auto checkCopy = [&](unsigned frame) {
++            return checkOperations(@[
++                       @"render buffer", @"copy buffer", [NSString stringWithFormat:@"wait %u", frame], @"blit encoder",
++                       @"blit copy", @"blit end", [NSString stringWithFormat:@"signal %u", frame], @"render commit",
++                       @"copy commit"
++                   ]) &&
++                   renderer.event && renderer.event == recorder.event && !renderer.copied && !renderer.scheduled;
++        };
+         const auto waiting = [&] {
+             return dispatch_semaphore_wait(layer.entered, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0;
+         };
+-        conduit::metal::drawable_mailbox mailbox(copies);
++        conduit::metal::drawable_mailbox mailbox((id<MTLCommandQueue>)recorder);
+         mailbox.track((id<MTLDrawable>)layer, record);
+         if (displayed != 0 || skipped != 1)
+             return 6;
+         layer.presentedTime = 1.0;
+-        if (mailbox.acquire(layer, 8, 8, record))
++        if (mailbox.acquire(layer, queue, 8, 8, record))
+             return 1;
+-        mailbox.submitted(layer, queue);
++        mailbox.submitted(layer);
+         if (!waiting())
+             return 2;
+-        auto first = mailbox.acquire(layer, 8, 8, record);
+-        mailbox.submitted(layer, queue);
+-        auto second = mailbox.acquire(layer, 8, 8, record);
+-        mailbox.submitted(layer, queue);
+-        auto third = mailbox.acquire(layer, 8, 8, record);
+-        mailbox.submitted(layer, queue);
++        auto first = mailbox.acquire(layer, queue, 8, 8, record);
++        mailbox.submitted(layer);
++        auto second = mailbox.acquire(layer, queue, 8, 8, record);
++        mailbox.submitted(layer);
++        auto third = mailbox.acquire(layer, queue, 8, 8, record);
++        mailbox.submitted(layer);
+         if (!first || !second || second == first || third != first)
+             return 3;
+-        auto latest = mailbox.acquire(layer, 8, 8, record);
+-        mailbox.submitted(layer, queue);
++        auto latest = mailbox.acquire(layer, queue, 8, 8, record);
++        mailbox.submitted(layer);
++        // No drawable has been released, so none of these frames should submit a marker.
++        if (!checkOperations(@[]))
++            return 10;
+         dispatch_semaphore_signal(layer.releaseDrawable);
+         if (!waiting() || latest != second || recorder.copied != latest)
+             return 4;
+         if (displayed != 1 || skipped != 1)
+             return 7;
+-        // The renderer's queue only signals its frame. Everything that touches the
+-        // drawable waits for that frame on the other queue.
+-        if (renderer.copied || renderer.scheduled || renderer.signalled != 4 || recorder.awaited != 4)
+-            return 10;
++        // The only signal belongs to the newest frame, and the copy waits for it.
++        if (!checkCopy(4))
++            return 15;
+         // Both the blit and direct paths must wait for Metal to schedule the
+         // buffer before handing the drawable to the window server.
+         const auto checkPresent = [&] {
+@@ -133,40 +165,75 @@ int main() {
+             recorder.scheduled = nil;
+             if (!handler || dispatch_semaphore_wait(layer.presented, DISPATCH_TIME_NOW) == 0)
+                 return false;
+-            handler([recorder commandBuffer]);
++            handler(recordedCopy);
+             return dispatch_semaphore_wait(layer.presented, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0 &&
+                    !layer.presentedOnMainThread;
+         };
+         if (!checkPresent())
+             return 8;
+-        mailbox.present([recorder commandBuffer], (id<MTLDrawable>)layer);
++        mailbox.present(recordedCopy, (id<MTLDrawable>)layer);
+         if (!checkPresent())
+             return 9;
+         // A target cannot be rendered to again until its copy has completed.
+         auto finished = recorder.completed;
+-        auto fifth = mailbox.acquire(layer, 8, 8, record);
+-        mailbox.submitted(layer, queue);
+-        auto sixth = mailbox.acquire(layer, 8, 8, record);
++        recorder.completed = nil;
++        auto fifth = mailbox.acquire(layer, queue, 8, 8, record);
++        mailbox.submitted(layer);
++        auto sixth = mailbox.acquire(layer, queue, 8, 8, record);
+         if (fifth != first || !sixth || sixth == first || sixth == latest || !finished)
+             return 11;
+-        finished([recorder commandBuffer]);
+-        mailbox.submitted(layer, queue);
++        finished(recordedCopy);
++        mailbox.submitted(layer);
+         dispatch_semaphore_signal(layer.releaseDrawable);
+-        if (!waiting() || recorder.copied != sixth || recorder.awaited != 6)
++        if (!waiting() || recorder.copied != sixth || !checkCopy(6))
+             return 12;
+         // With nothing pending, the drawable is kept for the next frame.
+         dispatch_semaphore_signal(layer.releaseDrawable);
+         [NSThread sleepForTimeInterval:0.02];
+-        auto seventh = mailbox.acquire(layer, 8, 8, record);
++        auto seventh = mailbox.acquire(layer, queue, 8, 8, record);
+         if (seventh != first && seventh != latest)
+             return 13;
+-        mailbox.submitted(layer, queue);
+-        if (!waiting() || recorder.copied != seventh || recorder.awaited != 7 || renderer.copied)
++        mailbox.submitted(layer);
++        if (!waiting() || recorder.copied != seventh || !checkCopy(7))
+             return 14;
++
++        // A failure preparing either buffer or its encoder must not commit an
++        // unpaired wait or register presentation of a drawable that cannot be copied.
++        recorder.scheduled = nil;
++        recorder.completed = nil;
++        const auto submitAndRelease = [&]() -> id<MTLTexture> {
++            auto texture = mailbox.acquire(layer, queue, 8, 8, record);
++            if (!texture)
++                return nil;
++            mailbox.submitted(layer);
++            dispatch_semaphore_signal(layer.releaseDrawable);
++            return waiting() ? texture : nil;
++        };
++        const auto shown = displayed;
++        renderer.failCommandBuffer = YES;
++        auto failedSource = submitAndRelease();
++        if (!failedSource || !checkOperations(@[ @"render buffer" ]))
++            return 16;
++        renderer.failCommandBuffer = NO;
++        recorder.failCommandBuffer = YES;
++        if (submitAndRelease() != failedSource || !checkOperations(@[ @"render buffer", @"copy buffer" ]))
++            return 17;
++        recorder.failCommandBuffer = NO;
++        recorder.failBlit = YES;
++        if (submitAndRelease() != failedSource ||
++            !checkOperations(@[ @"render buffer", @"copy buffer", @"wait 10", @"blit encoder" ]) ||
++            recorder.scheduled || recorder.completed || displayed != shown || skipped != 1)
++            return 18;
++        recorder.failBlit = NO;
++        if (submitAndRelease() != failedSource || recorder.copied != failedSource || !checkCopy(11) ||
++            displayed != shown + 1 || skipped != 1)
++            return 19;
++        recorder.scheduled = nil;
++        recorder.completed = nil;
+         // A mode change or resize must detach the blocked worker immediately.
+         mailbox.reset();
+         dispatch_semaphore_signal(layer.releaseDrawable);
+-        if (mailbox.acquire(layer, 16, 16, record))
++        if (mailbox.acquire(layer, queue, 16, 16, record))
+             return 5;
+     }
+     return 0;

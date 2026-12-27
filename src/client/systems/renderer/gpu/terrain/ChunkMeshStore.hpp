@@ -7,6 +7,7 @@
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/device/GpuCore.hpp"
 #include "client/systems/renderer/gpu/terrain/CaveTraversal.hpp"
+#include "client/systems/renderer/gpu/terrain/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/terrain/TranslucentSort.hpp"
 #include "client/systems/renderer/gpu/terrain/DistantTerrainOrder.hpp"
 
@@ -18,8 +19,16 @@
 
 namespace perlin::gpu {
 
+    struct StaticDepthGrid;
+
     class ChunkMeshStore {
     public:
+        struct BoundedTerrainRun {
+            std::array<float, 3> lo, hi;
+            uint32_t first = 0, count = 0;
+        };
+        static constexpr std::array kBoundedLayers{RenderLayer::Solid, RenderLayer::Cutout,
+                                                   RenderLayer::CutoutCull};
         struct Section {
             float minY, maxY;
             int sy = 0;
@@ -28,6 +37,9 @@ namespace perlin::gpu {
             bool split = false;
             std::array<std::array<uint32_t, kFaceGroups>, kSplitLayers> faces{};
             uint8_t validFaceSplits = 0xffu;
+            std::array<uint32_t, 3> boundsFirst{}, boundsCount{};
+            glm::vec3 depthMin{}, depthMax{};
+            bool depthBounds = false;
         };
         struct SortCache {
             struct Range {
@@ -40,6 +52,11 @@ namespace perlin::gpu {
             // Source vertices and centres stay in their original order.
             std::vector<uint32_t> order;
             std::vector<Range> ranges;
+            struct Bounds {
+                glm::vec3 lo, hi;
+            };
+            std::vector<Bounds> quadBounds;
+            bool boundsOrderReliable = true;
             std::array<uint32_t, 2> layerQuads{};
             std::array<uint32_t, 2> firstVertex{};
             float x = 1e30f, y = 1e30f, z = 1e30f;
@@ -51,7 +68,12 @@ namespace perlin::gpu {
             std::array<uint32_t, kRenderLayerCount> iOff{};
             std::array<uint32_t, kRenderLayerCount> layerCount{};
             std::vector<Section> sections;
-            uint64_t version = 0;
+            std::vector<BoundedTerrainRun> boundedRuns;
+            std::vector<uint16_t> cutoutTextures;
+            std::vector<uint16_t> solidTextures;
+            std::array<std::vector<uint16_t>, 2> cutoutQuadTextures;
+            bool cutoutTextureFormatsKnown = true;
+            uint64_t version = 0, surfaceRevision = 0;
             float minY = 0, maxY = 0;
             int cx = 0, cz = 0;
             int size = 16;
@@ -85,7 +107,22 @@ namespace perlin::gpu {
         };
         struct Run {
             uint32_t page, first, count;
+            bool operator==(const Run&) const = default;
         };
+        struct GatheredTerrain {
+            conduit::buffer_handle indices;
+            std::span<const GatheredTerrainBatch> batches;
+        };
+        struct BlendBatch {
+            uint32_t page, indices;
+            uint64_t vertexOffset;
+        };
+        struct GatheredBlend {
+            conduit::buffer_handle vertices;
+            std::span<const BlendBatch> batches;
+        };
+        GatheredBlend GatherBlendedTerrain(RenderLayer layer, std::span<const Run> runs);
+        void RecordBlendCopies(conduit::command_list& list);
         struct CullRecord {
             float minX, minY, minZ, maxX, maxY, maxZ;
             uint32_t first, count;
@@ -104,9 +141,18 @@ namespace perlin::gpu {
         uint64_t MeshEpoch() const {
             return meshEpoch;
         }
+        uint64_t VisibleSurfaceEpoch() const {
+            return visibleSurfaceEpoch;
+        }
+        bool UnderMemoryPressure() const {
+            return memoryPressure;
+        }
         uint64_t ShadowContentEpoch() const {
             return meshEpoch + translucentRevision;
         }
+        bool CutoutUsesTexture(uint16_t tile) const;
+        bool OpaqueUsesTexture(uint16_t tile) const;
+        bool KnowsCutoutTextures() const;
 
         void Init(Gpu& gpu) {
             this->gpu = &gpu;
@@ -131,7 +177,10 @@ namespace perlin::gpu {
         void RecordTrimCopies(conduit::command_list& list);
 
         void Select(const Frustum& frustum, float camX, float camY, float camZ, int cullRadius,
-                    bool caveCulling, double now, bool translucentOnly = false);
+                    bool caveCulling, double now, bool translucentOnly = false,
+                    const StaticDepthGrid* depthGrid = nullptr);
+        uint64_t ProbeSceneEpoch(const Frustum& frustum, float camX, float camY, float camZ, int cullRadius,
+                                 bool caveCulling, double now);
         // faceCamera: leave out the faces of solid and culled-cutout sections that point away from that
         // position (what the GPU culling does for the plain renderer); null keeps every face.
         void CollectRuns(RenderLayer layer, bool farToNear, std::vector<Run>& out,
@@ -139,6 +188,9 @@ namespace perlin::gpu {
         // The returned view is consumed immediately, before the next selection or mesh mutation.
         std::span<const Run> CollectRunsView(RenderLayer layer, bool farToNear, std::vector<Run>& scratch,
                                              const float* faceCamera = nullptr);
+        // Consumed with the same direct opaque run list, before any cache mutation.
+        GatheredTerrain GatherDirectTerrain(RenderLayer layer, std::span<const Run> runs,
+                                            uint32_t indexBudget);
         bool SectionReached(int sx, int sy, int sz, bool caveCulling) const;
 
         // The returned view borrows either the worker result or the supplied
@@ -243,10 +295,12 @@ namespace perlin::gpu {
             bool valid = false, farToNear = false, faceCull = false;
             std::array<float, 3> camera{};
             std::vector<Run> runs;
+            uint64_t revision = 0;
         };
         struct SelectionCache {
             bool valid = false, caveCulling = false, reused = false;
-            uint64_t meshEpoch = 0, caveEpoch = 0;
+            const StaticDepthGrid* depthGrid = nullptr;
+            uint64_t meshEpoch = 0, caveEpoch = 0, translucentEpoch = 0;
             Frustum frustum{};
             std::array<float, 3> camera{};
             int radius = 0;
@@ -255,7 +309,45 @@ namespace perlin::gpu {
             DistantTerrainOrder distantOrder;
             std::array<RunCache, kRenderLayerCount> runs;
         };
+        void SelectTerrain(const Frustum& frustum, float camX, float camY, float camZ, int cullRadius,
+                           bool caveCulling, double now, bool translucentOnly,
+                           const StaticDepthGrid* depthGrid, size_t cacheSlot);
         void ClearSelections();
+        struct SurfaceStamp {
+            uint64_t content;
+            uint32_t sections, page, vertexOffset;
+            bool operator==(const SurfaceStamp&) const = default;
+        };
+        void StampVisibleSurfaces(std::span<const Visible> visible, bool caveCulling);
+        std::vector<SurfaceStamp> visibleSurfaces, nextVisibleSurfaces;
+        uint64_t visibleSurfaceEpoch = 0;
+        struct GatheredLayer {
+            std::vector<Run> runs;
+            std::vector<GatheredTerrainBatch> batches;
+            conduit::buffer_handle indices{};
+            uint64_t meshEpoch = 0, runRevision = 0;
+            unsigned stableFrames = 0, retireFrames = 0;
+            bool attempted = false;
+        };
+        std::array<GatheredLayer, kRenderLayerCount> gatheredLayers;
+        struct BlendCopy {
+            conduit::buffer_handle source;
+            uint64_t from, to, bytes;
+        };
+        struct BlendCache {
+            std::vector<Run> runs;
+            std::vector<BlendCopy> copies;
+            std::vector<BlendBatch> batches;
+            conduit::buffer_handle buffer{};
+            uint64_t meshEpoch = 0, sortEpoch = 0, runRevision = 0;
+            uint32_t stableFrames = 0, retireFrames = 0;
+            size_t uploaded = 0;
+            bool attempted = false;
+        };
+        std::array<BlendCache, 2> blendCaches;
+        void InvalidateGatheredTerrain();
+        void DestroyGatheredTerrain();
+        uint64_t RunRevision(RenderLayer layer, std::span<const Run> runs) const;
         void BuildRuns(SelectionCache& selection, RenderLayer layer, bool farToNear, std::vector<Run>& out,
                        const float* faceCamera) const;
         struct Page {
@@ -346,15 +438,20 @@ namespace perlin::gpu {
         void IndexChunk(Chunk& chunk);
         void UnindexChunk(Chunk& chunk);
         MeshMap lods;
-        // The renderer alternates all-terrain and translucent-only queries when GPU culling or its
-        // CPU fallback/statistics is used. Retain only those two CPU descriptions, never frame handles.
-        std::array<SelectionCache, 2> selections;
+        static constexpr size_t kAllSections = 0, kBlendedSections = 1, kProbeSourceColumns = 2;
+        // The probe tracks which allocations could contribute opaque geometry.
+        // Its coarse selection is separate from the sorted draw ranges.
+        std::array<SelectionCache, 3> selections;
         size_t selected = 0;
         uint64_t selectionBuilds = 0, runBuilds = 0;
         uint64_t generation = 1;
         uint64_t caveGeneration = 0;
         uint64_t caveEpoch = 0;
         uint64_t meshEpoch = 0, translucentRevision = 0;
+        mutable uint64_t cutoutTextureEpoch = ~0ull;
+        mutable std::array<uint64_t, 1024> cutoutTextureBits{};
+        mutable std::array<uint64_t, 1024> opaqueTextureBits{};
+        mutable bool cutoutTexturesKnown = false;
         double caveLastRun = 0.0;
         int caveCam[3] = {0, 0, 0};
         std::vector<const Chunk*> caveGrid;

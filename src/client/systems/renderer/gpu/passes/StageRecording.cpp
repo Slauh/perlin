@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <string_view>
 #include "util/Log.hpp"
 
 namespace perlin {
@@ -196,6 +197,12 @@ namespace perlin {
     void RenderContext_rhi::RecordStageDraws(conduit::command_list& list, const Stage& stage) {
         const auto rd = StageDesc(stage);
         list.begin_rendering(rd);
+        RecordStageViews(list, stage);
+        list.end_rendering();
+    }
+
+    void RenderContext_rhi::RecordStageViews(conduit::command_list& list, const Stage& stage, float depthMin,
+                                             float depthMax) {
         static const bool viewMarks = diagnostics::Profile().views;
         bool first = true;
         for (View v : stage.views) {
@@ -206,11 +213,118 @@ namespace perlin {
                 features.Mark(list, ViewName(v));
             first = false;
             list.set_viewport({static_cast<float>(vd.x), static_cast<float>(vd.y), static_cast<float>(vd.w),
-                               static_cast<float>(vd.h), 0.0f, 1.0f});
+                               static_cast<float>(vd.h), depthMin, depthMax});
             list.set_scissor({static_cast<int32_t>(vd.x), static_cast<int32_t>(vd.y), vd.w, vd.h});
             Replay(list, vd.draws);
         }
+    }
+
+    bool RenderContext_rhi::EnsureOverlayDepthReset(conduit::format color) {
+        auto& dev = gpu.Dev();
+        if (color != overlayDepthResetFormat) {
+            dev.destroy(overlayDepthReset);
+            overlayDepthReset = {};
+            overlayDepthResetFormat = color;
+            static constexpr std::string_view source = R"msl(
+#include <metal_stdlib>
+using namespace metal;
+
+vertex float4 overlayDepthVertex(uint id [[vertex_id]]) {
+    const float2 positions[] = {float2(-1, -1), float2(3, -1), float2(-1, 3)};
+    return float4(positions[id], 0.0f, 1.0f);
+}
+
+fragment float4 overlayDepthFragment() {
+    return float4(0.0f);
+}
+)msl";
+            conduit::shader_desc shader;
+            shader.format = conduit::shader_format::msl;
+            shader.code = {reinterpret_cast<const uint8_t*>(source.data()), source.size()};
+            shader.stage = conduit::shader_stage::vertex;
+            shader.entry = "overlayDepthVertex";
+            const auto vertex = dev.create_shader(shader);
+            shader.stage = conduit::shader_stage::fragment;
+            shader.entry = "overlayDepthFragment";
+            const auto fragment = dev.create_shader(shader);
+            const auto layout = dev.create_pipeline_layout({});
+            if (vertex && fragment && layout) {
+                conduit::graphics_pipeline_desc desc;
+                desc.name = "overlay depth reset";
+                desc.vertex = vertex;
+                desc.fragment = fragment;
+                desc.layout = layout;
+                desc.raster.cull = conduit::cull_mode::none;
+                desc.depth_format = conduit::format::d32_float;
+                desc.depth_stencil.depth_test = desc.depth_stencil.depth_write = true;
+                desc.depth_stencil.depth_compare = conduit::compare_op::always;
+                desc.color_count = 1;
+                desc.color_formats[0] = color;
+                desc.blend.targets[0].write_mask = conduit::color_mask::none;
+                overlayDepthReset = dev.create_graphics_pipeline(desc);
+            }
+            dev.destroy(layout);
+            dev.destroy(fragment);
+            dev.destroy(vertex);
+        }
+        return overlayDepthReset &&
+               dev.get_pipeline_status(overlayDepthReset) == conduit::pipeline_status::ready;
+    }
+
+    bool RenderContext_rhi::TryFuseScreenOverlay(conduit::command_list& list,
+                                                 const gpu::ModGpu::Screen& modScreen) {
+        if (stages.size() < 2)
+            return false;
+        const Stage& world = stages[0];
+        const Stage& overlay = stages[1];
+        if (world.kind != Stage::Kind::Pass || world.views.empty() || world.views.front() != View::World ||
+            !world.clearColor || !world.clearDepth || !world.toScreen || world.reuseDepth ||
+            overlay.kind != Stage::Kind::Pass || overlay.views.empty() ||
+            overlay.views.front() != View::Hand || overlay.clearColor || !overlay.clearDepth ||
+            !overlay.toScreen || overlay.overwrite || overlay.reuseDepth || !screenDepth ||
+            world.target.depth != screenDepth || overlay.target.depth != screenDepth ||
+            !StageReversed(overlay) || std::ranges::none_of(overlay.views, [&](View view) {
+                return !views[static_cast<size_t>(view)].draws.empty();
+            }))
+            return false;
+        const bool overlayUsesDepth = std::ranges::any_of(overlay.views, [&](View view) {
+            return std::ranges::any_of(views[static_cast<size_t>(view)].draws, &DrawCall::usesDepth);
+        });
+        const bool splitDepthRange = overlayUsesDepth && !modScreen.worldDepth && !surfaceCache.target.depth;
+        if (overlayUsesDepth && !splitDepthRange && !EnsureOverlayDepthReset(world.target.colorFormat))
+            return false;
+
+        features.Mark(list, ViewName(View::World));
+        static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
+        CollectStageTransitions(world, transitions);
+        auto desc = StageDesc(world);
+        gpu.TransitionBatch(list, transitions);
+        if (!overlay.discardDepth)
+            desc.depth.store = conduit::store_op::store;
+        list.begin_rendering(desc);
+        RecordStageViews(list, world, 0.0f, splitDepthRange ? 0.5f : 1.0f);
+
+        // Take the UnderHud snapshot at its usual boundary. A layer published
+        // during world recording still gets its own encoder before the HUD.
+        if (modGpu->Record(list, gpu::ModStage::UnderHud, &modScreen, [](conduit::command_list& cmd) {
+                cmd.end_rendering();
+            })) {
+            features.Mark(list, ViewName(View::Hand));
+            RunStage(list, overlay);
+            return true;
+        }
+
+        if (overlayUsesDepth && !splitDepthRange) {
+            // Match the reversed-Z D32 load clear without writing any color.
+            list.set_viewport({0.0f, 0.0f, static_cast<float>(world.target.w),
+                               static_cast<float>(world.target.h), 0.0f, 1.0f});
+            list.set_scissor({0, 0, world.target.w, world.target.h});
+            list.set_pipeline(overlayDepthReset);
+            list.draw(3, 1, 0, 0);
+        }
+        RecordStageViews(list, overlay, splitDepthRange ? 0.5f : 0.0f, 1.0f);
         list.end_rendering();
+        return true;
     }
 
     bool RenderContext_rhi::RecordParallelDraws(const Stage& stage, conduit::command_list*& list,

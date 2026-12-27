@@ -479,7 +479,10 @@ namespace perlin {
                                                      "java_final",
                                                      "hud_doll",
                                                      "debug",
-                                                     "replay_preview"};
+                                                     "replay_preview",
+                                                     "terrain_visibility",
+                                                     "terrain_surface",
+                                                     "terrain_surface_bake"};
         static_assert(std::size(kViewNames) == static_cast<size_t>(View::Count));
         return kViewNames[static_cast<size_t>(v)];
     }
@@ -876,8 +879,9 @@ namespace perlin {
                 }
             }
         }
-        if (!javaActive && !packActive && !PackRunning() && !PERLIN_ENV("PERLIN_NO_PASS_FUSION") &&
-            !diagnostics::Profile().views) {
+        const bool passFusion = !javaActive && !packActive && !PackRunning() &&
+                                !PERLIN_ENV("PERLIN_NO_PASS_FUSION") && !diagnostics::Profile().views;
+        if (passFusion) {
             FuseStages(shadowStages);
             FuseStages(stages);
         }
@@ -950,7 +954,17 @@ namespace perlin {
             if (haveScene && stages.size() - lastScene >= 4)
                 releaseAt = lastScene + 1;
         }
-        for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
+        size_t firstStage = 0;
+        if (passFusion && gpu.Api() == conduit::api::metal && !offscreen && !plan.active &&
+            frame.renderScale == 1.0f && !editorFit && !frame.frameGenRequested && !generate &&
+            !shaderHold.requested && !shaderHold.active && pendingSinks.empty() && pendingShots.empty() &&
+            !diagnostics::Profile().enabled && !lastGpuWork.safeMode &&
+            TryFuseScreenOverlay(*list, modScreen)) {
+            firstStage = 2;
+            holdDone = underHudDone = true;
+            passDepth = stages[1].target.depth;
+        }
+        for (size_t stageIndex = firstStage; stageIndex < stages.size(); ++stageIndex) {
             if (stageIndex == releaseAt) {
                 if (auto* next = dev.acquire_command_list(conduit::queue_type::graphics)) {
                     orderedGraphics.push_back(list);
@@ -989,6 +1003,11 @@ namespace perlin {
             if (stage.kind == Stage::Kind::Occlusion) {
                 features.Mark(*list, "occlusion");
                 terrain.RecordLate(*list, passDepth);
+                continue;
+            }
+            if (stage.kind == Stage::Kind::ReadVisibility) {
+                terrain.RecordVisibilityProbe(*list, stage.target.color, stage.target.depth,
+                                              stage.visibilityPages, stage.visibilityPageWords);
                 continue;
             }
             if (stage.kind == Stage::Kind::Pass)
@@ -1031,8 +1050,10 @@ namespace perlin {
             ResolveCapture(*list, screen);
         // Vertex relocation is deliberately outside all shadow/world/post
         // consumers, and disabled for runtime shader packs and safe mode.
-        if (!javaActive && !packActive && !PackRunning() && !gpu::SafeModeLevel().load())
+        if (!javaActive && !packActive && !PackRunning() && !gpu::SafeModeLevel().load()) {
+            meshes.RecordBlendCopies(*list);
             meshes.RecordTrimCopies(*list);
+        }
         const double trialCpuMs =
             terrainTimingSample ? terrainPreparationMs + std::chrono::duration<double, std::milli>(
                                                              std::chrono::steady_clock::now() - recordStart)

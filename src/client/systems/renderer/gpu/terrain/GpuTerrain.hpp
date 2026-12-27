@@ -4,12 +4,14 @@
 #include "client/systems/renderer/gpu/terrain/ChunkMeshStore.hpp"
 #include "client/systems/renderer/gpu/device/GpuCore.hpp"
 #include "client/systems/renderer/gpu/terrain/OcclusionTuner.hpp"
+#include "client/systems/renderer/gpu/terrain/StaticDepthGrid.hpp"
 #include "client/systems/renderer/gpu/terrain/NearStreamPlan.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainProbeCache.hpp"
 
 #include <glm/glm.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
@@ -96,6 +98,14 @@ namespace perlin::gpu {
             return reusedEarly;
         }
         void RecordLate(conduit::command_list& list, conduit::texture_handle depth);
+        const StaticDepthGrid* PrepareDepthProbe(Gpu& device, const glm::mat4& clip, glm::vec3 origin,
+                                                 uint32_t width, uint32_t height, uint64_t sceneEpoch,
+                                                 uint64_t coverageEpoch, bool includesCutout,
+                                                 std::span<const uint16_t> changingTextures);
+        bool WantsDepthProbe() const;
+        void RecordVisibilityProbe(conduit::command_list& list, conduit::texture_handle ids,
+                                   conduit::texture_handle depth, uint32_t pages, uint32_t pageWords);
+        void ResetDepthProbe();
         bool Occluding() const {
             return occluding;
         }
@@ -186,6 +196,8 @@ namespace perlin::gpu {
         };
 
         bool CreatePipelines();
+        bool CreateHizPipeline();
+        bool RecordHiz(conduit::command_list& list, conduit::texture_handle depth, uint32_t levels);
         void TryWorkGraph();
         void UploadChunkTable();
         bool EnsureRecordCapacity(uint32_t records, bool trim = false);
@@ -266,6 +278,29 @@ namespace perlin::gpu {
         bool occlusionActive = false, occlusionReported = false;
         bool heuristicOcclusion = false;
         OcclusionTuner occlusionTuner;
+        StaticDepthGrid depthProbe;
+        bool CreateDepthCellsPipeline();
+        bool RecordDepthCells(conduit::command_list& list, conduit::texture_handle depth);
+        bool CreateVisibilityMaskPipeline();
+        bool RecordVisibilityMask(conduit::command_list& list, conduit::texture_handle ids, uint32_t pages,
+                                  uint32_t pageWords);
+        conduit::shader_handle probeShader{};
+        conduit::bind_layout_handle probeLayout{}, probeTextureLayout{};
+        conduit::pipeline_layout_handle probePipelineLayout{};
+        conduit::pipeline_handle probePipeline{};
+        conduit::buffer_handle probeCells{};
+        conduit::buffer_handle probeReadback{}, probeIdReadback{};
+        conduit::shader_handle probeMaskShader{};
+        conduit::bind_layout_handle probeMaskLayout{}, probeMaskTextureLayout{};
+        conduit::pipeline_layout_handle probeMaskPipelineLayout{};
+        conduit::pipeline_handle probeMaskPipeline{};
+        conduit::buffer_handle probeMaskBuffer{}, probeMaskReadback{};
+        uint32_t probeMaskWords = 0, probeMaskPages = 0;
+        bool probeMaskAttempted = false;
+        uint64_t probeSceneEpoch = 0, probeCoverageEpoch = 0, probeSubmitted = 0;
+        std::chrono::steady_clock::time_point probeQuietSince{};
+        uint32_t probeStableFrames = 0, probeRowBytes = 0;
+        bool probeResultObsolete = false, probeCompute = false, probePipelineAttempted = false;
         struct CullCacheKey {
             std::array<uint8_t, 272> params{};
             uint64_t meshEpoch = 0, caveEpoch = 0;

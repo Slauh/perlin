@@ -44,6 +44,13 @@ namespace perlin::gpu {
         static void Miss(ChunkMeshStore& store) {
             store.selections[store.selected].valid = false;
         }
+        static void ReplaceSurface(ChunkMeshStore& store, int x, int z) {
+            store.chunks.at(ChunkMeshStore::Key(x, z)).surfaceRevision = ++store.meshEpoch;
+        }
+        static void RelocateSurface(ChunkMeshStore& store, int x, int z) {
+            store.chunks.at(ChunkMeshStore::Key(x, z)).vOff += 4;
+            ++store.meshEpoch;
+        }
         static void Synthetic(ChunkMeshStore& store, int radius) {
             store.Clear();
             for (int z = -radius; z <= radius; z++)
@@ -219,6 +226,24 @@ namespace {
                 }
             }
         }
+    }
+
+    TEST(ChunkVisibility, ProbeEpochFollowsVisibleTerrainAndItsAllocation) {
+        Store store;
+        Access::Synthetic(store, 4);
+        const auto frustum = All();
+        const auto probe = [&] {
+            return store.ProbeSceneEpoch(frustum, 0.5f, 20.0f, 0.5f, 1, false, 1.0);
+        };
+        const auto original = probe();
+        EXPECT_EQ(probe(), original);
+        Access::ReplaceSurface(store, 4, 4);
+        EXPECT_EQ(probe(), original);
+        Access::ReplaceSurface(store, 0, 0);
+        const auto replacement = probe();
+        EXPECT_GT(replacement, original);
+        Access::RelocateSurface(store, 0, 0);
+        EXPECT_GT(probe(), replacement);
     }
 
     TEST(ChunkVisibility, CachedRunsMatchForcedOnes) {

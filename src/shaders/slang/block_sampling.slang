@@ -34,6 +34,9 @@ vec2 nearestUv(vec2 uv, float pixelSize, vec2 screenSize2)
 
 vec4 sampleBlock(vec2 uv, float layer)
 {
+#if defined(PERLIN_TERRAIN_HARDWARE_LOD) || defined(PERLIN_TERRAIN_HARDWARE_LOD_CELLS) || defined(PERLIN_TERRAIN_IMPLICIT_LOD)
+    return perlinAtlas(vec3(uv, layer));
+#else
     float pixelSize = u_textureInfo.x;
     vec2 du = dFdx(uv);
     vec2 dv = dFdy(uv);
@@ -103,4 +106,5 @@ vec4 sampleBlock(vec2 uv, float layer)
     float blendFactor = smoothstep(pixelSize, pixelSize * 2.0, sqrt(maxSize2));
     vec2 coords = nearestUv(uv, pixelSize, screenSize2);
     return mix(perlinAtlasLod(vec3(coords, layer), atlasLod(du2, dv2, pixelSize)), rgss, blendFactor);
+#endif
 }

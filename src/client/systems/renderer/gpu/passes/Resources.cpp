@@ -108,7 +108,9 @@ namespace perlin {
         const bool halfUv = compact && conduit::has(gpu.Caps().format_support(conduit::format::rg16_float),
                                                     conduit::format_use::vertex);
         const bool halfPosition = halfUv && !PERLIN_ENV("PERLIN_NO_HALF_TERRAIN_POSITION") &&
-                                  (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
+                                  (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan ||
+                                   gpu.Api() == conduit::api::metal || gpu.Api() == conduit::api::gles ||
+                                   gpu.Api() == conduit::api::opengl) &&
                                   conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float),
                                                conduit::format_use::vertex);
         meshes.SetHalfUvPacking(halfUv, halfPosition);
@@ -266,6 +268,9 @@ namespace perlin {
         terrainCrossover.Reset();
         features.Release(dev);
         generatedFeatures.Release(dev);
+        dev.destroy(overlayDepthReset);
+        overlayDepthReset = {};
+        overlayDepthResetFormat = conduit::format::unknown;
         dev.destroy(uiCull.pipeline);
         dev.destroy(uiCull.layout);
         dev.destroy(uiCull.bindLayout);
@@ -334,6 +339,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::DestroyScreenTargets() {
+        DestroyStationaryTerrainTargets();
         if (screenDepth)
             gpu.DestroyTexture(screenDepth);
         screenDepth = {};
@@ -383,6 +389,7 @@ namespace perlin {
         if (lightmapValid && std::memcmp(lastLightmap, pixels, kLightmapBytes) == 0)
             return;
         std::memcpy(lastLightmap, pixels, kLightmapBytes);
+        ++lightmapRevision;
         lightmapValid = true;
         gpu.WriteTexture(lightmap.handle, 0, 0, 0, kLightmapSize, kLightmapSize, pixels);
     }

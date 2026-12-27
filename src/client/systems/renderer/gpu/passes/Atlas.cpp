@@ -285,6 +285,10 @@ namespace perlin {
     void RenderContext_rhi::FreeAtlas() {
         uploadedAnimationKeys.clear();
         ++atlasShadowRevision;
+        ++atlasCoverageRevision;
+        ++surfaceAtlasRevision;
+        changingCutoutCount = 0;
+        changingCutoutOverflow = false;
         for (int page = 0; page < kAtlasMaxPages; page++)
             FreeTexture(AtlasPage(page));
     }
@@ -356,6 +360,8 @@ namespace perlin {
             return false;
 
         ++atlasShadowRevision;
+        ++atlasCoverageRevision;
+        ++surfaceAtlasRevision;
         const int firstPage = first / kAtlasPageTiles, lastPage = (tiles - 1) / kAtlasPageTiles;
         for (int page = firstPage; page <= lastPage; page++) {
             const TexRec& rec = AtlasPage(page);
@@ -379,6 +385,27 @@ namespace perlin {
             ++jpackStamp;
         }
         return true;
+    }
+
+    namespace {
+        bool SameAlphaCoverage(const gpu::TileMips& before, const gpu::TileMips& after) {
+            if (before.size() != after.size())
+                return false;
+            bool identical = true, alwaysOpaque = true, alwaysTransparent = true;
+            for (size_t mip = 0; mip < before.size(); ++mip) {
+                if (before[mip].size() != after[mip].size())
+                    return false;
+                for (size_t at = 3; at < before[mip].size(); at += 4) {
+                    const uint8_t oldAlpha = before[mip][at], newAlpha = after[mip][at];
+                    identical &= oldAlpha == newAlpha;
+                    alwaysOpaque &= oldAlpha >= 128 && newAlpha >= 128;
+                    alwaysTransparent &= oldAlpha < 128 && newAlpha < 128;
+                    if (!identical && !alwaysOpaque && !alwaysTransparent)
+                        return false;
+                }
+            }
+            return true;
+        }
     }
 
     void RenderContext_rhi::UpdateAtlasRegion(int tile, const uint8_t* rgba) {
@@ -416,6 +443,22 @@ namespace perlin {
         if (previous && *previous == mips)
             return;
         ++atlasShadowRevision;
+        const bool trackCoverage = gpu.Api() == conduit::api::metal;
+        if (trackCoverage && meshes.OpaqueUsesTexture(static_cast<uint16_t>(tile)))
+            ++surfaceAtlasRevision;
+        if (trackCoverage && !changingCutoutOverflow &&
+            meshes.CutoutUsesTexture(static_cast<uint16_t>(tile))) {
+            const auto changing = std::span(changingCutoutTextures).first(changingCutoutCount);
+            if (std::ranges::find(changing, static_cast<uint16_t>(tile)) == changing.end() &&
+                (!previous || !SameAlphaCoverage(*previous, mips))) {
+                ++atlasCoverageRevision;
+                if (changingCutoutCount < changingCutoutTextures.size()) {
+                    changingCutoutTextures[changingCutoutCount++] = static_cast<uint16_t>(tile);
+                } else {
+                    changingCutoutOverflow = true;
+                }
+            }
+        }
         if (backed) {
             std::memcpy(atlasSource.data() + offset, mips[0].data(), tileBytes);
             uploadedAnimationKeys[tile] = key;

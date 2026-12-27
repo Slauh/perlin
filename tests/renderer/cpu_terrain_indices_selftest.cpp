@@ -75,6 +75,43 @@ namespace {
                 EXPECT_EQ(gathered[position++], k / 6 * 4 + pattern[k % 6]);
     }
 
+    TEST(CpuTerrainIndices, PersistentBatchesPreserveGapsPagesAndSubmissionOrder) {
+        constexpr IndexRun runs[] = {{2, 60, 12}, {1, 120, 1200}, {1, 6, 6},   {1, 84, 6},
+                                     {2, 72, 12}, {3, 0, 6},      {3, 48, 12}, {3, 30, 6},
+                                     {2, 18, 12}, {2, 42, 6},     {2, 54, 6}};
+        const std::span<const IndexRun> input(runs);
+        std::vector<GatheredTerrainBatch> batches;
+        const uint32_t count = PlanGatheredTerrain(input, 1320, 1236, batches);
+        ASSERT_EQ(count, 1236);
+        ASSERT_EQ(batches.size(), 2);
+        EXPECT_EQ(batches[0].firstRun, 1);
+        EXPECT_EQ(batches[0].runCount, 3);
+        EXPECT_EQ(batches[0].firstIndex, 0);
+        EXPECT_EQ(batches[0].indexCount, 1212);
+        EXPECT_EQ(batches[1].firstRun, 5);
+        EXPECT_EQ(batches[1].runCount, 3);
+        EXPECT_EQ(batches[1].firstIndex, 1212);
+        EXPECT_EQ(batches[1].indexCount, 24);
+
+        std::array<uint32_t, 1320> sharedPattern{};
+        perlin::WriteQuadIndices(sharedPattern.data(), 0, sharedPattern.size() / perlin::kIndicesPerQuad);
+        std::vector<uint32_t> gathered(count);
+        for (const auto& batch : batches) {
+            const auto source = input.subspan(batch.firstRun, batch.runCount);
+            auto* dst = gathered.data() + batch.firstIndex;
+            GatherQuadIndices(reinterpret_cast<uint8_t*>(dst), source);
+            for (const auto& run : source) {
+                EXPECT_EQ(run.page, source.front().page);
+                EXPECT_EQ(std::memcmp(dst, sharedPattern.data() + run.first, run.count * sizeof(uint32_t)),
+                          0);
+                dst += run.count;
+            }
+        }
+        EXPECT_EQ(PlanGatheredTerrain(input, 1320, 24, batches), 24);
+        ASSERT_EQ(batches.size(), 1);
+        EXPECT_EQ(batches.front().firstRun, 5);
+    }
+
     TEST(CpuTerrainIndices, GatheredRunsMatchTheSharedPattern) {
         std::mt19937 rng(74);
         // Compare disjoint, overlapping and repeated ranges against the real shared pattern.

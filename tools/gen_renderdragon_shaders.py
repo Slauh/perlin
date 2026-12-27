@@ -184,7 +184,15 @@ def generate(root, out):
         body = upstream(root, 'RenderChunk', render_pass, TERRAIN_ARGS, 'rdMain',
                         {'s_LightMapTexture': 'rdLightmap'}, {'FogColor': 'u_fogColor'})
         body = re.sub(r'texture2D\(s_MatTexture,\s*v_texcoord0\)', 'sampleBlock(v_texcoord0, v_layer)', body)
-        prefix = '#include "rd_block_sampling.slang"\nvec4 rdLightmap(vec2 uv) { return texture2D(s_lightmap, uv); }\n'
+        prefix = """#include "rd_block_sampling.slang"
+vec4 rdLightmap(vec2 uv) {
+#ifdef PERLIN_TERRAIN_IMPLICIT_LOD
+    return texture2DLod(s_lightmap, uv, 0.0);
+#else
+    return texture2D(s_lightmap, uv);
+#endif
+}
+"""
         write(name + '.sc', '$input ' + TERRAIN_IO + '\n' + COMMON + DEFINES + prefix + body +
               '\nvoid main() { gl_FragColor = rdMain(' + TERRAIN_CALL + '); }\n', 'RenderChunk.' + render_pass)
 

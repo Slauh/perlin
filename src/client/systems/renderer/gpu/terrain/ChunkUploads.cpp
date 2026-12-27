@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace perlin::gpu {
     bool ChunkMeshStore::Upload(MeshMap& target, bool lod, int cx, int cz, int size, const Tessellator& tess,
@@ -99,6 +100,41 @@ namespace perlin::gpu {
             return std::span<const uint32_t>(tess.Indices(static_cast<RenderLayer>(l)))
                 .first(g.layerCount[l]);
         };
+        const bool cacheTerrainData = gpu && gpu->Api() == conduit::api::metal && !lod && !extBytes;
+        if (cacheTerrainData) {
+            std::array<uint64_t, 1024> seen{};
+            size_t slot = 0;
+            for (const RenderLayer layer : {RenderLayer::Cutout, RenderLayer::CutoutCull}) {
+                const auto indices = layerIndices(static_cast<size_t>(layer));
+                auto& tiles = g.cutoutQuadTextures[slot++];
+                tiles.reserve(indices.size() / kIndicesPerQuad);
+                for (size_t first = 0; first + kIndicesPerQuad <= indices.size(); first += kIndicesPerQuad) {
+                    const auto corners = QuadSources(indices.data() + first, vertexLimit);
+                    const auto tile = static_cast<uint16_t>(verts[corners[0]].light >> 16);
+                    tiles.push_back(tile);
+                    for (uint32_t vertex : corners)
+                        g.cutoutTextureFormatsKnown &= (verts[vertex].light >> 16) == tile;
+                    const uint64_t mask = uint64_t{1} << (tile % 64);
+                    if (!(seen[tile / 64] & mask)) {
+                        seen[tile / 64] |= mask;
+                        g.cutoutTextures.push_back(tile);
+                    }
+                }
+            }
+        }
+        if (cacheTerrainData) {
+            std::array<uint64_t, 1024> seen{};
+            const auto indices = layerIndices(static_cast<size_t>(RenderLayer::Solid));
+            for (size_t first = 0; first + kIndicesPerQuad <= indices.size(); first += kIndicesPerQuad)
+                for (uint32_t corner : QuadSources(indices.data() + first, vertexLimit)) {
+                    const auto tile = static_cast<uint16_t>(verts[corner].light >> 16);
+                    const uint64_t bit = uint64_t{1} << (tile % 64);
+                    if (!(seen[tile / 64] & bit)) {
+                        seen[tile / 64] |= bit;
+                        g.solidTextures.push_back(tile);
+                    }
+                }
+        }
 
         static constexpr size_t kSortLayers[2] = {static_cast<size_t>(RenderLayer::Translucent),
                                                   static_cast<size_t>(RenderLayer::TranslucentCull)};
@@ -164,6 +200,8 @@ namespace perlin::gpu {
             sc.order.resize(cacheVerts / 4);
             std::iota(sc.order.begin(), sc.order.end(), 0u);
             sc.centers.resize(static_cast<size_t>(cacheVerts / 4) * 3);
+            if (cacheTerrainData)
+                sc.quadBounds.reserve(cacheVerts / 4);
             // Compute centers from the original positions in the exact
             // gathered order, independent of the selected vertex layout.
             size_t center = 0;
@@ -171,11 +209,20 @@ namespace perlin::gpu {
                 const auto indices = layerIndices(l);
                 for (size_t i = 0; i + 5 < indices.size(); i += 6) {
                     float c[3] = {0, 0, 0};
+                    const float extent = std::numeric_limits<float>::infinity();
+                    glm::vec3 lo(extent), hi(-extent);
                     for (uint32_t v : QuadSources(indices.data() + i, vertexLimit)) {
                         c[0] += verts[v].x;
                         c[1] += verts[v].y;
                         c[2] += verts[v].z;
+                        if (cacheTerrainData) {
+                            const glm::vec3 p{verts[v].x, verts[v].y, verts[v].z};
+                            lo = glm::min(lo, p);
+                            hi = glm::max(hi, p);
+                        }
                     }
+                    if (cacheTerrainData)
+                        sc.quadBounds.push_back({lo, hi});
                     for (float x : c)
                         sc.centers[center++] = x * 0.25f;
                 }
@@ -251,6 +298,52 @@ namespace perlin::gpu {
                 g.sections.push_back(section);
             }
         }
+        if (cacheTerrainData) {
+            constexpr uint32_t indicesPerBatch = 4 * kIndicesPerQuad;
+            for (Section& sec : g.sections) {
+                const float initialExtent = std::numeric_limits<float>::infinity();
+                sec.depthMin = glm::vec3(initialExtent);
+                sec.depthMax = glm::vec3(-initialExtent);
+                for (size_t layer = 0; layer < kRenderLayerCount; ++layer) {
+                    const auto indices = layerIndices(layer);
+                    const uint32_t begin = sec.start[layer], end = begin + sec.count[layer];
+                    if (end > indices.size() || begin % kIndicesPerQuad || end % kIndicesPerQuad)
+                        continue;
+                    const size_t group = static_cast<size_t>(
+                        std::ranges::find(kBoundedLayers, static_cast<RenderLayer>(layer)) -
+                        kBoundedLayers.begin());
+                    const bool subdivide = group < kBoundedLayers.size();
+                    const uint32_t step = subdivide ? indicesPerBatch : end - begin;
+                    if (subdivide)
+                        sec.boundsFirst[group] = static_cast<uint32_t>(g.boundedRuns.size());
+                    for (uint32_t first = begin; first < end; first += step) {
+                        const uint32_t count = std::min(step, end - first);
+                        BoundedTerrainRun run;
+                        run.first = first;
+                        run.count = count;
+                        run.lo.fill(initialExtent);
+                        run.hi.fill(-initialExtent);
+                        for (uint32_t i = first; i < first + count; i += kIndicesPerQuad) {
+                            for (uint32_t v : QuadSources(indices.data() + i, vertexLimit)) {
+                                const std::array position{verts[v].x, verts[v].y, verts[v].z};
+                                for (size_t axis = 0; axis < position.size(); ++axis) {
+                                    run.lo[axis] = std::min(run.lo[axis], position[axis]);
+                                    run.hi[axis] = std::max(run.hi[axis], position[axis]);
+                                }
+                            }
+                        }
+                        sec.depthMin = glm::min(sec.depthMin, glm::vec3(run.lo[0], run.lo[1], run.lo[2]));
+                        sec.depthMax = glm::max(sec.depthMax, glm::vec3(run.hi[0], run.hi[1], run.hi[2]));
+                        sec.depthBounds = true;
+                        if (subdivide)
+                            g.boundedRuns.push_back(run);
+                    }
+                    if (subdivide)
+                        sec.boundsCount[group] =
+                            static_cast<uint32_t>(g.boundedRuns.size()) - sec.boundsFirst[group];
+                }
+            }
+        }
         g.PrepareLayerRanges();
         g.cx = cx;
         g.cz = cz;
@@ -267,7 +360,7 @@ namespace perlin::gpu {
             }
         }
         // Publish only after the replacement has been allocated and staged.
-        meshEpoch++;
+        g.surfaceRevision = ++meshEpoch;
         Note(key, lod);
         if (it != target.end()) {
             if (reuse) {
@@ -401,6 +494,8 @@ namespace perlin::gpu {
                     if (auto* dst = static_cast<uint8_t*>(
                             gpu->StageBuffer(pg.vb, vertex * sc.stride, count * sc.stride)))
                         StageQuadOrder(dst, sc.vertices.data(), size_t{sc.stride} * 4, order);
+                    else
+                        sc.boundsOrderReliable = false;
                     if (uploadExt) {
                         if (auto* dst = static_cast<uint8_t*>(
                                 gpu->StageBuffer(pg.ext, vertex * extBytes, count * extBytes)))

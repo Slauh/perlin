@@ -4,11 +4,15 @@
 #include "client/systems/renderer/gpu/terrain/TerrainFaceSplit.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainVertexPacking.hpp"
+#include "client/systems/renderer/gpu/terrain/StaticDepthGrid.hpp"
+#include "client/systems/renderer/gpu/terrain/ArenaMaintenancePolicy.hpp"
+#include "util/Env.hpp"
 #include "world/level/chunk/ViewDistance.hpp"
 
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace perlin::gpu {
@@ -45,6 +49,47 @@ namespace perlin::gpu {
                (localPattern.Buffer() ? uint64_t{kLocalIndexCount} * sizeof(uint16_t) : 0);
     }
 
+    bool ChunkMeshStore::KnowsCutoutTextures() const {
+        if (cutoutTextureEpoch != meshEpoch) {
+            cutoutTextureEpoch = meshEpoch;
+            cutoutTextureBits.fill(0);
+            opaqueTextureBits.fill(0);
+            cutoutTexturesKnown = true;
+            for (const auto* meshMap : {&chunks, &lods})
+                for (const auto& entry : *meshMap) {
+                    const auto& g = entry.second;
+                    if ((!g.cutoutTextureFormatsKnown || g.cutoutTextures.empty()) &&
+                        (g.layerCount[static_cast<size_t>(RenderLayer::Cutout)] ||
+                         g.layerCount[static_cast<size_t>(RenderLayer::CutoutCull)])) {
+                        cutoutTextureBits.fill(~uint64_t{0});
+                        opaqueTextureBits.fill(~uint64_t{0});
+                        cutoutTexturesKnown = false;
+                        return false;
+                    }
+                    for (uint16_t id : g.cutoutTextures) {
+                        cutoutTextureBits[id / 64] |= uint64_t{1} << (id % 64);
+                        opaqueTextureBits[id / 64] |= uint64_t{1} << (id % 64);
+                    }
+                    if (g.solidTextures.empty() && g.layerCount[static_cast<size_t>(RenderLayer::Solid)])
+                        opaqueTextureBits.fill(~uint64_t{0});
+                    else
+                        for (uint16_t id : g.solidTextures)
+                            opaqueTextureBits[id / 64] |= uint64_t{1} << (id % 64);
+                }
+        }
+        return cutoutTexturesKnown;
+    }
+
+    bool ChunkMeshStore::CutoutUsesTexture(uint16_t tile) const {
+        KnowsCutoutTextures();
+        return (cutoutTextureBits[tile / 64] & (uint64_t{1} << (tile % 64))) != 0;
+    }
+
+    bool ChunkMeshStore::OpaqueUsesTexture(uint16_t tile) const {
+        KnowsCutoutTextures();
+        return (opaqueTextureBits[tile / 64] & (uint64_t{1} << (tile % 64))) != 0;
+    }
+
     bool ChunkMeshStore::SectionReached(int sx, int sy, int sz, bool caveCulling) const {
         if (!caveCulling)
             return true;
@@ -62,19 +107,55 @@ namespace perlin::gpu {
         // World/format reset: no reason to retain the previous world's BFS high-water scratch.
         std::vector<const Chunk*>().swap(caveGrid);
         caveTraversal = CaveTraversal{};
+        std::vector<SurfaceStamp>().swap(visibleSurfaces);
+        std::vector<SurfaceStamp>().swap(nextVisibleSurfaces);
+        ++visibleSurfaceEpoch;
+    }
+
+    void ChunkMeshStore::StampVisibleSurfaces(std::span<const Visible> visible, bool caveCulling) {
+        nextVisibleSurfaces.clear();
+        for (const auto& item : visible) {
+            const auto& chunk = *item.chunk;
+            if (chunk.layerCount[static_cast<size_t>(RenderLayer::Solid)] ||
+                chunk.layerCount[static_cast<size_t>(RenderLayer::Cutout)] ||
+                chunk.layerCount[static_cast<size_t>(RenderLayer::CutoutCull)])
+                nextVisibleSurfaces.push_back({chunk.surfaceRevision, caveCulling ? chunk.secVis : ~0u,
+                                               static_cast<uint32_t>(chunk.page), chunk.vOff});
+        }
+        if (nextVisibleSurfaces != visibleSurfaces) {
+            visibleSurfaces.swap(nextVisibleSurfaces);
+            ++visibleSurfaceEpoch;
+        }
     }
 
     void ChunkMeshStore::Select(const Frustum& frustum, float camX, float camY, float camZ, int cullRadius,
-                                bool caveCulling, double now, bool translucentOnly) {
+                                bool caveCulling, double now, bool translucentOnly,
+                                const StaticDepthGrid* depthGrid) {
+        selected = translucentOnly ? kBlendedSections : kAllSections;
+        SelectTerrain(frustum, camX, camY, camZ, cullRadius, caveCulling, now, translucentOnly, depthGrid,
+                      selected);
+    }
+
+    uint64_t ChunkMeshStore::ProbeSceneEpoch(const Frustum& frustum, float camX, float camY, float camZ,
+                                             int cullRadius, bool caveCulling, double now) {
+        SelectTerrain(frustum, camX, camY, camZ, cullRadius, caveCulling, now, false, nullptr,
+                      kProbeSourceColumns);
+        return visibleSurfaceEpoch;
+    }
+
+    void ChunkMeshStore::SelectTerrain(const Frustum& frustum, float camX, float camY, float camZ,
+                                       int cullRadius, bool caveCulling, double now, bool translucentOnly,
+                                       const StaticDepthGrid* depthGrid, size_t cacheSlot) {
         // UpdateCave has its own time/generation gate. It must run before the cache check so a delayed
         // connectivity refresh invalidates selection even when the camera and mesh epoch are unchanged.
         if (caveCulling && !chunks.empty())
             UpdateCave(camX, camY, camZ, now);
-        selected = translucentOnly ? 1 : 0;
-        SelectionCache& selection = selections[selected];
+        SelectionCache& selection = selections[cacheSlot];
         const std::array<float, 3> camera{camX, camY, camZ};
         if (selection.valid && selection.meshEpoch == meshEpoch && selection.caveEpoch == caveEpoch &&
             selection.radius == cullRadius && selection.caveCulling == caveCulling &&
+            selection.depthGrid == depthGrid &&
+            (!depthGrid || selection.translucentEpoch == translucentRevision) &&
             std::memcmp(selection.camera.data(), camera.data(), sizeof(camera)) == 0 &&
             std::memcmp(selection.frustum.planes, frustum.planes, sizeof(frustum.planes)) == 0) {
             selection.reused = true;
@@ -85,10 +166,12 @@ namespace perlin::gpu {
         selection.distantOrder.Invalidate();
         selection.meshEpoch = meshEpoch;
         selection.caveEpoch = caveEpoch;
+        selection.translucentEpoch = translucentRevision;
         selection.frustum = frustum;
         selection.camera = camera;
         selection.radius = cullRadius;
         selection.caveCulling = caveCulling;
+        selection.depthGrid = depthGrid;
         for (RunCache& cache : selection.runs)
             cache.valid = false;
         selectionBuilds++;
@@ -149,10 +232,15 @@ namespace perlin::gpu {
                           return x.chunk->page < y.chunk->page;
                       return x.chunk->iOff[0] < y.chunk->iOff[0];
                   });
+        if (cacheSlot == kProbeSourceColumns) {
+            StampVisibleSurfaces(visible, caveCulling);
+            selection.valid = true;
+            return;
+        }
         for (Visible& item : visible) {
             const Chunk& g = *item.chunk;
             const bool checkCaves = caveCulling && g.secVis != ~0u;
-            if (!item.planeMask && !checkCaves) {
+            if (!item.planeMask && !checkCaves && !depthGrid) {
                 item.whole = true;
                 continue;
             }
@@ -164,6 +252,8 @@ namespace perlin::gpu {
                     continue;
                 if (!FrustumSectionVisible(frustum.planes, item.planeMask, x0, g.minY, g.maxY, z0, sec.minY,
                                            sec.maxY, x0 + extent, z0 + extent))
+                    continue;
+                if (depthGrid && sec.depthBounds && depthGrid->Occludes(sec.depthMin, sec.depthMax))
                     continue;
                 visibleSections.push_back(&sec);
             }
@@ -274,9 +364,147 @@ namespace perlin::gpu {
             if (faceCull)
                 std::copy_n(faceCamera, 3, cache.camera.data());
             cache.valid = true;
-            runBuilds++;
+            cache.revision = ++runBuilds;
         }
         return cache.runs;
+    }
+
+    uint64_t ChunkMeshStore::RunRevision(RenderLayer layer, std::span<const Run> runs) const {
+        const auto& cached = selections[selected].runs[static_cast<size_t>(layer)];
+        return cached.valid && cached.runs.data() == runs.data() && cached.runs.size() == runs.size()
+                   ? cached.revision
+                   : 0;
+    }
+
+    ChunkMeshStore::GatheredTerrain
+    ChunkMeshStore::GatherDirectTerrain(RenderLayer layer, std::span<const Run> runs, uint32_t indexBudget) {
+        const auto* depthGrid = selections[selected].depthGrid;
+        const size_t maxCachedRuns = depthGrid && !depthGrid->visibleQuads.empty() ? 128 * 1024 : 32 * 1024;
+        constexpr unsigned stableFrameCount = 8;
+        if (trimFrames || memoryPressure || !selections[selected].reused || runs.size() < 3 ||
+            runs.size() > maxCachedRuns)
+            return {};
+
+        auto& cache = gatheredLayers[static_cast<size_t>(layer)];
+        // A reused selection already identifies the exact, ordered ranges.
+        // Other callers can still reuse a buffer by matching all its ranges.
+        const uint64_t revision = RunRevision(layer, runs);
+        const bool sameRuns = revision && revision == cache.runRevision;
+        cache.runRevision = revision;
+        if (cache.meshEpoch != meshEpoch || (!sameRuns && !std::ranges::equal(cache.runs, runs))) {
+            if (cache.indices && !cache.retireFrames)
+                cache.retireFrames = std::max(8u, gpu->Frames() + 2u);
+            cache.meshEpoch = meshEpoch;
+            cache.runs.assign(runs.begin(), runs.end());
+            cache.batches.clear();
+            cache.stableFrames = 1;
+            cache.attempted = false;
+            return {};
+        }
+        if (cache.stableFrames < stableFrameCount)
+            ++cache.stableFrames;
+        if (cache.retireFrames || cache.stableFrames < stableFrameCount)
+            return {};
+        if (cache.indices)
+            return {cache.indices, cache.batches};
+        if (cache.attempted)
+            return {};
+        cache.attempted = true;
+
+        const uint32_t count = PlanGatheredTerrain(runs, PatternIndices(), indexBudget, cache.batches);
+        if (!count)
+            return {};
+        auto& device = gpu->Dev();
+        conduit::buffer_desc desc;
+        desc.size = uint64_t{count} * sizeof(uint32_t);
+        desc.usage = conduit::buffer_usage::index;
+        desc.memory = conduit::memory_class::gpu_mappable;
+        desc.name = "visible terrain indices";
+        if (desc.size > gpu->Caps().limits.max_buffer_size)
+            return {};
+        const auto indices = device.create_buffer(desc);
+        if (!indices)
+            return {};
+        auto* data = device.map(indices);
+        if (!data) {
+            device.destroy(indices);
+            return {};
+        }
+        for (const auto& batch : cache.batches)
+            GatherQuadIndices(data + size_t{batch.firstIndex} * sizeof(uint32_t),
+                              runs.subspan(batch.firstRun, batch.runCount));
+        device.flush(indices, 0, desc.size);
+        cache.indices = indices;
+        return {cache.indices, cache.batches};
+    }
+
+    ChunkMeshStore::GatheredBlend ChunkMeshStore::GatherBlendedTerrain(RenderLayer layer,
+                                                                       std::span<const Run> runs) {
+        if (trimFrames || memoryPressure || extBytes || !selections[selected].reused || runs.size() < 128 ||
+            runs.size() > 128 * 1024)
+            return {};
+        auto& cache = blendCaches[layer == RenderLayer::TranslucentCull ? 1 : 0];
+        const uint64_t revision = RunRevision(layer, runs);
+        const bool sameRuns = revision && revision == cache.runRevision;
+        cache.runRevision = revision;
+        if (cache.meshEpoch != meshEpoch || cache.sortEpoch != translucentRevision ||
+            (!sameRuns && !std::ranges::equal(cache.runs, runs))) {
+            if (cache.buffer && !cache.retireFrames)
+                cache.retireFrames = std::max(8u, gpu->Frames() + 2u);
+            cache.meshEpoch = meshEpoch;
+            cache.sortEpoch = translucentRevision;
+            cache.runs.assign(runs.begin(), runs.end());
+            cache.copies.clear();
+            cache.batches.clear();
+            cache.stableFrames = 0;
+            cache.uploaded = 0;
+            cache.attempted = false;
+            return {};
+        }
+        constexpr uint32_t warmup = 8;
+        if (cache.stableFrames < warmup)
+            ++cache.stableFrames;
+        if (cache.retireFrames || cache.stableFrames < warmup)
+            return {};
+        if (cache.buffer && cache.uploaded == cache.copies.size())
+            return {cache.buffer, cache.batches};
+        if (cache.attempted)
+            return {};
+        cache.attempted = true;
+        constexpr uint64_t limit = 24u << 20;
+        uint64_t bytes = 0;
+        uint32_t lastStride = 0;
+        for (const Run& run : runs) {
+            const uint32_t stride = VertexStride(run.page);
+            const uint64_t size = uint64_t{LocalVertexBase(run.count)} * stride;
+            if (run.count > PatternIndices() || !size || bytes + size > limit) {
+                cache.copies.clear();
+                cache.batches.clear();
+                return {};
+            }
+            if (stride != lastStride || cache.batches.empty() ||
+                run.count > PatternIndices() - cache.batches.back().indices) {
+                cache.batches.push_back({run.page, 0, bytes});
+                lastStride = stride;
+            }
+            cache.batches.back().indices += run.count;
+            const uint64_t from = uint64_t{LocalVertexBase(run.first)} * stride;
+            cache.copies.push_back({Vertices(run.page), from, bytes, size});
+            bytes += size;
+        }
+        auto& device = gpu->Dev();
+        const auto reported = device.query_memory_budget();
+        if (bytes > gpu->Caps().limits.max_buffer_size ||
+            (reported.valid &&
+             TerrainMemoryPressure(false, true, reported.device_budget, reported.device_usage + bytes)))
+            return {};
+        conduit::buffer_desc desc;
+        desc.size = bytes;
+        desc.memory = conduit::memory_class::gpu_only;
+        desc.usage = conduit::buffer_usage::copy_dst | conduit::buffer_usage::vertex;
+        desc.name = "ordered visible blend vertices";
+        cache.buffer = device.create_buffer(desc);
+        return {};
     }
 
     void ChunkMeshStore::BuildRuns(SelectionCache& selection, RenderLayer layer, bool farToNear,
@@ -285,6 +513,11 @@ namespace perlin::gpu {
         const auto& visible = selection.visible;
         const auto& visibleSections = selection.sections;
         const size_t slot = static_cast<size_t>(layer);
+        const size_t boundsSlot =
+            static_cast<size_t>(std::ranges::find(kBoundedLayers, layer) - kBoundedLayers.begin());
+        const bool rasterCoverage = selection.depthGrid && !selection.depthGrid->visibleQuads.empty() &&
+                                    (layer == RenderLayer::Solid || (selection.depthGrid->includesCutout &&
+                                                                     boundsSlot < kBoundedLayers.size()));
         const int split = SplitSlot(layer);
         const auto push = [&](uint32_t page, uint32_t start, uint32_t count) {
             if (!out.empty() && out.back().page == page && out.back().first + out.back().count == start)
@@ -296,7 +529,15 @@ namespace perlin::gpu {
             const Chunk& g = *item.chunk;
             if (!g.layerCount[slot])
                 return;
-            if (item.whole && (!faceCamera || split < 0) && g.contiguous[slot]) {
+            const StaticDepthGrid* depthGrid =
+                boundsSlot < kBoundedLayers.size() && !g.boundedRuns.empty() ? selection.depthGrid : nullptr;
+            const auto* blendBounds = farToNear && selection.depthGrid &&
+                                              !selection.depthGrid->depths.empty() && g.sort &&
+                                              g.sort->boundsOrderReliable && !g.sort->quadBounds.empty()
+                                          ? g.sort.get()
+                                          : nullptr;
+            if (item.whole && !depthGrid && !rasterCoverage && !blendBounds && (!faceCamera || split < 0) &&
+                g.contiguous[slot]) {
                 push(static_cast<uint32_t>(g.page), g.iOff[slot], g.layerCount[slot]);
                 return;
             }
@@ -314,6 +555,58 @@ namespace perlin::gpu {
                 if (!sec.count[slot])
                     return;
                 const uint32_t first = g.iOff[slot] + sec.start[slot];
+                const auto pushVisible = [&](uint32_t start, uint32_t count) {
+                    if (blendBounds) {
+                        const uint32_t layerStart =
+                            layer == RenderLayer::TranslucentCull ? blendBounds->layerQuads[0] : 0;
+                        if (layerStart + (uint64_t{start} + count - g.iOff[slot]) / kIndicesPerQuad >
+                            blendBounds->order.size()) {
+                            push(static_cast<uint32_t>(g.page), start, count);
+                            return;
+                        }
+                        for (uint32_t offset = start; offset < start + count; offset += kIndicesPerQuad) {
+                            const uint32_t current = layerStart + (offset - g.iOff[slot]) / kIndicesPerQuad;
+                            const auto& bounds = blendBounds->quadBounds[blendBounds->order[current]];
+                            if (!selection.depthGrid->Occludes(bounds.lo, bounds.hi))
+                                push(static_cast<uint32_t>(g.page), offset, kIndicesPerQuad);
+                        }
+                        return;
+                    }
+                    if (rasterCoverage) {
+                        const uint32_t page = static_cast<uint32_t>(g.page);
+                        std::span<const uint16_t> tiles;
+                        if (layer != RenderLayer::Solid &&
+                            std::ranges::any_of(g.cutoutTextures, [&](uint16_t tile) {
+                                return selection.depthGrid->ChangingTexture(tile);
+                            })) {
+                            tiles = g.cutoutQuadTextures[layer == RenderLayer::Cutout ? 0 : 1];
+                        }
+                        selection.depthGrid->VisibleRuns(
+                            page, start / kIndicesPerQuad, (start + count) / kIndicesPerQuad,
+                            g.iOff[slot] / kIndicesPerQuad, tiles, [&](uint32_t firstQuad, uint32_t quads) {
+                                push(page, firstQuad * kIndicesPerQuad, quads * kIndicesPerQuad);
+                            });
+                        return;
+                    }
+                    if (!depthGrid || !sec.boundsCount[boundsSlot]) {
+                        push(static_cast<uint32_t>(g.page), start, count);
+                        return;
+                    }
+                    const auto ranges =
+                        std::span(g.boundedRuns)
+                            .subspan(sec.boundsFirst[boundsSlot], sec.boundsCount[boundsSlot]);
+                    for (const BoundedTerrainRun& range : ranges) {
+                        const uint32_t rangeFirst = g.iOff[slot] + range.first;
+                        const uint32_t begin = std::max(start, rangeFirst);
+                        const uint32_t end = std::min(start + count, rangeFirst + range.count);
+                        if (end <= begin)
+                            continue;
+                        const glm::vec3 lo{range.lo[0], range.lo[1], range.lo[2]};
+                        const glm::vec3 hi{range.hi[0], range.hi[1], range.hi[2]};
+                        if (!depthGrid->Occludes(lo - glm::vec3(0.01f), hi + glm::vec3(0.01f)))
+                            push(static_cast<uint32_t>(g.page), begin, end - begin);
+                    }
+                };
                 if (faceCamera && HasCompleteFaceSplit(sec, layer)) {
                     const auto& faces = sec.faces[static_cast<size_t>(split)];
                     // Face groups: 0 +x, 1 +y, 2 +z, 3 any, 4 -z, 5 -y, 6 -x, by the side the camera must be on.
@@ -326,12 +619,12 @@ namespace perlin::gpu {
                     for (int k = 0; k < kFaceGroups; k++) {
                         const uint32_t n = faces[static_cast<size_t>(k)];
                         if (n && (mask & (1u << k)))
-                            push(static_cast<uint32_t>(g.page), offset, n);
+                            pushVisible(offset, n);
                         offset += n;
                     }
                     return;
                 }
-                push(static_cast<uint32_t>(g.page), first, sec.count[slot]);
+                pushVisible(first, sec.count[slot]);
             };
             if (item.whole) {
                 for (const auto& section : g.sections)

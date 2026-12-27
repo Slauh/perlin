@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/terrain/ArenaMaintenancePolicy.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/pack/PackVisibilityPolicy.hpp"
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
@@ -164,8 +165,10 @@ namespace perlin {
         terrainCrossover.Reset();
         terrainTimingSample = {};
         ClearChunkMeshes();
-        if (initialized)
+        if (initialized) {
+            DestroyStationaryTerrainTargets();
             meshes.RequestTrim();
+        }
         FreeAtlas();
         for (TexRec* texture : {&sunTex, &moonTex, &endSkyTex, &cloudMapTex, &tileFlagsTex, &crosshair})
             FreeTexture(*texture);
@@ -398,28 +401,67 @@ namespace perlin {
         auto localIndices = runs.empty() ? conduit::buffer_handle{} : CpuTerrainLocalIndices();
         const bool androidGl = platform::kOs == platform::Os::Android && gpu.Api() == conduit::api::gles;
         const bool canGather = !multi && runs.size() >= 3;
-        const bool stock = !runs.empty() && (androidGl || (canGather && gpu.Api() == conduit::api::metal)) &&
-                           !javaActive && !packActive && !PackRunning() && gpu::SafeModeLevel().load() == 0 &&
-                           builtinPrograms[static_cast<size_t>(program)];
+        const bool stock = !runs.empty() && !javaActive && !packActive && !PackRunning() &&
+                           gpu::SafeModeLevel().load() == 0 && builtinPrograms[static_cast<size_t>(program)];
+        if (ordered && stock && CanCacheStockTerrain()) {
+            const auto gatheredBlend = meshes.GatherBlendedTerrain(layer, runs);
+            if (gatheredBlend.vertices) {
+                for (const auto& batch : gatheredBlend.batches)
+                    if (const auto* selected = templateFor(batch.page)) {
+                        DrawCall dc = *selected;
+                        dc.vertices = gatheredBlend.vertices;
+                        dc.vertexOffset = batch.vertexOffset;
+                        dc.indices = meshes.Indices(batch.page, layer);
+                        dc.indexType = conduit::index_type::u32;
+                        dc.count = batch.indices;
+                        views[static_cast<size_t>(view)].draws.push_back(dc);
+                    }
+                return;
+            }
+        }
+        gpu::ChunkMeshStore::GatheredTerrain gathered{};
+        if (canGather && stock && view == (ordered ? View::Late : View::World)) {
+            constexpr uint32_t bytesPerLayer = (platform::kDesktop ? 8u : 2u) << 20;
+            gathered = meshes.GatherDirectTerrain(layer, runs, bytesPerLayer / sizeof(uint32_t));
+        }
         bool tryLocal = androidGl && stock && !PERLIN_ENV("PERLIN_NO_CPU_LOCAL_INDICES");
         // Bound transient index uploads to 32 KiB per layer on mobile.
-        uint32_t budget = canGather && stock ? (androidGl ? 8192u : 32768u) : 0;
-        const auto gatherable = [&](size_t i) {
-            return budget && gpu::GatherableRuns(runs.subspan(i), meshes.PatternIndices(), budget).runs >= 3;
+        const bool transientGather = canGather && stock && (androidGl || gpu.Api() == conduit::api::metal);
+        uint32_t budget = transientGather ? (androidGl ? 8192u : 32768u) : 0;
+        const auto gatherable = [&](size_t i, size_t end) {
+            return budget &&
+                   gpu::GatherableRuns(runs.subspan(i, end - i), meshes.PatternIndices(), budget).runs >= 3;
         };
         const auto fitsLocal = [&](size_t i) {
             return gpu::CanUseLocalCpuRun(runs[i].first, runs[i].count);
         };
-        const auto joins = [&](size_t i, size_t j) {
+        const auto joins = [&](size_t i, size_t j, size_t end) {
             return runs[j].page == runs[i].page &&
                    (multi ||
-                    (!tryLocal && !gatherable(j) && (!localIndices || fitsLocal(j) == fitsLocal(i))));
+                    (!tryLocal && !gatherable(j, end) && (!localIndices || fitsLocal(j) == fitsLocal(i))));
         };
+        auto batches = gathered.batches;
         for (size_t i = 0; i < runs.size();) {
-            size_t j = i + 1;
-            while (j < runs.size() && joins(i, j))
-                j++;
             const uint32_t page = runs[i].page;
+            const size_t end = batches.empty() ? runs.size() : batches.front().firstRun;
+            if (i == end) {
+                const auto& batch = batches.front();
+                if (const auto* selected = templateFor(page)) {
+                    DrawCall dc = *selected;
+                    dc.vertices = meshes.Vertices(page);
+                    dc.indices = gathered.indices;
+                    dc.indexType = conduit::index_type::u32;
+                    dc.first = batch.firstIndex;
+                    dc.count = batch.indexCount;
+                    views[static_cast<size_t>(view)].draws.push_back(dc);
+                }
+                i += batch.runCount;
+                batches = batches.subspan(1);
+                continue;
+            }
+            size_t j = i + 1;
+            while (j < end && joins(i, j, end))
+                j++;
             const DrawCall* selected = templateFor(page);
             if (!selected) {
                 i = j;
@@ -428,7 +470,8 @@ namespace perlin {
             const auto vb = meshes.Vertices(page);
             const auto ib = meshes.Indices(page, layer);
             if (budget && vb && ib) {
-                const auto batch = gpu::GatherableRuns(runs.subspan(i), meshes.PatternIndices(), budget);
+                const auto batch =
+                    gpu::GatherableRuns(runs.subspan(i, end - i), meshes.PatternIndices(), budget);
                 if (batch.runs >= 3) {
                     const auto slice = gpu.IndexRing(batch.indices * sizeof(uint32_t), 4);
                     if (slice.data) {
@@ -591,9 +634,352 @@ namespace perlin {
         return false;
     }
 
+    static bool CanAllocateTerrainImages(gpu::Gpu& device, uint64_t bytes) {
+        const auto memory = device.Dev().query_memory_budget();
+        const uint64_t usage = memory.device_usage + bytes;
+        return usage >= memory.device_usage &&
+               !gpu::TerrainMemoryPressure(false, memory.valid, memory.device_budget, usage);
+    }
+
+    bool RenderContext_rhi::QueueVisibilityProbe(uint32_t w, uint32_t h, bool includeCutout) {
+        constexpr auto format = conduit::format::r32_uint;
+        if (!conduit::has(gpu.Caps().format_support(format), conduit::format_use::color_target))
+            return false;
+        auto& dst = terrainVisibilityTarget;
+        if (!dst.color || !dst.depth || dst.w != w || dst.h != h) {
+            gpu.DestroyTexture(dst.color);
+            gpu.DestroyTexture(dst.depth);
+            dst = {};
+            if (!CanAllocateTerrainImages(gpu, uint64_t{w} * h * 8))
+                return false;
+            conduit::texture_desc desc;
+            desc.format = format;
+            desc.width = w;
+            desc.height = h;
+            desc.usage = conduit::texture_usage::color_target | conduit::texture_usage::copy_src |
+                         conduit::texture_usage::sampled;
+            desc.name = "visible terrain quad IDs";
+            dst.color = gpu.Dev().create_texture(desc);
+            desc.format = conduit::format::d32_float;
+            desc.usage = conduit::texture_usage::depth_target | conduit::texture_usage::sampled;
+            desc.name = "terrain visibility depth";
+            dst.depth = gpu.Dev().create_texture(desc);
+            dst.w = w;
+            dst.h = h;
+            dst.colorFormat = format;
+            if (!dst.color || !dst.depth)
+                return false;
+        }
+        constexpr View view = View::TerrainVisibility;
+        ViewData& ids = views[static_cast<size_t>(view)];
+        ids.CopyStateFrom(views[static_cast<size_t>(View::World)]);
+        ids.w = w;
+        ids.h = h;
+        ids.colorFormat = format;
+        uni.Mat4("u_terrainClipFromRelative", glm::value_ptr(ids.proj));
+        BindAtlas();
+        if (includeCutout) {
+            std::array<float, 32> changing{};
+            std::copy_n(changingCutoutTextures.begin(), changingCutoutCount, changing.begin());
+            uni.Set("u_dynLights", changing.data(), static_cast<uint32_t>(changing.size()));
+        }
+        uint32_t pages = 0, pageQuads = 0;
+        const auto queueLayer = [&](RenderLayer layer) {
+            DrawState state = PassState(layer);
+            state.program =
+                layer == RenderLayer::Solid ? Program::TerrainVisibility : Program::TerrainVisibilityCutout;
+            const auto* faceCamera = layer == RenderLayer::Cutout ? nullptr : frame.cameraPosition;
+            const auto runs = meshes.CollectRunsView(layer, false, runScratch, faceCamera);
+            uint32_t activePage = ~0u;
+            DrawCall draw;
+            for (const auto& run : runs) {
+                if (run.page >= (1u << gpu::StaticDepthGrid::pageBits) ||
+                    (uint64_t{run.first} + run.count) / kIndicesPerQuad > gpu::StaticDepthGrid::quadMask)
+                    return false;
+                pages = std::max(pages, run.page + 1);
+                pageQuads = std::max(pageQuads, (run.first + run.count) / kIndicesPerQuad);
+                if (activePage != run.page) {
+                    activePage = run.page;
+                    uni.Vec4("u_chunk", 1.0f, static_cast<float>(activePage),
+                             static_cast<float>(changingCutoutCount), 0.0f);
+                    const auto stride = meshes.VertexStride(activePage);
+                    state.layout = stride == gpu::kHalfPositionVertexBytes
+                                       ? gpu::VertexLayout::TerrainCompactHalfPosition
+                                   : stride == gpu::kHalfUvVertexBytes
+                                       ? gpu::VertexLayout::TerrainCompactHalfUv
+                                       : terrainLayout;
+                    if (!Prepare(view, state, draw) ||
+                        gpu.Dev().get_pipeline_status(draw.pipeline) != conduit::pipeline_status::ready)
+                        return false;
+                    draw.vertices = meshes.Vertices(activePage);
+                    draw.indices = meshes.Indices(activePage, layer);
+                    draw.indexType = conduit::index_type::u32;
+                }
+                draw.first = run.first;
+                draw.count = run.count;
+                ids.draws.push_back(draw);
+            }
+            return true;
+        };
+        const bool ready =
+            queueLayer(RenderLayer::Solid) &&
+            (!includeCutout || (queueLayer(RenderLayer::Cutout) && queueLayer(RenderLayer::CutoutCull)));
+        uni.Vec4("u_chunk", 1.0f, 0.0f, 0.0f, 0.0f);
+        if (includeCutout)
+            uni.Set("u_dynLights", &frame.dynLights[0][0], 32);
+        if (!ready || ids.draws.empty()) {
+            ids.draws.clear();
+            return false;
+        }
+        Stage pass;
+        pass.target = dst;
+        pass.views = {view};
+        pass.clearColor = pass.clearDepth = true;
+        Stage readback;
+        readback.kind = Stage::Kind::ReadVisibility;
+        readback.target = dst;
+        readback.visibilityPages = pages;
+        readback.visibilityPageWords = ((pageQuads + 63) / 64) * 2;
+        stages.insert(stages.begin(), {pass, readback});
+        return true;
+    }
+
+    void RenderContext_rhi::DestroyStationaryTerrainTargets() {
+        for (const auto texture : {surfaceCache.target.color, surfaceCache.target.color1,
+                                   surfaceCache.target.depth, surfaceCache.bakedColor}) {
+            std::erase(postTextures, texture);
+            gpu.DestroyTexture(texture);
+        }
+        surfaceCache = {};
+        gpu.DestroyTexture(terrainVisibilityTarget.color);
+        gpu.DestroyTexture(terrainVisibilityTarget.depth);
+        terrainVisibilityTarget = {};
+        terrain.ResetDepthProbe();
+    }
+
+    bool RenderContext_rhi::PrepareBakedTerrainSurface(const ViewData& world, bool sourceFresh,
+                                                       DrawCall& resolve) {
+        auto& cache = surfaceCache;
+        const std::array<float, 3> fog{frame.fogColor[0], frame.fogColor[1], frame.fogColor[2]};
+        const bool eightBit = world.colorFormat == conduit::format::bgra8_unorm ||
+                              world.colorFormat == conduit::format::rgba8_unorm;
+        const auto close = [=](float previous, float current) {
+            // In an eight-bit target the intermediate fog color can vary by
+            // at most a quarter of one code value before another bake.
+            return eightBit ? std::abs(previous - current) <= 0.25f / 255.0f : previous == current;
+        };
+        if (sourceFresh || cache.bakeLightmap != lightmapRevision ||
+            !std::ranges::equal(cache.bakeFog, fog, close)) {
+            cache.bakeLightmap = lightmapRevision;
+            cache.bakeFog = fog;
+            cache.bakeFrames = 0;
+            cache.baked = false;
+        }
+        // Several stable frames amortize the extra bake pass without keeping
+        // the lightmap lookups active through most of a game tick.
+        constexpr uint32_t bakeWarmup = 4;
+        if (cache.bakeFrames < bakeWarmup) {
+            ++cache.bakeFrames;
+            return false;
+        }
+        const auto bakeFormat = world.colorFormat;
+        if (cache.bakedColor && cache.bakeFormat != bakeFormat) {
+            std::erase(postTextures, cache.bakedColor);
+            gpu.DestroyTexture(cache.bakedColor);
+            cache.bakedColor = {};
+            cache.baked = false;
+        }
+        if (!cache.bakedColor) {
+            const auto flags = gpu.Caps().format_support(bakeFormat);
+            if (!conduit::has(flags, conduit::format_use::sampled) ||
+                !conduit::has(flags, conduit::format_use::color_target))
+                return false;
+            if (!CanAllocateTerrainImages(gpu, uint64_t{world.w} * world.h *
+                                                   conduit::get_format_info(bakeFormat).bytes_per_block))
+                return false;
+            conduit::texture_desc image;
+            image.width = world.w;
+            image.height = world.h;
+            image.format = bakeFormat;
+            image.usage = conduit::texture_usage::color_target | conduit::texture_usage::sampled;
+            image.name = "cached lit terrain color";
+            cache.bakedColor = gpu.Dev().create_texture(image);
+            if (!cache.bakedColor)
+                return false;
+            cache.bakeFormat = bakeFormat;
+        }
+        const auto configure = [&](View view, DrawState state, DrawCall& draw) {
+            state.layout = gpu::VertexLayout::Position;
+            state.mask = conduit::color_mask::all;
+            const bool ready = Prepare(view, state, draw) && gpu.Dev().get_pipeline_status(draw.pipeline) ==
+                                                                 conduit::pipeline_status::ready;
+            ResetBindings();
+            return ready;
+        };
+        BindTexture("s_sceneColor", cache.bakedColor, gpu::SamplerKind::PointClamp);
+        BindTexture("s_sceneDepth", cache.target.depth, gpu::SamplerKind::PointClamp);
+        DrawCall replay;
+        if (!configure(View::World, Base(Program::TerrainSurfaceCopy, true, true, conduit::compare_op::less),
+                       replay))
+            return false;
+        if (!cache.baked) {
+            constexpr View view = View::TerrainSurfaceBake;
+            auto& capture = views[static_cast<size_t>(view)];
+            capture.CopyStateFrom(world);
+            capture.depthFormat = conduit::format::unknown;
+            capture.colorFormat = bakeFormat;
+            BindTexture("s_sceneColor", cache.target.color, gpu::SamplerKind::PointClamp);
+            BindTexture("s_colortex1", cache.target.color1, gpu::SamplerKind::PointClamp);
+            BindTexture("s_lightmap", lightmap.handle, gpu::SamplerKind::LinearClamp);
+            DrawCall bake;
+            if (!configure(view, Base(Program::TerrainSurfaceBake, false, false, conduit::compare_op::always),
+                           bake))
+                return false;
+            Push(view, bake, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
+            Stage stage;
+            stage.target.color = cache.bakedColor;
+            stage.target.colorFormat = bakeFormat;
+            stage.target.w = world.w;
+            stage.target.h = world.h;
+            stage.views = {view};
+            stage.overwrite = true;
+            stages.insert(stages.begin(), stage);
+            cache.baked = true;
+        }
+        if (std::ranges::find(postTextures, cache.bakedColor) == postTextures.end())
+            postTextures.push_back(cache.bakedColor);
+        resolve = replay;
+        return true;
+    }
+
+    bool RenderContext_rhi::CanCacheStockTerrain() const {
+        return !meshes.UnderMemoryPressure() && meshes.Chunks() >= 512 && gpu.Api() == conduit::api::metal;
+    }
+
+    bool RenderContext_rhi::DrawCachedTerrainSurface() {
+        const auto& world = views[static_cast<size_t>(View::World)];
+        const auto canCache = [&](conduit::format candidate) {
+            const auto supported = gpu.Caps().format_support(candidate);
+            return conduit::has(supported, conduit::format_use::color_target) &&
+                   conduit::has(supported, conduit::format_use::sampled);
+        };
+        const bool compact =
+            canCache(conduit::format::rgba8_unorm) && canCache(conduit::format::rgb10a2_unorm);
+        const auto format = compact ? conduit::format::rgba8_unorm : conduit::format::rgba16_float;
+        const auto parameterFormat = compact ? conduit::format::rgb10a2_unorm : conduit::format::rgba16_float;
+        if (gpu.Api() != conduit::api::metal || plan.active || offscreen || frame.frameGenRequested ||
+            frame.holdPicture || frame.rgss || (frame.dynCount && frame.dynMode) || shaderHold.requested ||
+            shaderHold.active || gpu.Caps().limits.max_color_targets < 2 || !canCache(format) ||
+            !canCache(parameterFormat) || !screenDepth || (compact && frame.fogColor[3] > 1.0f) ||
+            world.w != screenDepthW || world.h != screenDepthH || world.x || world.y || world.w > 4096 ||
+            world.h > 4096) {
+            surfaceCache.saved = false;
+            surfaceCache.stableFrames = 0;
+            return false;
+        }
+        const SurfaceCache::Key key{
+            world.proj,
+            glm::make_vec3(frame.cameraPosition),
+            {frame.fogColor[3], frame.environmentalFogStart, frame.environmentalFogEnd,
+             frame.renderDistanceFogStart, frame.renderDistanceFogEnd},
+            meshes.VisibleSurfaceEpoch(),
+            chunkCullRadius,
+            caveCulling,
+        };
+        if (key != surfaceCache.key) {
+            surfaceCache.key = key;
+            surfaceCache.saved = false;
+            surfaceCache.stableFrames = 0;
+        }
+        if (surfaceCache.stableFrames < 16) {
+            ++surfaceCache.stableFrames;
+            return false;
+        }
+        auto& target = surfaceCache.target;
+        if (!target.color || !target.color1 || !target.depth) {
+            gpu.DestroyTexture(target.color);
+            gpu.DestroyTexture(target.color1);
+            gpu.DestroyTexture(target.depth);
+            target = {};
+            const uint64_t pixelBytes = conduit::get_format_info(format).bytes_per_block +
+                                        conduit::get_format_info(parameterFormat).bytes_per_block +
+                                        sizeof(float);
+            if (!CanAllocateTerrainImages(gpu, uint64_t{world.w} * world.h * pixelBytes))
+                return false;
+            conduit::texture_desc image;
+            image.width = world.w;
+            image.height = world.h;
+            image.format = format;
+            image.usage = conduit::texture_usage::color_target | conduit::texture_usage::sampled;
+            image.name = "cached terrain texture color";
+            target.color = gpu.Dev().create_texture(image);
+            image.format = parameterFormat;
+            image.name = "cached terrain lighting coordinates";
+            target.color1 = gpu.Dev().create_texture(image);
+            image.format = conduit::format::d32_float;
+            image.usage = conduit::texture_usage::depth_target | conduit::texture_usage::sampled;
+            image.name = "cached terrain surface depth";
+            target.depth = gpu.Dev().create_texture(image);
+            target.w = world.w;
+            target.h = world.h;
+            target.colorFormat = format;
+            surfaceCache.parameterFormat = parameterFormat;
+            if (!target.color || !target.color1 || !target.depth)
+                return false;
+        }
+        BindTexture("s_sceneColor", target.color, gpu::SamplerKind::PointClamp);
+        BindTexture("s_colortex1", target.color1, gpu::SamplerKind::PointClamp);
+        BindTexture("s_sceneDepth", target.depth, gpu::SamplerKind::PointClamp);
+        BindTexture("s_lightmap", lightmap.handle, gpu::SamplerKind::LinearClamp);
+        DrawState shade = Base(Program::TerrainSurfaceShade, true, true, conduit::compare_op::less);
+        shade.layout = gpu::VertexLayout::Position;
+        shade.mask = conduit::color_mask::all;
+        DrawCall resolve;
+        const bool canShade =
+            Prepare(View::World, shade, resolve) &&
+            gpu.Dev().get_pipeline_status(resolve.pipeline) == conduit::pipeline_status::ready;
+        ResetBindings();
+        if (!canShade)
+            return false;
+
+        const bool sourceFresh = !surfaceCache.saved || surfaceCache.atlas != surfaceAtlasRevision;
+        if (sourceFresh) {
+            ViewData& capture = views[static_cast<size_t>(View::TerrainSurface)];
+            capture.CopyStateFrom(world);
+            capture.colorCount = 2;
+            capture.colorFormat = format;
+            capture.colorFormat1 = surfaceCache.parameterFormat;
+            DrawLayer(RenderLayer::Solid, Program::TerrainSurface, View::TerrainSurface);
+            DrawLayer(RenderLayer::Cutout, Program::TerrainSurfaceCutout, View::TerrainSurface);
+            DrawLayer(RenderLayer::CutoutCull, Program::TerrainSurfaceCutout, View::TerrainSurface);
+            if (capture.draws.empty() || !std::ranges::all_of(capture.draws, [&](const DrawCall& draw) {
+                    return gpu.Dev().get_pipeline_status(draw.pipeline) == conduit::pipeline_status::ready;
+                })) {
+                capture.draws.clear();
+                return false;
+            }
+            Stage stage;
+            stage.target = target;
+            stage.views = {View::TerrainSurface};
+            stage.clearColor = stage.clearDepth = true;
+            stages.insert(stages.begin(), stage);
+            surfaceCache.atlas = surfaceAtlasRevision;
+            surfaceCache.saved = true;
+        }
+        for (const auto texture : {target.color, target.color1, target.depth})
+            if (std::ranges::find(postTextures, texture) == postTextures.end())
+                postTextures.push_back(texture);
+        PrepareBakedTerrainSurface(world, sourceFresh, resolve);
+        Push(View::World, resolve, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
+        return true;
+    }
+
     void RenderContext_rhi::DrawChunkMeshes(const Frustum& frustum, float camX, float camZ) {
         if (!initialized || !frameOpen)
             return;
+        if (meshes.UnderMemoryPressure() && (terrainVisibilityTarget.color || terrainVisibilityTarget.depth ||
+                                             surfaceCache.target.color || surfaceCache.target.depth))
+            DestroyStationaryTerrainTargets();
         const bool pack = PackRunning();
         // On native reversed-Z backends, stock sky shaders pin their depth to
         // the clear value. Drawing after opaque terrain avoids shading sky
@@ -603,7 +989,15 @@ namespace perlin {
                              frame.sky.customCount == 0 && !meshes.Empty() &&
                              (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
                              gpu::SafeModeLevel().load() == 0 && OcclusionTarget(depthWidth, depthHeight);
-        if (!pack && !skyLate)
+        const auto projection = glm::make_mat4(frame.projection);
+        constexpr float depthSkyExtent = 540.0f;
+        const bool coversSky = -projection[3][2] >= depthSkyExtent * (-projection[2][2] - 1.0f);
+        const bool depthSky = gpu.Api() == conduit::api::metal && !javaActive && !pack && !packActive &&
+                              !plan.active && frame.sky.enabled && frame.sky.customCount == 0 &&
+                              !meshes.Empty() && !CanCacheStockTerrain() && coversSky &&
+                              gpu::SafeModeLevel().load() == 0 && OcclusionTarget(depthWidth, depthHeight) &&
+                              DrawDepthSkyBackground();
+        if (!pack && !skyLate && !depthSky)
             DrawSky();
         {
             frame::ProfileScope profile(frame::Profiler::TranslucentSort);
@@ -744,8 +1138,30 @@ namespace perlin {
             DrawScreenTint();
             return;
         }
+        const gpu::StaticDepthGrid* depthGrid = nullptr;
+        const bool stationaryTerrain = CanCacheStockTerrain() && !wantGpu && !wantFixed && !safeMode &&
+                                       !javaActive && !packActive && !plan.temporal &&
+                                       !frame.frameGenRequested && !shadowCasters;
+        uint32_t probeWidth = 0, probeHeight = 0;
+        const bool probeTarget = stationaryTerrain && OcclusionTarget(probeWidth, probeHeight);
+        const bool captureCutout =
+            probeTarget && !frame.rgss && !changingCutoutOverflow && meshes.KnowsCutoutTextures();
+        if (probeTarget) {
+            const uint64_t sceneEpoch =
+                meshes.ProbeSceneEpoch(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius,
+                                       caveCulling, frame.timeSeconds);
+            depthGrid = terrain.PrepareDepthProbe(
+                gpu, views[static_cast<size_t>(View::World)].proj, glm::make_vec3(frame.cameraPosition),
+                probeWidth, probeHeight, sceneEpoch, captureCutout ? atlasCoverageRevision : 0, captureCutout,
+                std::span(changingCutoutTextures).first(changingCutoutCount));
+        } else {
+            terrain.ResetDepthProbe();
+        }
         selectTerrain(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
-                      frame.timeSeconds, wantGpu || wantFixed);
+                      frame.timeSeconds, wantGpu || wantFixed, depthGrid);
+        if (probeTarget && terrain.WantsDepthProbe() &&
+            !QueueVisibilityProbe(probeWidth, probeHeight, captureCutout))
+            terrain.ResetDepthProbe();
         gpuCullFrame = fixedCullFrame = false;
         if (wantGpu) {
             gpu::GpuTerrain::FrameInput in;
@@ -825,19 +1241,22 @@ namespace perlin {
                                           !stockD3D && !gpu::GpuFeatures::TileBased(profile));
             tunerSample = tuner.Sample();
         }
-        DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::World);
-        DrawLayer(RenderLayer::Cutout, Program::TerrainCutout, View::World);
-        DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::World);
+
+        if (!probeTarget || !DrawCachedTerrainSurface()) {
+            DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::World);
+            DrawLayer(RenderLayer::Cutout, Program::TerrainCutout, View::World);
+            DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::World);
+        }
         if (gpuCullFrame && terrain.Occluding()) {
             DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::WorldLate, true);
             DrawLayer(RenderLayer::Cutout, Program::TerrainCutout, View::WorldLate, true);
             DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::WorldLate, true);
         }
-        if (skyLate) {
+        if (skyLate || depthSky) {
             // The late occlusion pass is still opaque. Record the sky after
             // it, but always BEFORE entities and blended terrain.
             skyView = gpuCullFrame && terrain.Occluding() ? View::WorldLate : View::World;
-            DrawSky(true);
+            DrawSky(true, !depthSky);
             lateSkyFrame = true;
             skyView = View::World;
         }

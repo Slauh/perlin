@@ -285,7 +285,28 @@ namespace perlin {
         }
     }
 
-    void RenderContext_rhi::DrawSky(bool afterTerrain) {
+    bool RenderContext_rhi::DrawDepthSkyBackground() {
+        const auto& sky = frame.sky;
+        uni.Mat4("u_mvp", frame.skyViewProjection);
+        uni.Vec4("u_skyDepth", 1.0f, 0.0f, 0.0f, 0.0f);
+        uni.Vec4("u_modulator", sky.skyColor[0], sky.skyColor[1], sky.skyColor[2], 1.0f);
+        DrawState state = Base(Program::Sky, true, true, conduit::compare_op::less_equal);
+        state.layout = gpu::VertexLayout::Terrain;
+        state.mask = kRgbA;
+        DrawCall draw;
+        const bool ready = Prepare(View::World, state, draw) &&
+                           gpu.Dev().get_pipeline_status(draw.pipeline) == conduit::pipeline_status::ready;
+        if (ready) {
+            const Source indices{fanIdx, 0};
+            Push(View::World, draw, {topSky, 0}, &indices, conduit::index_type::u16, 0, skyFanIndexCount);
+        }
+        ResetBindings();
+        uni.Vec4("u_skyDepth", 0.0f, 0.0f, 0.0f, 0.0f);
+        SetMatrix(mvp);
+        return ready;
+    }
+
+    void RenderContext_rhi::DrawSky(bool afterTerrain, bool drawBackground) {
         const SkyFrame& sky = frame.sky;
         if (!sky.enabled) {
             if (sky.endSky && !javaActive)
@@ -318,7 +339,7 @@ namespace perlin {
             ResetBindings();
             return;
         }
-        {
+        if (drawBackground) {
             const Source indices{fanIdx, 0};
             Submit(skyView, drawState(Program::Sky, gpu::VertexLayout::Terrain), {topSky, 0}, &indices,
                    conduit::index_type::u16, 0, skyFanIndexCount);

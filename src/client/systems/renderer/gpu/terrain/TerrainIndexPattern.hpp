@@ -4,6 +4,7 @@
 #include <span>
 #include <cstdint>
 #include <cstddef>
+#include <vector>
 
 namespace perlin::gpu {
     // Leave 0xffff unused (also safe for backends with strip-cut state).
@@ -43,8 +44,8 @@ namespace perlin::gpu {
         uint32_t indices = 0;
     };
     template <class Run>
-    constexpr QuadBatch GatherableRuns(std::span<const Run> runs, uint32_t patternSize, uint32_t budget) {
-        constexpr uint32_t maxRunIndices = 128 * kIndicesPerQuad;
+    constexpr QuadBatch GatherableRuns(std::span<const Run> runs, uint32_t patternSize, uint32_t budget,
+                                       uint32_t maxRunIndices = 128 * kIndicesPerQuad) {
         QuadBatch batch;
         for (const auto& run : runs) {
             if (run.page != runs.front().page || !run.count || run.count > maxRunIndices ||
@@ -62,6 +63,31 @@ namespace perlin::gpu {
             WriteQuadSuffix(dst, run.first / kIndicesPerQuad, (run.first + run.count) / kIndicesPerQuad);
             dst += run.count * sizeof(uint32_t);
         }
+    }
+
+    struct GatheredTerrainBatch {
+        size_t firstRun, runCount;
+        uint32_t firstIndex, indexCount;
+    };
+
+    // Preserve submission order, including changes of vertex page. Keep
+    // unprofitable or oversized ranges in the original direct draw stream.
+    template <class Run>
+    uint32_t PlanGatheredTerrain(std::span<const Run> runs, uint32_t patternSize, uint32_t budget,
+                                 std::vector<GatheredTerrainBatch>& batches) {
+        batches.clear();
+        uint32_t indices = 0;
+        for (size_t first = 0; first + 2 < runs.size() && budget - indices >= 3 * kIndicesPerQuad;) {
+            const auto group = GatherableRuns(runs.subspan(first), patternSize, budget - indices, budget);
+            if (group.runs < 3) {
+                ++first;
+                continue;
+            }
+            batches.push_back({first, group.runs, indices, group.indices});
+            first += group.runs;
+            indices += group.indices;
+        }
+        return indices;
     }
 
     // Upper bound for any partition of total indices into at most runs nonempty ranges.

@@ -469,36 +469,302 @@ namespace perlin::gpu {
             cachedCull = currentCull;
     }
 
+    bool GpuTerrain::RecordHiz(conduit::command_list& list, conduit::texture_handle depth, uint32_t levels) {
+        if (!depth || !hizPipeline)
+            return false;
+        const auto group = HizGroup(depth);
+        if (!group)
+            return false;
+        gpu->Transition(list, depth, conduit::state::depth_read_sampled);
+        list.set_pipeline(hizPipeline);
+        list.set_bind_group(0, group);
+        uint32_t sw = hizW, sh = hizH;
+        for (uint32_t level = 0; level < levels;) {
+            const uint32_t dw = std::max(1u, (sw + 1) / 2), dh = std::max(1u, (sh + 1) / 2);
+            const uint32_t batch = std::min(4u, levels - level);
+            HizPush push{sw,    sh, dw, dh, level ? hizOffsets[level - 1] : 0u, level == 0 ? 1u : 0u,
+                         batch, 0,  {}};
+            std::copy_n(hizOffsets.data() + level, batch, push.dstOffsets);
+            list.push_constants(&push, sizeof push);
+            list.dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
+            ++stats.hizDispatches;
+            if (level + batch < levels)
+                list.uav_barrier(hiz);
+            sw = ((sw - 1) >> batch) + 1;
+            sh = ((sh - 1) >> batch) + 1;
+            level += batch;
+        }
+        return true;
+    }
+
+    namespace {
+        constexpr uint32_t kDepthProbeWarmup = 6;
+
+        uint32_t ProbeExtent(uint32_t pixels) {
+            return ((pixels - 1) >> StaticDepthGrid::shift) + 1;
+        }
+
+        size_t ProbeCellCount(uint32_t width, uint32_t height) {
+            return size_t{ProbeExtent(width)} * ProbeExtent(height);
+        }
+    }
+
+    const StaticDepthGrid* GpuTerrain::PrepareDepthProbe(Gpu& device, const glm::mat4& clip, glm::vec3 origin,
+                                                         uint32_t width, uint32_t height, uint64_t sceneEpoch,
+                                                         uint64_t coverageEpoch, bool includesCutout,
+                                                         std::span<const uint16_t> changingTextures) {
+        if (!width || !height || width > 4096 || height > 4096) {
+            ResetDepthProbe();
+            return nullptr;
+        }
+        gpu = &device;
+        const bool same = depthProbe.clip == clip && depthProbe.origin == origin &&
+                          depthProbe.width == width && depthProbe.height == height &&
+                          probeSceneEpoch == sceneEpoch && coverageEpoch == probeCoverageEpoch &&
+                          includesCutout == depthProbe.includesCutout;
+        if (!same) {
+            ResetDepthProbe();
+            depthProbe.clip = clip;
+            depthProbe.origin = origin;
+            depthProbe.width = width;
+            depthProbe.height = height;
+            probeSceneEpoch = sceneEpoch;
+            probeCoverageEpoch = coverageEpoch;
+            depthProbe.includesCutout = includesCutout;
+            depthProbe.SetChangingTextures(changingTextures);
+        }
+        auto& dev = device.Dev();
+        if (probeSubmitted && dev.frame_number() - probeSubmitted >= device.Frames()) {
+            if (!probeResultObsolete) {
+                if (probeCompute) {
+                    const size_t count = ProbeCellCount(width, height);
+                    const size_t bytes = count * sizeof(float);
+                    dev.invalidate(probeReadback, 0, bytes);
+                    if (const auto* data = dev.map(probeReadback)) {
+                        depthProbe.depths.resize(count);
+                        std::memcpy(depthProbe.depths.data(), data, bytes);
+                    }
+                }
+                if (probeMaskWords) {
+                    const size_t pageBytes = size_t{probeMaskWords} * sizeof(uint32_t);
+                    dev.invalidate(probeMaskReadback, 0, probeMaskPages * pageBytes);
+                    if (const auto* data = dev.map(probeMaskReadback)) {
+                        depthProbe.visibleQuads.resize(probeMaskPages);
+                        for (size_t page = 0; page < probeMaskPages; ++page) {
+                            auto& bits = depthProbe.visibleQuads[page];
+                            bits.resize(probeMaskWords / 2);
+                            std::memcpy(bits.data(), data + page * pageBytes, pageBytes);
+                        }
+                    }
+                } else {
+                    dev.invalidate(probeIdReadback, 0, uint64_t{probeRowBytes} * height);
+                    if (const auto* data = dev.map(probeIdReadback))
+                        for (uint32_t y = 0; y < height; ++y) {
+                            const auto* row =
+                                reinterpret_cast<const uint32_t*>(data + size_t{y} * probeRowBytes);
+                            for (uint32_t x = 0; x < width; ++x)
+                                depthProbe.SetVisibleQuad(row[x]);
+                        }
+                }
+                const bool anyVisible = std::ranges::any_of(depthProbe.visibleQuads, [](const auto& page) {
+                    return std::ranges::any_of(page, [](uint64_t mask) {
+                        return mask != 0;
+                    });
+                });
+                if (!anyVisible)
+                    depthProbe.visibleQuads.clear();
+            }
+            probeSubmitted = 0;
+        }
+        if (probeStableFrames < kDepthProbeWarmup)
+            ++probeStableFrames;
+        return depthProbe.depths.empty() && depthProbe.visibleQuads.empty() ? nullptr : &depthProbe;
+    }
+
+    bool GpuTerrain::WantsDepthProbe() const {
+        return !probeSubmitted && probeStableFrames == kDepthProbeWarmup &&
+               std::chrono::steady_clock::now() - probeQuietSince >= std::chrono::milliseconds(125);
+    }
+
+    void GpuTerrain::ResetDepthProbe() {
+        probeStableFrames = 0;
+        probeQuietSince = std::chrono::steady_clock::now();
+        depthProbe.depths.clear();
+        depthProbe.visibleQuads.clear();
+        if (probeSubmitted)
+            probeResultObsolete = true;
+    }
+
+    bool GpuTerrain::RecordDepthCells(conduit::command_list& list, conduit::texture_handle depth) {
+        if (!CreateDepthCellsPipeline())
+            return false;
+        auto& dev = gpu->Dev();
+        const uint64_t bytes = ProbeCellCount(depthProbe.width, depthProbe.height) * sizeof(float);
+        const auto* oldCells = probeCells ? dev.get_desc(probeCells) : nullptr;
+        if (!oldCells || oldCells->size < bytes) {
+            Drop(*gpu, probeCells);
+            probeCells =
+                MakeBuffer(*gpu, bytes, conduit::buffer_usage::storage | conduit::buffer_usage::copy_src,
+                           sizeof(float), "terrain depth cells");
+        }
+        const auto* oldReadback = probeReadback ? dev.get_desc(probeReadback) : nullptr;
+        if (!oldReadback || oldReadback->size < bytes) {
+            Drop(*gpu, probeReadback);
+            conduit::buffer_desc readback;
+            readback.size = bytes;
+            readback.usage = conduit::buffer_usage::copy_dst;
+            readback.memory = conduit::memory_class::readback;
+            readback.name = "terrain depth cell readback";
+            probeReadback = dev.create_buffer(readback);
+        }
+        if (!probeCells || !probeReadback)
+            return false;
+        conduit::bind_group_entry output{}, input{};
+        output.buffer = {probeCells, 0, bytes};
+        input.texture.texture = depth;
+        conduit::bind_group_desc groupDesc;
+        groupDesc.layout = probeLayout;
+        groupDesc.entries = std::span(&output, 1);
+        groupDesc.per_frame = true;
+        groupDesc.name = "terrain depth cells output";
+        const auto group = dev.create_bind_group(groupDesc);
+        groupDesc.layout = probeTextureLayout;
+        groupDesc.entries = std::span(&input, 1);
+        groupDesc.name = "terrain depth cells source";
+        const auto texture = dev.create_bind_group(groupDesc);
+        if (!group || !texture)
+            return false;
+        gpu->Transition(list, depth, conduit::state::depth_read_sampled);
+        list.set_pipeline(probePipeline);
+        list.set_bind_group(0, group);
+        list.set_bind_group(1, texture);
+        list.dispatch(ProbeExtent(depthProbe.width), ProbeExtent(depthProbe.height), 1);
+        const conduit::buffer_barrier toCopy{probeCells, conduit::state::shader_write,
+                                             conduit::state::copy_src};
+        list.barrier({}, std::span(&toCopy, 1));
+        list.copy_buffer(probeReadback, 0, probeCells, 0, bytes);
+        const conduit::buffer_barrier toWrite{probeCells, conduit::state::copy_src,
+                                              conduit::state::shader_write};
+        list.barrier({}, std::span(&toWrite, 1));
+        return true;
+    }
+
+    bool GpuTerrain::RecordVisibilityMask(conduit::command_list& list, conduit::texture_handle ids,
+                                          uint32_t pages, uint32_t pageWords) {
+        const uint64_t bytes = uint64_t{pages} * pageWords * sizeof(uint32_t);
+        if (!bytes || bytes > (8u << 20) || !CreateVisibilityMaskPipeline())
+            return false;
+        auto& dev = gpu->Dev();
+        const auto* old = probeMaskBuffer ? dev.get_desc(probeMaskBuffer) : nullptr;
+        const bool reuse = old && old->size >= bytes;
+        if (!reuse) {
+            Drop(*gpu, probeMaskBuffer);
+            probeMaskBuffer = MakeBuffer(*gpu, bytes,
+                                         conduit::buffer_usage::storage | conduit::buffer_usage::copy_src |
+                                             conduit::buffer_usage::copy_dst,
+                                         sizeof(uint32_t), "terrain visible quads mask");
+        }
+        const auto* readback = probeMaskReadback ? dev.get_desc(probeMaskReadback) : nullptr;
+        if (!readback || readback->size < bytes) {
+            Drop(*gpu, probeMaskReadback);
+            conduit::buffer_desc desc;
+            desc.size = bytes;
+            desc.usage = conduit::buffer_usage::copy_dst;
+            desc.memory = conduit::memory_class::readback;
+            desc.name = "terrain visible quads mask readback";
+            probeMaskReadback = dev.create_buffer(desc);
+        }
+        constexpr uint64_t argBytes = 4 * sizeof(uint32_t);
+        const auto args = gpu->Ring(argBytes, std::max(16u, gpu->Caps().limits.uniform_buffer_alignment));
+        if (!probeMaskBuffer || !probeMaskReadback || !args.data)
+            return false;
+        const std::array values{depthProbe.width, depthProbe.height, pageWords, pages};
+        std::memcpy(args.data, values.data(), argBytes);
+        conduit::bind_group_entry buffers[2]{}, input{};
+        buffers[0].buffer = {probeMaskBuffer, 0, bytes};
+        buffers[1].binding = 1;
+        buffers[1].buffer = {args.buffer, args.offset, argBytes};
+        input.texture.texture = ids;
+        conduit::bind_group_desc groupDesc;
+        groupDesc.layout = probeMaskLayout;
+        groupDesc.entries = buffers;
+        groupDesc.per_frame = true;
+        groupDesc.name = "terrain visibility mask output";
+        const auto group = dev.create_bind_group(groupDesc);
+        groupDesc.layout = probeMaskTextureLayout;
+        groupDesc.entries = std::span(&input, 1);
+        groupDesc.name = "terrain visibility mask source";
+        const auto texture = dev.create_bind_group(groupDesc);
+        if (!group || !texture)
+            return false;
+
+        gpu->Transition(list, ids, conduit::state::shader_read);
+        const conduit::buffer_barrier toFill{probeMaskBuffer,
+                                             reuse ? conduit::state::copy_src : conduit::state::undefined,
+                                             conduit::state::copy_dst};
+        list.barrier({}, std::span(&toFill, 1));
+        list.fill_buffer(probeMaskBuffer, 0, bytes, 0);
+        const conduit::buffer_barrier toWrite{probeMaskBuffer, conduit::state::copy_dst,
+                                              conduit::state::shader_write};
+        list.barrier({}, std::span(&toWrite, 1));
+        list.set_pipeline(probeMaskPipeline);
+        list.set_bind_group(0, group);
+        list.set_bind_group(1, texture);
+        list.dispatch((depthProbe.width + 15) / 16, (depthProbe.height + 15) / 16, 1);
+        const conduit::buffer_barrier toCopy{probeMaskBuffer, conduit::state::shader_write,
+                                             conduit::state::copy_src};
+        list.barrier({}, std::span(&toCopy, 1));
+        list.copy_buffer(probeMaskReadback, 0, probeMaskBuffer, 0, bytes);
+        return true;
+    }
+
+    void GpuTerrain::RecordVisibilityProbe(conduit::command_list& list, conduit::texture_handle ids,
+                                           conduit::texture_handle depth, uint32_t pages,
+                                           uint32_t pageWords) {
+        if (!WantsDepthProbe() || !ids || !gpu)
+            return;
+        ++probeStableFrames;
+        auto& dev = gpu->Dev();
+        probeMaskWords = 0;
+        if (RecordVisibilityMask(list, ids, pages, pageWords)) {
+            probeMaskWords = pageWords;
+            probeMaskPages = pages;
+            probeCompute = depth && RecordDepthCells(list, depth);
+            probeResultObsolete = false;
+            probeSubmitted = dev.frame_number();
+            return;
+        }
+        const uint32_t alignment = std::max(4u, gpu->Caps().limits.copy_row_pitch_alignment);
+        probeRowBytes = ((depthProbe.width * 4 + alignment - 1) / alignment) * alignment;
+        const uint64_t bytes = uint64_t{probeRowBytes} * depthProbe.height;
+        const auto* old = probeIdReadback ? dev.get_desc(probeIdReadback) : nullptr;
+        if (!old || old->size < bytes) {
+            Drop(*gpu, probeIdReadback);
+            conduit::buffer_desc desc;
+            desc.size = bytes;
+            desc.usage = conduit::buffer_usage::copy_dst;
+            desc.memory = conduit::memory_class::readback;
+            desc.name = "visible terrain quads";
+            probeIdReadback = dev.create_buffer(desc);
+        }
+        if (!probeIdReadback)
+            return;
+        conduit::buffer_texture_copy copy;
+        copy.width = depthProbe.width;
+        copy.height = depthProbe.height;
+        copy.buffer_row_pitch = probeRowBytes;
+        gpu->Transition(list, ids, conduit::state::copy_src);
+        list.copy_texture_to_buffer(probeIdReadback, ids, std::span(&copy, 1));
+        probeCompute = depth && RecordDepthCells(list, depth);
+        probeResultObsolete = false;
+        probeSubmitted = dev.frame_number();
+    }
+
     void GpuTerrain::RecordLate(conduit::command_list& list, conduit::texture_handle depth) {
         if (!prepared || !occluding)
             return;
         list.begin_debug_label("terrain occlusion", 0xFF4080C0u);
-        bool built = false;
-        if (depth) {
-            gpu->Transition(list, depth, conduit::state::depth_read_sampled);
-            const auto group = HizGroup(depth);
-            if (group) {
-                list.set_pipeline(hizPipeline);
-                list.set_bind_group(0, group);
-                uint32_t sw = depthW, sh = depthH;
-                for (uint32_t level = 0; level < hizLevels;) {
-                    const uint32_t dw = std::max(1u, (sw + 1) / 2), dh = std::max(1u, (sh + 1) / 2);
-                    const uint32_t batch = std::min(4u, hizLevels - level);
-                    HizPush push{sw,    sh, dw, dh, level ? hizOffsets[level - 1] : 0u, level == 0 ? 1u : 0u,
-                                 batch, 0,  {}};
-                    std::copy_n(hizOffsets.data() + level, batch, push.dstOffsets);
-                    list.push_constants(&push, sizeof push);
-                    list.dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
-                    ++stats.hizDispatches;
-                    if (level + batch < hizLevels)
-                        list.uav_barrier(hiz);
-                    sw = ((sw - 1) >> batch) + 1;
-                    sh = ((sh - 1) >> batch) + 1;
-                    level += batch;
-                }
-                built = true;
-            }
-        }
+        const bool built = RecordHiz(list, depth, hizLevels);
         const conduit::buffer_barrier toWrite[] = {
             {counts, conduit::state::indirect_argument, conduit::state::shader_write},
             {commandsEarly, conduit::state::indirect_argument, conduit::state::shader_write},

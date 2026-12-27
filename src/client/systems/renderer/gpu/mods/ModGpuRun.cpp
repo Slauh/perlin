@@ -190,14 +190,17 @@ namespace perlin::gpu {
         }
     }
 
-    void ModGpu::Record(conduit::command_list& list, ModStage stage, const Screen* screen) {
+    bool ModGpu::Record(conduit::command_list& list, ModStage stage, const Screen* screen,
+                        void (*beforeLayers)(conduit::command_list&)) {
         if (!started)
-            return;
+            return false;
         if (stage == ModStage::Pre) {
             BeginProfile();
             FlushWrites(list);
         }
         const auto layers = hub.SnapshotLayers(stage);
+        if (beforeLayers && !layers->empty())
+            beforeLayers(list);
         for (const ModLayer& layer : *layers)
             RunLayer(list, layer, screen);
         if (stage == ModStage::Overlay) {
@@ -205,5 +208,6 @@ namespace perlin::gpu {
             ResolveProfile(list);
         }
         RestoreBuffers(list);
+        return !layers->empty();
     }
 }
