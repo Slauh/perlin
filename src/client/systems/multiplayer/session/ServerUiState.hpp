@@ -1,5 +1,5 @@
 #pragma once
-#include "client/systems/entity/ScriptShapes.hpp"
+#include "client/systems/multiplayer/session/ScriptShapes.hpp"
 #include "client/systems/hud/CommandInfo.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/java/JavaChat.hpp"

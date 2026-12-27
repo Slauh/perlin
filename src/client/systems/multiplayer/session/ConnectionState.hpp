@@ -1,5 +1,5 @@
 #pragma once
-#include "client/systems/input/InputDevice.hpp"
+#include "client/systems/bindings/InputDevice.hpp"
 #include "client/systems/multiplayer/session/ConnectionReport.hpp"
 #include "client/systems/multiplayer/session/Views.hpp"
 #include "client/systems/multiplayer/SessionPolicy.hpp"

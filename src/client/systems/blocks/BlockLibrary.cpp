@@ -1,6 +1,6 @@
 #include "client/systems/blocks/TextureSources.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
-#include "client/systems/blocks/AnimationFrame.hpp"
+#include "client/systems/resources/AnimationFrame.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "util/JsonValue.hpp"

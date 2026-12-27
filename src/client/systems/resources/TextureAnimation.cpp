@@ -1,6 +1,6 @@
 #include "client/systems/resources/TextureAnimation.hpp"
 
-#include "client/systems/blocks/AnimationFrame.hpp"
+#include "client/systems/resources/AnimationFrame.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "util/Json.hpp"
 

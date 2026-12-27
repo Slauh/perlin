@@ -4,7 +4,7 @@
 #include "client/systems/entity/HurtOverlay.hpp"
 #include "client/systems/entity/ItemTumble.hpp"
 #include "client/systems/entity/NametagLayout.hpp"
-#include "client/systems/entity/ScriptShapes.hpp"
+#include "client/systems/multiplayer/session/ScriptShapes.hpp"
 #include <unordered_set>
 #include "client/systems/text/FontTexture.hpp"
 #include "client/systems/entity/TextureDecodes.hpp"

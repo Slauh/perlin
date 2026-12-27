@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/bindings/KeyMapping.hpp"
-#include "client/systems/input/InputDevice.hpp"
+#include "client/systems/bindings/InputDevice.hpp"
 
 #include <cstdint>
 #include <string>

@@ -1,4 +1,4 @@
-#include "client/systems/entity/ScriptShapes.hpp"
+#include "client/systems/multiplayer/session/ScriptShapes.hpp"
 
 #include <algorithm>
 #include <cmath>

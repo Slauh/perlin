@@ -1,5 +1,5 @@
 #pragma once
-#include "client/systems/entity/ScriptShapes.hpp"
+#include "client/systems/multiplayer/session/ScriptShapes.hpp"
 #include "protocol/Packets.hpp"
 
 namespace perlin::bedrock {
