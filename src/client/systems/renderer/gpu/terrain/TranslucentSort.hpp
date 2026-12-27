@@ -226,11 +226,47 @@ namespace perlin::gpu {
     // the same permutation, including ties inherited from previous frames.
     inline void StageQuadOrder(uint8_t* dst, const uint8_t* source, size_t bytes,
                                std::span<const uint32_t> order) {
-        for (size_t i = 0; i < order.size();) {
-            const size_t start = i++;
-            while (i < order.size() && order[i] == order[i - 1] + 1)
-                ++i;
-            std::memcpy(dst + start * bytes, source + size_t{order[start]} * bytes, (i - start) * bytes);
+        // Sorting by distance often leaves isolated quads. Specialize those
+        // copies once per upload, while keeping bulk copies for adjacent runs.
+        const auto stage = [&]<size_t Size>() {
+            const size_t stride = Size ? Size : bytes;
+            for (size_t i = 0; i < order.size();) {
+                const size_t start = i++;
+                const auto* src = source + size_t{order[start]} * stride;
+                auto* out = dst + start * stride;
+                if constexpr (Size != 0) {
+                    if (i == order.size() || order[i] != order[start] + 1) {
+#if defined(__clang__)
+                        __builtin_memcpy_inline(out, src, Size);
+#else
+                        std::memcpy(out, src, Size);
+#endif
+                        continue;
+                    }
+                    ++i;
+                }
+                while (i < order.size() && order[i] == order[i - 1] + 1)
+                    ++i;
+                std::memcpy(out, src, (i - start) * stride);
+            }
+        };
+        // Four vertices in the half-position, half-UV, compact, full and
+        // two shader-pack layouts. Other strides use the general gather.
+        switch (bytes) {
+        case 80:
+            return stage.operator()<80>();
+        case 96:
+            return stage.operator()<96>();
+        case 112:
+            return stage.operator()<112>();
+        case 192:
+            return stage.operator()<192>();
+        case 272:
+            return stage.operator()<272>();
+        case 288:
+            return stage.operator()<288>();
+        default:
+            return stage.operator()<0>();
         }
     }
 

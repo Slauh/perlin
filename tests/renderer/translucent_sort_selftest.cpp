@@ -141,7 +141,7 @@ namespace {
         std::vector<uint32_t> scratch;
         // Re-sort a section in place across frames, retaining stale GPU bytes
         // outside the upload intervals and checking both streams byte for byte.
-        for (size_t bytes : {size_t(80), size_t(272), size_t(288)}) {
+        for (size_t bytes : {80u, 96u, 112u, 192u, 272u, 288u, 172u}) {
             constexpr uint32_t base = 17, count = 1024;
             std::vector<uint8_t> source((base + count) * bytes);
             for (auto& byte : source)
