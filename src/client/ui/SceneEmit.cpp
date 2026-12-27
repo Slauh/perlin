@@ -1531,7 +1531,10 @@ namespace perlin::ui {
             const auto* id = n.bag.Find("#entity_id");
             if (!id || id->StringOrEmpty().empty())
                 return;
-            out.BeginBox(n.ax, n.ay, n.w, n.h, n.layer, "actor-preview", "", false).key = id->StringOrEmpty();
+            // The actor looks at the pointer unless its control says otherwise.
+            const auto* look = n.bag.Find("#look_at_cursor");
+            const char* cls = !look || look->BoolOr(true) ? "actor-preview look" : "actor-preview";
+            out.BeginBox(n.ax, n.ay, n.w, n.h, n.layer, cls, "", false).key = id->StringOrEmpty();
             out.EndBox();
         });
     }

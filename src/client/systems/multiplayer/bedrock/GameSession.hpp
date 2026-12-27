@@ -31,6 +31,9 @@ namespace perlin::bedrock {
         ChunkPipeline chunkPipeline{*this};
         Interactions bedrockPlayer{*this};
 
+        [[nodiscard]] bool hasBedrockContent() const noexcept override {
+            return true;
+        }
         [[nodiscard]] SessionEdition gameEdition() const noexcept override {
             return SessionEdition::Bedrock;
         }

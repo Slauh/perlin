@@ -1,6 +1,7 @@
 #include "client/systems/sprites/ItemDisplay.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -9,6 +10,7 @@
 
 #include <glm/gtc/type_ptr.hpp>
 
+#include "client/systems/resources/TexturePack.hpp"
 #include "util/Json.hpp"
 #include "util/ResourcePaths.hpp"
 #include "util/Resources.hpp"
@@ -258,7 +260,53 @@ namespace perlin::itemdisplay {
         return LookupJava(JavaItemName(name, aux), context);
     }
 
+    namespace {
+        // Some packs give the crystal a model that only their shader can draw: it holds the cubes of the
+        // entity at a scale of nothing, and its texture is a sheet. True while such a pack is on.
+        bool PackHidesCrystal() {
+            // Icons are drawn on other threads as well. Each remembers its own answer.
+            static thread_local uint64_t seen = ~0ull;
+            static thread_local bool hides = false;
+            const TexturePack& pack = TexturePack::Instance();
+            if (const uint64_t generation = pack.Generation(); generation != seen) {
+                seen = generation;
+                std::string text;
+                for (size_t layer = 0; layer < pack.LayerCount() && text.empty(); ++layer)
+                    if (pack.LayerJava(layer))
+                        pack.LayerReadText(layer, "models/item/end_crystal.json", text);
+                hides = HidesModel(text);
+            }
+            return hides;
+        }
+
+        const Entry& Crystal(Context context) {
+            static const auto entries = [] {
+                std::array<Entry, 4> out;
+                for (size_t i = 0; i < out.size(); ++i) {
+                    out[i] = LookupJava("stone", static_cast<Context>(i));
+                    out[i].kind = Entry::Kind::Special;
+                    out[i].special = "end_crystal";
+                    out[i].model.clear();
+                }
+                return out;
+            }();
+            return entries[static_cast<size_t>(context)];
+        }
+    }
+
+    bool HidesModel(const std::string& modelJson) {
+        if (modelJson.empty())
+            return false;
+        const auto document = json::Document::Parse(modelJson, true);
+        const json::View root = json::Root(document);
+        const json::View gui = root["display"]["gui"]["scale"];
+        return root["elements"].size() > 0 && gui.isArray() && gui.size() == 3 &&
+               std::abs(gui[0].real()) < 1e-3;
+    }
+
     const Entry& LookupJava(const std::string& javaName, Context context) {
+        if (javaName == "end_crystal" && PackHidesCrystal())
+            return Crystal(context);
         const Table& t = Get();
         const auto it = t.rows.find(javaName);
         return t.entries[it == t.rows.end() ? 0 : it->second[static_cast<size_t>(context)]];

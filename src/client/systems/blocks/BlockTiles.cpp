@@ -2,7 +2,7 @@
 #include "client/systems/blocks/TextureSources.hpp"
 #include "client/systems/blocks/RayTextureSet.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
-#include "client/systems/blocks/AnimationFrame.hpp"
+#include "client/systems/resources/AnimationFrame.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "util/JsonValue.hpp"
@@ -235,6 +235,28 @@ namespace perlin {
         return flags;
     }
 
+    namespace {
+        bool SeeThrough(const Texture& texture) {
+            for (size_t i = 3; i < texture.pixels.size(); i += 4)
+                if (texture.pixels[i] < 235)
+                    return true;
+            return false;
+        }
+
+        // Holes are drawn as holes. Only a mostly half transparent picture would be blended.
+        bool PartlyClear(const Texture& texture) {
+            size_t partly = 0;
+            for (size_t i = 3; i < texture.pixels.size(); i += 4)
+                partly += texture.pixels[i] > 20 && texture.pixels[i] < 235;
+            return partly * 8 >= texture.pixels.size();
+        }
+
+        void MakeOpaque(uint8_t* rgba, size_t pixels) {
+            for (size_t i = 0; i < pixels; ++i)
+                rgba[i * 4 + 3] = 255;
+        }
+    }
+
     int BlockLibrary::FetchTile(const std::string& pngRelPath, const std::string& vanillaRpRoot) {
         return FetchTile(pngRelPath, vanillaRpRoot, nullptr);
     }
@@ -317,6 +339,7 @@ namespace perlin {
                 return true;
             });
         }
+        const bool fromPack = source != nullptr;
         if (!source)
             for (auto& t : tries) {
                 const std::string full = vanillaRpRoot + "/" + t;
@@ -335,11 +358,32 @@ namespace perlin {
             tex = CropBlockTexture(*source, crop, flipbook != nullptr, squareSheet);
             source = &tex;
         }
-        return StoreTile(pngRelPath, *source, flipbook, maps.Empty() ? nullptr : &maps);
+        const bool opaque = !cropped && SeeThrough(*source) &&
+                            (stem.contains("/respawn_anchor_top") ||
+                             (fromPack && PartlyClear(*source) && VanillaIsOpaque(tries, vanillaRpRoot)));
+        return StoreTile(pngRelPath, *source, flipbook, maps.Empty() ? nullptr : &maps, opaque);
+    }
+
+    // Both editions draw most blocks without looking at alpha, so a texture can have any value in it.
+    // A block whose vanilla texture has no transparent pixel is one of those. So is the respawn anchor,
+    // although its vanilla top is half transparent.
+    bool BlockLibrary::VanillaIsOpaque(const std::vector<std::string>& candidates,
+                                       const std::string& vanillaRpRoot) {
+        for (const auto& candidate : candidates) {
+            Texture scratch;
+            const std::string full = vanillaRpRoot + "/" + candidate;
+            const auto cached = PrefetchCache().find(BlockTextureReadCache::Key(full));
+            const Texture* vanilla = cached != PrefetchCache().end()
+                                         ? &cached->second
+                                         : localTextureReads.Read(full, scratch, LoadTexture);
+            if (vanilla)
+                return !SeeThrough(*vanilla);
+        }
+        return false;
     }
 
     int BlockLibrary::StoreTile(const std::string& pngRelPath, const Texture& source,
-                                const Flipbook* flipbook, const raymaterials::Maps* maps) {
+                                const Flipbook* flipbook, const raymaterials::Maps* maps, bool opaque) {
         auto& tiles = flipbook ? tileByFlipbook : tileByPng;
         const auto& key = flipbook ? flipbook->atlasTile : pngRelPath;
         if (const auto it = tiles.find(key); it != tiles.end())
@@ -353,11 +397,19 @@ namespace perlin {
             return 0;
         }
         const auto* data = source.pixels.data();
-        const bool strip = (flipbook || !fetchingGeometry) && h > w && h % w == 0;
-        const int fw = w, fh = strip ? w : h;
-        const int frames = strip ? h / w : 1;
+        const TextureAnimation* java = source.animation.get();
+        const bool strip = !java && (flipbook || !fetchingGeometry) && h > w && h % w == 0;
+        const int fw = java ? java->width : w, fh = java ? java->height : strip ? w : h;
+        const int frames = java ? java->columns * (h / fh) : strip ? h / w : 1;
+        const auto frameData = [&](int frame) {
+            return data + (java ? java->Offset(frame, w) : static_cast<size_t>(frame) * fh * w * 4);
+        };
         AnimSrc anim;
-        if (flipbook) {
+        if (java) {
+            anim.java = source.animation;
+            for (const auto& step : java->steps)
+                anim.order.push_back(step.frame);
+        } else if (flipbook) {
             anim.ticksPerFrame = flipbook->ticksPerFrame;
             anim.blendFrames = flipbook->blendFrames && anim.ticksPerFrame > 1;
             std::ranges::copy_if(flipbook->order, std::back_inserter(anim.order), [frames](int frame) {
@@ -378,8 +430,9 @@ namespace perlin {
         int partialAlpha = 0;
         uint8_t* tilePixels = atlas.data() + static_cast<size_t>(tile) * kTilePx * kTilePx * 4;
         const int first = anim.order.empty() ? 0 : anim.order.front();
-        ResampleFrame(data + static_cast<size_t>(first) * fh * w * 4, fw, fh, static_cast<size_t>(w), kTilePx,
-                      tilePixels);
+        ResampleFrame(frameData(first), fw, fh, static_cast<size_t>(w), kTilePx, tilePixels);
+        if (opaque)
+            MakeOpaque(tilePixels, static_cast<size_t>(kTilePx) * kTilePx);
         for (int y = 0; y < kTilePx; y++) {
             for (int x = 0; x < kTilePx; x++) {
                 const uint8_t* src = tilePixels + (static_cast<size_t>(y) * kTilePx + x) * 4;
@@ -437,8 +490,10 @@ namespace perlin {
         if (anim.order.size() > 1) {
             anim.pixels.resize(static_cast<size_t>(frames) * kTilePx * kTilePx * 4);
             for (int f = 0; f < frames; f++)
-                ResampleFrame(data + static_cast<size_t>(f) * fh * w * 4, fw, fh, static_cast<size_t>(w),
-                              kTilePx, anim.pixels.data() + static_cast<size_t>(f) * kTilePx * kTilePx * 4);
+                ResampleFrame(frameData(f), fw, fh, static_cast<size_t>(w), kTilePx,
+                              anim.pixels.data() + static_cast<size_t>(f) * kTilePx * kTilePx * 4);
+            if (opaque)
+                MakeOpaque(anim.pixels.data(), anim.pixels.size() / 4);
             animByTile[tile] = std::move(anim);
         }
         return tile;
@@ -573,27 +628,35 @@ namespace perlin {
         return it == pathByTile.end() ? std::string() : it->second;
     }
 
+    TextureAnimation::Sample BlockLibrary::AnimSrc::At(uint64_t tick) const {
+        if (java)
+            return java->At(tick);
+        const auto ticks = static_cast<uint64_t>(ticksPerFrame);
+        const auto frame = static_cast<size_t>((tick / ticks) % order.size());
+        const uint64_t subframe = blendFrames ? tick % ticks : 0;
+        return {.current = order[frame],
+                .next = order[(frame + 1) % order.size()],
+                .ticks = ticks,
+                .subframe = subframe,
+                .key = frame * ticks + subframe};
+    }
+
     void BlockLibrary::PollAnimation(uint64_t tick,
                                      const std::function<void(int tile, const uint8_t* rgba)>& emit) {
         if (!ready || animByTile.empty())
             return;
         const size_t frameBytes = static_cast<size_t>(tilePx) * tilePx * 4;
         for (auto& [tile, src] : animByTile) {
-            const uint64_t ticks = static_cast<uint64_t>(src.ticksPerFrame);
-            const size_t frame = static_cast<size_t>((tick / ticks) % src.order.size());
-            const uint64_t subframe = src.blendFrames ? tick % ticks : 0;
-            const uint64_t sample = frame * ticks + subframe;
-            if (sample == src.lastSample)
+            const auto sample = src.At(tick);
+            if (sample.key == src.lastSample)
                 continue;
-            src.lastSample = sample;
-            const auto* current = src.pixels.data() + frameBytes * static_cast<size_t>(src.order[frame]);
+            src.lastSample = sample.key;
+            const auto* current = src.pixels.data() + frameBytes * static_cast<size_t>(sample.current);
             auto* dst = atlas.data() + frameBytes * static_cast<size_t>(tile);
-            const auto* next =
-                subframe == 0
-                    ? current
-                    : src.pixels.data() +
-                          frameBytes * static_cast<size_t>(src.order[(frame + 1) % src.order.size()]);
-            if (UpdateAnimationFrame(dst, current, next, frameBytes, ticks, subframe))
+            const auto* next = sample.subframe == 0
+                                   ? current
+                                   : src.pixels.data() + frameBytes * static_cast<size_t>(sample.next);
+            if (UpdateAnimationFrame(dst, current, next, frameBytes, sample.ticks, sample.subframe))
                 emit(tile, dst);
         }
     }

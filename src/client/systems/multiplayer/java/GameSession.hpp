@@ -32,6 +32,9 @@ namespace perlin::java {
         Screens javaScreens{*this};
         WorldActions javaWorld{*this};
 
+        [[nodiscard]] bool hasBedrockContent() const noexcept override {
+            return false;
+        }
         [[nodiscard]] SessionEdition gameEdition() const noexcept override {
             return SessionEdition::Java;
         }

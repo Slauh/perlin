@@ -21,6 +21,7 @@
 #include "client/ui/TenFont.hpp"
 #include "client/ui/HudData.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/SceneKit.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
@@ -467,14 +468,19 @@ namespace perlin::ui {
             const auto* packed = n.bag.Find("#item_id_aux");
             if (!packed || !packed->IsNumber() || !shown)
                 return;
-            const auto [id, aux] = PackedItem::From(static_cast<int>(packed->NumberOr()));
+            const auto* texture = n.bag.Find("#form_button_texture");
+            const auto button = texture && texture->IsString()
+                                    ? PackedNumber(texture->StringOrEmpty().c_str())
+                                    : std::nullopt;
+            const auto [id, aux, enchanted] =
+                PackedItem::FromBinding(static_cast<int>(packed->NumberOr()), button);
             const auto name = shown->itemNames.find(id);
             if (name == shown->itemNames.end() || name->second.empty())
                 return;
             HudItem item;
             item.name = name->second;
             item.aux = aux;
-            w.Item(n.ax, n.ay, n.w, n.h, n.layer, item.Key(), n.alpha, false);
+            w.Item(n.ax, n.ay, n.w, n.h, n.layer, item.Key(), n.alpha, enchanted);
         });
     }
 
@@ -669,7 +675,9 @@ namespace perlin::ui {
         services.radioSelection = form.type == FormModel::Type::Simple ? &radioSelection : nullptr;
         services.scrollOffset = scroll;
         services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
-                                     (uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8;
+                                     (uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
+                                      (uint64_t(TextTokenRevision()) << 20))
+                                         << 8;
         emitter.ClearScrollIndex();
         const LNode* root;
         {

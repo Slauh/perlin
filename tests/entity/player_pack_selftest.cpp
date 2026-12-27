@@ -340,6 +340,54 @@ namespace {
         EXPECT_NEAR(highest, 3, 1e-3) << "the first picture already shows the third person";
         EXPECT_GT(distance(still.second, swung.second), 5) << "the scripts of the pack swing the arm";
     }
+
+    constexpr const char* kAimedClips = R"json({"format_version": "1.8.0", "animations": {
+        "animation.test.hold": {"loop": true, "bones": {
+            "body": {"rotation": ["query.target_x_rotation", "query.target_y_rotation", 0]}}},
+        "animation.test.stand": {"loop": true, "bones": {
+            "body": {"rotation": ["query.target_x_rotation", "query.target_y_rotation", 0]}}}}})json";
+
+    TEST_F(PlayerPack, OfAServerKeepsTheHandStillWhileThePlayerLooksAround) {
+        const std::string root = vanillaPack();
+        if (root.empty())
+            GTEST_SKIP() << "no vanilla pack";
+        std::string player = kMovedPlayer;
+        const std::string outside =
+            R"({"controller.render.player.third_person": "!variable.is_first_person"})";
+        player.replace(player.find(outside), outside.size(), R"("controller.render.player.third_person")");
+        write("Aimed/entity/player.entity.json", player);
+        write("Aimed/animation_controllers/root.json", kMovedRoot);
+        write("Aimed/animations/moved.json", kAimedClips);
+        ServerPacks packs;
+        packs.AddDirectory((directory.Path() / "packs/Aimed").string());
+        const auto pose = [&](bool firstPerson, float pitch) {
+            ui::UiAssets ui;
+            ui::McFont font;
+            material::Registry materials;
+            EntityRenderer renderer{ui, font, BlockRegistry::Instance(), packs, materials};
+            (renderer.*reach(Assets{})).Configure(root);
+            Entity player;
+            player.type = "minecraft:player";
+            player.runtimeId = 5;
+            player.isPlayer = player.isSelf = player.onGround = true;
+            EntityRenderer::FrameIn in;
+            in.playerModel = PlayerModel::Bedrock;
+            in.bedrockAnimations = true;
+            in.time = 100;
+            in.dt = 0.01f;
+            (renderer.*reach(Choose{}))(in);
+            View view;
+            float scale = 0;
+            std::vector<Layer> layers;
+            (renderer.*reach(Advance{}))(player, view, in);
+            view.fp = firstPerson;
+            view.pitch = pitch;
+            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false));
+            return layers.at(0).bones;
+        };
+        EXPECT_GT(distance(pose(false, 0), pose(false, 80)), 1) << "others see where the player looks";
+        EXPECT_EQ(distance(pose(true, 0), pose(true, 80)), 0) << "the camera already turns the hand";
+    }
 }
 
 TEST(ActorView, KeepsItsAgeWhileNobodyLooks) {

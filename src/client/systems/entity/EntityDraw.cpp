@@ -320,6 +320,10 @@ namespace perlin::entity {
                             auto& t = result.body;
                             result.found = ui::UiAssets::DecodeDetached(root, path, t) && t.width > 0;
                             if (result.found) {
+                                if (t.animation)
+                                    TakeFirstFrame(t);
+                                if (mask || packSplit)
+                                    t.frames.reset();
                                 if (mask)
                                     BakeColorMask(t, rgb);
                                 if (packSplit)
@@ -336,6 +340,8 @@ namespace perlin::entity {
                     };
                     if (decoded.found) {
                         texture = upload(decoded.body);
+                        if (texture && decoded.body.frames)
+                            playing.push_back({texture, std::move(decoded.body.frames)});
                         if (!decoded.eyes.pixels.empty())
                             eyesTexture = upload(decoded.eyes);
                     } else if (!warned[texturePath]) {
@@ -690,6 +696,8 @@ namespace perlin::entity {
         if (!assetsReady)
             return false;
         ChooseAnimations(in);
+        if (in.packMovesHands)
+            animations.firstPerson = animations.thirdPerson = PlayerLook::Bedrock;
         const bool packPlayer = animations.firstPerson == PlayerLook::Bedrock && assets.PackMovesPlayer();
         packHands.reset();
         auto& slot = packPlayer ? handView : views[e.runtimeId];

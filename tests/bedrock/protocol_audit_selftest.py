@@ -156,8 +156,9 @@ class AuditTests(unittest.TestCase):
                           if number in expected and mode == "generated"}
                 self.assertEqual(actual, expected)
         evidence = AUDIT.source_evidence(ROOT, {name for _, name in expected.values()})
-        for _, name in expected.values():
-            self.assertEqual(AUDIT.receive_status(evidence[name]["handlers"]), "explicit_no_op", name)
+        self.assertEqual(AUDIT.receive_status(evidence["DebugRendererPacket"]["handlers"]), "explicit_no_op")
+        self.assertEqual(AUDIT.receive_status(evidence["ServerScriptDebugDrawerPacket"]["handlers"]),
+                         "typed_handler_present")
 
     def test_protocol_enum_matches_the_reference_build(self):
         for relative, name in (("bedrock-1.26.70.json", "swap_offhand"),

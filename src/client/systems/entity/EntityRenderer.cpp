@@ -31,6 +31,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 
 #include <chrono>
 #include <glm/gtc/matrix_transform.hpp>
@@ -286,8 +287,20 @@ namespace perlin::entity {
         lastViewFrame = nextViewExpiry = 0;
     }
 
+    void EntityRenderer::PlayTextures() {
+        const uint64_t tick = TextureTick();
+        if (!renderer || tick == playedTick)
+            return;
+        playedTick = tick;
+        for (auto& [texture, frames, shown] : playing)
+            if (frames->Write(tick, shown))
+                renderer->UiUpdateTexture(texture, 0, 0, frames->animation->width, frames->animation->height,
+                                          shown.data(), frames->animation->width * 4);
+    }
+
     void EntityRenderer::ClearCaches() {
         DropSkins();
+        playing.clear();
         if (renderer) {
             for (auto& [path, id] : textures)
                 if (id)
@@ -487,6 +500,7 @@ namespace perlin::entity {
         if (!renderer)
             return false;
         decoding.BeginFrame();
+        PlayTextures();
         PruneSkinCaches();
         for (uint32_t skin : std::exchange(retiredSkins, {}))
             renderer->UiDestroySkin(skin);
@@ -575,7 +589,7 @@ namespace perlin::entity {
         const auto hb = HitBox(e);
         Tag t;
         t.runtimeId = e.runtimeId;
-        t.text = label;
+        t.text = java ? std::string(label) : ui::ExpandTextTokens(std::string(label));
         if (!java && !e.scoreTag.empty() && (!style || style->nameTag == 0) && t.text != e.scoreTag &&
             !t.text.ends_with("\n" + e.scoreTag) && !t.text.ends_with("\n§r" + e.scoreTag))
             t.text += "\n§r" + e.scoreTag;
@@ -1072,6 +1086,7 @@ namespace perlin::entity {
         {
             frame::ProfileScope labelsScope(frame::Profiler::EntityLabels);
             EntityProfileScope profile(4);
+            QueueScriptShapes(entities, in);
             DrawNametags(in);
         }
         {

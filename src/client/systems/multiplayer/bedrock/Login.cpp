@@ -272,7 +272,12 @@ namespace perlin {
             } restore{disableCacheForRetry, disableCacheForRetry};
             if (uncached)
                 disableCacheForRetry = true;
-            return ConnectImpl(destination, destinationPort, retry);
+            if (ConnectImpl(destination, destinationPort, retry))
+                return true;
+            // A fresh peer can be the first to reach PlayStatus. Give an explicit version
+            // rejection the same single protocol retry as on the initial connection.
+            if (uncached || connection.Cancelled())
+                return false;
         }
         if (!direct || !net)
             return false;

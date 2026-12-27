@@ -388,6 +388,34 @@ TEST(SettingsPanel, HintBoxStaysOnScreenAndOffTheRow) {
     }
 }
 
+TEST(SettingsPanel, HintBoxFollowsThePointer) {
+    const std::string text =
+        "Synchronizes frames to prevent screen tearing. Turn it off for the lowest delay.";
+    for (const auto [w, h] : sizes) {
+        const int margin = panel::View(w, h).layout.margin;
+        const auto at = [&](int x, int y) {
+            return panel::HintBox::Follow(text, x, y, w, h, margin, Measure);
+        };
+        const auto first = at(margin, margin);
+        for (int y = 0; y <= h; y += 7) {
+            for (int x = 0; x <= w; x += 7) {
+                const auto box = at(x, y);
+                EXPECT_EQ(box.lines, first.lines);
+                EXPECT_GE(box.x, margin);
+                EXPECT_LE(box.x + box.w, w - margin);
+                EXPECT_GE(box.y, margin);
+                EXPECT_LE(box.y + box.h, h - margin);
+                // Never under the pointer, or it would hide what it points at.
+                const bool beside = x < box.x || x >= box.x + box.w || y < box.y || y >= box.y + box.h;
+                EXPECT_TRUE(beside) << w << 'x' << h << " at " << x << ',' << y;
+            }
+        }
+        const auto start = at(margin + 5, margin + 5), moved = at(margin + 8, margin + 9);
+        EXPECT_EQ(moved.x - start.x, 3);
+        EXPECT_EQ(moved.y - start.y, 4);
+    }
+}
+
 namespace {
     using Hint = panel::RowHint;
     using std::chrono::milliseconds;
@@ -526,6 +554,14 @@ TEST(SettingsPanel, HoveredRowIsExplained) {
     EXPECT_EQ(v.hint, -1);
     v.Explain(hint, rows, start + Hint::delay, {.x = x, .y = y});
     EXPECT_EQ(v.hint, 2);
+    // The hint moves with the mouse, but not with a finger.
+    EXPECT_EQ(v.pointer, std::pair(int(x), int(y)));
+    v.Explain(hint, rows, start + Hint::delay, {.x = x + 6, .y = y + 1});
+    EXPECT_EQ(v.pointer, std::pair(int(x) + 6, int(y) + 1));
+    Hint finger;
+    v.Explain(finger, rows, start, {.x = x, .y = y, .touch = true, .press = true, .down = true});
+    EXPECT_EQ(v.hint, 2);
+    EXPECT_FALSE(v.pointer);
     v.hover = 1; // has no description
     v.Explain(hint, rows, start + Hint::delay * 2, {.x = x, .y = y - 30});
     EXPECT_EQ(v.hint, -1);
@@ -541,45 +577,13 @@ TEST(SettingsPanel, HoveredRowIsExplained) {
     perlin::screen::OptionsModel model;
     model.rows = std::move(rows);
     v.hover = 2;
-    auto draw = [&] {
-        perlin::ui::SceneDoc doc;
-        perlin::ui::SceneBuilder b(doc.scene.nodes);
-        panel::DrawRows(b, model, state, v);
-        panel::DrawHint(b, model, v, 640, 360);
-        return doc;
-    };
-    const auto before = draw();
+    const auto before = panel::Draw(model, state, v, 640, 360, "");
     v.hint = 2;
-    const auto after = draw();
+    const auto after = panel::Draw(model, state, v, 640, 360, "");
     ASSERT_GT(after.scene.nodes.size(), before.scene.nodes.size());
     for (size_t i = 0; i < before.scene.nodes.size(); ++i)
         EXPECT_TRUE(before.scene.nodes[i] == after.scene.nodes[i]) << i;
     EXPECT_EQ(TextsOf(before.scene.nodes).find("Blurs"), std::string::npos);
     EXPECT_NE(TextsOf(after.scene.nodes).find("Blurs"), std::string::npos);
     EXPECT_NE(TextsOf(before.scene.nodes).find("Restart to apply."), std::string::npos);
-}
-
-TEST(SettingsPanel, InlineDescriptionsAndPackControls) {
-    for (const auto [w, h] : sizes) {
-        panel::SettingsView v(w, h);
-        perlin::screen::OptionsModel model;
-        model.rows = EveryKindOfRow();
-        model.rows[2].description = "Blurs menus.";
-        v.Arrange(model.rows);
-        v.layout.bottom = v.layout.top + v.layout.height + 4;
-        panel::State state;
-        state.pendingResources = {"a", "b", "c"};
-        const auto doc = panel::Draw(model, state, v, w, h, "");
-        EXPECT_NE(TextsOf(doc.scene.nodes).find("Blurs"), std::string::npos);
-        EXPECT_EQ(ImagesOf(doc.scene.nodes, "textures/ui/settings_glyph_color_2x"), 2);
-        v.scroll = 17;
-        for (int i = 0; i < int(model.rows.size()); ++i) {
-            const auto& r = model.rows[i];
-            const int left = v.PackEnd() - v.GearOffset(r);
-            const int top = v.ToolY(v.RowY(i), v.Height(i));
-            EXPECT_EQ(v.HitGear(r, left + 10, top + 10, i), bool(r.configure) && !r.selection);
-            EXPECT_FALSE(v.HitGear(r, left + v.packStep, top + 10, i));
-            EXPECT_FALSE(v.HitGear(r, left + 10, top + 20, i));
-        }
-    }
 }

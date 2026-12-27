@@ -26,6 +26,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 
 #include <chrono>
 #include <glm/gtc/matrix_transform.hpp>
@@ -524,8 +525,17 @@ namespace perlin::entity {
         StyleFromMaterial(styles[1][1], "name_tag_text");
         for (const auto& item : order) {
             const Tag& tag = tags[item.index];
-            const NametagLayout::Key key{font.Version(), font.Revision(), font.JavaMetrics(),
-                                         in.nametagBackground, in.nametagShadow};
+            const ScriptShapes::Label* script = tag.script;
+            const uint32_t defaultBackground = PackColor(glm::vec3(0.0f), 0.25f);
+            const uint32_t ink = script ? script->colour : 0xFFFFFFFFu;
+            const NametagLayout::Key key{font.Version(),
+                                         font.Revision(),
+                                         font.JavaMetrics(),
+                                         script || in.nametagBackground,
+                                         in.nametagShadow,
+                                         ((ink & 0xFFu) << 16) | (ink & 0xFF00u) | ((ink >> 16) & 0xFFu),
+                                         script ? script->background.value_or(defaultBackground)
+                                                : defaultBackground};
             const auto& badgeName = badgeTexture ? tag.badgeName : empty;
             auto& layout = SelectNametagLayout(tagLayouts, overflow, key, tag.text, badgeName, frameSerial);
             auto& bgV = layout.bgV;
@@ -603,9 +613,9 @@ namespace perlin::entity {
                              0xFFFFFFFFu);
 
                     const bool joinsNext = row + 1 < rows.size() && !rows[row + 1].empty();
-                    if (!text.empty() && in.nametagBackground)
+                    if (!text.empty() && key.background)
                         quad(bgV, left - 1.0f, rowY - 1.0f, left + width + 1.0f,
-                             rowY + (joinsNext ? 9.0f : 8.0f), 0, 0, 0, 0, PackColor(glm::vec3(0.0f), 0.25f));
+                             rowY + (joinsNext ? 9.0f : 8.0f), 0, 0, 0, 0, key.backgroundColour);
                     float pen = left + (badge ? kBadge + kBadgeGap : 0.0f);
                     for (size_t i = 0; i < text.size();) {
                         uint32_t cp = 0;
@@ -622,7 +632,7 @@ namespace perlin::entity {
                         dynamic |= style.obfuscated;
                         const ui::McFont::Glyph& g = font.Get(style.obfuscated ? font.Obfuscated(cp) : cp);
                         if (g.width > 0) {
-                            const uint32_t rgb = style.hasColor ? style.rgb : 0xFFFFFFu;
+                            const uint32_t rgb = style.hasColor ? style.rgb : key.textRgb;
                             const glm::vec3 col = glm::vec3(static_cast<float>((rgb >> 16) & 0xFF),
                                                             static_cast<float>((rgb >> 8) & 0xFF),
                                                             static_cast<float>(rgb & 0xFF)) /
@@ -657,9 +667,11 @@ namespace perlin::entity {
                     layout.text = tag.text;
             }
             glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(tag.at.x, tag.at.y, tag.at.z));
-            model[0] = glm::vec4(right * kScale, 0.0f);
-            model[1] = glm::vec4(up * kScale, 0.0f);
-            model[2] = glm::vec4(-forward * kScale, 0.0f);
+            const float scale = script ? kScale * script->scale : kScale;
+            const glm::mat3 facing =
+                script && script->orientation ? *script->orientation : glm::mat3(right, up, -forward);
+            for (int axis = 0; axis < 3; ++axis)
+                model[axis] = glm::vec4(facing[axis] * scale, 0.0f);
             const auto upload = [&](const std::vector<UiVertex>& vertices, MeshSphere& sphere) -> uint32_t {
                 if (vertices.empty())
                     return 0;
@@ -686,7 +698,8 @@ namespace perlin::entity {
                 draw.depthWrite = false;
                 draw.emissive = 2;
                 if (texture)
-                    draw.nametagOpacity = NametagLayout::TextOpacity(tag.sneaking, java, seeThrough);
+                    draw.nametagOpacity =
+                        script ? 1.0f : NametagLayout::TextOpacity(tag.sneaking, java, seeThrough);
                 renderer->UiSubmit(UiLayer::WorldLate, draw);
             };
             // Both visibility passes use the same mesh. Only instance data changes.
@@ -704,6 +717,14 @@ namespace perlin::entity {
             if (rebuild || !shared->badge)
                 shared->badge = upload(badgeV, layout.badgeSphere);
             const auto [backgroundMesh, glyphMesh, badgeMesh] = *shared;
+            if (script) {
+                const bool behind = glm::dot(facing[2], glm::vec3(in.camera - tag.at)) < 0.0f;
+                if (!behind || script->backBackground)
+                    submit(backgroundMesh, 0, !script->depthTest);
+                if (!behind || script->backText)
+                    submit(glyphMesh, fontTexture, !script->depthTest);
+                continue;
+            }
             submit(backgroundMesh, 0, !tag.sneaking);
             if (!tag.sneaking) {
                 submit(glyphMesh, fontTexture, true);

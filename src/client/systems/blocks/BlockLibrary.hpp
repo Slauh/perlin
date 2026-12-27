@@ -18,6 +18,7 @@
 #include "client/systems/blocks/BlockTextureReadCache.hpp"
 #include "client/systems/blocks/BlockModels.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 
 namespace perlin {
 
@@ -225,13 +226,17 @@ namespace perlin {
                       const Flipbook* flipbook);
         raymaterials::Atlas rayMaterials;
         int StoreTile(const std::string& path, const Texture& source, const Flipbook* flipbook,
-                      const raymaterials::Maps* maps = nullptr);
+                      const raymaterials::Maps* maps = nullptr, bool opaque = false);
+        bool VanillaIsOpaque(const std::vector<std::string>& candidates, const std::string& vanillaRpRoot);
         struct AnimSrc {
             std::vector<uint8_t> pixels;
             std::vector<int> order;
             int ticksPerFrame = 4;
             bool blendFrames = false;
             uint64_t lastSample = 0;
+            // Set for a Java pack's own timing, which replaces the three fields above it.
+            std::shared_ptr<const TextureAnimation> java;
+            TextureAnimation::Sample At(uint64_t tick) const;
         };
         std::unordered_map<int, AnimSrc> animByTile;
         int NewTile();

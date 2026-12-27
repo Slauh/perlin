@@ -57,6 +57,40 @@ TEST(SpecialItemModel, IconsNeedVisiblePixels) {
     EXPECT_EQ(icon.pixels[(8 * 16 + 8) * 4 + 3], 255);
 }
 
+TEST(SpecialItemModel, CrystalIsThreeCubesInsideEachOther) {
+    Entry entry;
+    entry.kind = Entry::Kind::Special;
+    entry.special = "end_crystal";
+    std::vector<perlin::ui::special::Part> parts;
+    ASSERT_TRUE(perlin::ui::special::Build(entry, "minecraft:end_crystal", parts));
+    ASSERT_EQ(parts.size(), 3u);
+    float last = 0;
+    for (const auto& part : parts) {
+        const auto pose = perlin::ui::special::CrystalPose(part.shell, 17);
+        const auto turned = perlin::ui::special::CrystalPose(part.shell, 27);
+        const glm::vec3 centre(pose * glm::vec4(0, 0, 0, 1));
+        EXPECT_LT(glm::length(centre - glm::vec3(0.5f)), 1e-5f);
+        const float edge = glm::length(glm::vec3(pose[0]));
+        EXPECT_GT(edge, last) << "the core is drawn before the glass around it";
+        last = edge;
+        EXPECT_GT(glm::length(pose[0] - turned[0]), 0.1f);
+        EXPECT_EQ(part.quads.size(), 6u);
+        for (const auto& quad : part.quads)
+            for (const auto& uv : quad.uv)
+                EXPECT_GE(uv.x, 0.5f) << "the left half is only for the shader of the pack";
+    }
+    EXPECT_NEAR(last, 1, 1e-5);
+}
+
+TEST(SpecialItemModel, KnowsAModelThatOnlyAShaderCanDraw) {
+    using perlin::itemdisplay::HidesModel;
+    EXPECT_TRUE(HidesModel(
+        R"({"elements": [{}], "display": {"gui": {"scale": [0.0000001, 0.0000001, 0.0000001]}}})"));
+    EXPECT_FALSE(HidesModel(R"({"elements": [{}], "display": {"gui": {"scale": [0.6, 0.6, 0.6]}}})"));
+    EXPECT_FALSE(HidesModel(R"({"parent": "item/generated"})"));
+    EXPECT_FALSE(HidesModel(""));
+}
+
 TEST(SpecialItemModel, ShieldIsHeldBelowTheCrosshair) {
     Entry shield;
     shield.found = true;

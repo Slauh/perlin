@@ -1,12 +1,14 @@
 #include "client/systems/multiplayer/bedrock/handlers/Handlers.hpp"
 #include "client/systems/camera/BuiltinCameraPresets.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
+#include "client/systems/multiplayer/bedrock/ScriptShapePackets.hpp"
 #include "client/systems/multiplayer/CameraEasing.hpp"
 #include "client/systems/multiplayer/NbtJson.hpp"
 #include "util/Env.hpp"
 #include "util/Log.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 
 namespace perlin {
@@ -187,6 +189,10 @@ namespace perlin {
                 game.Camera().StopShake();
             else if (p.action == CameraShakePacketAction::Add)
                 game.Camera().Shake(p.intensity, p.duration, p.type);
+        });
+
+        game.On<ServerScriptDebugDrawerPacket>([&game](const ServerScriptDebugDrawerPacket& p) {
+            bedrock::ApplyScriptShapes(game.ServerUi().scriptShapes, p, std::chrono::steady_clock::now());
         });
 
         game.On<PlayerFogPacket>([&game](const PlayerFogPacket& p) {

@@ -9,6 +9,7 @@ namespace perlin::entity {
         struct Key {
             uint32_t version, revision;
             bool javaMetrics, background, shadow;
+            uint32_t textRgb = 0xFFFFFFu, backgroundColour = 0;
             bool operator==(const Key&) const = default;
         };
         Key key{};

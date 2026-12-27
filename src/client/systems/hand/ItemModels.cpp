@@ -1,4 +1,5 @@
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/resources/ItemVisualDefinition.hpp"
@@ -17,6 +18,7 @@
 #include "util/Resources.hpp"
 #include "util/FileIo.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -420,6 +422,7 @@ namespace perlin {
                 continue;
             piece.quads = std::move(part.quads);
             piece.tint = part.tint;
+            piece.shell = part.shell;
             piece.block = piece.valid = piece.special = true;
             if (!model.valid)
                 model = std::move(piece);
@@ -440,9 +443,19 @@ namespace perlin {
 
     void HandRenderer::DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light,
                                      bool glint, float whiteFlash) {
-        DrawModel(model.quads, model.texture, m, light * model.tint, 0.1f, glint, &model, whiteFlash);
+        const auto draw = [&](const Model& part) {
+            glm::mat4 pose = m;
+            if (part.shell) {
+                using Ticks = std::chrono::duration<double, std::ratio<1, 20>>;
+                // The spin repeats every 120 ticks.
+                const double now = Ticks(std::chrono::steady_clock::now().time_since_epoch()).count();
+                pose = m * ui::special::CrystalPose(part.shell, static_cast<float>(std::fmod(now, 120.0)));
+            }
+            DrawModel(part.quads, part.texture, pose, light * part.tint, 0.1f, glint, &part, whiteFlash);
+        };
+        draw(model);
         for (const Model& part : model.parts)
-            DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, &part, whiteFlash);
+            draw(part);
     }
 
     const HandRenderer::Model& HandRenderer::BedrockHeldModel(const ui::HudItem& item) {
@@ -574,6 +587,19 @@ namespace perlin {
         return true;
     }
 
+    void HandRenderer::PlayTexture(Model& model) {
+        if (!model.frames || !model.texture)
+            return;
+        const uint64_t tick = TextureTick();
+        if (tick == model.shownTick)
+            return;
+        model.shownTick = tick;
+        const auto& animation = *model.frames->animation;
+        if (model.frames->Write(tick, model.shown))
+            renderer->UiUpdateTexture(model.texture, 0, 0, animation.width, animation.height,
+                                      model.shown.data(), animation.width * 4);
+    }
+
     const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item, itemdisplay::Context context,
                                                        int crossbowFrame) {
         if (uiAssets.Generation() != itemGeneration) {
@@ -603,8 +629,10 @@ namespace perlin {
             key += "|bedrock-crossbow-" + std::to_string(crossbowFrame);
         auto it = items.find(key);
         if (it != items.end()) {
-            if (!it->second.pendingBlockTexture)
+            if (!it->second.pendingBlockTexture) {
+                PlayTexture(it->second);
                 return it->second;
+            }
             // Block faces may arrive after the first held-item draw.
             const auto* current = uiAssets.Item(item.Key());
             if (!current || current->generic)
@@ -671,6 +699,8 @@ namespace perlin {
             Texture displayTexture;
             if (uiAssets.ModelTexture("textures/" + display.model, displayTexture) &&
                 displayTexture.width > 0 && displayTexture.height > 0 && !displayTexture.pixels.empty()) {
+                TakeFirstFrame(displayTexture);
+                baked.frames = std::move(displayTexture.frames);
                 baked.ok = true;
                 baked.w = displayTexture.width;
                 baked.h = displayTexture.height;
@@ -692,6 +722,7 @@ namespace perlin {
                 baked.w = icon.width;
                 baked.h = icon.height;
                 baked.rgba = std::move(icon.pixels);
+                baked.frames = std::move(icon.frames);
                 sprite = &baked;
             }
         }
@@ -772,12 +803,20 @@ namespace perlin {
             } else if (sprite->w > 0 && sprite->h > 0 && !sprite->rgba.empty()) {
                 const int w = sprite->w, h = sprite->h;
                 model.texture = renderer->UiCreateTexture(w, h, sprite->rgba.data(), false);
+                model.frames = sprite->frames;
                 const float sx = 16.0f / static_cast<float>(w), sy = 16.0f / static_cast<float>(h);
                 auto alpha = [&](int x, int y) -> int {
                     if (x < 0 || y < 0 || x >= w || y >= h)
                         return 0;
-                    const int a = sprite->rgba[(static_cast<size_t>(y) * w + x) * 4 + 3];
-                    return a < 26 ? 0 : a;
+                    const size_t at = static_cast<size_t>(y) * w + x;
+                    const int a = sprite->rgba[at * 4 + 3];
+                    return a < kLeastItemAlpha ? 0 : a;
+                };
+                // One mesh serves every frame, so it has the edges of all of them. An edge that the
+                // current frame does not have is either clear or inside of the item.
+                const auto edge = [&](int x, int y, int dx, int dy) {
+                    return model.frames ? model.frames->Edge(x, y, dx, dy)
+                                        : alpha(x, y) != 0 && alpha(x + dx, y + dy) == 0;
                 };
                 const float zf = 7.5f / 16.0f, zb = 8.5f / 16.0f;
                 auto P = [&](float px, float py, float z) {
@@ -807,8 +846,6 @@ namespace perlin {
                 model.quads.push_back(back);
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++) {
-                        if (alpha(x, y) == 0)
-                            continue;
                         const glm::vec2 c((static_cast<float>(x) + 0.5f) / static_cast<float>(w),
                                           (static_cast<float>(y) + 0.5f) / static_cast<float>(h));
                         const float fx = static_cast<float>(x), fy = static_cast<float>(y);
@@ -823,16 +860,16 @@ namespace perlin {
                             q.n = n;
                             model.quads.push_back(q);
                         };
-                        if (alpha(x - 1, y) == 0)
+                        if (edge(x, y, -1, 0))
                             side(P(fx, fy, zf), P(fx, fy, zb), P(fx, fy + 1, zb), P(fx, fy + 1, zf),
                                  {-1, 0, 0});
-                        if (alpha(x + 1, y) == 0)
+                        if (edge(x, y, 1, 0))
                             side(P(fx + 1, fy, zb), P(fx + 1, fy, zf), P(fx + 1, fy + 1, zf),
                                  P(fx + 1, fy + 1, zb), {1, 0, 0});
-                        if (alpha(x, y - 1) == 0)
+                        if (edge(x, y, 0, -1))
                             side(P(fx, fy, zb), P(fx + 1, fy, zb), P(fx + 1, fy, zf), P(fx, fy, zf),
                                  {0, 1, 0});
-                        if (alpha(x, y + 1) == 0)
+                        if (edge(x, y, 0, 1))
                             side(P(fx, fy + 1, zf), P(fx + 1, fy + 1, zf), P(fx + 1, fy + 1, zb),
                                  P(fx, fy + 1, zb), {0, -1, 0});
                     }
@@ -893,7 +930,8 @@ namespace perlin {
         return true;
     }
 
-    void HandRenderer::RenderScope(int width, int height, float partial, bool bedrockAnimations) {
+    void HandRenderer::RenderScope(int width, int height, float partial, bool bedrockAnimations,
+                                   bool packMoves) {
         if (!renderer || !use.scoping || width <= 0 || height <= 0)
             return;
         if (uiAssets.Generation() != itemGeneration)
@@ -901,7 +939,7 @@ namespace perlin {
         for (uint32_t mesh : scopeMeshes)
             renderer->UiDestroyMesh(mesh);
         scopeMeshes.clear();
-        const bool bedrockStyle = chooseStyle(*rules, bedrockAnimations) == Style::Bedrock;
+        const bool bedrockStyle = chooseStyle(*rules, bedrockAnimations, packMoves) == Style::Bedrock;
         uint32_t& scope = bedrockStyle ? bedrockScopeTexture : scopeTexture;
         if (!scope) {
             Texture tex;

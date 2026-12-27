@@ -97,7 +97,9 @@ namespace perlin::hand {
                                   .moddedAnimations = Style::JavaOnModdedArm,
                                   .twoHands = true};
 
-    Style chooseStyle(const Rules& rules, bool bedrockAnimations) {
+    Style chooseStyle(const Rules& rules, bool bedrockAnimations, bool packMoves) {
+        if (packMoves)
+            return rules.bedrockAnimations;
         if (anim::ClassicFirstPerson(bedrockAnimations)) {
             return rules.javaAnimations;
         }

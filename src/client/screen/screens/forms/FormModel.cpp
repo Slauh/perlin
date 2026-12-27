@@ -798,14 +798,20 @@ namespace perlin::ui {
         return false;
     }
 
+    std::optional<int> PackedNumber(std::string_view text) {
+        int packed = 0;
+        const auto parsed = std::from_chars(text.data(), text.data() + text.size(), packed);
+        if (text.empty() || parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size())
+            return {};
+        return packed;
+    }
+
     void NameFormItems(FormModel& form, const std::function<std::string(int id)>& nameOf) {
         for (const FormButton& button : form.buttons) {
-            const std::string_view number = button.imageData;
-            int packed = 0;
-            const auto parsed = std::from_chars(number.data(), number.data() + number.size(), packed);
-            if (number.empty() || parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size())
+            const auto packed = PackedNumber(button.imageData);
+            if (!packed)
                 continue;
-            const int id = PackedItem::From(packed).id;
+            const int id = PackedItem::FromBinding(*packed, {}).id;
             if (!form.itemNames.contains(id))
                 form.itemNames.emplace(id, nameOf(id));
         }

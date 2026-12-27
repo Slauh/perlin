@@ -187,6 +187,10 @@ namespace perlin::worldview {
             ein.cameraPitch = camera.pitch;
         }
         ein.worldTicks = worldTicks;
+        if (f.live) {
+            ein.scriptShapes = &f.live->ServerUi().scriptShapes;
+            ein.dimension = f.live->World().DimensionId();
+        }
         if (f.live)
             ein.javaBorder = f.live->WorldBorder();
         {

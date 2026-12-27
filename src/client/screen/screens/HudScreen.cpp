@@ -657,6 +657,16 @@ namespace perlin::screen {
         const auto target = overlay ? entity::EntityRenderer::DollTarget::Overlay
                                     : entity::EntityRenderer::DollTarget::HudActor;
         constexpr float eyesToFeet = 1.42f;
+        const float mouseX = container ? inventory.mouseX : form.mouseX,
+                    mouseY = container ? inventory.mouseY : form.mouseY;
+        // A live model looks 20 or 40 degrees per unit of angle towards the pointer.
+        const auto lookAtPointer = [&](entity::Entity& actor, const ui::UiBackend::ModelPreview& model) {
+            constexpr float lookDistance = 40.0f, bodyDegrees = 20.0f, headDegrees = 40.0f;
+            const float turn = std::atan((model.x + model.w * 0.5f - mouseX) / lookDistance);
+            actor.yaw = turn * bodyDegrees;
+            actor.headYaw = turn * headDegrees;
+            actor.pitch = -std::atan((model.y + model.h * 0.5f - mouseY) / lookDistance) * bodyDegrees;
+        };
         for (const auto& model : previews) {
             if (!model.actorId || !f.live)
                 continue;
@@ -666,8 +676,10 @@ namespace perlin::screen {
             const auto clip = clipRect(model);
             if (model.w <= 0 || model.h <= 0 || clip[2] <= 0 || clip[3] <= 0)
                 continue;
-            // The server provides the model's facing and pose. Use screen-space placement
-            // independently of its position in the world.
+            if (overlay && model.followsCursor)
+                lookAtPointer(actor, model);
+            // The server provides the pose, and the facing of a model that does not follow the pointer.
+            // Use screen-space placement independently of its position in the world.
             const float unitsPerBlock = std::min(model.w, model.h);
             const float feetY = !overlay && actor.isPlayer
                                     ? model.y + model.h * 0.5f + eyesToFeet * unitsPerBlock
@@ -678,14 +690,11 @@ namespace perlin::screen {
         if (local == previews.end() || !dollSelf)
             return;
         const auto& preview = *local;
-        const float mouseX = container ? inventory.mouseX : form.mouseX,
-                    mouseY = container ? inventory.mouseY : form.mouseY;
         const bool held = container ? inventory.leftDown : form.leftDown;
-        // The live model is as many units per block as its control is wide, looks 20 or 40 degrees
-        // per unit of angle towards the pointer, and stands with its eyes near the centre. A paper
-        // doll fills its control's height and turns slowly instead.
+        // The live model is as many units per block as its control is wide and stands with its eyes
+        // near the centre. A paper doll fills its control's height and turns slowly instead.
         constexpr float dollBlocksPerHeight = 2.6f, degreesPerSecond = 45.0f;
-        constexpr float lookDistance = 40.0f, bodyDegrees = 20.0f, headDegrees = 40.0f, degreesPerUnit = 2.0f;
+        constexpr float degreesPerUnit = 2.0f;
         const float centerX = preview.x + preview.w * 0.5f, centerY = preview.y + preview.h * 0.5f;
         const float unitsPerBlock =
             preview.followsCursor ? std::min(preview.w, preview.h) : preview.h / dollBlocksPerHeight;
@@ -701,10 +710,7 @@ namespace perlin::screen {
         doll.isSelf = true;
         doll.flags &= ~(entity::flag::Riding | entity::flag::Sneaking);
         if (preview.followsCursor) {
-            const float turn = std::atan((centerX - mouseX) / lookDistance);
-            doll.yaw = turn * bodyDegrees;
-            doll.headYaw = turn * headDegrees;
-            doll.pitch = -std::atan((centerY - mouseY) / lookDistance) * bodyDegrees;
+            lookAtPointer(doll, preview);
         } else if (preview.turnsWithDrag) {
             auto& turn = previewTurn;
             const bool inside = std::abs(mouseX - centerX) <= preview.w * 0.5f &&

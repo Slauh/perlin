@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/multiplayer/session/ScriptShapes.hpp"
 #include "client/systems/hud/CommandInfo.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/java/JavaChat.hpp"
@@ -89,6 +90,7 @@ namespace perlin::session {
         std::set<uint32_t> openDdui;
         bool formClosed = false;
         std::vector<BossBar> bossBars;
+        entity::ScriptShapes scriptShapes;
         struct Objective {
             std::string name, display;
             int sortOrder = 0;

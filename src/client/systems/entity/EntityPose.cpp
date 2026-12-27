@@ -250,6 +250,11 @@ namespace perlin::entity {
         host.bodyYaw = v.yaw;
         host.headYaw = v.headYaw;
         host.pitch = v.pitch;
+        if (v.fp) {
+            // The hand is drawn in front of the camera and already turns with it.
+            host.pitch = 0;
+            host.bodyYaw = v.headYaw;
+        }
         host.life = static_cast<float>(in.time - v.born);
         host.dx = static_cast<float>(v.pos.x - v.lastPos.x) * 20.0f;
         host.dy = static_cast<float>(v.pos.y - v.lastPos.y) * 20.0f;

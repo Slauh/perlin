@@ -16169,7 +16169,11 @@
                             "2": "sphere",
                             "3": "circle",
                             "4": "text",
-                            "5": "arrow"
+                            "5": "arrow",
+                            "6": "cylinder",
+                            "7": "pyramid",
+                            "8": "ellipsoid",
+                            "9": "cone"
                           }
                         }
                       ]
@@ -16204,6 +16208,13 @@
                     ]
                   },
                   {
+                    "name": "max_render_distance",
+                    "type": [
+                      "option",
+                      "lf32"
+                    ]
+                  },
+                  {
                     "name": "color",
                     "type": [
                       "option",
@@ -16211,45 +16222,283 @@
                     ]
                   },
                   {
-                    "name": "text",
+                    "name": "dimension",
                     "type": [
                       "option",
-                      "string"
+                      "zigzag32"
                     ]
                   },
                   {
-                    "name": "box_bound",
+                    "name": "attached_entity_id",
                     "type": [
                       "option",
-                      "vec3f"
+                      "zigzag64"
                     ]
                   },
                   {
-                    "name": "line_end_location",
+                    "name": "payload_type",
+                    "type": "varint"
+                  },
+                  {
+                    "name": "arrow_data",
                     "type": [
-                      "option",
-                      "vec3f"
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "1": [
+                            "container",
+                            [
+                              {
+                                "name": "end",
+                                "type": [
+                                  "option",
+                                  "vec3f"
+                                ]
+                              },
+                              {
+                                "name": "head_length",
+                                "type": [
+                                  "option",
+                                  "lf32"
+                                ]
+                              },
+                              {
+                                "name": "head_radius",
+                                "type": [
+                                  "option",
+                                  "lf32"
+                                ]
+                              },
+                              {
+                                "name": "segments",
+                                "type": [
+                                  "option",
+                                  "u8"
+                                ]
+                              }
+                            ]
+                          ]
+                        }
+                      }
                     ]
                   },
                   {
-                    "name": "arrow_head_length",
+                    "name": "text_data",
                     "type": [
-                      "option",
-                      "lf32"
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "2": [
+                            "container",
+                            [
+                              {
+                                "name": "text",
+                                "type": "string"
+                              },
+                              {
+                                "name": "use_rotation",
+                                "type": "bool"
+                              },
+                              {
+                                "name": "background_color",
+                                "type": [
+                                  "option",
+                                  "li32"
+                                ]
+                              },
+                              {
+                                "name": "depth_test",
+                                "type": "bool"
+                              },
+                              {
+                                "name": "show_backface",
+                                "type": "bool"
+                              },
+                              {
+                                "name": "show_text_backface",
+                                "type": "bool"
+                              }
+                            ]
+                          ]
+                        }
+                      }
                     ]
                   },
                   {
-                    "name": "arrow_head_radius",
+                    "name": "box_data",
                     "type": [
-                      "option",
-                      "lf32"
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "3": [
+                            "container",
+                            [
+                              {
+                                "name": "bound",
+                                "type": "vec3f"
+                              }
+                            ]
+                          ]
+                        }
+                      }
                     ]
                   },
                   {
-                    "name": "segment_count",
+                    "name": "line_data",
                     "type": [
-                      "option",
-                      "u8"
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "4": [
+                            "container",
+                            [
+                              {
+                                "name": "end",
+                                "type": "vec3f"
+                              }
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "name": "sphere_data",
+                    "type": [
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "5": [
+                            "container",
+                            [
+                              {
+                                "name": "segments",
+                                "type": "u8"
+                              }
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "name": "cylinder_data",
+                    "type": [
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "6": [
+                            "container",
+                            [
+                              {
+                                "name": "radius_x",
+                                "type": "vec2f"
+                              },
+                              {
+                                "name": "radius_z",
+                                "type": "vec2f"
+                              },
+                              {
+                                "name": "height",
+                                "type": "lf32"
+                              },
+                              {
+                                "name": "segments",
+                                "type": "u8"
+                              }
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "name": "pyramid_data",
+                    "type": [
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "7": [
+                            "container",
+                            [
+                              {
+                                "name": "width",
+                                "type": "lf32"
+                              },
+                              {
+                                "name": "depth",
+                                "type": [
+                                  "option",
+                                  "lf32"
+                                ]
+                              },
+                              {
+                                "name": "height",
+                                "type": "lf32"
+                              }
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ellipsoid_data",
+                    "type": [
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "8": [
+                            "container",
+                            [
+                              {
+                                "name": "radii",
+                                "type": "vec3f"
+                              },
+                              {
+                                "name": "segments",
+                                "type": "u8"
+                              }
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "name": "cone_data",
+                    "type": [
+                      "switch",
+                      {
+                        "compareTo": "payload_type",
+                        "fields": {
+                          "9": [
+                            "container",
+                            [
+                              {
+                                "name": "radii",
+                                "type": "vec2f"
+                              },
+                              {
+                                "name": "height",
+                                "type": "lf32"
+                              },
+                              {
+                                "name": "segments",
+                                "type": "u8"
+                              }
+                            ]
+                          ]
+                        }
+                      }
                     ]
                   }
                 ]

@@ -39,6 +39,7 @@ namespace perlin::session {
 
     void ServerUiState::Reset() {
         guiData.Clear();
+        scriptShapes.Clear();
         openBook.reset();
         pendingDdui.clear();
         openDdui.clear();

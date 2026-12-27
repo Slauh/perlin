@@ -1,5 +1,5 @@
 #include "client/systems/gfx/MeshPlaneChannels.hpp"
-#include "client/systems/blocks/AnimationFrame.hpp"
+#include "client/systems/resources/AnimationFrame.hpp"
 #include "client/systems/renderer/gpu/transfer/AtlasMipCache.hpp"
 #include "client/systems/renderer/gpu/passes/InstanceCoalescing.hpp"
 #include "client/systems/renderer/gpu/transfer/UniformStore.hpp"

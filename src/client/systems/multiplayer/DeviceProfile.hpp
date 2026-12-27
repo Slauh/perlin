@@ -1,5 +1,5 @@
 #pragma once
-#include "client/systems/input/InputDevice.hpp"
+#include "client/systems/bindings/InputDevice.hpp"
 #include "util/DeviceOs.hpp"
 
 #include <cstdint>

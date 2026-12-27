@@ -4,6 +4,7 @@
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/TextTokens.hpp"
 #include "client/ui/TenFont.hpp"
 #include "util/Paths.hpp"
 
@@ -31,6 +32,9 @@ namespace perlin::ui {
         };
         services.localize = [](const std::string& key) {
             return UiAssets::Instance().Localize(key);
+        };
+        services.displayText = [](std::string text) {
+            return ExpandTextTokens(std::move(text));
         };
     }
 

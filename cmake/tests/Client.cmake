@@ -38,6 +38,7 @@ perlin_test_program(perlin_client_tests SOURCES
     tests/client/RecipePacketsTest.cpp
     tests/client/PotionLookTest.cpp
     tests/client/ServerBlockItemsTest.cpp
+    tests/client/TextTokensTest.cpp
     tests/client/ServerBrowserTest.cpp
     tests/client/ServerUiPacketsTest.cpp
     tests/client/SessionCodecContextTest.cpp

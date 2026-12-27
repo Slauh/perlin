@@ -1,5 +1,6 @@
 #include "client/systems/resources/JavaPack.hpp"
 #include "client/systems/resources/PackRoots.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 
@@ -129,6 +130,9 @@ TEST(JavaPack, KnowsBothTextureNames) {
     EXPECT_TRUE(gold);
     EXPECT_TRUE(sheet);
     EXPECT_TRUE(javapack::Sources("textures/entity/unknown_thing").empty());
+    const auto crystal = javapack::Sources("textures/entity/endercrystal/endercrystal");
+    ASSERT_EQ(crystal.size(), 1u);
+    EXPECT_EQ(crystal[0].path, "textures/entity/end_crystal/end_crystal.png");
 }
 
 TEST_F(JavaPackTest, ServerOverlayStaysUnderThePacks) {
@@ -148,6 +152,28 @@ TEST_F(JavaPackTest, ServerOverlayStaysUnderThePacks) {
     pack.SetServerOverlay({});
     pack.Close();
     EXPECT_FALSE(pack.ServerOverlayLoaded());
+}
+
+TEST_F(JavaPackTest, AnimatesATextureUnderEitherName) {
+    files.emplace_back("assets/minecraft/textures/item/ender_pearl.png", Image(16, 64).png());
+    files.emplace_back("assets/minecraft/textures/item/ender_pearl.png.mcmeta",
+                       R"({"animation": {"frametime": 2}})");
+    zipPack("Pearl.zip", "");
+    for (const auto& [name, bytes] : files)
+        WriteFile(tmp / "packs/PearlFolder" / name, bytes);
+    for (const char* name : {"Pearl.zip", "PearlFolder"}) {
+        std::string error;
+        ASSERT_TRUE(pack.Open((tmp / "packs").string(), name, error));
+        // The hand asks for the Java name and the hotbar for the one of Bedrock.
+        for (const char* path : {"textures/item/ender_pearl.png", "textures/items/ender_pearl.png"}) {
+            Texture t;
+            ASSERT_TRUE(pack.Load(path, t)) << path;
+            ASSERT_NE(t.animation, nullptr) << name << " " << path;
+            EXPECT_EQ(t.animation->steps.size(), 4u);
+            ASSERT_TRUE(pack.Load("textures/blocks/stone.png", t));
+            EXPECT_EQ(t.animation, nullptr) << "nothing stays from the last texture";
+        }
+    }
 }
 
 TEST_F(JavaPackTest, MapsJavaTextures) {

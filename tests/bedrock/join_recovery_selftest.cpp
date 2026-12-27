@@ -23,3 +23,21 @@ TEST(JoinRecovery, RetriesOnlyTheRightFailures) {
                   (transfer ? JoinRecovery::None : JoinRecovery::Transport));
     }
 }
+
+TEST(JoinRecovery, FreshPeerCanRejectTheAdvertisedVersion) {
+    using namespace perlin::nethernet;
+    perlin::NetherNetServerInfo hive;
+    hive.protocol = 944;
+    hive.version = "1.26.14.1";
+    ASSERT_EQ(RecoverJoin(true, false, false, true, -1, "transport closed", false, false),
+              JoinRecovery::Transport);
+    ASSERT_TRUE(ApplyJoinProfile(hive, {}));
+    EXPECT_EQ(hive.protocol, 944);
+    const auto status = DecidePlayStatus(PlayStatusKind::FailedClient, 1, Phase::WaitingPlayStatus, false);
+    const auto retry = SelectLoginRetry(hive, 0, status.loginRejection, true);
+    ASSERT_TRUE(retry);
+    ASSERT_TRUE(ApplyJoinProfile(hive, *retry));
+    EXPECT_EQ(hive.protocol, perlin::kBedrockProtocol);
+    EXPECT_EQ(hive.version, perlin::kBedrockVersion);
+    EXPECT_FALSE(SelectLoginRetry(hive, 0, status.loginRejection, true));
+}

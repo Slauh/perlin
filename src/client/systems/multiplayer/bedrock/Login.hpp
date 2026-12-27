@@ -1,5 +1,5 @@
 #pragma once
-#include "client/systems/input/InputDevice.hpp"
+#include "client/systems/bindings/InputDevice.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
 #include "protocol/Packets.hpp"
 
