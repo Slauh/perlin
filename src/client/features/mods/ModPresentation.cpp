@@ -471,8 +471,10 @@ namespace perlin {
                         send = true;
                     }
                 } else {
-                    Deps::DiscordPresence p{d.appId,      d.details,   d.state,
-                                            d.largeImage, d.largeText, d.smallImage, d.smallText};
+                    Deps::DiscordPresence p{d.appId,        d.details,     d.state,
+                                            d.largeImage,   d.largeText,   d.smallImage,
+                                            d.smallText,    d.button1Label, d.button1Url,
+                                            d.button2Label, d.button2Url};
                     if (!modHooks.discordLast || *modHooks.discordLast != p) {
                         modHooks.discordLast = p;
                         next = std::move(p);

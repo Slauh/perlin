@@ -170,7 +170,13 @@ namespace perlin {
         scope.Register(Op::DiscordPresenceSet, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const abi::DiscordPresenceData d = r.read<abi::DiscordPresenceData>();
             if (!r.Ok() || d.appId.size() > 64 || d.details.size() > 128 || d.state.size() > 128 ||
-                d.largeImage.size() > 128 || d.largeText.size() > 128)
+                d.largeImage.size() > 128 || d.largeText.size() > 128 || d.button1Label.size() > 32 ||
+                d.button1Url.size() > 512 || d.button2Label.size() > 32 || d.button2Url.size() > 512)
+                return Status::BadArguments;
+            const auto validButtonUrl = [](const std::string& url) {
+                return url.empty() || url.starts_with("http://") || url.starts_with("https://");
+            };
+            if (!validButtonUrl(d.button1Url) || !validButtonUrl(d.button2Url))
                 return Status::BadArguments;
             std::lock_guard lock(modHooks.mutex);
             modHooks.discordPresence = {d.enabled ? mods::OverrideExpiry(d.ticks) : Clock::time_point{}, d};

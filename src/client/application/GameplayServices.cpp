@@ -218,6 +218,13 @@ namespace perlin {
                 p.largeText = next->largeText;
                 p.smallImage = next->smallImage;
                 p.smallText = next->smallText;
+                const auto addButton = [&p](const std::string& label, const std::string& url) {
+                    if (!label.empty() && label.size() <= 32 &&
+                        (url.starts_with("http://") || url.starts_with("https://")))
+                        p.buttons.emplace_back(label, url);
+                };
+                addButton(next->button1Label, next->button1Url);
+                addButton(next->button2Label, next->button2Url);
                 client->Set(std::move(p));
             }
 #endif
