@@ -1,10 +1,14 @@
-# Archives and older Windows worktrees can still supply a CRLF patch.
-# Normalize only the diff, leaving the checkout and source patch untouched.
+# All blank lines in this diff are empty context lines. Restore their
+# unified-diff prefix even if an editor stripped trailing spaces.
 file(READ "${PATCH_FILE}" _patch)
 string(REPLACE "\r\n" "\n" _patch "${_patch}")
+string(REPLACE "\n\n" "\n \n" _patch "${_patch}")
+
+# Force LF on disk. file(WRITE) can reintroduce CRLF on Windows.
+# Substitute the patch once so any C++ or CMake syntax stays literal.
 string(RANDOM LENGTH 12 _suffix)
 set(_normalized "${CMAKE_CURRENT_BINARY_DIR}/conduit-${_suffix}.patch")
-file(WRITE "${_normalized}" "${_patch}")
+file(CONFIGURE OUTPUT "${_normalized}" CONTENT "@_patch@" @ONLY NEWLINE_STYLE UNIX)
 execute_process(
     COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${_normalized}"
     RESULT_VARIABLE _already_applied OUTPUT_QUIET ERROR_QUIET)
