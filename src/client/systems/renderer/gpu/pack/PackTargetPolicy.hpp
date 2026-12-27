@@ -26,6 +26,21 @@ namespace perlin::gpu {
         bool depth = false;
     };
 
+    // A copy covers mip zero only. The destination must support the same
+    // attachment clear, and every reader must go through the clear tracker.
+    inline bool PackCanCopyClear(const PackClear& clear, const conduit::texture_desc* source,
+                                 const conduit::texture_desc* target) {
+        using conduit::texture_usage;
+        const auto matches = [&](const conduit::texture_desc& desc) {
+            return desc.dim == conduit::texture_dim::tex2d && desc.depth_or_layers == 1 &&
+                   desc.samples == 1 && desc.width == clear.width && desc.height == clear.height &&
+                   !conduit::has(desc.usage, texture_usage::storage);
+        };
+        return source && target && source->format == target->format && matches(*source) && matches(*target) &&
+               conduit::has(target->usage,
+                            clear.depth ? texture_usage::depth_target : texture_usage::color_target);
+    }
+
     // Clears that wait for the first use of their texture. A render pass performs them on load.
     class PackPendingClears {
     public:
@@ -50,7 +65,7 @@ namespace perlin::gpu {
             pending.pop_back();
             return settled.back();
         }
-        // A feedback texture has the same extent and format as its source.
+        // The caller verifies the destination's extent and format.
         // Leave the original clear pending for the next attachment load.
         std::optional<PackClear> snapshot(conduit::texture_handle source,
                                           conduit::texture_handle destination) const {
