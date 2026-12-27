@@ -223,8 +223,6 @@ namespace perlin::gpu {
             builtCaveEnabled = caveCulling;
         }
         std::memcpy(params.planes, frustum.planes, sizeof(params.planes));
-        // The fixed shader reads only the frustum and integer camera chunk.
-        // Leave the unused camera vector zero so its values cannot prevent reuse.
         params.recordCount = static_cast<uint32_t>(records.size());
         params.cullRadius = cullRadius;
         params.cameraChunkX = static_cast<int32_t>(std::floor(camX / 16.0f));
@@ -263,10 +261,16 @@ namespace perlin::gpu {
         if (!ready || !dispatchPending)
             return false;
         dispatchPending = false;
+        // Only a committed graphics dispatch with unchanged record bytes
+        // certifies the first index and both base offsets for every slot.
+        // Keep this per-dispatch hint out of the camera comparison key.
+        auto push = params;
+        push.reuseCommandTail =
+            cacheValid && commandsInitialized && params.recordCount <= cachedParams.recordCount;
         cacheValid = false;
         list.set_pipeline(pipeline);
         list.set_bind_group(0, group);
-        list.push_constants(&params, sizeof params);
+        list.push_constants(&push, sizeof push);
         conduit::gpu_cull_job job;
         job.draws = {commands, 0, params.recordCount};
         job.args_before = commandsInitialized ? conduit::state::indirect_argument : conduit::state::undefined;

@@ -49,12 +49,13 @@ namespace perlin::gpu {
     private:
         struct Params {
             float planes[6][4];
-            float camera[4];
+            uint32_t reuseCommandTail, reserved[3];
             uint32_t recordCount;
             int32_t cullRadius;
             int32_t cameraChunkX;
             int32_t cameraChunkZ;
         };
+        static_assert(sizeof(Params) == 128);
         bool Grow(uint64_t records, bool trim = false);
         bool RecordInternal(conduit::command_list& list);
 
