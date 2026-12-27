@@ -534,9 +534,13 @@ TEST(JsonChestParity, LiveActorPreviewKeepsThePackEntityId) {
         "namespace":"test",
         "screen":{"type":"panel","controls":[
             {"portrait":{"type":"custom","renderer":"live_horse_renderer","size":[34,42],
-                         "property_bag":{"#entity_id":"-5000000000"}}},
+                         "property_bag":{"#entity_id":"-5000000000","#look_at_cursor":true}}},
             {"still":{"type":"custom","renderer":"live_horse_renderer","size":[34,42],
                       "property_bag":{"#entity_id":"7","#look_at_cursor":false}}},
+            {"default":{"type":"custom","renderer":"live_horse_renderer","size":[34,42],
+                        "property_bag":{"#entity_id":"8"}}},
+            {"number":{"type":"custom","renderer":"live_horse_renderer","size":[34,42],
+                       "property_bag":{"#entity_id":"9","#look_at_cursor":1}}},
             {"empty":{"type":"custom","renderer":"live_horse_renderer","size":[34,42]}}
         ]}
     })json"));
@@ -551,11 +555,11 @@ TEST(JsonChestParity, LiveActorPreviewKeepsThePackEntityId) {
     SceneEmitter emitter;
     RegisterPlayerPreviews(emitter);
     const auto doc = emitter.Emit(*layout, 100, 100, EmitLayout::Chest);
-    ASSERT_EQ(doc.scene.nodes.size(), 2u);
+    ASSERT_EQ(doc.scene.nodes.size(), 4u);
     EXPECT_TRUE(draw::HasClass(doc.scene.nodes.front(), "actor-preview"));
-    EXPECT_TRUE(draw::HasClass(doc.scene.nodes.front(), "look"))
-        << "an actor looks at the pointer by default";
-    EXPECT_FALSE(draw::HasClass(doc.scene.nodes.back(), "look"));
+    EXPECT_TRUE(draw::HasClass(doc.scene.nodes.front(), "look"));
+    for (size_t i = 1; i < doc.scene.nodes.size(); ++i)
+        EXPECT_FALSE(draw::HasClass(doc.scene.nodes[i], "look")) << doc.scene.nodes[i].key;
     EXPECT_EQ(doc.scene.nodes.front().key, "-5000000000");
     EXPECT_FLOAT_EQ(doc.scene.nodes.front().h, 42.f);
 }

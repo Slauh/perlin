@@ -70,7 +70,7 @@ namespace perlin {
     }
 
     std::shared_ptr<const TextureFrames> TextureFrames::FromSheet(const Texture& sheet) {
-        if (!sheet.animation || sheet.animation->steps.size() < 2)
+        if (!sheet.animation || sheet.animation->steps.empty())
             return nullptr;
         const TextureAnimation& animation = *sheet.animation;
         if (sheet.pixels.size() < static_cast<size_t>(sheet.width) * sheet.height * 4)
@@ -98,9 +98,11 @@ namespace perlin {
         const auto sample = animation->At(tick);
         const auto& current = pixels[static_cast<size_t>(sample.current)];
         const auto& next = pixels[static_cast<size_t>(sample.next)];
+        const bool hasPreviousFrame = rgba.size() == current.size();
         rgba.resize(current.size());
         return UpdateAnimationFrame(rgba.data(), current.data(), next.data(), current.size(), sample.ticks,
-                                    sample.subframe);
+                                    sample.subframe) ||
+               !hasPreviousFrame;
     }
 
     bool TextureFrames::Edge(int x, int y, int dx, int dy) const {
@@ -122,7 +124,7 @@ namespace perlin {
             texture.height = frames->animation->height;
             texture.pixels.clear();
             frames->Write(0, texture.pixels);
-            texture.frames = std::move(frames);
+            texture.frames = frames->animation->steps.size() > 1 ? std::move(frames) : nullptr;
         } else if (texture.height > texture.width && texture.height % texture.width == 0) {
             texture.pixels.resize(static_cast<size_t>(texture.width) * texture.width * 4);
             texture.height = texture.width;

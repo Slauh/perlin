@@ -1,6 +1,7 @@
 #include "client/systems/resources/TextureAnimation.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 namespace {
@@ -95,5 +96,32 @@ namespace {
         TakeFirstFrame(plain);
         EXPECT_EQ(plain.height, 2);
         EXPECT_EQ(plain.frames, nullptr);
+    }
+
+    TEST(TextureAnimation, UsesTheOnlyListedFrame) {
+        Texture sheet = Sheet(3);
+        sheet.animation =
+            ParseTextureAnimation(R"({"animation": {"frames": [2]}})", sheet.width, sheet.height);
+
+        TakeFirstFrame(sheet);
+
+        EXPECT_EQ(sheet.width, 2);
+        EXPECT_EQ(sheet.height, 2);
+        ASSERT_EQ(sheet.pixels.size(), 16u);
+        EXPECT_EQ(sheet.pixels[0], 20);
+        EXPECT_EQ(sheet.frames, nullptr);
+    }
+
+    TEST(TextureAnimation, UploadsTheFirstSampleEvenIfItIsTransparent) {
+        Texture sheet = Sheet(2);
+        std::fill(sheet.pixels.begin() + 16, sheet.pixels.end(), 0);
+        sheet.animation = ParseTextureAnimation(R"({"animation": {}})", sheet.width, sheet.height);
+        const auto frames = TextureFrames::FromSheet(sheet);
+        ASSERT_NE(frames, nullptr);
+        std::vector<uint8_t> shown;
+
+        EXPECT_TRUE(frames->Write(1, shown));
+        EXPECT_EQ(shown, std::vector<uint8_t>(16, 0));
+        EXPECT_FALSE(frames->Write(1, shown));
     }
 }

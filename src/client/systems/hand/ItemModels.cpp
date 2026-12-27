@@ -699,7 +699,8 @@ namespace perlin {
             Texture displayTexture;
             if (uiAssets.ModelTexture("textures/" + display.model, displayTexture) &&
                 displayTexture.width > 0 && displayTexture.height > 0 && !displayTexture.pixels.empty()) {
-                TakeFirstFrame(displayTexture);
+                if (displayTexture.animation)
+                    TakeFirstFrame(displayTexture);
                 baked.frames = std::move(displayTexture.frames);
                 baked.ok = true;
                 baked.w = displayTexture.width;
