@@ -141,10 +141,18 @@ namespace {
             return perlin::Mouse::Right;
         case SDL_BUTTON_MIDDLE:
             return perlin::Mouse::Middle;
+#ifdef SDL_PLATFORM_ANDROID
+        // SDL's Android backend reports forward as X1 and back as X2, the reverse of every other platform.
+        case SDL_BUTTON_X1:
+            return perlin::Mouse::Forward;
+        case SDL_BUTTON_X2:
+            return perlin::Mouse::Back;
+#else
         case SDL_BUTTON_X1:
             return perlin::Mouse::Back;
         case SDL_BUTTON_X2:
             return perlin::Mouse::Forward;
+#endif
         default:
             return -1;
         }
