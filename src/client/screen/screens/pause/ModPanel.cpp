@@ -407,6 +407,8 @@ namespace perlin::screen {
                       hot,
                       v.hover,
                       v.hint,
+                      v.pointer ? v.pointer->first : -1,
+                      v.pointer ? v.pointer->second : -1,
                       v.hot,
                       s.filter,
                       s.sort,

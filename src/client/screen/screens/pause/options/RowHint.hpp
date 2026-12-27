@@ -191,5 +191,44 @@ namespace perlin::screen::settings {
             box.y = box.h <= below || below >= above ? rowBottom + gap : rowTop - gap - box.h;
             return box;
         }
+
+        // Beside a mouse pointer: right of it and below, on the other side where the screen ends. The text
+        // breaks the same way everywhere, so the box keeps its shape while it follows the pointer.
+        template <class Measure>
+        static HintBox Follow(std::string_view text, int pointerX, int pointerY, int screenW, int screenH,
+                              int margin, Measure&& measure) {
+            constexpr int right = 10, below = 12, before = 4;
+            const int mostW = std::max(1, screenW - 2 * margin), mostH = std::max(1, screenH - 2 * margin);
+            HintBox box;
+            for (int w : {width, width * 4 / 3, mostW}) {
+                box.w = std::min(w, mostW);
+                box.lines = WrapLines(text, box.w - 2 * padX, 1000, measure);
+                box.h = static_cast<int>(box.lines.size()) * line + 2 * padY - 2;
+                if (box.h <= mostH / 2)
+                    break;
+            }
+            if (box.h > mostH) {
+                box.lines =
+                    WrapLines(text, box.w - 2 * padX, std::max(1, (mostH - 2 * padY + 2) / line), measure);
+                box.h = static_cast<int>(box.lines.size()) * line + 2 * padY - 2;
+            }
+            float longest = 0;
+            for (const auto& s : box.lines)
+                longest = std::max(longest, static_cast<float>(measure(s)));
+            box.w = std::min(box.w, static_cast<int>(longest + 0.999f) + 2 * padX);
+            const auto place = [margin](int pointer, int after, int size, int screen) {
+                const int end = screen - margin - size;
+                if (pointer + after <= end)
+                    return std::max(margin, pointer + after);
+                // The side with more room, when neither has enough.
+                const int other = pointer - before - size;
+                return other >= margin || pointer > screen / 2
+                           ? std::clamp(other, margin, std::max(margin, end))
+                           : std::max(margin, end);
+            };
+            box.x = place(pointerX, right, box.w, screenW);
+            box.y = place(pointerY, below, box.h, screenH);
+            return box;
+        }
     };
 }
