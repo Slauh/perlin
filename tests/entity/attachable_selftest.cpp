@@ -427,6 +427,31 @@ protected:
     molang::Scope s;
 };
 
+TEST_F(AttachableTest, AFlatSpriteHasTheSamePictureOnItsBack) {
+    attachable::GeometryLibrary library;
+    library.Load(R"({"format_version": "1.12.0", "minecraft:geometry": [{
+        "description": {"identifier": "geometry.sprite", "texture_width": 8, "texture_height": 8},
+        "bones": [{"name": "body", "cubes": [{"origin": [-4, -2, 0], "size": [8, 8, 0], "uv": [0, 0]}]}]}]})");
+    const attachable::Geometry* sprite = library.Find("geometry.sprite");
+    ASSERT_NE(sprite, nullptr);
+    for (const auto layout : {attachable::BoxLayout::Java, attachable::BoxLayout::Bedrock}) {
+        attachable::BuiltMesh mesh;
+        attachable::BuildMesh(*sprite, {}, {}, mesh, {}, nullptr, false, nullptr, layout);
+        std::vector<attachable::Quad> sides;
+        std::ranges::copy_if(mesh.body, std::back_inserter(sides), [](const auto& quad) {
+            return std::abs(quad.n.z) > 0.5f;
+        });
+        ASSERT_EQ(sides.size(), 2u);
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                if (glm::length(sides[0].p[i] - sides[1].p[j]) < 1e-4f)
+                    EXPECT_LT(glm::length(sides[0].uv[i] - sides[1].uv[j]), 1e-4f);
+        for (const auto& side : sides)
+            for (const auto& uv : side.uv)
+                EXPECT_LE(uv.x, 1) << "nothing past the edge of the texture";
+    }
+}
+
 TEST_F(AttachableTest, GeometryInheritance) {
     attachable::GeometryLibrary library;
     library.Load(R"({"format_version": "1.8.0",

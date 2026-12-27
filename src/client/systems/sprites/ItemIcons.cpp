@@ -790,6 +790,12 @@ namespace perlin::ui {
                 std::copy_n(q.p, 4, iq.p);
                 std::copy_n(q.uv, 4, iq.uv);
                 iq.n = q.n;
+                if (parts[i].shell) {
+                    const glm::mat4 pose = special::CrystalPose(parts[i].shell, 0);
+                    for (auto& p : iq.p)
+                        p = glm::vec3(pose * glm::vec4(p, 1.0f));
+                    iq.n = glm::normalize(glm::mat3(pose) * q.n);
+                }
                 iq.texture = &textures[i].pixels;
                 iq.texW = textures[i].width;
                 iq.texH = textures[i].height;

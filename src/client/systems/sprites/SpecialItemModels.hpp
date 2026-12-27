@@ -22,7 +22,12 @@ namespace perlin::ui::special {
         std::string texture; // resource path without extension, e.g. "textures/entity/shield"
         std::vector<attachable::Quad> quads;
         glm::vec3 tint{1.0f};
+        // Not zero for a cube that CrystalPose turns while it is drawn.
+        int shell = 0;
     };
+
+    // Where the outer glass (1), the inner glass (2) or the core (3) of an end crystal is.
+    glm::mat4 CrystalPose(int shell, float ticks);
 
     // Builds the model in the space ItemTransform.apply works in: the quads already include the special
     // renderer's own pose and the item definition's "transformation", so a display context only has to

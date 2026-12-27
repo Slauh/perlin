@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include "client/systems/text/FontTexture.hpp"
 #include "client/systems/entity/TextureDecodes.hpp"
+#include "client/systems/resources/TextureAnimation.hpp"
 #include <mutex>
 #include <optional>
 #include <span>
@@ -462,6 +463,15 @@ namespace perlin::entity {
         std::unordered_map<uint64_t, std::unique_ptr<View>> views, dollViews;
         double lastViewFrame = 0, nextViewExpiry = 0;
         std::unordered_map<std::string, uint32_t> textures;
+        // Those of `textures` that a Java pack animates.
+        struct PlayingTexture {
+            uint32_t texture = 0;
+            std::shared_ptr<const TextureFrames> frames;
+            std::vector<uint8_t> shown;
+        };
+        std::vector<PlayingTexture> playing;
+        uint64_t playedTick = 0;
+        void PlayTextures();
         // Entity textures decoded (and colour-masked / emissive-split) off the render thread; a
         // layer whose texture is still decoding is skipped until it is ready.
         TextureDecodes decoding;

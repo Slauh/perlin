@@ -7,6 +7,9 @@
 namespace perlin {
     struct Texture;
 
+    // Item models leave out pixels below this alpha.
+    inline constexpr uint8_t kLeastItemAlpha = 26;
+
     // The frames of a Java Edition texture, from the ".png.mcmeta" file next to it.
     struct TextureAnimation {
         struct Step {
@@ -48,8 +51,8 @@ namespace perlin {
         static std::shared_ptr<const TextureFrames> FromSheet(const Texture& sheet);
         // Writes the picture for a tick. False when `rgba` already had it.
         bool Write(uint64_t tick, std::vector<uint8_t>& rgba) const;
-        // The largest alpha of each pixel over all frames.
-        std::vector<uint8_t> Coverage() const;
+        // Whether a frame draws this pixel while the one beside it is clear or outside.
+        bool Edge(int x, int y, int dx, int dy) const;
     };
 
     // Leaves one square or animated frame of a sheet in `texture`, and the others in its `frames`.

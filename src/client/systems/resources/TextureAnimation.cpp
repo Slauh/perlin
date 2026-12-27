@@ -103,12 +103,14 @@ namespace perlin {
                                     sample.subframe);
     }
 
-    std::vector<uint8_t> TextureFrames::Coverage() const {
-        std::vector<uint8_t> out(static_cast<size_t>(animation->width) * animation->height);
-        for (const auto& frame : pixels)
-            for (size_t i = 0; i * 4 + 3 < frame.size(); ++i)
-                out[i] = std::max(out[i], frame[i * 4 + 3]);
-        return out;
+    bool TextureFrames::Edge(int x, int y, int dx, int dy) const {
+        return std::ranges::any_of(pixels, [&](const std::vector<uint8_t>& frame) {
+            const auto drawn = [&](int px, int py) {
+                return px >= 0 && py >= 0 && px < animation->width && py < animation->height &&
+                       frame[(static_cast<size_t>(py) * animation->width + px) * 4 + 3] >= kLeastItemAlpha;
+            };
+            return !frame.empty() && drawn(x, y) && !drawn(x + dx, y + dy);
+        });
     }
 
     void TakeFirstFrame(Texture& texture) {

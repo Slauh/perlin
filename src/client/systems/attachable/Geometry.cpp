@@ -526,6 +526,12 @@ namespace perlin::attachable {
                 uvSize[4] = {bw, bd};
                 uvOrigin[5] = {u + bd + bw, v};
                 uvSize[5] = {bw, bd};
+                // A sheet that is as wide as its texture has no picture for the back, whose stretched edge
+                // would lie over the front.
+                if (d == 0.0f && uvOrigin[3].x >= g.textureWidth) {
+                    uvOrigin[3] = {uvOrigin[2].x + bw, uvOrigin[2].y};
+                    uvSize[3] = {-bw, bh};
+                }
             } else {
                 for (int i = 0; i < 6; i++) {
                     uvOrigin[i] = c.faces[i].uv;

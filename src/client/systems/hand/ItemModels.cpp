@@ -18,6 +18,7 @@
 #include "util/Resources.hpp"
 #include "util/FileIo.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -421,6 +422,7 @@ namespace perlin {
                 continue;
             piece.quads = std::move(part.quads);
             piece.tint = part.tint;
+            piece.shell = part.shell;
             piece.block = piece.valid = piece.special = true;
             if (!model.valid)
                 model = std::move(piece);
@@ -441,9 +443,19 @@ namespace perlin {
 
     void HandRenderer::DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light,
                                      bool glint, float whiteFlash) {
-        DrawModel(model.quads, model.texture, m, light * model.tint, 0.1f, glint, &model, whiteFlash);
+        const auto draw = [&](const Model& part) {
+            glm::mat4 pose = m;
+            if (part.shell) {
+                using Ticks = std::chrono::duration<double, std::ratio<1, 20>>;
+                // The spin repeats every 120 ticks.
+                const double now = Ticks(std::chrono::steady_clock::now().time_since_epoch()).count();
+                pose = m * ui::special::CrystalPose(part.shell, static_cast<float>(std::fmod(now, 120.0)));
+            }
+            DrawModel(part.quads, part.texture, pose, light * part.tint, 0.1f, glint, &part, whiteFlash);
+        };
+        draw(model);
         for (const Model& part : model.parts)
-            DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, &part, whiteFlash);
+            draw(part);
     }
 
     const HandRenderer::Model& HandRenderer::BedrockHeldModel(const ui::HudItem& item) {
@@ -792,16 +804,19 @@ namespace perlin {
                 const int w = sprite->w, h = sprite->h;
                 model.texture = renderer->UiCreateTexture(w, h, sprite->rgba.data(), false);
                 model.frames = sprite->frames;
-                // The shape has to hold every frame. Clear pixels of the current one are not drawn.
-                const std::vector<uint8_t> coverage =
-                    model.frames ? model.frames->Coverage() : std::vector<uint8_t>{};
                 const float sx = 16.0f / static_cast<float>(w), sy = 16.0f / static_cast<float>(h);
                 auto alpha = [&](int x, int y) -> int {
                     if (x < 0 || y < 0 || x >= w || y >= h)
                         return 0;
                     const size_t at = static_cast<size_t>(y) * w + x;
-                    const int a = coverage.empty() ? sprite->rgba[at * 4 + 3] : coverage[at];
-                    return a < 26 ? 0 : a;
+                    const int a = sprite->rgba[at * 4 + 3];
+                    return a < kLeastItemAlpha ? 0 : a;
+                };
+                // One mesh serves every frame, so it has the edges of all of them. An edge that the
+                // current frame does not have is either clear or inside of the item.
+                const auto edge = [&](int x, int y, int dx, int dy) {
+                    return model.frames ? model.frames->Edge(x, y, dx, dy)
+                                        : alpha(x, y) != 0 && alpha(x + dx, y + dy) == 0;
                 };
                 const float zf = 7.5f / 16.0f, zb = 8.5f / 16.0f;
                 auto P = [&](float px, float py, float z) {
@@ -831,8 +846,6 @@ namespace perlin {
                 model.quads.push_back(back);
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++) {
-                        if (alpha(x, y) == 0)
-                            continue;
                         const glm::vec2 c((static_cast<float>(x) + 0.5f) / static_cast<float>(w),
                                           (static_cast<float>(y) + 0.5f) / static_cast<float>(h));
                         const float fx = static_cast<float>(x), fy = static_cast<float>(y);
@@ -847,16 +860,16 @@ namespace perlin {
                             q.n = n;
                             model.quads.push_back(q);
                         };
-                        if (alpha(x - 1, y) == 0)
+                        if (edge(x, y, -1, 0))
                             side(P(fx, fy, zf), P(fx, fy, zb), P(fx, fy + 1, zb), P(fx, fy + 1, zf),
                                  {-1, 0, 0});
-                        if (alpha(x + 1, y) == 0)
+                        if (edge(x, y, 1, 0))
                             side(P(fx + 1, fy, zb), P(fx + 1, fy, zf), P(fx + 1, fy + 1, zf),
                                  P(fx + 1, fy + 1, zb), {1, 0, 0});
-                        if (alpha(x, y - 1) == 0)
+                        if (edge(x, y, 0, -1))
                             side(P(fx, fy, zb), P(fx + 1, fy, zb), P(fx + 1, fy, zf), P(fx, fy, zf),
                                  {0, 1, 0});
-                        if (alpha(x, y + 1) == 0)
+                        if (edge(x, y, 0, 1))
                             side(P(fx, fy + 1, zf), P(fx + 1, fy + 1, zf), P(fx + 1, fy + 1, zb),
                                  P(fx, fy + 1, zb), {0, -1, 0});
                     }

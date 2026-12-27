@@ -228,6 +228,7 @@ namespace perlin {
             // definition's transformation, and further textured pieces live in `parts`.
             bool special = false;
             glm::vec3 tint{1.0f};
+            int shell = 0; // see ui::special::Part
             std::vector<Model> parts;
             mutable std::vector<glm::vec3> groupNormals;
             mutable std::vector<uint8_t> quadGroup;

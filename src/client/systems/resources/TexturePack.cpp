@@ -599,6 +599,9 @@ namespace perlin {
             const auto& l = impl->layers[i];
             for (const auto& rel : paths)
                 if (LoadDirect(l.get(), rel, out)) {
+                    out.animation.reset();
+                    if (std::string mcmeta; ReadLayerText(l.get(), rel + ".mcmeta", mcmeta))
+                        out.animation = ParseTextureAnimation(mcmeta, out.width, out.height);
                     if (match)
                         *match = {i, rel};
                     return finish(rel);

@@ -488,6 +488,17 @@ namespace perlin::ui::special {
         }
     }
 
+    glm::mat4 CrystalPose(int shell, float ticks) {
+        const float turn = glm::radians(std::fmod(ticks * 3.0f, 360.0f));
+        const glm::mat4 spin = glm::rotate(glm::mat4(1.0f), turn, glm::vec3(0, 1, 0));
+        const glm::mat4 lean =
+            glm::rotate(glm::mat4(1.0f), glm::radians(60.0f), glm::normalize(glm::vec3(1, 0, 1)));
+        glm::mat4 pose = T(0.5f, 0.5f, 0.5f) * spin * lean;
+        for (int i = 1; i < shell; ++i)
+            pose = pose * S(0.875f, 0.875f, 0.875f) * lean * spin;
+        return pose;
+    }
+
     bool Build(const itemdisplay::Entry& entry, const std::string& itemName, std::vector<Part>& out) {
         out.clear();
         if (entry.kind != itemdisplay::Entry::Kind::Special)
@@ -502,6 +513,19 @@ namespace perlin::ui::special {
             AddJavaCube(p.quads, local * px, {-6, -11, -2}, {12, 22, 1}, {0, 0}, {64, 64});
             AddJavaCube(p.quads, local * px, {-1, -3, -1}, {2, 6, 6}, {26, 0}, {64, 64});
             out.push_back(std::move(p));
+            return true;
+        }
+        if (type == "end_crystal") {
+            // The right half of the sheet has the three cubes below each other. The core goes first,
+            // since the glass is drawn over it.
+            for (int shell = 3; shell >= 1; --shell) {
+                Part p;
+                p.texture = "textures/item/end_crystal";
+                p.shell = shell;
+                AddJavaCube(p.quads, S(0.125f, 0.125f, 0.125f), {-4, -4, -4}, {8, 8, 8},
+                            {32, 16 * (shell - 1)}, {64, 64});
+                out.push_back(std::move(p));
+            }
             return true;
         }
         if (type == "conduit") {

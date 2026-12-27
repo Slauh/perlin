@@ -67,6 +67,19 @@ namespace {
         EXPECT_EQ(animation->Offset(2, 16), 8u * 16 * 4);
     }
 
+    TEST(TextureAnimation, KeepsTheEdgesOfASmallFrameBesideALargeOne) {
+        Texture sheet = Sheet(2);
+        // The first frame only draws its left column, the second one draws everything.
+        sheet.pixels[1 * 4 + 3] = sheet.pixels[3 * 4 + 3] = 0;
+        sheet.animation = ParseTextureAnimation(R"({"animation": {}})", sheet.width, sheet.height);
+        const auto frames = TextureFrames::FromSheet(sheet);
+        ASSERT_NE(frames, nullptr);
+        EXPECT_TRUE(frames->Edge(0, 0, 1, 0)) << "the wide frame must not open the side of the narrow one";
+        EXPECT_TRUE(frames->Edge(1, 0, 1, 0));
+        EXPECT_FALSE(frames->Edge(1, 0, -1, 0));
+        EXPECT_FALSE(frames->Edge(0, 0, 0, 1));
+    }
+
     TEST(TextureAnimation, LeavesOneFrameAndKeepsTheRest) {
         Texture sheet = Sheet(3);
         sheet.pixels[3] = 0;
@@ -77,7 +90,6 @@ namespace {
         EXPECT_EQ(sheet.height, 2);
         EXPECT_EQ(sheet.pixels[0], 20);
         ASSERT_NE(sheet.frames, nullptr);
-        EXPECT_EQ(sheet.frames->Coverage(), std::vector<uint8_t>(4, 255)) << "a pixel that any frame draws";
 
         Texture plain = Sheet(3);
         TakeFirstFrame(plain);

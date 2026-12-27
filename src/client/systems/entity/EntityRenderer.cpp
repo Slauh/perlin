@@ -287,8 +287,20 @@ namespace perlin::entity {
         lastViewFrame = nextViewExpiry = 0;
     }
 
+    void EntityRenderer::PlayTextures() {
+        const uint64_t tick = TextureTick();
+        if (!renderer || tick == playedTick)
+            return;
+        playedTick = tick;
+        for (auto& [texture, frames, shown] : playing)
+            if (frames->Write(tick, shown))
+                renderer->UiUpdateTexture(texture, 0, 0, frames->animation->width, frames->animation->height,
+                                          shown.data(), frames->animation->width * 4);
+    }
+
     void EntityRenderer::ClearCaches() {
         DropSkins();
+        playing.clear();
         if (renderer) {
             for (auto& [path, id] : textures)
                 if (id)
@@ -488,6 +500,7 @@ namespace perlin::entity {
         if (!renderer)
             return false;
         decoding.BeginFrame();
+        PlayTextures();
         PruneSkinCaches();
         for (uint32_t skin : std::exchange(retiredSkins, {}))
             renderer->UiDestroySkin(skin);

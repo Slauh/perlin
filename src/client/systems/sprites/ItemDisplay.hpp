@@ -59,6 +59,8 @@ namespace perlin::itemdisplay {
     // For a name that is already a Java item id (JavaItemName is not idempotent: Java's "snow" is the
     // layer, Bedrock's the block).
     const Entry& LookupJava(const std::string& javaName, Context context);
+    // True for a pack's item model whose cubes are scaled to nothing, for a shader to place.
+    bool HidesModel(const std::string& modelJson);
     inline const Entry& Lookup(const std::string& name, bool ground) {
         return Lookup(name, -1, ground ? Context::Ground : Context::Hand);
     }

@@ -87,9 +87,8 @@ namespace perlin::ui {
         return !dir.extracted || packFiles.MayExist(packRoots.version, dir.path, name);
     }
 
-    static uint64_t TextureGeneration() {
-        return (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
-               TexturePack::Instance().Generation();
+    uint64_t UiAssets::TextureGeneration() const {
+        return (static_cast<uint64_t>(serverPacks.Generation()) << 32) ^ texturePack.Generation();
     }
 
     UiAssets::UiAssets()
