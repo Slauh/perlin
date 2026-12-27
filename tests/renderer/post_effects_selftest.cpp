@@ -73,6 +73,11 @@ namespace {
             const float brightest = std::nextafter(cutoff, 0.0f) + (1.0f + 1.0f + 1.0f + 1.0f) * 0.03125f;
             EXPECT_GT(cutoff, 0.0f) << "bloom rejection bound";
             EXPECT_LE((brightest - threshold) + kBloomKnee, 0.0f);
+            // The first rejection also assumes all four side samples are white.
+            constexpr float maxSides = 4.0f * 0.0625f;
+            const float boundary = cutoff - maxSides;
+            EXPECT_GT(boundary, 0.0f);
+            EXPECT_LE(((boundary + maxSides) + 0.125f - threshold) + kBloomKnee, 0.0f);
         }
     }
 
