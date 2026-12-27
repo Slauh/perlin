@@ -5,6 +5,7 @@
 #include "client/systems/renderer/gpu/transfer/UniformStore.hpp"
 #include "client/systems/renderer/RangeAllocator.hpp"
 #include <gtest/gtest.h>
+#include <array>
 #include <random>
 using namespace perlin;
 namespace {
@@ -61,6 +62,46 @@ TEST(FpsV3, UniformRevisions) {
     EXPECT_FALSE(std::memcmp(actual + 16, &n, 4));
     for (int i = 20; i < 32; ++i)
         EXPECT_FALSE(actual[i]);
+}
+
+TEST(FpsV3, OpaqueOrderIgnoresBlendedKeysAndChecksEveryOpaqueBinding) {
+    using gpu::OpaqueOrder;
+    struct Layer {
+        bool reorderable;
+        std::array<uint32_t, 7> state;
+    };
+    Layer layers[] = {{true, {}}, {true, {}}, {false, {42}}, {false, {12}}};
+    const auto classify = [&] {
+        return gpu::ClassifyOpaqueOrder(std::span<const Layer>(layers), 2, [](const Layer& layer) {
+            return layer.state;
+        });
+    };
+    EXPECT_EQ(classify(), OpaqueOrder::Ordered);
+    std::swap(layers[1], layers[2]);
+    EXPECT_EQ(classify(), OpaqueOrder::Partition);
+    std::swap(layers[0], layers[3]);
+    EXPECT_EQ(classify(), OpaqueOrder::Partition);
+    for (auto& word : layers[3].state) {
+        word = 1;
+        EXPECT_EQ(classify(), OpaqueOrder::Group);
+        word = 0;
+    }
+    std::array<Layer, 36> run{};
+    const auto classifyRun = [&] {
+        return gpu::ClassifyOpaqueOrder(std::span<const Layer>(run), 32, [](const Layer& layer) {
+            return layer.state;
+        });
+    };
+    for (size_t i = 0; i < 32; ++i)
+        run[i].reorderable = true;
+    EXPECT_EQ(classifyRun(), OpaqueOrder::Ordered);
+    std::swap(run[1], run[32]);
+    EXPECT_EQ(classifyRun(), OpaqueOrder::Partition);
+    for (size_t i = 2; i < 33; ++i) {
+        run[i].state[6] = 2;
+        EXPECT_EQ(classifyRun(), OpaqueOrder::Group);
+        run[i].state[6] = 0;
+    }
 }
 
 TEST(FpsV3, InstancesCoalesce) {

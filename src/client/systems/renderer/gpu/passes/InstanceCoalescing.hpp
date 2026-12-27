@@ -1,9 +1,54 @@
 #pragma once
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <span>
 
 namespace perlin::gpu {
+    enum class OpaqueOrder { Ordered, Partition, Group };
+
+    // The caller has already split at barriers. A single opaque state needs
+    // at most a stable partition, even if shadows and glint are interleaved.
+    template <class Draw, class KeyFor>
+    OpaqueOrder ClassifyOpaqueOrder(std::span<const Draw> draws, size_t opaque, KeyFor keyFor) {
+        size_t first = 0;
+        while (first < draws.size() && !draws[first].reorderable)
+            ++first;
+        if (first == draws.size())
+            return OpaqueOrder::Ordered;
+        const auto key = keyFor(draws[first]);
+        size_t next = first + 1, end = draws.size();
+        size_t last = first, knownOpaqueEnd = 0;
+        // Avoid scanning a long matching prefix twice when states change
+        // in runs. These probes only reject, never establish equality.
+        if (opaque >= 16) {
+            while (next < end && !draws[next].reorderable)
+                ++next;
+            if (next == end || keyFor(draws[next]) != key)
+                return OpaqueOrder::Group;
+            ++next;
+            while (!draws[end - 1].reorderable)
+                --end;
+            knownOpaqueEnd = end;
+            --end;
+            if (keyFor(draws[end]) != key)
+                return OpaqueOrder::Group;
+            const size_t middle = first + (end - first) / 2;
+            if (draws[middle].reorderable && keyFor(draws[middle]) != key)
+                return OpaqueOrder::Group;
+        }
+        for (size_t i = next; i < end; ++i) {
+            if (!draws[i].reorderable)
+                continue;
+            if (keyFor(draws[i]) != key)
+                return OpaqueOrder::Group;
+            last = i;
+        }
+        return std::max(last + 1, knownOpaqueEnd) == opaque ? OpaqueOrder::Ordered : OpaqueOrder::Partition;
+    }
+
     template <class Draw> bool SameInstanceCull(const Draw& a, const Draw& b) {
         return a.cullable == b.cullable &&
                (!a.cullable || std::memcmp(a.bounds, b.bounds, sizeof(a.bounds)) == 0);

@@ -418,17 +418,30 @@ namespace perlin {
                 opaque += draws[end].reorderable;
             const size_t n = end - i;
             if (opaque > 1) {
+                const auto keyFor = [](const DrawCall& d) -> gpu::KeyGroups<7>::Key {
+                    return {d.pipeline.value,  d.textures.value, d.vertices.value, d.indices.value,
+                            d.instances.value, d.uniformChunk,   d.uniformOffset};
+                };
+                const auto order =
+                    gpu::ClassifyOpaqueOrder(std::span<const DrawCall>(draws).subspan(i, n), opaque, keyFor);
+                if (order != gpu::OpaqueOrder::Group) {
+                    if (order == gpu::OpaqueOrder::Partition) {
+                        keepUntil(i);
+                        size_t nextOpaque = i, nextOther = i + opaque;
+                        for (size_t k = i; k < end; ++k)
+                            sorted[draws[k].reorderable ? nextOpaque++ : nextOther++] = draws[k];
+                        written = end;
+                    }
+                    i = end;
+                    continue;
+                }
                 // Group 0 holds the other depth-tested draws and is emitted last.
                 group.resize(n);
                 start.assign(1, 0);
                 groups.Reset(opaque);
                 for (size_t k = 0; k < n; ++k) {
                     const DrawCall& d = draws[i + k];
-                    group[k] = d.reorderable
-                                   ? 1 + groups.Of({d.pipeline.value, d.textures.value, d.vertices.value,
-                                                    d.indices.value, d.instances.value, d.uniformChunk,
-                                                    d.uniformOffset})
-                                   : 0;
+                    group[k] = d.reorderable ? 1 + groups.Of(keyFor(d)) : 0;
                     if (group[k] == start.size())
                         start.push_back(0);
                     ++start[group[k]];
