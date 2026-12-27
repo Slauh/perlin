@@ -5,6 +5,8 @@
 #include "util/Log.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <chrono>
 #include <cstdio>
 #include <optional>
@@ -106,10 +108,45 @@ namespace perlin::frame {
             return summary;
         }
 
+        void SetLastGpu(double ms) {
+            lastGpu = ms >= 0 ? ms : -1;
+        }
+        struct Sample {
+            uint64_t sequence = 0;
+            double ms = 0, gpuMs = -1;
+            bool measured = false;
+            std::array<double, kStages> stages{};
+        };
+        // The plugin pump and FinishFrame both run on the client thread.
+        template <class Name, class Visit>
+        void Trace(uint64_t after, uint32_t limit, Name name, Visit visit) {
+            traceRemaining = history.size();
+            for (auto stage : kNames)
+                name(stage);
+            auto next = completed > stored ? completed - stored : 0;
+            next = std::max(after, next);
+            while (next < completed && limit--) {
+                visit(history[next % history.size()]);
+                ++next;
+            }
+        }
+
         bool FinishFrame(std::chrono::steady_clock::time_point frameStart) {
             const double frameMs =
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStart)
                     .count();
+            ++completed;
+            if (traceRemaining) {
+                auto& sample = history[(completed - 1) % history.size()];
+                sample.sequence = completed;
+                sample.ms = frameMs;
+                sample.gpuMs = lastGpu;
+                sample.measured = recording;
+                std::ranges::copy(own, sample.stages.begin());
+                stored = std::min(stored + 1, history.size());
+                --traceRemaining;
+            } else
+                stored = 0;
             if (recording)
                 slowFrame = summary.Add(frameMs, own, longest, detail);
             std::ranges::fill(own, 0.0);
@@ -255,6 +292,10 @@ namespace perlin::frame {
         double worst[kStages] = {};
         double last[kStages] = {};
         double own[kStages] = {};
+        double lastGpu = -1;
+        std::array<Sample, 256> history{};
+        size_t stored = 0, traceRemaining = 0;
+        uint64_t completed = 0;
         FrameSummary summary{kNames};
         NamedWork longest;
         std::string detail;

@@ -527,6 +527,8 @@ namespace perlin::entity {
         void PlayServerAnimation(std::span<const uint64_t> targets, uint64_t localRuntimeId,
                                  const std::shared_ptr<const ServerAnimation>& animation);
         ServerAnimations LocalServerAnimations() const;
+        uint32_t StopServerClip(uint64_t id, uint64_t local, const std::string& animation,
+                                const std::string& controller);
         void CopyLocalPresentation(Entity& self) const;
         bool StartLocalEmote(emotes::Id id);
         void MoveLocalEmote(glm::dvec3 step);

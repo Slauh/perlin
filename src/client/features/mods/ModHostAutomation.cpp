@@ -6,6 +6,7 @@
 #include "world/level/Level.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include <cmath>
+#include <miniz.h>
 #include <limits>
 #include <utility>
 #include "client/systems/resources/TexturePack.hpp"
@@ -380,6 +381,77 @@ namespace perlin {
             DropModExtensions(plugin);
         });
         // Parse the bounded asset envelope manually before allocating data, including aggregate length limits.
+        scope.Register(Op::ClientPackExport, [this](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
+            auto q = r.read<abi::ClientPackExportRequest>();
+            if (!r.Ok() || r.Remaining() || q.name.size() > 80 ||
+                (!q.name.empty() && (!runtime_assets::Path(q.name) || q.name.contains('/'))))
+                return Status::BadArguments;
+            const auto generation = deps.texturePack.Generation();
+            auto files = deps.texturePack.RuntimeFiles(ctx.plugin);
+            if (files.empty())
+                return Status::NotFound;
+            mz_zip_archive archive{};
+            if (!mz_zip_writer_init_heap(&archive, 0, 65536))
+                return Status::Failed;
+            struct Cleanup {
+                mz_zip_archive* archive;
+                ~Cleanup() {
+                    mz_zip_writer_end(archive);
+                }
+            } cleanup{&archive};
+            for (const auto& path : files) {
+                std::vector<uint8_t> data, part;
+                uint32_t total = 0;
+                do {
+                    if (!deps.texturePack.ReadRuntime(ctx.plugin, path, static_cast<uint32_t>(data.size()),
+                                                      1u << 20, total, part))
+                        return Status::Failed;
+                    data.insert(data.end(), part.begin(), part.end());
+                } while (data.size() < total);
+                const auto name = q.name.empty() ? path : q.name + "/" + path;
+                if (!mz_zip_writer_add_mem(&archive, name.c_str(), data.data(), data.size(), 0))
+                    return Status::Failed;
+            }
+            if (generation != deps.texturePack.Generation())
+                return Status::Failed;
+            void* raw = nullptr;
+            size_t length = 0;
+            if (!mz_zip_writer_finalize_heap_archive(&archive, &raw, &length))
+                return Status::Failed;
+            std::unique_ptr<void, decltype(&mz_free)> bytes(raw, &mz_free);
+            const auto* begin = static_cast<const uint8_t*>(raw);
+            abi::ClientPackExportResponse result;
+            result.data.assign(begin, begin + length);
+            w.write(result);
+            return Status::Ok;
+        });
+        scope.Register(Op::RuntimeAssetsPatch, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            if (r.Remaining() > runtime_assets::MaxBytes + 131072)
+                return Status::BadArguments;
+            auto q = r.read<abi::RuntimeAssetsPatchRequest>();
+            if (!r.Ok() || r.Remaining() || q.writes.size() + q.removes.size() > runtime_assets::MaxFiles ||
+                (q.writes.empty() && q.removes.empty()))
+                return Status::BadArguments;
+            runtime_assets::Files writes;
+            for (auto& entry : q.writes)
+                if (!writes.emplace(std::move(entry.path), std::move(entry.data)).second)
+                    return Status::BadArguments;
+            if (!deps.texturePack.PatchRuntime(ctx.plugin, std::move(writes), q.removes))
+                return Status::BadArguments;
+            std::lock_guard lock(extension.mutex);
+            extension.assetsDirty = true;
+            return Status::Ok;
+        });
+        scope.Register(Op::RuntimeAssetRead, [this](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
+            auto q = r.read<abi::RuntimeAssetReadRequest>();
+            if (!r.Ok() || r.Remaining() || !runtime_assets::Path(q.path) || !q.limit || q.limit > (1u << 20))
+                return Status::BadArguments;
+            abi::RuntimeAssetReadResponse out;
+            if (!deps.texturePack.ReadRuntime(ctx.plugin, q.path, q.offset, q.limit, out.total, out.data))
+                return Status::NotFound;
+            w.write(out);
+            return Status::Ok;
+        });
         scope.Register(Op::RuntimeAssetsReplace, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             if (r.Remaining() > runtime_assets::MaxBytes + 65536)
                 return Status::BadArguments;

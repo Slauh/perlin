@@ -178,6 +178,7 @@ namespace perlin::gpu {
         int32_t z = 0;
         bool once = false;
         std::shared_ptr<const ModCommandStream> stream;
+        bool visible = true;
     };
 
     struct ModReadback {
@@ -228,6 +229,11 @@ namespace perlin::gpu {
         HubStatus Destroy(const std::string& plugin, ModResource kind, uint32_t id);
         HubStatus Submit(const std::string& plugin, const std::string& layer, ModStage stage, int32_t z,
                          bool once, std::vector<uint8_t> stream);
+        HubStatus SetVisibility(const std::string& plugin, const std::vector<std::string>& names,
+                                bool visible);
+        HubStatus MoveLayer(const std::string& plugin, const std::string& name, ModStage stage, int32_t z);
+        HubStatus OrderLayers(const std::string& plugin, const std::vector<std::string>& names,
+                              int32_t firstZ);
         HubStatus ClearLayer(const std::string& plugin, const std::string& layer);
 
         std::vector<std::string> TakeErrors(const std::string& plugin);

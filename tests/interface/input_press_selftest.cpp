@@ -15,6 +15,49 @@
 using namespace perlin;
 
 namespace {
+    TEST(InputPress, SharedBinding) {
+        Input input;
+        Options options;
+        InputManager manager(input, options);
+        input.SetCaptured(true);
+        for (auto key :
+             {Binding::KeyboardKey('V'), Binding::MouseButton(Mouse::Middle), Binding::PadButton(Pad::Y)}) {
+            const bool pad = key.device == Binding::Device::Gamepad;
+            const bool mouse = key.device == Binding::Device::Mouse;
+            for (auto action : {Action::Jump, Action::Sprint}) {
+                if (pad)
+                    options.SetPadKey(action, key);
+                else
+                    options.SetKey(action, key);
+            }
+            if (pad)
+                input.OnPadDown(key.code);
+            else if (mouse)
+                input.OnMouseDown(key.code);
+            else
+                input.OnKeyDown(key.code);
+            manager.Poll();
+            for (auto action : {Action::Jump, Action::Sprint}) {
+                EXPECT_TRUE(manager.Pressed(action));
+                EXPECT_TRUE(manager.IsDown(action));
+            }
+            manager.Poll();
+            for (auto action : {Action::Jump, Action::Sprint}) {
+                EXPECT_FALSE(manager.Pressed(action));
+                EXPECT_TRUE(manager.IsDown(action));
+            }
+            if (pad)
+                input.OnPadUp(key.code);
+            else if (mouse)
+                input.OnMouseUp(key.code);
+            else
+                input.OnKeyUp(key.code);
+            manager.Poll();
+            for (auto action : {Action::Jump, Action::Sprint})
+                EXPECT_FALSE(manager.IsDown(action));
+        }
+    }
+
     TEST(InputPress, DeviceCodeBounds) {
         Input input;
         input.OnKeyDown(0x141);
@@ -135,6 +178,8 @@ namespace {
             EXPECT_EQ(kept.renderDistance, options.renderDistance);
         }
         EXPECT_EQ(options.emotePages[0][0], emotes::Id::Wave);
+        options.SetKey(Action::Forward, Binding::KeyboardKey('V'));
+        options.SetKey(Action::Sprint, Binding::KeyboardKey('V'));
         options.SetKey(Action::Jump, {});
         options.SetKey(Action::Attack, {});
         options.SetPadKey(Action::Jump, {});
@@ -143,6 +188,8 @@ namespace {
         options.touchLayout["jump"].hidden = true;
         options.Save();
         const auto loaded = Options::Load();
+        EXPECT_EQ(loaded.GetKey(Action::Forward), Binding::KeyboardKey('V'));
+        EXPECT_EQ(loaded.GetKey(Action::Sprint), Binding::KeyboardKey('V'));
         EXPECT_EQ(loaded.touchScale, 1.5f);
         EXPECT_FALSE(loaded.touchAutoSprint);
         EXPECT_TRUE(loaded.touchLayout.at("jump").hidden);

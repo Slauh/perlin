@@ -45,3 +45,27 @@ Retained GPU layers share immutable, sorted snapshots until their commands, stag
 Permissions that the host classifies as dangerous (`ModManager::DangerousMask`) must be approved by the user. The approved set is stored per plugin and passed in with `SetApproved`; a manifest that later asks for more goes back to `approval`.
 
 The sandbox is the WebAssembly one: a module can only reach the host through the registered ops, and ops check the caller's permissions. Perlin does not limit CPU beyond the per-event time budget, and this page makes no claim about memory limits.
+
+## Revision 16 packet handling
+
+The included [packet guide](../vendor/perlin-api/docs/PACKETS.md) covers permissions, body formats, queue limits and examples. The host checks permissions before dispatch and queues packet data per session. Plugins run on the plugin pump. A filter never calls into WebAssembly while a transport lock is held.
+
+CMake uses the included SDK unless PERLIN_API_SOURCE_DIR points to a separate checkout. Packet capture requires revision 16 or newer.
+
+## Revision 17 client access
+
+The bundled SDK includes [the new operations and option keys](../vendor/perlin-api/docs/REVISION17.md) and [the client coverage report](../vendor/perlin-api/docs/CLIENT-COVERAGE.md). Build from the paired SDK when targeting this release.
+
+## Revision 18 client access
+
+The paired SDK adds [29 operations](../vendor/perlin-api/docs/REVISION18.md). The configure-time contract checks revision 18 and the operation IDs.
+
+## Revision 19 client access
+
+Use the bundled [revision 19 SDK](../vendor/perlin-api/docs/REVISION19.md) with the Perlin 99 client. See [Android game mode](android-game-mode.md) for integration and device checks.
+
+## Revision 20 client access
+
+The bundled [revision 20 SDK](../vendor/perlin-api/docs/REVISION20.md) adds shared binding controls and client operations. Review the [coverage report](../vendor/perlin-api/docs/CLIENT-COVERAGE.md) for limitations.
+
+[Revision 21 client operations](../vendor/perlin-api/docs/REVISION21.md)

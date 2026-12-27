@@ -64,13 +64,6 @@ namespace perlin {
             joined->SetPackDirectory(paths::DataDir() + "/server_packs");
             session = std::move(joined);
         }
-        session->Observers().onPacket = [this](uint32_t id, const std::vector<uint8_t>& body) {
-            if (!modHost.modWantPackets.load() || body.size() > 65536)
-                return;
-            std::lock_guard lock(modHost.modMutex);
-            if (modHost.modPackets.size() < 2000)
-                modHost.modPackets.emplace_back(id, body);
-        };
         session->Connection().SetPlayerName(options.playerName);
         session->Connection().friendLease = serverBrowser.FriendLease();
         session->Loading().SetChunkRadius(options.renderDistance);

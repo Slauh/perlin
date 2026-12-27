@@ -274,6 +274,10 @@ namespace perlin::screen {
         Claim Update(Frame& frame) override;
         void Leave(GameSession* live) override;
 
+        uint64_t formToken = 0;
+        std::optional<int> queuedChoice;
+        std::optional<uint64_t> saveDraft;
+        bool signDraft = false;
         ui::FormModel model;
         std::optional<ui::BookScreenModel> book;
         bool WantsKeyboard() const {

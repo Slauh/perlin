@@ -227,6 +227,10 @@ namespace perlin {
         std::map<std::string, bool> wardrobeAuto{};
         KeyBindings keys = DefaultBindings();
         KeyBindings padKeys = DefaultPadBindings();
+        std::array<std::vector<Binding>, kActionCount> alternateKeys{};
+        bool HasAlternate(Action action, const Binding& key) const {
+            return std::ranges::contains(alternateKeys[static_cast<size_t>(action)], key);
+        }
         float padSensitivity = 1.0f;
         float padDeadzone = 0.15f;
         bool padInvertY = false;

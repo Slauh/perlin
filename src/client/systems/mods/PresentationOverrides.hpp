@@ -24,6 +24,8 @@ namespace perlin::mods {
         bool hidden = false;
         float dx = 0, dy = 0;
         std::string text;
+        float width = 0, height = 0, fontSize = 0;
+        std::string color{}, align{};
         bool operator==(const WidgetOverride&) const = default;
     };
 

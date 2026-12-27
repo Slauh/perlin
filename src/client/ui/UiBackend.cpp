@@ -1082,6 +1082,10 @@ namespace perlin::ui {
     bool UiBackend::HasPluginLayer() const {
         return impl && impl->slots[kSlotPlugin].current != nullptr;
     }
+    const SceneDoc& UiBackend::OverlayDocument() const {
+        static const SceneDoc empty;
+        return HasOverlay() ? impl->slots[kSlotOverlay].current->document : empty;
+    }
     bool UiBackend::HasOverlay() const {
         return impl && impl->slots[kSlotOverlay].current != nullptr;
     }

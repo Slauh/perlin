@@ -314,6 +314,47 @@ namespace perlin {
         if (owner.empty() || !runtime_assets::Valid(files))
             return false;
         std::lock_guard lock(impl->mutex);
+        return CommitRuntimeLocked(owner, std::move(files));
+    }
+    bool TexturePack::PatchRuntime(const std::string& owner, runtime_assets::Files writes,
+                                   const std::vector<std::string>& removes) {
+        if (owner.empty() || !runtime_assets::Valid(writes) || removes.size() > runtime_assets::MaxFiles)
+            return false;
+        std::lock_guard lock(impl->mutex);
+        runtime_assets::Files merged;
+        for (const auto& layer : impl->layers)
+            if (layer->runtimeOwner == owner) {
+                merged = layer->memory;
+                break;
+            }
+        for (const auto& path : removes)
+            if (writes.contains(path) || !merged.erase(path))
+                return false;
+        for (auto& [path, bytes] : writes)
+            merged.insert_or_assign(path, std::move(bytes));
+        if (!runtime_assets::Valid(merged))
+            return false;
+        return CommitRuntimeLocked(owner, std::move(merged));
+    }
+    bool TexturePack::ReadRuntime(const std::string& owner, const std::string& path, uint32_t offset,
+                                  uint32_t limit, uint32_t& total, std::vector<uint8_t>& bytes) const {
+        if (owner.empty() || !runtime_assets::Path(path) || !limit || limit > (1u << 20))
+            return false;
+        std::lock_guard lock(impl->mutex);
+        for (const auto& layer : impl->layers) {
+            if (layer->runtimeOwner != owner)
+                continue;
+            auto it = layer->memory.find(path);
+            if (it == layer->memory.end() || offset > it->second.size())
+                return false;
+            total = static_cast<uint32_t>(it->second.size());
+            auto begin = it->second.begin() + offset;
+            bytes.assign(begin, begin + std::min(total - offset, limit));
+            return true;
+        }
+        return false;
+    }
+    bool TexturePack::CommitRuntimeLocked(const std::string& owner, runtime_assets::Files files) {
         size_t total = runtime_assets::Bytes(files), count = 0;
         for (const auto& layer : impl->layers)
             if (!layer->runtimeOwner.empty() && layer->runtimeOwner != owner) {

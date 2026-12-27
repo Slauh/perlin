@@ -65,7 +65,7 @@ namespace perlin::bedrock {
         void FinishLoadingIfReady();
         bool SendLatencyReply(uint64_t timestamp);
         // Queues a packet for the next Flush().
-        bool Transmit(uint32_t packetId, const std::vector<uint8_t>& body);
+        bool Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool injected = false);
         // Sends the queued packets as one batch.
         void Flush();
         // Handles the next batch or packet. False when none is waiting.

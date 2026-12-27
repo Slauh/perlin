@@ -144,6 +144,16 @@ namespace perlin::entity {
             const std::vector<ModLine>* modLines = nullptr;
             ScriptShapes* scriptShapes = nullptr;
             int dimension = 0;
+            using ModVariables = std::unordered_map<uint64_t, std::vector<std::pair<std::string, double>>>;
+            const ModVariables* modVariables = nullptr;
+            struct VariableWatch {
+                uint64_t actor = 0, world = 0, sequence = 0;
+                std::vector<std::string> names;
+                std::mutex mutex;
+                std::vector<std::pair<std::string, double>> values;
+            };
+            using Watches = std::unordered_map<uint64_t, std::vector<std::shared_ptr<VariableWatch>>>;
+            const Watches* watches = nullptr;
             struct ModBone {
                 std::string bone;
                 bool replace = false;

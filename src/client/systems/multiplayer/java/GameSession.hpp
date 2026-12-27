@@ -52,6 +52,7 @@ namespace perlin::java {
         bool PlayerInWorld() const override;
         uint64_t WatchedActor() const override;
 
+        std::optional<perlin::session::RecipeDetail> InspectRecipe(int index) override;
         std::vector<perlin::session::RecipeEntry> GetRecipes(int side) const override;
         bool HeldItemUseOnCooldown() const override;
         int HeldItemEnchantLevel(int id) const override;
@@ -65,6 +66,8 @@ namespace perlin::java {
         std::vector<perlin::session::BossBar> BossBars() const override;
 
         void BeginReplay(const std::string& name, const std::string& uuid, uint64_t localRuntimeId);
+        bool SendRaw(uint32_t id, const std::vector<uint8_t>& body) override;
+        bool InjectModPacket(uint32_t id, const std::vector<uint8_t>& body) override;
         void InjectClientPacket(uint32_t id, const std::vector<uint8_t>& body) override;
 
     private:

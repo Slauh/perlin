@@ -32,6 +32,7 @@ namespace perlin::ui {
 
         void Resize(int guiW, int guiH, int scale);
         const SceneDoc& Document() const;
+        const SceneDoc& OverlayDocument() const;
         bool SetDocument(const Scene& scene, std::string& error);
         bool SetDocument(SceneDoc&& doc, std::string& error);
         bool SetDocument(const SceneDoc& doc, std::string& error) {

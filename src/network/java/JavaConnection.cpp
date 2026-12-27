@@ -211,7 +211,11 @@ namespace perlin::java {
         return in.ok && !in.Remaining();
     }
 
-    bool Connection::SendFrame(uint32_t id, std::span<const uint8_t> body) {
+    bool Connection::SendInjected(uint32_t id, std::span<const uint8_t> body) {
+        std::lock_guard lock(sendMutex);
+        return !replay && state == State::Play && SendFrame(id, body, true);
+    }
+    bool Connection::SendFrame(uint32_t id, std::span<const uint8_t> body, bool injected) {
         bool valid = false;
         switch (state.load()) {
         case State::Opening:
@@ -242,6 +246,8 @@ namespace perlin::java {
 
         if (!valid)
             return false;
+        if (!injected && state == State::Play && playFilter && playFilter(id, body))
+            return true;
         if (sink)
             return sink(id, body);
         Bytes frame = Frame(id, body, compression);

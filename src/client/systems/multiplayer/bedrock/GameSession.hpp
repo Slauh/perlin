@@ -69,6 +69,9 @@ namespace perlin::bedrock {
 
         std::vector<std::string> ItemNameList() const override;
         std::string ItemName(int id) const override;
+        bool MatchesIngredient(const perlin::session::RecipeChoice& choice,
+                               const perlin::session::ItemStackInfo& item) const override;
+        std::optional<perlin::session::RecipeDetail> InspectRecipe(int index) override;
         std::vector<perlin::session::RecipeEntry> GetRecipes(int side) const override;
         bool TakeHorseOpened() override;
         bool HeldItemUseOnCooldown() const override;

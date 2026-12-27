@@ -848,6 +848,7 @@ namespace perlin {
                 return false;
             if (window != 0 && window != play.inventory.window)
                 return true;
+            game.Carried().RecordReceipt(action, window, accepted, accepted ? 0 : 1);
             const bool ours = window == play.inventory.window &&
                               std::ranges::find(pendingClicks, action) != pendingClicks.end();
             if (!accepted) {

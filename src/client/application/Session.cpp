@@ -98,6 +98,11 @@ namespace perlin {
             if (loop->preview)
                 previewScene.fillItems(player.Equipped());
         }
+        const bool loading = screens.IsOpen(screen::Id::Loading) || screens.IsOpen(screen::Id::Asset);
+        const bool playing = !loading && live && live->Connection().InGame() &&
+                             live->Loading().Initialized() && frameGenScreenSafe();
+        gameSignals.Update(
+            platform::GameSignals::Classify(loading, playing, inSingleplayer, replayCtl.Playing()));
         modHost.PumpMods(live, live ? &live->NetLevel() : previewLevel.get(), hud.get(), dt);
         if (!live)
             return;

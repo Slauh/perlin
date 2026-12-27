@@ -82,6 +82,20 @@ namespace perlin::entity {
         }
     }
 
+    uint32_t EntityTracker::StopServerClip(uint64_t id, uint64_t local, const std::string& animation,
+                                           const std::string& controller) {
+        auto remove = [&](ServerAnimations& clips) {
+            return static_cast<uint32_t>(std::erase_if(clips, [&](const auto& clip) {
+                return clip && clip->animation == animation && clip->controller == controller;
+            }));
+        };
+        if (id == local)
+            return remove(localServerAnimations);
+        if (const auto actor = actors->find(id); actor != entt::null)
+            return remove(actors->world.get<Actor>(actor).serverAnimations);
+        return 0;
+    }
+
     ServerAnimations EntityTracker::LocalServerAnimations() const {
         return localServerAnimations;
     }

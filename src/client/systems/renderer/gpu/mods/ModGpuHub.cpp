@@ -605,11 +605,81 @@ namespace perlin::gpu {
         l.z = z;
         l.once = once;
         l.stream = std::move(decoded);
-        if (const auto it = layers.find(key); it != layers.end())
+        if (const auto it = layers.find(key); it != layers.end()) {
+            l.visible = it->second.visible;
             InvalidateLayers(it->second.stage);
+        }
         InvalidateLayers(stage);
         layers[key] = std::move(l);
         State(plugin);
+        return HubStatus::Ok;
+    }
+
+    HubStatus ModGpuHub::SetVisibility(const std::string& plugin, const std::vector<std::string>& names,
+                                       bool visible) {
+        if (names.empty() || names.size() > kModMaxLayers)
+            return HubStatus::BadArguments;
+        std::lock_guard lock(mutex);
+        std::vector<ModLayer*> selected;
+        for (const auto& name : names) {
+            if (name.empty() || name.size() > 64)
+                return HubStatus::BadArguments;
+            auto it = layers.find(LayerKey(plugin, name));
+            if (it == layers.end() || it->second.plugin != plugin)
+                return HubStatus::NotFound;
+            if (std::ranges::contains(selected, &it->second))
+                return HubStatus::BadArguments;
+            selected.push_back(&it->second);
+        }
+        for (auto* layer : selected) {
+            if (layer->visible == visible)
+                continue;
+            layer->visible = visible;
+            InvalidateLayers(layer->stage);
+        }
+        return HubStatus::Ok;
+    }
+
+    HubStatus ModGpuHub::MoveLayer(const std::string& plugin, const std::string& name, ModStage stage,
+                                   int32_t z) {
+        if (name.empty() || name.size() > 64 || static_cast<uint8_t>(stage) > 2)
+            return HubStatus::BadArguments;
+        std::lock_guard lock(mutex);
+        auto it = layers.find(LayerKey(plugin, name));
+        if (it == layers.end() || it->second.plugin != plugin)
+            return HubStatus::NotFound;
+        auto& layer = it->second;
+        if (layer.stage != stage || layer.z != z) {
+            InvalidateLayers(layer.stage);
+            layer.stage = stage;
+            layer.z = z;
+            InvalidateLayers(stage);
+        }
+        return HubStatus::Ok;
+    }
+
+    HubStatus ModGpuHub::OrderLayers(const std::string& plugin, const std::vector<std::string>& names,
+                                     int32_t firstZ) {
+        if (names.empty() || names.size() > kModMaxLayers ||
+            firstZ > INT32_MAX - static_cast<int32_t>(names.size() - 1))
+            return HubStatus::BadArguments;
+        std::lock_guard lock(mutex);
+        std::vector<ModLayer*> ordered;
+        for (const auto& name : names) {
+            if (name.empty() || name.size() > 64)
+                return HubStatus::BadArguments;
+            auto it = layers.find(LayerKey(plugin, name));
+            if (it == layers.end() || it->second.plugin != plugin)
+                return HubStatus::NotFound;
+            auto* layer = &it->second;
+            if ((!ordered.empty() && ordered.front()->stage != layer->stage) ||
+                std::ranges::contains(ordered, layer))
+                return HubStatus::BadArguments;
+            ordered.push_back(layer);
+        }
+        for (size_t i = 0; i < ordered.size(); ++i)
+            ordered[i]->z = firstZ + static_cast<int32_t>(i);
+        InvalidateLayers(ordered.front()->stage);
         return HubStatus::Ok;
     }
 
@@ -741,13 +811,16 @@ namespace perlin::gpu {
         std::lock_guard lock(mutex);
         return std::ranges::any_of(layers, [](const auto& entry) {
             const auto& layer = entry.second;
-            return layer.stage == ModStage::UnderHud && layer.stream && layer.stream->samplesWorldDepth;
+            return layer.visible && layer.stage == ModStage::UnderHud && layer.stream &&
+                   layer.stream->samplesWorldDepth;
         });
     }
 
     bool ModGpuHub::AnyLayers() const {
         std::lock_guard lock(mutex);
-        return !layers.empty();
+        return std::ranges::any_of(layers, [](const auto& pair) {
+            return pair.second.visible;
+        });
     }
 
     std::shared_ptr<const ModGpuHub::LayerList> ModGpuHub::SnapshotLayers(ModStage stage) {
@@ -762,7 +835,7 @@ namespace perlin::gpu {
         auto snapshot = std::make_shared<LayerList>();
         bool consumedOnce = false;
         for (auto it = layers.begin(); it != layers.end();) {
-            if (it->second.stage != stage) {
+            if (!it->second.visible || it->second.stage != stage) {
                 ++it;
                 continue;
             }

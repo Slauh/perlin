@@ -4,15 +4,11 @@
 
 namespace perlin::session {
     void PacketObservers::SetDroppedPackets(std::vector<uint32_t> ids) {
-        std::lock_guard<std::mutex> lk(dropMutex);
-        dropped.assign(ids.begin(), ids.end());
-        dropActive.store(!dropped.empty(), std::memory_order_release);
+        capture.SetDrops(false, ids);
     }
 
     void PacketObservers::SetDroppedOutgoing(std::vector<uint32_t> ids) {
-        std::lock_guard<std::mutex> lk(dropMutex);
-        droppedOut.assign(ids.begin(), ids.end());
-        dropOutActive.store(!droppedOut.empty(), std::memory_order_release);
+        capture.SetDrops(true, ids);
     }
 
     void PacketObservers::SetRecordTap(RecordTap tap) {

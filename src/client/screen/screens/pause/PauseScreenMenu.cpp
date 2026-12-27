@@ -6,6 +6,7 @@
 #include "client/screen/screens/pause/PauseFrame.hpp"
 #include "client/screen/screens/title/WardrobeController.hpp"
 #include <algorithm>
+#include <map>
 #include "options/OptionsModel.hpp"
 #include "util/Log.hpp"
 
@@ -987,19 +988,8 @@ namespace perlin::screen {
                 r.label = it.second;
                 const Binding& b = BindingOf(it.first);
                 const bool waiting = optionsUi.bindCapture == static_cast<int>(it.first);
-                bool conflict = false;
-                for (size_t o = 0; o < kActionCount; o++)
-                    if (o != static_cast<size_t>(it.first) && b.device != Binding::Device::None &&
-                        (optionsUi.bindDevice == 1 ? services.options.padKeys[o]
-                                                   : services.options.keys[o]) == b &&
-                        !((it.first == Action::Attack || it.first == Action::Look) &&
-                          static_cast<Action>(o) == Action::Look) &&
-                        !(it.first == Action::Look))
-                        conflict = true;
-                r.value = waiting    ? "> " + keyText(b) + " <"
-                          : conflict ? "[ " + keyText(b) + " ]"
-                                     : keyText(b);
-                r.color = waiting ? 2 : conflict ? 1 : 0;
+                r.value = waiting ? "> " + keyText(b) + " <" : keyText(b);
+                r.color = waiting ? 2 : 0;
                 r.canReset = !(b == defaults[static_cast<size_t>(it.first)]);
                 rows.push_back(r);
                 rowAction.push_back(static_cast<int>(it.first));
@@ -1045,6 +1035,28 @@ namespace perlin::screen {
             r.canReset = false;
             rows.push_back(r);
             rowAction.push_back(1000 + static_cast<int>(k));
+        }
+        // A shared binding dispatches to every matching action. Show the
+        // count on both settings pages, including plugin shortcuts.
+        const auto rowBinding = [&](int id) {
+            return id >= 1000 ? Binding::Parse(pluginKeys[static_cast<size_t>(id - 1000)].binding)
+                              : BindingOf(static_cast<Action>(id));
+        };
+        std::vector<Binding> rowKeys;
+        rowKeys.reserve(rowAction.size());
+        std::map<std::pair<Binding::Device, int>, size_t> counts;
+        for (const int id : rowAction) {
+            const auto key = id < 0 ? Binding{} : rowBinding(id);
+            rowKeys.push_back(key);
+            if (key.device != Binding::Device::None)
+                ++counts[{key.device, key.code}];
+        }
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if (rowKeys[i].device == Binding::Device::None || optionsUi.bindCapture == rowAction[i])
+                continue;
+            const auto count = counts.at({rowKeys[i].device, rowKeys[i].code});
+            if (count > 1)
+                rows[i].value += " ×" + std::to_string(count);
         }
         if (target) {
             const int device = optionsUi.bindDevice;

@@ -16,6 +16,7 @@ namespace perlin::screen {
         const auto close = [&] {
             if (book && live)
                 live->CloseBook(book->document.token);
+            saveDraft.reset();
             book.reset();
             if (IsOpen())
                 CloseOverlay(host, hud, *this);
@@ -74,6 +75,14 @@ namespace perlin::screen {
             }
             close();
         };
+        if (saveDraft) {
+            const auto token = *saveDraft;
+            saveDraft.reset();
+            if (book->document.token == token && book->document.editable && !book->signing) {
+                finish(signDraft);
+                return true;
+            }
+        }
         for (const auto& t : host.inputManager.TakeTyped()) {
             const size_t priorPage = book->page;
             if (IsEscape(t)) {

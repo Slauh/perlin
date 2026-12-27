@@ -31,6 +31,10 @@ namespace perlin::java {
         void OpenReplay(Version version, std::string username, std::string uuid, Sink sink = {});
         void Poll(const Receive& receive);
         bool Send(uint32_t id, std::span<const uint8_t> body = {});
+        void SetPlayFilter(Sink filter) {
+            playFilter = std::move(filter);
+        }
+        bool SendInjected(uint32_t id, std::span<const uint8_t> body);
         void Close();
         State GetState() const {
             return state.load();
@@ -65,7 +69,7 @@ namespace perlin::java {
         bool HandleLogin(uint32_t id, Reader& in);
         bool SetCompression(Reader& in);
         bool Encryption(Reader& in);
-        bool SendFrame(uint32_t id, std::span<const uint8_t> body);
+        bool SendFrame(uint32_t id, std::span<const uint8_t> body, bool injected = false);
         bool Handshake();
         void Fail(std::string reason);
         util::SocketSet socket;
@@ -73,6 +77,7 @@ namespace perlin::java {
         uint16_t port = 0;
         Authorize authorize;
         Sink sink;
+        Sink playFilter;
         std::atomic<State> state{State::Closed};
         std::chrono::steady_clock::time_point deadline{};
         bool statusOnly = false;

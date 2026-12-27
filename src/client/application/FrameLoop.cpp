@@ -54,7 +54,9 @@ namespace perlin {
         GameSession* live = OwnedSession();
         const bool localWorld = inSingleplayer && live && !live->Observers().replayMode &&
                                 live->Loading().Initialized() && live->Connection().InGame();
-        const bool paused = localWorld && pause.IsOpen();
+        if (!localWorld)
+            pluginPauseUntil = {};
+        const bool paused = localWorld && (pause.IsOpen() || Clock::now() < pluginPauseUntil);
         const bool applied = singleplayerServer.SetPaused(paused) && paused;
         if (live)
             live->World().SetEmbeddedPaused(applied);
@@ -194,6 +196,12 @@ namespace perlin {
             hudPartial = f.partial;
             if (f.live)
                 f.live->FlushPackets();
+        }
+        if (queuedBenchmark) {
+            auto request = std::move(*queuedBenchmark);
+            queuedBenchmark.reset();
+            if (!session && !benchmark)
+                startBenchmark(std::move(request));
         }
         if (!benchmarkCliStarted) {
             benchmarkCliStarted = true;

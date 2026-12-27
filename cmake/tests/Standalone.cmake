@@ -67,7 +67,7 @@ set(entity actor_lerp actor_lifecycle damage entity_visibility parallel_snapshot
     skin_lifetime)
 set(gpu gpu_features)
 set(interface notification screen_manager)
-set(mods mod_timing)
+set(mods mod_timing packet_capture)
 set(movement bamboo_shape bedsim_trace block_breaking crawling flight gliding item_use java_movement physics
     player_correction_offset player_tick sneaking sprinting swimming vehicle_prediction version_rules)
 set(renderer atlas_grid cull_work_policy fps_v4 mesh_job_lease occlusion_stability pack_frame_work pack_hand

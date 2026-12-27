@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix='perlin-api-contract-') as tmp:
     check('complete', types, spec)
     check('missing_material', types.replace('struct TerrainMaterial {', 'struct Removed {'), spec, 'TerrainMaterial')
     check('wrong_revision', re.sub(r'kApiRevision\s*=\s*\d+', 'kApiRevision = 13', types), spec,
-          'API revision >= 14')
+          'API revision >= 21')
     check('missing_type', types.replace('enum class ScreenRoute :', 'enum class MissingRoute :'), spec,
           'ScreenRoute')
     check('missing_request', types.replace('struct AudioVoiceSeekRequest {', 'struct RemovedRequest {'), spec,

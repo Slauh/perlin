@@ -244,6 +244,14 @@ namespace perlin {
         virtual std::string ItemName(int) const {
             return {};
         }
+        virtual bool MatchesIngredient(const session::RecipeChoice& choice,
+                                       const session::ItemStackInfo& item) const {
+            return !item.Empty() && item.name == choice.name && item.aux == choice.meta &&
+                   item.count >= choice.count;
+        }
+        virtual std::optional<session::RecipeDetail> InspectRecipe(int) {
+            return {};
+        }
         virtual std::vector<session::RecipeEntry> GetRecipes(int side) const = 0;
 
         virtual bool TakeHorseOpened() {
@@ -301,6 +309,10 @@ namespace perlin {
         // Packet observers and replay
         virtual bool SendRaw(uint32_t, const std::vector<uint8_t>&) {
             return false;
+        }
+        virtual bool InjectModPacket(uint32_t id, const std::vector<uint8_t>& body) {
+            InjectIncoming(id, body);
+            return true;
         }
         void InjectIncoming(uint32_t id, const std::vector<uint8_t>& body);
         virtual void StopRecordingBlobs() {}

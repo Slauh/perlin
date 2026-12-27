@@ -119,6 +119,8 @@ namespace perlin::audio {
         void StopName(const std::string& name);
         void StopAll();
         bool Active(uint64_t id) const;
+        std::optional<Voice> InspectVoice(uint64_t id) const;
+        glm::dvec3 ListenerPosition(float& yaw) const;
         bool TryActiveVoices(std::vector<uint64_t>& ids) const;
         void SetVolume(uint64_t id, float volume);
         void SetPitch(uint64_t id, float pitch);
@@ -135,6 +137,7 @@ namespace perlin::audio {
         void StreamClose(uint32_t id);
 
         void Mix(float* interleavedStereo, int frames);
+        void ReadMonitor(uint32_t frames, int& sampleRate, uint64_t& sequence, std::vector<float>& stereo);
 
         static float Attenuation(float distance, float range, float minDistance = 1.0f);
 
@@ -151,6 +154,9 @@ namespace perlin::audio {
         };
         mutable std::mutex mutex;
         std::vector<Voice> voices;
+        std::array<float, 8192> monitor{};
+        uint64_t monitorSequence = 0;
+        uint32_t monitorRemaining = 0, monitorValid = 0;
         std::vector<Stream> streams;
         uint32_t nextStream = 1;
         // Listener updates must not wait for a full audio callback.

@@ -375,6 +375,15 @@ namespace perlin::entity {
                 v.localVariableNames.push_back(name);
                 overrides.emplace_back(molang::Intern(name), value);
             }
+            if (in.modVariables) {
+                auto entry = in.modVariables->find(e.isSelf ? 0 : e.runtimeId);
+                if (entry != in.modVariables->end()) {
+                    for (const auto& [name, value] : entry->second) {
+                        v.localVariableNames.push_back(name);
+                        overrides.emplace_back(molang::Intern(name), value);
+                    }
+                }
+            }
             const auto applyOverrides = [&] {
                 for (const auto& [id, value] : overrides)
                     vars.SetNumber(id, value);
@@ -409,6 +418,22 @@ namespace perlin::entity {
             for (const auto& s : scripts.preAnimation)
                 s->Eval(script);
             applyOverrides();
+            if (in.watches) {
+                const auto it = in.watches->find(e.isSelf ? 0 : e.runtimeId);
+                if (it != in.watches->end())
+                    for (const auto& watch : it->second) {
+                        std::unique_lock lock(watch->mutex, std::try_to_lock);
+                        if (!lock)
+                            continue;
+                        watch->values.clear();
+                        for (const auto& name : watch->names) {
+                            const auto* value = vars.Find(molang::Intern(name));
+                            if (value && value->IsNumber() && std::isfinite(value->n))
+                                watch->values.emplace_back(name, value->n);
+                        }
+                        ++watch->sequence;
+                    }
+            }
             if (e.isPlayer) {
                 const HeldUse tool = e.Has(flag::UsingItem) ? HeldUseOf(e.mainHand) : HeldUse::None;
                 vars.SetNumber(kSwim, host.swimAmount);
