@@ -65,6 +65,48 @@ namespace perlin::gpu {
         }
     }
 
+    struct BlendBatch {
+        uint32_t page, indices;
+        uint64_t vertexOffset;
+    };
+
+    // Preserve primitive order across pages. A change of vertex layout or the
+    // end of the shared quad pattern starts a fresh draw at the next vertex.
+    template <class Run, class PageStride>
+    uint64_t PlanBlendedTerrain(std::span<const Run> runs, uint32_t patternSize, uint64_t budget,
+                                bool requireSavings, PageStride strideFor, std::vector<BlendBatch>& batches) {
+        batches.clear();
+        uint64_t bytes = 0;
+        size_t spans = 0;
+        uint32_t lastPage = UINT32_MAX, lastStride = 0;
+        for (const Run& run : runs) {
+            const uint32_t stride = strideFor(run.page);
+            const uint64_t size = uint64_t{LocalVertexBase(run.count)} * stride;
+            if (!size || run.first % kIndicesPerQuad || run.count % kIndicesPerQuad ||
+                uint64_t{run.first} + run.count > patternSize || size > budget - bytes) {
+                batches.clear();
+                return 0;
+            }
+            if (run.page != lastPage) {
+                ++spans;
+                lastPage = run.page;
+            }
+            if (batches.empty() || stride != lastStride || run.count > patternSize - batches.back().indices) {
+                batches.push_back({run.page, 0, bytes});
+                lastStride = stride;
+            }
+            batches.back().indices += run.count;
+            bytes += size;
+        }
+        // Even indirect draws need a new binding at each page boundary.
+        // Leave small or already well-batched streams on their original path.
+        if (requireSavings && (spans < 32 || batches.size() > spans / 4)) {
+            batches.clear();
+            return 0;
+        }
+        return bytes;
+    }
+
     struct GatheredTerrainBatch {
         size_t firstRun, runCount;
         uint32_t firstIndex, indexCount;

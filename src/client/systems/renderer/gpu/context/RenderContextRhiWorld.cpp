@@ -398,13 +398,18 @@ namespace perlin {
                 views[static_cast<size_t>(view)].draws.push_back(dc);
             }
         }
-        auto localIndices = runs.empty() ? conduit::buffer_handle{} : CpuTerrainLocalIndices();
-        const bool androidGl = platform::kOs == platform::Os::Android && gpu.Api() == conduit::api::gles;
+        const auto api = gpu.Api();
+        const bool androidGl = platform::kOs == platform::Os::Android && api == conduit::api::gles;
         const bool canGather = !multi && runs.size() >= 3;
         const bool stock = !runs.empty() && !javaActive && !packActive && !PackRunning() &&
                            gpu::SafeModeLevel().load() == 0 && builtinPrograms[static_cast<size_t>(program)];
-        if (ordered && stock && CanCacheStockTerrain()) {
-            const auto gatheredBlend = meshes.GatherBlendedTerrain(layer, runs);
+        bool uploadingBlend = false;
+        const bool nativeBlend = api == conduit::api::vulkan || api == conduit::api::d3d12 ||
+                                 api == conduit::api::d3d11 || androidGl;
+        if (ordered && stock && view == View::Late && (nativeBlend || CanCacheStockTerrain())) {
+            const uint64_t byteBudget = (nativeBlend ? (platform::kDesktop ? 8u : 2u) : 24u) << 20;
+            const auto gatheredBlend = meshes.GatherBlendedTerrain(layer, runs, byteBudget);
+            uploadingBlend = nativeBlend && gatheredBlend.uploading;
             if (gatheredBlend.vertices) {
                 for (const auto& batch : gatheredBlend.batches)
                     if (const auto* selected = templateFor(batch.page)) {
@@ -419,8 +424,9 @@ namespace perlin {
                 return;
             }
         }
+        auto localIndices = runs.empty() ? conduit::buffer_handle{} : CpuTerrainLocalIndices();
         gpu::ChunkMeshStore::GatheredTerrain gathered{};
-        if (canGather && stock && view == (ordered ? View::Late : View::World)) {
+        if (canGather && stock && !uploadingBlend && view == (ordered ? View::Late : View::World)) {
             constexpr uint32_t bytesPerLayer = (platform::kDesktop ? 8u : 2u) << 20;
             gathered = meshes.GatherDirectTerrain(layer, runs, bytesPerLayer / sizeof(uint32_t));
         }

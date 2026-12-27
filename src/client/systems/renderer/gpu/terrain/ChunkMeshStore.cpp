@@ -659,8 +659,11 @@ namespace perlin::gpu {
                 cache.meshEpoch != meshEpoch || cache.sortEpoch != translucentRevision)
                 continue;
             const size_t first = cache.uploaded;
-            constexpr size_t limit = 1024;
-            constexpr uint64_t budget = 2u << 20;
+            const bool metal = gpu->Api() == conduit::api::metal;
+            if (!metal && !selections[selected].reused)
+                continue;
+            const size_t limit = metal ? 1024u : 512u;
+            const uint64_t budget = metal ? 2u << 20 : BlendCache::kCopyBytesPerFrame;
             const size_t maxEnd = std::min(first + limit, cache.copies.size());
             size_t end = first + 1;
             while (end < maxEnd &&
