@@ -1,6 +1,8 @@
 #include "client/screen/screens/inventory/ChestScreen.hpp"
 #include "client/screen/screens/inventory/InventoryPointer.hpp"
 #include "client/screen/screens/inventory/windows/InventoryWindow.hpp"
+#include "client/systems/text/McFont.hpp"
+#include "client/ui/draw/SceneView.hpp"
 #include "SelfTestGlobals.hpp"
 #include "TestEnvironment.hpp"
 
@@ -184,6 +186,67 @@ namespace {
         EXPECT_EQ(ui::workbenchWindow.PackSlot("crafting_input_items", 8), (SlotRef{SlotPart::Workbench, 8}));
         EXPECT_EQ(ui::smokerWindow.PackSlot("smoker_fuel_items", 0), (SlotRef{SlotPart::Container, 1}));
         EXPECT_FALSE(ui::chestWindow.PackSlot("smoker_fuel_items", 0));
+    }
+
+    TEST(ContainerScreen, HoveredChestItemWrapsItsNameInsideTheScreen) {
+        using namespace ui;
+        using namespace ui::draw;
+
+        struct TestTextures final : TextureSource {
+            TexInfo Get(const std::string&) override {
+                return {1, 256, 256};
+            }
+            int Device() const override {
+                return 1;
+            }
+        } textures;
+
+        constexpr int width = 320, height = 240;
+        const SlotRef slot{SlotPart::Container, 20};
+        const std::string name(240, '!');
+        InventoryView view;
+        view.window = &chestWindow;
+        view.chestRows = 6;
+        view.chestItems.resize(54);
+        view.chestItems[slot.index] = {.name = "minecraft:paper", .count = 1, .customName = "§a§o" + name};
+
+        const InventoryPanel panel(view, width, height);
+        const glm::vec2 pointer = glm::ivec2(panel.x + 9, panel.y + 9) + view.window->SlotAt(slot);
+        const auto unhovered = BuildInventoryScreen(view, pointer, width, height);
+        EXPECT_FALSE(SceneHasId(unhovered, "tip"));
+        Rendered rendered;
+        RenderScene(unhovered.scene, {}, textures, width, height, rendered);
+        for (int hit = HitTest(rendered, pointer.x, pointer.y); hit >= 0; hit = rendered.hits[hit].parent) {
+            const auto* node = rendered.hits[hit].node;
+            if (node->target != SceneTarget{}) {
+                view.hovered = {node->id, node->target};
+                break;
+            }
+        }
+        ASSERT_EQ(view.hovered.target, SceneTarget(slot));
+
+        const auto hovered = BuildInventoryScreen(view, pointer, width, height);
+        const auto* tooltip = Find(hovered.scene.nodes, [](const auto& node) {
+            return node.id == "tip";
+        });
+        ASSERT_NE(tooltip, nullptr);
+        EXPECT_GE(tooltip->x, 0);
+        EXPECT_LE(tooltip->x + tooltip->w, width);
+        EXPECT_GE(tooltip->y, 0);
+        EXPECT_LE(tooltip->y + tooltip->h, height);
+        ASSERT_EQ(tooltip->children.size(), 2u);
+        const auto& rows = tooltip->children[1].children;
+        ASSERT_GT(rows.size(), 1u);
+
+        std::string shown;
+        for (const auto& row : rows)
+            for (const auto& run : row.runs) {
+                EXPECT_EQ(run.color, "#55ff55ff");
+                EXPECT_EQ(run.style, "italic");
+                EXPECT_LE(McFont::Instance().Width(run.text), row.w);
+                shown += run.text;
+            }
+        EXPECT_EQ(shown, name);
     }
 
     TEST(ContainerScreen, RedrawsOnlyOnChanges) {

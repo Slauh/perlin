@@ -6,6 +6,7 @@
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/text/WrapFormattedText.hpp"
 #include "client/ui/SceneEmit.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ranges>
@@ -474,16 +476,19 @@ namespace perlin::ui {
 
     void AddTooltip(SceneBuilder& b, const std::vector<TooltipLine>& input, int mouseX, int mouseY, int guiW,
                     int guiH) {
+        const McFont& font = McFont::Instance();
+        const int maxWidth = std::max(1, std::min(guiW - 24, std::max(200, guiW / 2)));
         std::vector<TooltipLine> lines;
         for (const TooltipLine& l : input) {
             size_t start = 0;
             for (;;) {
                 const size_t nl = l.text.find('\n', start);
-                TooltipLine part = l;
-                part.text = l.text.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
-                while (!part.text.empty() && part.text.back() == '\r')
-                    part.text.pop_back();
-                lines.push_back(std::move(part));
+                std::string paragraph =
+                    l.text.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+                while (!paragraph.empty() && paragraph.back() == '\r')
+                    paragraph.pop_back();
+                for (auto& row : WrapFormattedText(font, paragraph, maxWidth))
+                    lines.push_back({std::move(row), l.color, l.italic});
                 if (nl == std::string::npos)
                     break;
                 start = nl + 1;
@@ -491,63 +496,9 @@ namespace perlin::ui {
         }
         if (lines.empty())
             return;
-        const McFont& font = McFont::Instance();
-        {
-            const float maxW =
-                static_cast<float>(std::max(120, std::min(guiW - 24, std::max(200, guiW / 2))));
-            std::vector<TooltipLine> wrapped;
-            for (TooltipLine& l : lines) {
-                if (font.Width(l.text, 1.0f) <= maxW) {
-                    wrapped.push_back(std::move(l));
-                    continue;
-                }
-                std::string codes, current, carried;
-                size_t i = 0;
-                const auto flush = [&] {
-                    TooltipLine part = l;
-                    part.text = current;
-                    wrapped.push_back(std::move(part));
-                    current = carried;
-                };
-                while (i < l.text.size()) {
-                    size_t j = l.text.find(' ', i);
-                    if (j == std::string::npos)
-                        j = l.text.size();
-                    const std::string word = l.text.substr(i, j - i);
-                    const std::string trial =
-                        current.empty() || current == carried ? current + word : current + " " + word;
-                    if (!current.empty() && current != carried && font.Width(trial, 1.0f) > maxW) {
-                        carried = codes;
-                        flush();
-                        current = carried + word;
-                    } else {
-                        current = trial;
-                    }
-                    for (size_t k = 0; k + 1 < word.size(); k++) {
-                        const bool sect = static_cast<unsigned char>(word[k]) == 0xC2 &&
-                                          k + 2 < word.size() &&
-                                          static_cast<unsigned char>(word[k + 1]) == 0xA7;
-                        if (sect) {
-                            const char code =
-                                static_cast<char>(std::tolower(static_cast<unsigned char>(word[k + 2])));
-                            const std::string token = word.substr(k, 3);
-                            if (code == 'r' || (code >= '0' && code <= '9') || (code >= 'a' && code <= 'f'))
-                                codes = code == 'r' ? std::string() : token;
-                            else
-                                codes += token;
-                            k += 2;
-                        }
-                    }
-                    i = j + 1;
-                }
-                if (!current.empty() && current != carried)
-                    flush();
-            }
-            lines = std::move(wrapped);
-        }
         int widest = 0;
         for (const TooltipLine& l : lines)
-            widest = std::max(widest, static_cast<int>(font.Width(l.text, 1.0f)));
+            widest = std::max(widest, static_cast<int>(std::ceil(font.Width(l.text))));
         const int estW = widest + 10;
         const int estH = static_cast<int>(lines.size()) * 10 + (lines.size() > 1 ? 2 : 0) + 8;
         gTipW = estW;
