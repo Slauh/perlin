@@ -45,6 +45,7 @@ perlin_test_program(perlin_renderer_tests SOURCES
     tests/renderer/custom_sky_selftest.cpp
     tests/renderer/cloud_cull_selftest.cpp
     tests/renderer/texture_scatter_selftest.cpp
+    tests/renderer/texture_states_selftest.cpp
     tests/renderer/winter_rendering_selftest.cpp
     tests/renderer/shader_usage_selftest.cpp
     tests/renderer/sampler_rename_selftest.cpp

@@ -163,11 +163,11 @@ namespace perlin::gpu {
             while (end < iOrder.size() && iOrder[end]->texture == w.texture)
                 ++end;
             const auto* desc = device->get_desc(w.texture);
-            const auto known = textureStates.find(w.texture.value);
-            const auto before = known == textureStates.end() ? state::undefined : known->second;
+            const auto known = textureStates.Find(w.texture.value);
+            const auto before = known.value_or(state::undefined);
             const bool live = before != state::undefined;
             bool valid =
-                desc && known != textureStates.end() && !desc->cross_queue && desc->samples == 1 &&
+                desc && known && !desc->cross_queue && desc->samples == 1 &&
                 has(desc->usage, texture_usage::sampled) && has(desc->usage, texture_usage::copy_dst) &&
                 !has(desc->usage, texture_usage::storage) && !has(desc->usage, texture_usage::color_target) &&
                 !has(desc->usage, texture_usage::depth_target) && (!live || before == state::shader_read);
@@ -444,7 +444,7 @@ namespace perlin::gpu {
             freshBuffers.erase(b.buffer.value);
         }
         for (const auto& b : iAfter)
-            textureStates[b.texture.value] = b.after;
+            textureStates.Track(b.texture.value) = b.after;
         // Groups are already sorted by handle. No per-resource hash-node allocations.
         std::erase_if(bufferWrites, [&](const auto& w) {
             const auto it = std::lower_bound(bAfter.begin(), bAfter.end(), w.buffer.value,
@@ -744,7 +744,7 @@ namespace perlin::gpu {
         emitImages();
         list.barrier(texToUse, toUse);
         for (const texture_handle& t : touched)
-            textureStates[t.value] = state::shader_read;
+            textureStates.Track(t.value) = state::shader_read;
         bufferWrites.clear();
         imageWrites.clear();
         pendingBytes.clear();

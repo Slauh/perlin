@@ -495,7 +495,7 @@ namespace perlin::gpu {
         device->wait_idle();
         device.reset();
         instance.reset();
-        textureStates.clear();
+        textureStates.Clear();
         bufferStates.clear();
         decltype(pendingBytes)().swap(pendingBytes);
         pendingPeak = 0;
