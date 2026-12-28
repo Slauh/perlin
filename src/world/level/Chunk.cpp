@@ -25,10 +25,7 @@ namespace perlin {
         const auto& s = sections[static_cast<size_t>(section)];
         if (!s)
             return false;
-        bool anyLiquid = false;
-        if (liquidCells)
-            for (int i = 0; i < 4096 && !anyLiquid; i++)
-                anyLiquid = liquidCells[i] != 0;
+        const bool anyLiquid = liquidCells && AnyNonZeroId(liquidCells, 4096);
         if (anyLiquid != !s->liquid.Empty())
             return false;
         for (int x = 0; x < 16; x++)

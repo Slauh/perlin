@@ -4,6 +4,7 @@
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
+#include "client/ui/draw/Premultiply.hpp"
 #include <algorithm>
 #include <cmath>
 namespace perlin {
@@ -347,12 +348,7 @@ namespace perlin {
                 const uint8_t* src =
                     font.Atlas().data() + static_cast<size_t>(y) * static_cast<size_t>(font.AtlasWidth()) * 4;
                 uint8_t* dst = pixels.data() + static_cast<size_t>(y) * width * 4;
-                for (int i = 0; i < width * 4; i += 4) {
-                    const unsigned alpha = src[i + 3];
-                    for (int channel = 0; channel < 3; channel++)
-                        dst[i + channel] = static_cast<uint8_t>((src[i + channel] * alpha + 127) / 255);
-                    dst[i + 3] = static_cast<uint8_t>(alpha);
-                }
+                ui::draw::PremultiplyRgba(dst, src, static_cast<size_t>(width));
             }
             return pixels;
         }
@@ -408,12 +404,7 @@ namespace perlin {
                 sprite.nextTry = ++sprite.tries >= failureLimit ? longRetryFrames : retryFrames;
                 continue;
             }
-            for (size_t k = 0; k + 3 < image.pixels.size(); k += 4) {
-                const unsigned a = image.pixels[k + 3];
-                image.pixels[k] = static_cast<unsigned char>((image.pixels[k] * a + 127) / 255);
-                image.pixels[k + 1] = static_cast<unsigned char>((image.pixels[k + 1] * a + 127) / 255);
-                image.pixels[k + 2] = static_cast<unsigned char>((image.pixels[k + 2] * a + 127) / 255);
-            }
+            ui::draw::PremultiplyPixels(image.pixels.data(), image.pixels.data(), image.pixels.size() / 4);
             buttonsValid = false;
             sprite.w = image.width;
             sprite.h = image.height;

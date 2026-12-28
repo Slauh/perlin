@@ -5,6 +5,8 @@
 #include <cstring>
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
+#elif defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
 #endif
 
 namespace perlin {
@@ -51,6 +53,46 @@ namespace perlin {
                 vst4_u8(dst + i, out);
             }
             changed = vget_lane_u64(vreinterpret_u64_u8(differences), 0) != 0;
+        }
+#endif
+#if defined(__SSE2__) || defined(_M_X64)
+        if (fixed && bytes >= 16) {
+            const __m128i zero = _mm_setzero_si128();
+            const __m128i two = _mm_set1_epi8(2);
+            const __m128i bias = _mm_set1_epi32(static_cast<int>(one / 2 + 255));
+            // d * weight = d * (wHi * 4096 + wLo); both halves fit signed 16-bit for
+            // pmaddwd, and the 32-bit result is exact modulo 2^32.
+            const __m128i wHi = _mm_set1_epi32(static_cast<int>(weight >> 12));
+            const __m128i wLo = _mm_set1_epi32(static_cast<int>(weight & 0xFFF));
+            __m128i differences = zero;
+            for (; i + 16 <= bytes; i += 16) {
+                const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(current + i));
+                const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(next + i));
+                const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + i));
+                const __m128i aLo = _mm_unpacklo_epi8(a, zero), aHi = _mm_unpackhi_epi8(a, zero);
+                const __m128i bLo = _mm_unpacklo_epi8(b, zero), bHi = _mm_unpackhi_epi8(b, zero);
+                const auto pixel = [&](__m128i av, __m128i bv) {
+                    const __m128i d = _mm_sub_epi32(bv, av);
+                    const __m128i product =
+                        _mm_add_epi32(_mm_slli_epi32(_mm_madd_epi16(d, wHi), 12), _mm_madd_epi16(d, wLo));
+                    const __m128i sum = _mm_add_epi32(_mm_add_epi32(_mm_slli_epi32(av, 24), product), bias);
+                    return _mm_srli_epi32(sum, 24);
+                };
+                const __m128i p0 = pixel(_mm_unpacklo_epi16(aLo, zero), _mm_unpacklo_epi16(bLo, zero));
+                const __m128i p1 = pixel(_mm_unpackhi_epi16(aLo, zero), _mm_unpackhi_epi16(bLo, zero));
+                const __m128i p2 = pixel(_mm_unpacklo_epi16(aHi, zero), _mm_unpacklo_epi16(bHi, zero));
+                const __m128i p3 = pixel(_mm_unpackhi_epi16(aHi, zero), _mm_unpackhi_epi16(bHi, zero));
+                const __m128i mixed = _mm_packus_epi16(_mm_packs_epi32(p0, p1), _mm_packs_epi32(p2, p3));
+                // Alpha occupies the high byte of each RGBA word; arithmetic shift
+                // turns its zero/nonzero test into a mask for the whole pixel.
+                const __m128i skipA = _mm_srai_epi32(_mm_cmpeq_epi8(_mm_subs_epu8(a, two), zero), 31);
+                const __m128i skipB = _mm_srai_epi32(_mm_cmpeq_epi8(_mm_subs_epu8(b, two), zero), 31);
+                const __m128i fromA = _mm_or_si128(_mm_and_si128(skipB, a), _mm_andnot_si128(skipB, mixed));
+                const __m128i out = _mm_or_si128(_mm_and_si128(skipA, b), _mm_andnot_si128(skipA, fromA));
+                differences = _mm_or_si128(differences, _mm_xor_si128(old, out));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), out);
+            }
+            changed = _mm_movemask_epi8(_mm_cmpeq_epi8(differences, zero)) != 0xFFFF;
         }
 #endif
         for (; i < bytes; i += 4) {

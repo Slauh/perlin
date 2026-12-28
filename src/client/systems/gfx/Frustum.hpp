@@ -8,7 +8,11 @@ namespace perlin {
     struct Frustum {
         enum class Result { Outside, Intersecting, Inside };
 
+        // Row-major plane coefficients. Kept in sync with `soa` by FromViewProjection and
+        // Refresh(); call Refresh() after editing `planes` in place.
         float planes[6][4];
+        // Structure-of-arrays copy used by the SIMD tests in FrustumPlanes.hpp.
+        FrustumSoa soa;
 
         static Frustum FromViewProjection(const glm::mat4& vp) {
             auto row = [&](int i) {
@@ -25,26 +29,25 @@ namespace perlin {
                 f.planes[i][2] = raw[i].z * inv;
                 f.planes[i][3] = raw[i].w * inv;
             }
+            PrepareFrustumSoa(f.planes, f.soa);
             return f;
         }
 
+        // Re-derives the SIMD copy after `planes` was modified in place.
+        void Refresh() {
+            PrepareFrustumSoa(planes, soa);
+        }
+
         Result Test(float x0, float y0, float z0, float x1, float y1, float z1) const {
-            Result result = Result::Inside;
-            for (const auto& p : planes) {
-                const float maxDistance = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
-                                          p[2] * (p[2] >= 0 ? z1 : z0) + p[3];
-                if (maxDistance < 0.0f)
-                    return Result::Outside;
-                const float minDistance = p[0] * (p[0] >= 0 ? x0 : x1) + p[1] * (p[1] >= 0 ? y0 : y1) +
-                                          p[2] * (p[2] >= 0 ? z0 : z1) + p[3];
-                if (minDistance < 0.0f)
-                    result = Result::Intersecting;
-            }
-            return result;
+            if (frustum_detail::OutsideBits(soa, x0, y0, z0, x1, y1, z1) != 0)
+                return Result::Outside;
+            unsigned intersecting = 0, unknown = 0;
+            frustum_detail::NearBits(soa, x0, y0, z0, x1, y1, z1, intersecting, unknown);
+            return intersecting ? Result::Intersecting : Result::Inside;
         }
 
         bool Visible(float x0, float y0, float z0, float x1, float y1, float z1) const {
-            return FrustumVisible(planes, x0, y0, z0, x1, y1, z1);
+            return FrustumVisible(soa, x0, y0, z0, x1, y1, z1);
         }
     };
 }

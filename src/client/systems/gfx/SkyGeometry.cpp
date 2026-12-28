@@ -516,6 +516,7 @@ namespace perlin {
         Frustum wider = frustum;
         for (auto& plane : wider.planes)
             plane[3] += view.reach * kCloudViewMargin;
+        wider.Refresh();
         view.faceCount = CloudCullBlocks(blocks, wider, offsetX, offsetY, offsetZ, visible, bedrock);
         view.valid = true;
         return true;

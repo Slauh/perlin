@@ -39,14 +39,7 @@ namespace perlin::ui {
         UiBackend::ImageSource gImageSource;
 
         void Premultiply(Texture& t) {
-            for (size_t i = 0; i + 3 < t.pixels.size(); i += 4) {
-                const unsigned a = t.pixels[i + 3];
-                if (a == 255)
-                    continue;
-                t.pixels[i] = static_cast<unsigned char>((t.pixels[i] * a + 127) / 255);
-                t.pixels[i + 1] = static_cast<unsigned char>((t.pixels[i + 1] * a + 127) / 255);
-                t.pixels[i + 2] = static_cast<unsigned char>((t.pixels[i + 2] * a + 127) / 255);
-            }
+            draw::PremultiplyPixels(t.pixels.data(), t.pixels.data(), t.pixels.size() / 4);
         }
 
     }
@@ -407,11 +400,7 @@ namespace perlin::ui {
                 t.pixels = {248, 0, 248, 255, 0, 0, 0, 255, 0, 0, 0, 255, 248, 0, 248, 255};
             }
             if (grayscale)
-                for (size_t i = 0; i + 3 < t.pixels.size(); i += 4) {
-                    const uint8_t v = static_cast<uint8_t>(
-                        (54u * t.pixels[i] + 183u * t.pixels[i + 1] + 19u * t.pixels[i + 2] + 128u) / 256u);
-                    t.pixels[i] = t.pixels[i + 1] = t.pixels[i + 2] = v;
-                }
+                draw::GrayscaleRgba(t.pixels.data(), t.pixels.size() / 4);
             Premultiply(t);
             const auto uploaded = Upload(t, bilinear);
             if (uploaded.handle && t.frames && !grayscale)

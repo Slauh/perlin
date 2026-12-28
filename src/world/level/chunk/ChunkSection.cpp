@@ -269,9 +269,7 @@ namespace perlin {
             SwapOrder(cells, local);
             out.blocks.Load(local);
         }
-        if (liquidCells && std::any_of(liquidCells, liquidCells + kCells, [](uint16_t id) {
-                return id != 0;
-            })) {
+        if (liquidCells && AnyNonZeroId(liquidCells, kCells)) {
             SwapOrder(liquidCells, local);
             out.liquid.Load(local);
         }

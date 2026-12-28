@@ -97,6 +97,7 @@ namespace {
         Frustum f{};
         for (auto& plane : f.planes)
             plane[3] = 1;
+        f.Refresh();
         return f;
     }
     bool Same(std::span<const Store::Run> a, std::span<const Store::Run> b) {
@@ -255,6 +256,7 @@ namespace {
                 Query cut;
                 cut.frustum.planes[0][1] = 1;
                 cut.frustum.planes[0][3] = -bottom;
+                cut.frustum.Refresh();
                 Access::Ranges(store, false);
                 cut.Apply(store);
                 const auto split = Runs(store, reverse);
@@ -321,6 +323,8 @@ namespace {
                 next.frustum.planes[0][0] = 1;
             if (changed == 5)
                 next.frustum.planes[0][3] = -1;
+            if (changed <= 5)
+                next.frustum.Refresh();
             if (changed == 6)
                 next.caves = true;
             const auto old = Access::Selections(store);

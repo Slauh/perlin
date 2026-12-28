@@ -24,6 +24,8 @@ namespace perlin::gpu {
                 plane[3] += kPackFrustumMargin;
             }
         }
+        if constexpr (requires { frustum.Refresh(); })
+            frustum.Refresh();
         return frustum;
     }
 
