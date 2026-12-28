@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <optional>
 
 namespace perlin::ui {
@@ -535,11 +536,25 @@ namespace perlin::ui {
                     from->StringOrEmpty() == "button.menu_secondary_select");
         }
 
+        int FormButtonIndex(const LNode& n) {
+            // A view binding can redirect a button to another option after layout, e.g. a store
+            // card and its wishlist icon share the card's row but answer different options.
+            const auto* name = n.bag.Find("#collection_name");
+            const auto* index = n.bag.Find("#collection_index");
+            if (!index || (name && name->StringOrEmpty() != "form_buttons"))
+                return FormRow(n, "form_buttons");
+            if (index->IsString())
+                return ParseFormIndex(str::TrimView(index->StringOrEmpty())).value_or(-1);
+            const double row = index->NumberOr(-1);
+            if (row >= 0 && row <= std::numeric_limits<int>::max() && std::floor(row) == row)
+                return static_cast<int>(row);
+            return -1;
+        }
+
         // The form command for a button event, or nothing when the event is not a form one.
         std::optional<std::string> FormCommand(const LNode& n, const std::string& event) {
             if (event == "button.form_button_click") {
-                const int formRow = n.CollectionIndex("form_buttons");
-                const int index = formRow >= 0 ? formRow : n.index;
+                const int index = FormButtonIndex(n);
                 return index >= 0 ? "fb:" + std::to_string(index) : std::string{};
             }
             if (event == "button.submit_custom_form")
@@ -548,7 +563,7 @@ namespace perlin::ui {
                 return "fb:0";
             if (event == "popup_dialog.rightcancel_button")
                 return "fb:1";
-            const std::string row = std::to_string(std::max(0, n.index));
+            const std::string row = std::to_string(std::max(0, FormRow(n, "custom_form")));
             if (event == "button.perlin_form_toggle")
                 return "t:" + row;
             if (event == "button.perlin_form_dropdown")
@@ -713,12 +728,16 @@ namespace perlin::ui {
         return turned;
     }
 
-    FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim) {
-        if (SceneHasId(scene, "fb:", true))
+    FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim,
+                                      bool requireSubmit) {
+        if (SceneHasId(scene, requireSubmit ? "submit" : "fb:", !requireSubmit))
             return FormContentState::Present;
         if (anim.TransitionActive("screen.entrance_push") ||
-            PendingFormControl(root, false, [](const LNode& n) {
-                return n.enabled && n.type == "button" && ButtonCommand(n).id.starts_with("fb:");
+            PendingFormControl(root, false, [&](const LNode& n) {
+                if (!n.enabled || n.type != "button")
+                    return false;
+                const auto hit = ButtonCommand(n);
+                return requireSubmit ? hit.id == "submit" : hit.id.starts_with("fb:");
             }))
             return FormContentState::Pending;
         return FormContentState::Missing;
@@ -949,13 +968,23 @@ namespace perlin::ui {
 
     namespace {
         std::string WidgetCommand(const LNode& n) {
-            if (n.index < 0 || !n.enabled)
+            if (!n.enabled)
                 return {};
-            const std::string row = std::to_string(n.index);
-            if (n.type == "toggle")
-                return (n.Str("toggle_name") == "custom_dropdown_radio_toggle" ? "r:" : "t:") + row;
-            if (n.type == "dropdown")
+            const auto name = n.Str("toggle_name");
+            const bool radio = name == "custom_dropdown_radio_toggle";
+            const bool checkbox = name == "custom_multiselect_checkbox";
+            const int index = FormRow(n, radio      ? "custom_dropdown"
+                                         : checkbox ? "custom_multiselect"
+                                                    : "custom_form");
+            if (index < 0)
+                return {};
+            const std::string row = std::to_string(index);
+            if (radio || checkbox)
+                return "r:" + row;
+            if (n.type == "dropdown" || name == "custom_dropdown" || name == "custom_multiselect")
                 return "d:" + row;
+            if (n.type == "toggle")
+                return "t:" + row;
             if (n.type == "slider")
                 return "k:" + row;
             if (n.type == "edit_box")

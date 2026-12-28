@@ -100,6 +100,10 @@ namespace perlin::ui {
             return RawText(j);
         }
 
+        bool Flag(const json::Value* v, bool fallback = false) {
+            return v ? v->IsBool() ? v->BoolOr() : v->IsNumber() ? v->NumberOr() != 0 : fallback : fallback;
+        }
+
         std::string JsonString(const std::string& s) {
             json::Value j(s);
             return j.Dump();
@@ -249,9 +253,8 @@ namespace perlin::ui {
             const json::Value* content = root.Find("content");
             if (content && content->IsArray()) {
                 for (const json::Value& e : content->ArrayOrEmpty()) {
-                    if (!e.IsObject())
-                        continue;
-                    FormElement el;
+                    // The response is positional. Keep a slot even for a control we cannot draw.
+                    FormElement& el = out.elements.emplace_back();
                     const std::string kind = Str(e.Find("type"));
                     el.text = Str(e.Find("text"));
                     if (kind == "label") {
@@ -266,8 +269,7 @@ namespace perlin::ui {
                         el.value = Str(e.Find("default"));
                     } else if (kind == "toggle") {
                         el.kind = FormElement::Kind::Toggle;
-                        if (const json::Value* d = e.Find("default"))
-                            el.flag = d->BoolOr(false);
+                        el.flag = Flag(e.Find("default"));
                     } else if (kind == "slider") {
                         el.kind = FormElement::Kind::Slider;
                         el.min = e.Find("min") ? e.Find("min")->NumberOr(0) : 0;
@@ -277,6 +279,18 @@ namespace perlin::ui {
                         if (el.step <= 0)
                             el.step = 1;
                         el.number = e.Find("default") ? e.Find("default")->NumberOr(el.min) : el.min;
+                    } else if (kind == "multiselect") {
+                        el.kind = FormElement::Kind::MultiSelect;
+                        if (const auto* options = e.Find("options"))
+                            for (const auto& option : options->ArrayOrEmpty())
+                                el.options.push_back(Str(&option));
+                        el.selected.resize(el.options.size());
+                        if (const auto* defaults = e.Find("default"))
+                            for (const auto& option : defaults->ArrayOrEmpty()) {
+                                const double index = option.NumberOr(-1);
+                                if (index >= 0 && index < el.selected.size() && index == std::floor(index))
+                                    el.selected[static_cast<size_t>(index)] = 1;
+                            }
                     } else if (kind == "step_slider" || kind == "dropdown") {
                         el.kind =
                             kind == "dropdown" ? FormElement::Kind::Dropdown : FormElement::Kind::StepSlider;
@@ -290,9 +304,11 @@ namespace perlin::ui {
                             el.options.push_back("");
                         el.index = std::clamp(el.index, 0, static_cast<int>(el.options.size()) - 1);
                     } else {
-                        continue;
+                        el.visible = false;
+                        el.kind = FormElement::Kind::Spacer;
+                        if (const auto* value = e.Find("default"))
+                            el.value = value->Dump();
                     }
-                    out.elements.push_back(std::move(el));
                 }
             }
             return true;
@@ -301,13 +317,15 @@ namespace perlin::ui {
         out.content = Str(root.Find("content"));
 
         const json::Value* buttons = root.Find("buttons");
-        if (!buttons || !buttons->IsArray())
+        // Only the newer elements list mixes buttons with non-selectable rows.
+        const bool legacy = buttons && buttons->IsArray();
+        if (!legacy)
             buttons = root.Find("elements");
         if (buttons && buttons->IsArray())
             for (const json::Value& b : buttons->ArrayOrEmpty()) {
                 FormButton fb;
                 fb.text = Str(b.Find("text"));
-                fb.kind = Str(b.Find("type"));
+                fb.kind = legacy ? "button" : Str(b.Find("type"));
                 if (const json::Value* img = b.Find("image")) {
                     fb.imageType = Str(img->Find("type"));
                     fb.imageData = Str(img->Find("data"));
@@ -318,9 +336,6 @@ namespace perlin::ui {
     }
 
     namespace {
-        bool Flag(const json::Value* v, bool fallback = false) {
-            return v ? v->IsBool() ? v->BoolOr() : v->IsNumber() ? v->NumberOr() != 0 : fallback : fallback;
-        }
         double Number(const json::Value* v, double fallback) {
             return v && v->IsNumber() && std::isfinite(v->NumberOr()) ? v->NumberOr() : fallback;
         }
@@ -617,17 +632,22 @@ namespace perlin::ui {
                            10, y, inner, 20);
                     y += 24.0f;
                     break;
-                case FormElement::Kind::Dropdown:
-                    Button(b, action("d:" + n), e.text + ": " + e.options[static_cast<size_t>(e.index)], 10,
-                           y, inner, 20);
+                case FormElement::Kind::MultiSelect:
+                case FormElement::Kind::Dropdown: {
+                    const bool multi = e.kind == FormElement::Kind::MultiSelect;
+                    const auto label =
+                        multi ? e.text : e.text + ": " + e.options[static_cast<size_t>(e.index)];
+                    Button(b, action("d:" + n), label, 10, y, inner, 20);
                     y += 24.0f;
                     if (!e.disabled && form.openDropdown == static_cast<int>(i)) {
                         for (size_t j = 0; j < e.options.size(); ++j) {
-                            Button(b, "r:" + std::to_string(j), e.options[j], 14, y, inner - 8, 20);
+                            const auto prefix = multi ? (e.selected[j] ? "[x] " : "[ ] ") : "";
+                            Button(b, "r:" + std::to_string(j), prefix + e.options[j], 14, y, inner - 8, 20);
                             y += 24.0f;
                         }
                     }
                     break;
+                }
                 case FormElement::Kind::Slider:
                 case FormElement::Kind::StepSlider: {
                     const bool plain = e.kind == FormElement::Kind::Slider;
@@ -706,6 +726,20 @@ namespace perlin::ui {
             case FormElement::Kind::Toggle:
                 out += e.flag ? "true" : "false";
                 break;
+            case FormElement::Kind::MultiSelect:
+                out += '[';
+                for (size_t option = 0; option < e.selected.size(); ++option) {
+                    if (!e.selected[option])
+                        continue;
+                    if (out.back() != '[')
+                        out += ',';
+                    out += std::to_string(option);
+                }
+                out += ']';
+                break;
+            case FormElement::Kind::Spacer:
+                out += e.value.empty() ? "null" : e.value;
+                break;
             case FormElement::Kind::Slider:
                 out += FormatFormNumber(e.number);
                 break;
@@ -726,7 +760,7 @@ namespace perlin::ui {
         if (form.openDropdown < 0 || hoverId.starts_with("r:") || hoverId.starts_with("d:"))
             return false;
         form.openDropdown = -1;
-        return true;
+        return hoverId != "submit";
     }
 
     bool FormClick(FormModel& form, const std::string& id, std::string& response) {
@@ -750,7 +784,7 @@ namespace perlin::ui {
             return true;
         }
         const char kind = id[0];
-        if (id == "submit") {
+        if (id == "submit" && form.type == FormModel::Type::Custom) {
             response = FormCustomResponse(form);
             return true;
         }
@@ -772,8 +806,14 @@ namespace perlin::ui {
             const int owner = form.openDropdown, option = index;
             if (owner >= 0 && static_cast<size_t>(owner) < form.elements.size() &&
                 !form.elements[static_cast<size_t>(owner)].disabled && option >= 0 &&
-                option < static_cast<int>(form.elements[static_cast<size_t>(owner)].options.size()))
-                form.elements[static_cast<size_t>(owner)].index = option;
+                option < static_cast<int>(form.elements[static_cast<size_t>(owner)].options.size())) {
+                auto& field = form.elements[static_cast<size_t>(owner)];
+                if (field.kind == FormElement::Kind::MultiSelect) {
+                    field.selected[option] ^= 1;
+                    return false;
+                }
+                field.index = option;
+            }
             form.openDropdown = -1;
             return false;
         }

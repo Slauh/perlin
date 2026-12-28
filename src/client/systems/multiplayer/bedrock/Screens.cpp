@@ -126,6 +126,9 @@ namespace perlin {
         if (data) {
             p.hasResponseData = true;
             p.data = *data;
+            // Bedrock's compact JSON writer terminates each answer, including a single button index.
+            if (!p.data->ends_with('\n'))
+                p.data->push_back('\n');
             p.hasCancelReason = false;
         } else {
             p.hasResponseData = false;

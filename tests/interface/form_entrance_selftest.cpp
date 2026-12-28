@@ -586,6 +586,20 @@ TEST_F(FormEntranceTest, NewsCyclesThroughItsPages) {
     EXPECT_TRUE(ShortcutCommand(*layout, "button.slot2").empty());
 }
 
+TEST_F(FormEntranceTest, CustomSettingsNeedASubmitAction) {
+    auto panel = Make("settings", "panel", "{}");
+    panel->children.push_back(Button());
+    auto layout = EvaluateTree(*panel, data, svc, 320, 180);
+    auto scene = emitter.Emit(*layout, 320, 180, EmitLayout::Screen);
+    EXPECT_EQ(CheckFormButtons(*layout, scene, anim, true), FormContentState::Missing);
+    panel->children.push_back(Make(
+        "save", "button",
+        R"({"size":[80,20],"button_mappings":[{"to_button_id":"button.submit_custom_form","mapping_type":"pressed"}]})"));
+    layout = EvaluateTree(*panel, data, svc, 320, 180);
+    scene = emitter.Emit(*layout, 320, 180, EmitLayout::Screen);
+    EXPECT_EQ(CheckFormButtons(*layout, scene, anim, true), FormContentState::Present);
+}
+
 TEST_F(FormEntranceTest, TransparentPanelsWithoutAnEntranceHaveNoButtons) {
     anim = {};
     auto broken = Make("broken", "panel", "{}");
