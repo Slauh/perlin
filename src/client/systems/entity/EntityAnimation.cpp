@@ -88,7 +88,7 @@ namespace perlin::entity {
 
     // Isolated to one view. Effects, input callbacks and draws stay in actor order.
     bool EntityRenderer::AdvanceView(const Entity& e, View& v, const FrameIn& in) const {
-        const float dt = std::clamp(in.dt, in.replay || in.paused ? 0.0f : 0.001f, 0.25f);
+        const float dt = std::clamp(in.dt, 0.0f, 0.25f);
         v.dt = dt;
         // Scripts keep moments of their life, so an actor out of sight for a while does not start a new one.
         const bool resumed = v.init && in.time >= v.now;
