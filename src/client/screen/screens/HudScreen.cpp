@@ -186,7 +186,8 @@ namespace perlin::screen {
         s.health = vitals.health;
         s.maxHealth = std::max(1.0f, vitals.maxHealth);
         s.absorption = vitals.absorption;
-        s.showHunger = !live.World().betaWorld;
+        s.betaWorld = live.World().betaWorld;
+        s.showHunger = !s.betaWorld;
         s.food = static_cast<int>(std::lround(vitals.hunger));
         s.saturation = vitals.saturation;
         s.xpLevel = vitals.level;
@@ -385,6 +386,7 @@ namespace perlin::screen {
 
     void HudScreen::FillHudState(ui::HudState& s, GameSession* live, bool preview) {
         s.style = live ? live->Rules().hud : ui::HudStyle::Bedrock;
+        s.betaWorld = false;
         s.javaAttackIndicator = -1;
         s.javaHotbarAttack = -1;
         applyModSlotOverlays(s);

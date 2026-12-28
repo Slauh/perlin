@@ -42,8 +42,10 @@ namespace perlin::hand {
         int duration = 6;
         float anim = 0, oAnim = 0;
 
-        // A Beta swing always starts at -1, including rapid repeated attacks.
+        // Repeated mining requests must not reset the eight-tick animation.
         void StartBeta() {
+            if (swinging)
+                return;
             time = -1;
             swinging = true;
             offhand = false;

@@ -55,7 +55,7 @@ namespace perlin::ui {
     }
 
     BubbleRow BubblesOf(const HudState& s) {
-        if (!s.Survival() || !(s.inWater || s.air < s.maxAir))
+        if (!s.Survival() || !(s.inWater || (!s.betaWorld && s.air < s.maxAir)))
             return {};
         const int air = std::max(0, s.air);
         const int full = static_cast<int>(std::ceil((air - 2) * 10.0 / s.maxAir));
@@ -205,8 +205,11 @@ namespace perlin::ui {
         void Bubbles(const HudState& s, const LNode& n, SceneWriter& w) {
             const BubbleRow bubbles = BubblesOf(s);
             const float right = n.ax + 1;
-            for (int i = 0; i < bubbles.full + bubbles.popping; i++)
-                Tex(w, n, right - i * 8 - 9, n.ay, 9, i < bubbles.full ? "bubble" : "bubble_pop");
+            for (int i = 0; i < bubbles.full + bubbles.popping; i++) {
+                const float x = s.betaWorld ? std::floor(s.guiW / 2.0f) - 91.0f + i * 8 : right - i * 8 - 9;
+                const float y = s.betaWorld ? std::floor(s.guiH) - 41.0f : n.ay;
+                Tex(w, n, x, y, 9, i < bubbles.full ? "bubble" : "bubble_pop");
+            }
         }
 
         void Offhand(const HudState& s, float slotX, float slotY, float slotW, float slotH, int layer,

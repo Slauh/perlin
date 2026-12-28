@@ -1245,7 +1245,7 @@ namespace perlin {
 
         const Style style = in.betaAnimations ? Style::Java189 : chooseStyle(*rules, in.bedrockAnimations);
         Pass pass{in, s, steps[static_cast<size_t>(style)], in.viewEffect, in.viewEffect};
-        if (s.viewBobbing && s.bobHand && !anim::ClassicFirstPerson(in.bedrockAnimations))
+        if (s.viewBobbing && s.bobHand && !in.betaAnimations && !anim::ClassicFirstPerson(in.bedrockAnimations))
             pass.armView = glm::translate(
                 pass.view,
                 entity::bedrock::ArmWalk(in.walkDistance, stepStrength.value() * s.bobStrength, in.Slim()));
