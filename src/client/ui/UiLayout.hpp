@@ -36,7 +36,7 @@ namespace perlin::ui {
     private:
         struct Entry {
             size_t hash = 0;
-            std::string key;
+            std::string ns, parentPath, key;
             Vars vars;
             std::shared_ptr<Node> node;
         };

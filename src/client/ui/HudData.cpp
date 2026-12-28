@@ -12,6 +12,8 @@
 #include <cstring>
 #include <ranges>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace perlin::ui {
     using namespace std::string_view_literals;
@@ -390,6 +392,28 @@ namespace perlin::ui {
         int ChatIdIndex(uint64_t id) {
             return kChatIdIndexBase + static_cast<int>(id % static_cast<uint64_t>(kChatIdIndexBase - 1));
         }
+
+        const HudState::RawChatMessage* ChatMessage(const std::vector<HudState::RawChatMessage>& rows,
+                                                    int index) {
+            if (index < kChatIdIndexBase) {
+                const auto position = static_cast<size_t>(index);
+                return position < rows.size() ? &rows[position] : nullptr;
+            }
+            if (rows.empty())
+                return nullptr;
+            // ChatLog stores newest first. Check the predicted slot before falling
+            // back to a search for deleted messages, restored history or wrapped IDs.
+            const int newest = ChatIdIndex(rows.front().id);
+            if (newest == index)
+                return &rows.front();
+            const auto offset = static_cast<size_t>(newest - index);
+            if (offset < rows.size() && ChatIdIndex(rows[offset].id) == index)
+                return &rows[offset];
+            for (const auto& row : rows)
+                if (ChatIdIndex(row.id) == index)
+                    return &row;
+            return nullptr;
+        }
     }
 
     int HudData::CollectionSize(const std::string& collection) const {
@@ -409,18 +433,7 @@ namespace perlin::ui {
             return true;
         };
         if (collection == "chat_text_grid"sv) {
-            const HudState::RawChatMessage* found = nullptr;
-            if (index >= kChatIdIndexBase) {
-                // Factory rows address their message by id, so a new message (which shifts every
-                // position) does not invalidate the rows that are already on screen.
-                for (const auto& m : s.rawChat)
-                    if (ChatIdIndex(m.id) == index) {
-                        found = &m;
-                        break;
-                    }
-            } else if (index >= 0 && static_cast<size_t>(index) < s.rawChat.size()) {
-                found = &s.rawChat[static_cast<size_t>(index)];
-            }
+            const auto* found = ChatMessage(s.rawChat, index);
             if (!found)
                 return false;
             const auto& message = *found;
@@ -490,14 +503,16 @@ namespace perlin::ui {
     std::vector<FactoryItem> HudData::Factory(const std::string& name) const {
         std::vector<FactoryItem> items;
         if (name == "chat_item_factory") {
-            if (s.visible)
-                for (const auto& message : std::views::reverse(s.rawChat)) {
-                    FactoryItem item{"chat_item", {}, "chat_text_grid", ChatIdIndex(message.id), {}, 0};
-                    item.identity = "message:" + std::to_string(message.id);
-                    item.age = message.age;
-                    item.vars["$chat_text"] = json::Value::MakeLiteralString(message.text);
-                    items.push_back(std::move(item));
-                }
+            if (!s.visible)
+                return items;
+            items.reserve(s.rawChat.size());
+            for (const auto& message : std::views::reverse(s.rawChat)) {
+                FactoryItem item{"chat_item", {}, "chat_text_grid", ChatIdIndex(message.id), {}, 0};
+                item.identity = "message:" + std::to_string(message.id);
+                item.age = message.age;
+                item.vars.emplace("$chat_text", json::Value::MakeLiteralString(message.text));
+                items.push_back(std::move(item));
+            }
         } else if (name == "player_list_factory" || name == "player_score_factory") {
             const bool players = name == "player_list_factory";
             for (size_t i = 0; i < s.sidebar.size(); i++)
@@ -555,7 +570,7 @@ namespace perlin::ui {
         return items;
     }
 
-    uint64_t HudSignature(const HudState& s) {
+    HudSignatures ComputeHudSignatures(const HudState& s) {
         uint64_t h = 1469598103934665603ull;
         const auto mix = [&](uint64_t v) {
             h = (h ^ v) * 1099511628211ull;
@@ -584,9 +599,10 @@ namespace perlin::ui {
                 mix(tail);
             }
         };
+        // Hash HudData's bindings, collections and factories first. The scene
+        // continues from this prefix so chat and inventory are read only once.
         mix(i18n::Lang::Get().Version());
         mix(s.paperDoll);
-        mix(s.hardcore);
         mix(s.bossBars.size());
         for (const auto& bar : s.bossBars) {
             mixs(bar.title);
@@ -597,43 +613,21 @@ namespace perlin::ui {
         mix(s.sidebarVisible);
         mix(static_cast<uint64_t>(s.style));
         mixs(s.sidebarTitle);
+        mix(s.sidebar.size());
         for (const HudSidebarRow& r : s.sidebar) {
             mixs(r.name);
             mix(static_cast<uint64_t>(static_cast<int64_t>(r.score)));
         }
         mix(s.visible);
-        mix(s.fpsCounter);
-        mix(s.hudOpacity);
-        mix(s.hudTextBackground);
-        mix(s.hudContrast);
         mix(static_cast<uint64_t>(s.mode));
         mix(std::bit_cast<uint32_t>(s.xpProgress));
         mix(s.locatorActive);
-        for (const HudEffect& e : s.effects) {
-            mix(static_cast<uint64_t>(e.id));
-            mix(static_cast<uint64_t>(e.amplifier));
-            mix(e.ambient);
-        }
-        for (const LocatorMarker& m : s.locator) {
-            const LocatorDot dot = LocatorDotOf(m);
-            mix(static_cast<uint64_t>(static_cast<int64_t>(dot.offset)));
-            mix(static_cast<uint64_t>(dot.icon));
-            mix(static_cast<uint64_t>(m.pitch + 2));
-            mix(m.color);
-        }
+        mix(s.aimsAtEntity);
+        mix(s.betaWorld);
+        mix(s.armor > 0);
+        mix(!s.effects.empty());
         mix(static_cast<uint64_t>(s.xpLevel));
-        mix(static_cast<uint64_t>(s.armor));
         mix(static_cast<uint64_t>(s.selectedSlot));
-        mix(s.hotbarSelection.enabled);
-        if (s.hotbarSelection.enabled) {
-            mixf(s.hotbarSelection.slotPos);
-            mixf(s.hotbarSelection.dx);
-            mixf(s.hotbarSelection.dy);
-            mixf(s.hotbarSelection.scale);
-            mixf(s.hotbarSelection.alpha);
-        }
-        mix(static_cast<uint64_t>(s.javaHotbarAttack + 1));
-        mix(s.offhandRight);
         const auto mixItem = [&](const HudItem& it) {
             mixs(it.name);
             mix(static_cast<uint64_t>(DialFrame(it.name) + 1));
@@ -647,20 +641,12 @@ namespace perlin::ui {
             mixs(it.customName);
             mixs(it.headTexture);
         };
-        for (int i = 0; i < 9; ++i) {
-            mixItem(s.hotbar[i]);
-            mixf(s.hotbarCooldown[i]);
-        }
-        mixItem(s.offhand);
-        mix(s.slotOverlays.size());
-        for (const auto& overlay : s.slotOverlays) {
-            mix(static_cast<uint64_t>(overlay.slot));
-            mixs(overlay.text);
-            mix(overlay.textColor);
-            mix(static_cast<uint64_t>(overlay.corner));
-            mix(overlay.background);
-            mix(static_cast<uint64_t>(std::lround(overlay.bar * 10000.0f)));
-            mix(overlay.barColor);
+        for (const auto& item : s.hotbar)
+            mixItem(item);
+        mix(s.rawChat.size());
+        for (const auto& message : s.rawChat) {
+            mix(message.id);
+            mixs(message.text);
         }
         mixs(s.itemName);
         mixq(s.itemNameAlpha);
@@ -678,6 +664,59 @@ namespace perlin::ui {
         mix(s.titleStay);
         mix(s.titleFadeOut);
         mixq(s.titleAlpha);
+
+        // Isolated fades keep their usual redraw cadence. If something else
+        // triggers a redraw, bindings must see the exact sampled values.
+        const auto prefix = h;
+        mix(std::bit_cast<uint32_t>(s.itemNameAlpha));
+        mix(std::bit_cast<uint32_t>(s.actionBarAlpha));
+        mix(std::bit_cast<uint32_t>(s.titleAlpha));
+        for (const auto& bar : s.bossBars)
+            mix(std::bit_cast<uint32_t>(bar.progress));
+        const auto layout = std::exchange(h, prefix);
+
+        // Native renderers read these directly when emitting the scene.
+        mix(s.hardcore);
+        mix(s.fpsCounter);
+        mix(s.hudOpacity);
+        mix(s.hudTextBackground);
+        mix(s.hudContrast);
+        for (const HudEffect& e : s.effects) {
+            mix(static_cast<uint64_t>(e.id));
+            mix(static_cast<uint64_t>(e.amplifier));
+            mix(e.ambient);
+        }
+        for (const LocatorMarker& m : s.locator) {
+            const LocatorDot dot = LocatorDotOf(m);
+            mix(static_cast<uint64_t>(static_cast<int64_t>(dot.offset)));
+            mix(static_cast<uint64_t>(dot.icon));
+            mix(static_cast<uint64_t>(m.pitch + 2));
+            mix(m.color);
+        }
+        mix(static_cast<uint64_t>(s.armor));
+        mix(s.hotbarSelection.enabled);
+        if (s.hotbarSelection.enabled) {
+            mixf(s.hotbarSelection.slotPos);
+            mixf(s.hotbarSelection.dx);
+            mixf(s.hotbarSelection.dy);
+            mixf(s.hotbarSelection.scale);
+            mixf(s.hotbarSelection.alpha);
+        }
+        mix(static_cast<uint64_t>(s.javaHotbarAttack + 1));
+        mix(s.offhandRight);
+        for (float cooldown : s.hotbarCooldown)
+            mixf(cooldown);
+        mixItem(s.offhand);
+        mix(s.slotOverlays.size());
+        for (const auto& overlay : s.slotOverlays) {
+            mix(static_cast<uint64_t>(overlay.slot));
+            mixs(overlay.text);
+            mix(overlay.textColor);
+            mix(static_cast<uint64_t>(overlay.corner));
+            mix(overlay.background);
+            mix(static_cast<uint64_t>(std::lround(overlay.bar * 10000.0f)));
+            mix(overlay.barColor);
+        }
         for (const HudState::SubtitleLine& l : s.subtitles) {
             mixs(l.text);
             mix(static_cast<uint64_t>(l.direction + 2));
@@ -694,7 +733,6 @@ namespace perlin::ui {
             (s.hungerEffect ? 8u : 0u) | (s.inWater ? 16u : 0u) | (s.regeneration ? 32u : 0u));
         mix(static_cast<uint64_t>(s.food));
         mix(s.showHunger);
-        mix(s.betaWorld);
         const BubbleRow bubbles = BubblesOf(s);
         mix(static_cast<uint64_t>(bubbles.full));
         mix(static_cast<uint64_t>(bubbles.popping));
@@ -702,7 +740,6 @@ namespace perlin::ui {
         mixf(s.guiH);
         mix(s.chatOpen);
         mix(s.tabOpen);
-        mix(s.aimsAtEntity);
         if (s.tabOpen) {
             mixs(s.tabHeader);
             mixs(s.tabFooter);
@@ -729,10 +766,6 @@ namespace perlin::ui {
         mix(s.chatAtTop);
         mix(s.chatBelowDoll);
         mix(s.chatScrolled);
-        for (const auto& message : s.rawChat) {
-            mix(message.id);
-            mixs(message.text);
-        }
         for (const auto& l : s.chatLines) {
             mixs(l.text);
             mixq(l.alpha);
@@ -775,6 +808,6 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(s.chatScroll));
             mix(static_cast<uint64_t>(s.chatTotalLines));
         }
-        return h;
+        return {layout, h};
     }
 }

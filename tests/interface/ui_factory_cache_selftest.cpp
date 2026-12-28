@@ -13,6 +13,7 @@ namespace {
 
     struct CacheData final : UiData {
         int rows = 50;
+        int firstRow = 0;
         bool Global(const std::string&, json::Value&) const override {
             return false;
         }
@@ -26,7 +27,7 @@ namespace {
             if (name != "rows")
                 return {};
             std::vector<FactoryItem> items;
-            for (int i = 0; i < rows; ++i) {
+            for (int i = firstRow; i < firstRow + rows; ++i) {
                 FactoryItem item{"row", {}, "rows", i, {}, 0};
                 item.identity = "row:" + std::to_string(i);
                 item.vars["$text"] = json::Value::MakeLiteralString("row " + std::to_string(i));
@@ -70,9 +71,15 @@ TEST(UiFactoryCache, KeepsTheActiveTemplateSet) {
         return CompileFactory(lib, factory, rows);
     };
     FactoryTemplates templates;
-    templates.Bind(runtime, [&]() -> UiLibrary& {
-        return lib;
-    });
+    size_t prepared = 0;
+    templates.Bind(
+        runtime,
+        [&]() -> UiLibrary& {
+            return lib;
+        },
+        [&](Node&) {
+            ++prepared;
+        });
     CacheData data;
     EvaluationCache cache;
     const auto* first = EvaluateTree(*root, data, runtime, cache, 320, 180);
@@ -82,6 +89,27 @@ TEST(UiFactoryCache, KeepsTheActiveTemplateSet) {
     ASSERT_TRUE(second);
     EXPECT_GE(cache.reusedControls, 250u);
     EXPECT_LE(cache.rebuiltControls, 12u) << "the active template working set must survive evaluations";
+    EXPECT_EQ(prepared, 250u);
+    // Each list drops one row and appends a new one. The other 49 keep their identities.
+    ++data.firstRow;
+    ASSERT_TRUE(EvaluateTree(*root, data, runtime, cache, 320, 180));
+    EXPECT_EQ(prepared, 255u);
+
+    // A delimiter in a component must not turn two distinct paths into a cache hit.
+    DeferredFactory left;
+    left.ns = "cache";
+    left.parentPath = "root|feed";
+    left.key = "row@cache.row";
+    auto right = left;
+    right.ns = "cache|root";
+    right.parentPath = "feed";
+    const Vars vars{{"$text", json::Value::MakeLiteralString("same")}};
+    const auto a = runtime.specializedFactoryTemplate(left, vars);
+    const auto b = runtime.specializedFactoryTemplate(right, vars);
+    ASSERT_TRUE(a);
+    ASSERT_TRUE(b);
+    EXPECT_NE(a->path, b->path);
+    EXPECT_EQ(a, runtime.specializedFactoryTemplate(left, vars));
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
 }

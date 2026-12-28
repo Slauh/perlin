@@ -146,7 +146,7 @@ namespace perlin::ui {
         // What the last emitted scene was made from: an evaluation whose layout digest and HUD
         // state are the same emits the same scene, so the previous draw data is kept.
         uint64_t lastEmitDigest = 0, lastEmitSignature = 0;
-        uint64_t lastIncomingSignature = 0;
+        HudSignatures lastIncoming;
         uint32_t lastItemNameSerial = 0;
         int scale = 1;
         float guiW = 0, guiH = 0;
