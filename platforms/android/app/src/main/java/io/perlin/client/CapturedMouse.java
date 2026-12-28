@@ -41,6 +41,19 @@ final class CapturedMouse {
         updateSideButtons();
     }
 
+    private static int buttonState(MotionEvent event) {
+        int state = event.getButtonState();
+        // The specific button transition can arrive before the full mask catches up.
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_BUTTON_PRESS:
+                return state | (event.getActionButton() & SIDE_BUTTONS);
+            case MotionEvent.ACTION_BUTTON_RELEASE:
+                return state & ~(event.getActionButton() & SIDE_BUTTONS);
+            default:
+                return state;
+        }
+    }
+
     // A captured mouse has SOURCE_MOUSE_RELATIVE, which SDL does not recognise as a mouse. It would
     // turn the back button into the Back key and open the pause menu.
     boolean forwardKey(KeyEvent event) {
@@ -72,6 +85,9 @@ final class CapturedMouse {
         if (event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE)
             return;
         switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_CANCEL:
+                release();
+                break;
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_UP:
                 motionSide = event.getButtonState() & SIDE_BUTTONS;
@@ -81,7 +97,7 @@ final class CapturedMouse {
                 break;
             case MotionEvent.ACTION_BUTTON_PRESS:
             case MotionEvent.ACTION_BUTTON_RELEASE:
-                motionSide = event.getButtonState() & SIDE_BUTTONS;
+                motionSide = buttonState(event) & SIDE_BUTTONS;
                 updateSideButtons();
                 break;
             default:
@@ -103,8 +119,9 @@ final class CapturedMouse {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_BUTTON_PRESS:
             case MotionEvent.ACTION_BUTTON_RELEASE:
-                motionSide = event.getButtonState() & SIDE_BUTTONS;
-                updateButtons(event.getButtonState() | keySide);
+                int state = buttonState(event);
+                motionSide = state & SIDE_BUTTONS;
+                updateButtons(state | keySide);
                 return true;
             case MotionEvent.ACTION_MOVE:
             case MotionEvent.ACTION_HOVER_MOVE:

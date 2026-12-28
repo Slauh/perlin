@@ -238,6 +238,66 @@ public class PerlinActivity extends SDLActivity {
         return "";
     }
 
+    private Dialog eula;
+
+    @Override
+    protected void messageboxCreateAndShow(Bundle args) {
+        int[] ids = args.getIntArray("buttonIds");
+        String[] labels = args.getStringArray("buttonTexts");
+        if (!"Minecraft EULA".equals(args.getString("title")) || ids == null || ids.length != 2
+                || labels == null || labels.length != 2) {
+            super.messageboxCreateAndShow(args);
+            return;
+        }
+
+        // SDL waits for dismissal on the game thread. Only an explicit choice accepts the EULA.
+        Dialog dialog = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+        dialog.setContentView(R.layout.eula_dialog);
+        View content = dialog.findViewById(R.id.eula_content);
+        if (getResources().getConfiguration().isScreenRound()) {
+            // Keep the text and both touch targets inside an inscribed square.
+            content.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                int inset = (int) Math.ceil(Math.min(r - l, b - t) * 0.15);
+                v.setPadding(inset, inset, inset, inset);
+            });
+        }
+        TextView title = dialog.findViewById(R.id.eula_title);
+        TextView message = dialog.findViewById(R.id.eula_message);
+        title.setText(args.getString("title"));
+        message.setText(args.getString("message"));
+        Button[] buttons = {dialog.findViewById(R.id.eula_first), dialog.findViewById(R.id.eula_second)};
+        for (int i = 0; i < buttons.length; ++i) {
+            int choice = ids[i];
+            buttons[i].setText(labels[i]);
+            buttons[i].setOnClickListener(v -> {
+                messageboxSelection[0] = choice;
+                dialog.dismiss();
+            });
+        }
+        // Keep SDL's return and escape defaults for devices with a keyboard.
+        int[] flags = args.getIntArray("buttonFlags");
+        if (flags != null && flags.length == buttons.length) {
+            dialog.setOnKeyListener((ignored, code, event) -> {
+                int flag = code == KeyEvent.KEYCODE_ENTER ? 1 : code == KeyEvent.KEYCODE_ESCAPE ? 2 : 0;
+                for (int i = 0; i < flags.length; ++i) {
+                    if ((flags[i] & flag) == 0) continue;
+                    if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled())
+                        buttons[i].performClick();
+                    return true;
+                }
+                return false;
+            });
+        }
+        dialog.setOnDismissListener(ignored -> {
+            eula = null;
+            synchronized (messageboxSelection) {
+                messageboxSelection.notifyAll();
+            }
+        });
+        eula = dialog;
+        dialog.show();
+    }
+
     private Dialog signIn;
 
     public boolean showSignIn(final String url) {
@@ -462,6 +522,7 @@ public class PerlinActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         alive = false;
+        if (eula != null) eula.dismiss();
         if (signIn != null) signIn.dismiss();
         super.onDestroy();
     }
