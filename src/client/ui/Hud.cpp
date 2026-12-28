@@ -18,6 +18,7 @@
 #include "util/ResourcePaths.hpp"
 #include "util/Resources.hpp"
 #include "client/ui/SceneEmit.hpp"
+#include "client/systems/resources/PackRoots.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
@@ -34,6 +35,8 @@
 #include <string_view>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
+#include "util/PackPath.hpp"
+#include "util/Strings.hpp"
 
 namespace fs = std::filesystem;
 
@@ -88,41 +91,54 @@ namespace perlin::ui {
         std::vector<std::string> roots;
         if (!pack.Active())
             return roots;
-        std::unordered_set<std::string> extracted;
-        std::vector<std::string> uiDefs;
-        const auto extract = [&](const std::string& rel) {
-            if (rel.empty() || !extracted.insert(rel).second)
-                return;
-            const std::vector<std::string> layers = pack.ReadTextLayers(rel);
-            for (size_t i = 0; i < layers.size(); ++i) {
-                const fs::path layer = root / std::to_string(i);
-                if (i == roots.size())
-                    roots.push_back((layer / "ui").string());
-                const fs::path out = layer / rel;
-                fs::create_directories(out.parent_path(), ec);
-                std::ofstream(out, std::ios::binary | std::ios::trunc) << layers[i];
-                if (rel == "ui/_ui_defs.json")
-                    uiDefs.push_back(layers[i]);
-            }
+        struct UiFile {
+            std::string source;
+            fs::path cached;
         };
-        for (const std::string& rel : pack.ListFiles("ui", ".json", true))
-            extract(rel);
-        for (const std::string& text : uiDefs) {
+        std::unordered_set<std::string> seen;
+        std::vector<UiFile> files;
+        for (auto rel : pack.ListFiles("ui", ".json", true)) {
+            if (!packroots::Normalize(rel) || !seen.insert(str::Lower(rel)).second)
+                continue;
+            auto name = paths::PackPath(rel.substr(rel.find('/') + 1));
+            name.replace_extension(".json");
+            files.push_back({std::move(rel), std::move(name)});
+        }
+        // SetRoots scans only .json files. Give other registered paths the same
+        // synthetic name in every layer so that overrides inherit the base namespace.
+        size_t ordinal = 0;
+        for (const auto& text : pack.ReadTextLayers("ui/_ui_defs.json")) {
             json::Value doc;
-            if (!json::Parse(text, doc) || !doc.IsObject())
+            std::string error;
+            if (!json::Value::Parse(text, doc, error))
                 continue;
             const json::Value* list = doc.Find("ui_defs");
-            if (!list || !list->IsArray())
+            if (!list)
                 continue;
-            for (const json::Value& item : list->array) {
-                if (!item.IsString())
+            for (const auto& item : list->ArrayOrEmpty()) {
+                std::string rel = item.StringOrEmpty();
+                if (rel.contains('\\') || !packroots::Normalize(rel) || !seen.insert(str::Lower(rel)).second)
                     continue;
-                const std::string& rel = item.StringOrEmpty();
-                if (rel.empty() || rel.starts_with('/') || rel.contains("..") ||
-                    rel.find_first_of(":\\\0") != std::string::npos)
-                    continue;
-                extract(rel);
+                std::string name;
+                do {
+                    name = "_perlin_def_" + std::to_string(ordinal++) + ".json";
+                } while (seen.contains("ui/" + name));
+                files.push_back({std::move(rel), std::move(name)});
             }
+        }
+        // ReadTextLayers omits absent files. Keep the actual priority even when
+        // only one layer provides a definition.
+        const size_t count = pack.LayerCount();
+        for (size_t i = 0; i < count; ++i) {
+            const auto layer = root / std::to_string(i) / "ui";
+            std::string text;
+            bool wroteUi = false;
+            for (const auto& [source, cached] : files) {
+                if (pack.LayerReadText(i, source, text))
+                    wroteUi |= file::Write(layer / cached, text);
+            }
+            if (wroteUi)
+                roots.push_back(layer.string());
         }
         return roots;
     }
