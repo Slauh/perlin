@@ -195,8 +195,11 @@ public class PerlinActivity extends SDLActivity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (mSurface != null)
+        if (mSurface != null) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN)
+                mSurface.requestUnbufferedDispatch(event);
             capturedMouse.observe(event);
+        }
         return super.dispatchTouchEvent(event);
     }
 
