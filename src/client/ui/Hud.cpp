@@ -88,7 +88,11 @@ namespace perlin::ui {
         std::vector<std::string> roots;
         if (!pack.Active())
             return roots;
-        for (const std::string& rel : pack.ListFiles("ui", ".json", true)) {
+        std::unordered_set<std::string> extracted;
+        std::vector<std::string> uiDefs;
+        const auto extract = [&](const std::string& rel) {
+            if (rel.empty() || !extracted.insert(rel).second)
+                return;
             const std::vector<std::string> layers = pack.ReadTextLayers(rel);
             for (size_t i = 0; i < layers.size(); ++i) {
                 const fs::path layer = root / std::to_string(i);
@@ -97,6 +101,27 @@ namespace perlin::ui {
                 const fs::path out = layer / rel;
                 fs::create_directories(out.parent_path(), ec);
                 std::ofstream(out, std::ios::binary | std::ios::trunc) << layers[i];
+                if (rel == "ui/_ui_defs.json")
+                    uiDefs.push_back(layers[i]);
+            }
+        };
+        for (const std::string& rel : pack.ListFiles("ui", ".json", true))
+            extract(rel);
+        for (const std::string& text : uiDefs) {
+            json::Value doc;
+            if (!json::Parse(text, doc) || !doc.IsObject())
+                continue;
+            const json::Value* list = doc.Find("ui_defs");
+            if (!list || !list->IsArray())
+                continue;
+            for (const json::Value& item : list->array) {
+                if (!item.IsString())
+                    continue;
+                const std::string& rel = item.StringOrEmpty();
+                if (rel.empty() || rel.starts_with('/') || rel.contains("..") ||
+                    rel.find_first_of(":\\\0") != std::string::npos)
+                    continue;
+                extract(rel);
             }
         }
         return roots;
