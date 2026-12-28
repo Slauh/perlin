@@ -593,6 +593,7 @@ namespace perlin {
                 }
                 items.RecomputeOutput();
             }
+            items.FinishOffhandSwap(ownInventory);
         });
         // 26.70 virtual containers: a chest-like window with no block or entity behind it
         // (server menus such as shops). Its contents come with the open packet.

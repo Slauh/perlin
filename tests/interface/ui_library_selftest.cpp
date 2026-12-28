@@ -108,6 +108,16 @@ TEST_F(UiLibraryTest, PackHudReplacesTheJavaDefaults) {
     EXPECT_EQ(java->json->Find("marker")->StringOr(""), "java");
 }
 
+TEST_F(UiLibraryTest, PackThatChangesPartOfTheTitleKeepsIt) {
+    const auto defines = [&](const std::string& key) {
+        std::ofstream(dir / "pack/hud_screen.json") << "{\"" << key << "\": {\"alpha\": 0}}";
+        return DefinesTitleText({(dir / "pack").string()});
+    };
+    EXPECT_TRUE(defines("hud_title_text/title_frame/title"));
+    EXPECT_TRUE(defines("hud_title_text@base"));
+    EXPECT_FALSE(defines("hud_title_text_size"));
+}
+
 TEST_F(UiLibraryTest, SlotsOfAPackStayBesideTheHotbar) {
     const std::string name = "centered_gui_elements_at_bottom_middle";
     const auto offset = [&](const std::string& pack) {

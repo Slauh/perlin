@@ -107,6 +107,13 @@ namespace perlin::bedrock {
         proto::WindowType inventoryWindowType = proto::WindowType::Inventory;
         proto::WindowType serverCloseWindowType = proto::WindowType::None;
         std::optional<std::chrono::steady_clock::time_point> ownInventoryAskedAt;
+        // The hotbar slot to swap with the offhand once the server has opened the inventory.
+        std::optional<int> offhandSwapSlot;
+        // The inventory was opened only for that swap, without a screen.
+        bool openedForSwap = false;
+        bool SwapWaitsForInventory() const;
+        void FinishOffhandSwap(bool ownInventory);
+        bool AskForInventory();
         static constexpr int32_t kFirstStackRequestId = -3;
         int32_t nextStackRequestId = kFirstStackRequestId;
 

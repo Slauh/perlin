@@ -283,6 +283,13 @@ namespace {
         builder.player.get<UseTarget>().insidePlayer = true;
         builder.frame(true, true);
         EXPECT_EQ(builder.airUses, 0) << "a block that would hit the player is not used in the air";
+
+        Hands crystals;
+        crystals.player.remove<StartsOnPress>();
+        crystals.player.get<UseTarget>().placesEntity = true;
+        crystals.frame(true, true);
+        crystals.holdFor(8);
+        EXPECT_EQ(crystals.clicks, 3) << "a held button keeps placing crystals every 200 ms";
     }
 
     TEST(ItemUse, Brushing) {

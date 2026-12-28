@@ -312,6 +312,11 @@ int main(int argc, char** argv) {
         state.actionBar = "bar";
         state.actionBarAlpha = 1;
     }
+    if (const char* t = std::getenv("HUD_SIDEBAR")) {
+        state.sidebarVisible = true;
+        state.sidebarTitle = t;
+        state.sidebar = {{"One", 3}, {"Longer two", 2}};
+    }
     if (argc > 4)
         state.itemName = argv[4], state.itemNameAlpha = 1;
     if (const char* tip = std::getenv("HUD_TIP")) {

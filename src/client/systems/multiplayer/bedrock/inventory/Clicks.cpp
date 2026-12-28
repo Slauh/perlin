@@ -9,6 +9,7 @@
 #include <array>
 #include <iostream>
 #include <memory>
+#include <utility>
 #include "util/Log.hpp"
 #include "client/systems/multiplayer/bedrock/inventory/Actions.hpp"
 
@@ -24,6 +25,7 @@ namespace perlin {
         constexpr int kHorseStorage = inventory::kHorse0 + inventory::kHorseEquipmentCount;
         constexpr int kMaxCraftsPerRequest = 64;
         constexpr int kSpreadOnePerSlot = 1;
+        constexpr auto kSwapOpenTimeout = std::chrono::seconds(1);
     }
 
     void bedrock::InventoryState::ClickSlot(int addr, bool right) {
@@ -305,7 +307,39 @@ namespace perlin {
     void bedrock::InventoryState::SwapOffhand() {
         int slot = 0;
         slot = std::clamp(game.Carried().inventory.selected, 0, inventory::kHotbarCount - 1);
-        SwapOffhand(slot);
+        if (legacyInventory || game.Carried().window.open) {
+            SwapOffhand(slot);
+            return;
+        }
+        const auto& held = Info(slot);
+        if ((held.Empty() && Info(inventory::kOffhand).Empty()) ||
+            (!held.Empty() && !OffhandAllowed(held.name, game.Carried().offhandParity)))
+            return;
+        // The server refuses item requests while the inventory is closed.
+        if (SwapWaitsForInventory())
+            return;
+        offhandSwapSlot = slot;
+        openedForSwap = true;
+        if (!AskForInventory()) {
+            offhandSwapSlot.reset();
+            openedForSwap = false;
+        }
+    }
+
+    bool bedrock::InventoryState::SwapWaitsForInventory() const {
+        return offhandSwapSlot && ownInventoryAskedAt &&
+               std::chrono::steady_clock::now() - *ownInventoryAskedAt < kSwapOpenTimeout;
+    }
+
+    void bedrock::InventoryState::FinishOffhandSwap(bool ownInventory) {
+        const auto slot = std::exchange(offhandSwapSlot, std::nullopt);
+        const bool closeAfter = std::exchange(openedForSwap, false);
+        if (!slot || !ownInventory)
+            return;
+        // Set first, so that the close follows the swap even when that has to wait.
+        closeWanted = closeAfter;
+        SwapOffhand(*slot);
+        game.PumpInventory();
     }
 
     bedrock::InventoryState::SpreadPlan bedrock::InventoryState::PlanSpread(const std::vector<int>& slots,

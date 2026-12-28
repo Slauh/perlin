@@ -318,6 +318,10 @@ namespace perlin::interaction {
                                live && held.name == "minecraft:brush" && !live->HeldItemUseOnCooldown());
         click.target.use = result.use;
         click.target.cell = {result.dest[0], result.dest[1], result.dest[2]};
+        click.target.placesEntity =
+            result.use == blockuse::Use::Nothing && held.name == "minecraft:end_crystal" &&
+            (clickedName == "minecraft:obsidian" || clickedName == "minecraft:bedrock") &&
+            nameAt(cell + glm::ivec3{0, 1, 0}) == "minecraft:air";
         if (holdsBlock && result.use == blockuse::Use::Interact)
             click.target.buildDue = buildDue;
         if (!holdsBlock || result.use != blockuse::Use::Nothing || (again && !heldBuild.MayBuild()) ||
@@ -459,7 +463,7 @@ namespace perlin::interaction {
                                 held.name, std::vector<physics::Box>(shape.boxes.begin(), shape.boxes.end())),
                             BuildTime(), !pressed, local);
         }
-        if (places || use == blockuse::Use::Interact) {
+        if (places || use == blockuse::Use::Interact || target.placesEntity) {
             if (player.Actor().get<HeldItem>().hand == Hand::Off)
                 handRenderer.SwingOffhand();
             else

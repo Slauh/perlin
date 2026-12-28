@@ -20,7 +20,7 @@ namespace perlin::interaction {
             }
             const bool again = throws || (due && ready.has<UseFinished>(actor));
             const bool clicksAgain = target.use == blockuse::Use::Place ||
-                                     target.use == blockuse::Use::Brush ||
+                                     target.use == blockuse::Use::Brush || target.placesEntity ||
                                      (target.use == blockuse::Use::Interact && target.buildDue);
             requests.put(actor, {.click = input.pressed || clicksAgain,
                                  .inAir = (input.pressed || again) && aimsAtAir && !target.insidePlayer &&
