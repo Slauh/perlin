@@ -2217,11 +2217,14 @@ namespace perlin::test {
         rig.Store(0, C::HotbarAndInventory, 0, 1, 81);
         rig.session.Carried().offhandParity = true;
         rig.session.Inventory().SwapOffhand();
+        EXPECT_TRUE(rig.requests.empty()) << "the server refuses requests while the inventory is closed";
+        rig.Open(proto::WindowType::Inventory);
         EXPECT_EQ(rig.session.Carried().inventory.offhand.count, 1)
             << "offhand swap uses an inventory transaction even when preview offhand is enabled";
         ASSERT_EQ(rig.requests.size(), 1);
         ASSERT_EQ(rig.requests[0].actions.size(), 1);
-        EXPECT_EQ(rig.requests[0].actions[0].typeId, proto::ItemStackRequestActionsEntryTypeId::Swap);
+        EXPECT_NE(rig.requests[0].actions[0].typeId, proto::ItemStackRequestActionsEntryTypeId::Swap)
+            << "the server refuses a swap with an empty slot";
         EXPECT_EQ(rig.requests[0].actions[0].destination.slotType.containerId, C::Offhand);
     }
 
