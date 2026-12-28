@@ -99,6 +99,7 @@ namespace perlin::ui {
                          int guiW);
     void BeginSlot(SceneBuilder& builder, SceneTarget target, int x, int y);
     void AddSlotItem(SceneBuilder& builder, const HudItem& item, int countX, int countY);
+    void AddDurabilityBar(SceneBuilder& builder, const HudItem& item, float x, float y, float w, int z);
     void EndSlot(SceneBuilder& builder);
 
     struct InventoryCloseButton {

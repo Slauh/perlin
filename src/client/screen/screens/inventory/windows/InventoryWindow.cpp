@@ -60,13 +60,16 @@ namespace perlin::ui {
             AddSprite(b, "ui_horse_slot.png", 0, 0, 18, 18, 0, 0);
         if (art.icon && item.Empty())
             AddSprite(b, art.icon, art.iconColumn * 16, 0, 16, 16, 1, 1);
+        const HudItem* displayed = &item;
         if (art.preview && !art.preview->Empty() && item.Empty()) {
             kit::Rect(b, 1, 1, 16, 16, "#ff000030", "3");
             AddSlotItem(b, *art.preview, -1, 10);
+            displayed = art.preview;
             kit::Rect(b, 1, 1, 16, 16, "#ffffff30", "5");
         } else {
             AddSlotItem(b, item, -1, 10);
         }
+        AddDurabilityBar(b, *displayed, 0, 0, 18, 7);
         EndSlot(b);
     }
 
