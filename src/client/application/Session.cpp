@@ -1,4 +1,6 @@
 #include "client/ui/HoverItems.hpp"
+#include "util/Log.hpp"
+#include "util/SystemInfo.hpp"
 #include "client/application/ClientApplication.hpp"
 #include "client/platform/AppPlatform.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
@@ -79,6 +81,8 @@ namespace perlin {
             owned->StartRequestedTransfer();
         live = OwnedSession();
         options.betaWorld = live && live->World().betaWorld;
+        options.betaSeed = options.betaWorld && live->World().DimensionId() == 0
+                               ? live->World().betaSeed : std::nullopt;
         if (live) {
             const physics::State& viewerState = player.State();
             live->Entities().SetViewer(live->Movement().RuntimeId(),
@@ -112,7 +116,7 @@ namespace perlin {
         player.ReadEquipment(*live);
         const auto snapshotEntities = [&] {
             live->Entities().Snapshot(frameEntities, workers.get());
-            if (live->Rules().hidesSpectators && !live->Spectator())
+            if (!live->Spectator())
                 std::erase_if(frameEntities, [](const entity::Entity& e) {
                     return e.spectator;
                 });
@@ -289,12 +293,28 @@ namespace perlin {
                                     : options.glass == "connectedClear" ? 2
                                     : options.glass == "clear"          ? 3
                                                                         : 0);
-        if (live && live->Loading().RequestedRadius() != options.renderDistance) {
-            live->Loading().SetChunkRadius(options.renderDistance);
-            live->Loading().maxViewDistance = std::max(32, options.renderDistance);
+        auto& memory = frameLocals.terrainMemory;
+        if (!live || !options.streamingMemoryGuard || options.renderDistance <= 16) {
+            memory = {};
+        } else if (Clock::now() >= frameLocals.nextMemorySample) {
+            frameLocals.nextMemorySample = Clock::now() + std::chrono::seconds(1);
+            static const uint64_t total = sysinfo::TotalMemory();
+            const auto rss = sysinfo::ProcessMemory();
+            const bool gpuPressure = renderer && renderer->TerrainUnderPressure();
+            const int previous = memory.limit;
+            memory.Sample(options.renderDistance, levelRenderer->UploadedChunks(), rss, total, gpuPressure);
+            if (previous != memory.limit)
+                Log("stream", "working radius {} chunks, requested {}, RSS {} MiB, GPU pressure {}",
+                    memory.limit, options.renderDistance, rss >> 20, gpuPressure);
+        }
+        const int requested = std::min(options.renderDistance, memory.limit);
+        if (live && live->Loading().RequestedRadius() != requested) {
+            live->Loading().SetChunkRadius(requested);
+            live->Loading().maxViewDistance = std::max(32, requested);
             live->RequestChunkRadiusNow();
         }
-        levelRenderer->SetServerRadius(live ? live->Loading().GrantedRadius() : 0);
+        const int granted = live ? live->Loading().GrantedRadius() : 0;
+        levelRenderer->SetServerRadius(granted > 0 ? std::min(granted, memory.limit) : memory.limit);
         levelRenderer->ReloadAssetsIfNeeded(session || loop->previewLevel || preview);
         packManager.PollJavaPack(live);
         packManager.PollJavaServerPack(live);

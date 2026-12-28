@@ -1,4 +1,5 @@
 #include "client/systems/blocks/BiomeTints.hpp"
+#include "../../../../perlite/src/world/level/levelgen/beta/BetaClimate.hpp"
 #include "client/systems/blocks/JavaGrass.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/resources/TexturePack.hpp"
@@ -343,6 +344,21 @@ namespace perlin {
 
         ready.store(true, std::memory_order_release);
         return true;
+    }
+
+    void BiomeTints::SetBetaSeed(int64_t seed) {
+        betaClimate = std::make_shared<server::beta::BetaClimate>(seed);
+    }
+
+    std::array<float, 3> BiomeTints::BetaTint(int x, int z, bool leaves) const {
+        const auto map = mapRGB.find(leaves ? "foliage" : "grass");
+        if (!betaClimate || map == mapRGB.end())
+            return kDefaultGrass;
+        const auto point = betaClimate->ClimateAtPoint(x, z);
+        const int u = static_cast<int>((1.0 - point.temperature) * 255.0);
+        const int v = static_cast<int>((1.0 - point.temperature * point.rain) * 255.0);
+        const auto* pixel = map->second.data() + (v * 256 + u) * 3;
+        return {pixel[0] / 255.f, pixel[1] / 255.f, pixel[2] / 255.f};
     }
 
     std::array<float, 3> BiomeTints::MapAverage(const std::string& mapName) const {

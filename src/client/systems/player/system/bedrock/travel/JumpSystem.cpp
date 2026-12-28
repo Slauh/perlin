@@ -47,6 +47,11 @@ namespace perlin::movement {
             if (request != JumpRequest::Ground) {
                 continue;
             }
+            if (state.betaMovement) {
+                state.vy = 0.42f;
+                started.put(actor);
+                continue;
+            }
             bds::JumpParameters jump;
             jump.bodyMinimumY = static_cast<float>(physics::BoundingBox(state, crouches(actors, actor)).y0);
             jump.position = physics::PositionOf(state);

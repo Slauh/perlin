@@ -29,6 +29,7 @@ namespace perlin::worldview {
 
     void GameTick::TickHand(GameSession* live) {
         HandRenderer::TickIn handIn;
+        handIn.betaAnimations = modHost.BetaHandAnimations();
         handIn.yaw = camera.yaw - 90.0f;
         handIn.pitch = -camera.pitch;
         handIn.main = player.Equipped().held();

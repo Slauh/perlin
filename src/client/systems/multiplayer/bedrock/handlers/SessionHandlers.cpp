@@ -356,10 +356,9 @@ namespace perlin {
             palette.UseProtocol(game.Connection().Protocol());
             world.betaWorld =
                 game.Connection().forceBetaWorld || p.scenarioIdentifier == worldgen::kBetaServer;
-            if (world.betaWorld && !game.Connection().allowBetaWorld) {
-                game.Connection().Fail("Enable Join Beta Perlite worlds in Network settings.");
-                return;
-            }
+            world.betaSeed.reset();
+            if (world.betaWorld)
+                world.betaSeed = static_cast<int64_t>(p.seed);
             world.name = p.worldName;
             ParsePropertySchema(p.propertyData.bytes);
             std::map<int, std::string> blockItems;

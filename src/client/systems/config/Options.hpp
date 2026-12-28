@@ -143,40 +143,34 @@ namespace perlin {
         int backgroundFps = 30;
         bool customSkies = true;
         std::string renderingStyle = "java";
-        std::string lightingStyle = "java";
-        std::string bedrockLightingStyle = "bedrock";
         bool bedrockBetterGrass = false;
         bool useBetaVisuals = true;
+        std::optional<int64_t> betaSeed;
         bool betaWorld = false; // runtime only
-        bool betaMultiplayer = true;
         bool betaAnimations = false;
+        bool streamingMemoryGuard = true;
+        bool betaTextures = true;
+        bool betaStyleAnimations = true;
         bool AutoBeta() const {
             return betaWorld && useBetaVisuals;
         }
         bool BetaRendering() const {
             return AutoBeta() || renderingStyle == "beta-1.7.3";
         }
-        bool BetaLighting() const {
-            return AutoBeta() || (BedrockRendering() ? bedrockLightingStyle : lightingStyle) == "beta-1.7.3";
-        }
+        bool BetaLighting() const { return BetaRendering(); }
         bool BetaAnimations() const {
-            return AutoBeta() || (betaAnimations && !bedrockAnimations);
+            return (BetaRendering() && betaStyleAnimations) || (betaAnimations && !bedrockAnimations);
         }
         bool BedrockAnimations() const {
-            return !AutoBeta() && bedrockAnimations;
+            return !BetaAnimations() && bedrockAnimations;
         }
         bool BedrockRendering() const {
             return !AutoBeta() && renderingStyle == "bedrock";
         }
-        std::string& ActiveLightingStyle() {
-            return BedrockRendering() ? bedrockLightingStyle : lightingStyle;
-        }
         bool& ActiveBetterGrass() {
             return BedrockRendering() ? bedrockBetterGrass : betterGrass;
         }
-        bool BedrockLighting() const {
-            return !AutoBeta() && (BedrockRendering() ? bedrockLightingStyle : lightingStyle) == "bedrock";
-        }
+        bool BedrockLighting() const { return BedrockRendering(); }
         bool bedrockAnimations = false;
         bool fovEffects = true;
         // Join servers on an older Minecraft version with the protocol they speak.

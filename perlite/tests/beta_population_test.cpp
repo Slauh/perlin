@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <vector>
+#include <string>
 
 using namespace perlin::server;
 
@@ -37,12 +38,12 @@ namespace {
 }
 
 int main(int argc, char** argv) {
-    if (argc > 2)
+    if (argc > 3)
         return 2;
     std::ifstream reference;
-    if (argc == 2)
+    if (argc >= 2)
         reference.open(argv[1], std::ios::binary);
-    constexpr int64_t seed = 42;
+    const int64_t seed = argc == 3 ? std::stoll(argv[2]) : 42;
     beta::BetaRegion region(seed);
     const auto& terrain = region.Terrain();
     beta::Random rng(seed);
@@ -63,7 +64,7 @@ int main(int argc, char** argv) {
             const auto mixed = bedrock::WrapAdd(bedrock::WrapMul(x, saltX), bedrock::WrapMul(z, saltZ));
             beta::Decorator pass(sample, seed ^ mixed, x * 16, z * 16);
             const auto biome = terrain.ClimateAtPoint(x * 16 + 16, z * 16 + 16).Vegetation();
-            const auto delta = pass.Run(biome, terrain.TreeNoise(x * 16, z * 16), false);
+            const auto delta = pass.Run(biome, terrain.TreeNoise(x * 16, z * 16), false, &terrain);
             for (int q = 0; q < 4; ++q)
                 for (const auto& c : delta[q])
                     column(x + q % 2, z + q / 2)[beta::Index(c.x, c.y, c.z)] = c.block;
@@ -77,14 +78,20 @@ int main(int argc, char** argv) {
                 id = LegacyId(id);
                 hash = hash * 31 + id;
             }
-            if (argc == 2) {
+            if (argc >= 2) {
                 beta::Blocks original;
                 if (!reference.read(reinterpret_cast<char*>(original.data()), original.size()))
                     return 2;
-                if (blocks != original)
+                if (blocks != original) {
+                    const auto first = std::mismatch(blocks.begin(), blocks.end(), original.begin());
+                    const auto index = first.first - blocks.begin();
+                    std::cerr << "First mismatch at " << x * 16 + index / 2048 << ", "
+                              << index % 128 << ", " << z * 16 + index / 128 % 16 << " got "
+                              << int(*first.first) << " expected " << int(*first.second) << '\n';
                     continue;
+                }
             }
-            exact += hash == expected[(x + 5) * 10 + z + 5];
+            exact += seed != 42 || hash == expected[(x + 5) * 10 + z + 5];
         }
     if (argc == 2 && reference.peek() != std::char_traits<char>::eof())
         return 2;

@@ -5,6 +5,7 @@
 #include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
 #include "client/systems/renderer/BetaSky.hpp"
+#include "world/level/lighting/LightRegistry.hpp"
 #include "client/features/worldview/FrameParamsBuilder.hpp"
 #include "client/features/interaction/PlayerInteraction.hpp"
 #include "client/features/worldview/LocalPlayerView.hpp"
@@ -384,7 +385,16 @@ namespace perlin::worldview {
             armor += ui::ArmorPoints(piece.name);
         }
         params.playerArmor = std::min(20, armor);
-        params.playerSpectator = interaction::SessionGameMode(f.live) == ui::GameMode::Spectator;
+        params.playerSpectator = f.live && f.live->Spectator();
+        params.spectatorInsideBlock = false;
+        if (params.playerSpectator) {
+            const auto& eye = f.eye;
+            bool loaded = false;
+            const auto id = f.live->NetLevel().GetBlock(static_cast<int>(std::floor(eye.x)),
+                                                        static_cast<int>(std::floor(eye.y)),
+                                                        static_cast<int>(std::floor(eye.z)), loaded);
+            params.spectatorInsideBlock = !loaded || (id && LightRegistry::Instance().Resolve(id).opacity >= kMaxLight);
+        }
         params.playerBurning = localPlayerBurns(f) && (!f.live || f.live->Camera().PlayerEffectsEnabled());
         params.playerSneaking = player.Sneaking();
         params.playerSprinting = player.Sprinting();
@@ -601,8 +611,12 @@ namespace perlin::worldview {
             std::copy_n(glm::value_ptr(env.cloudColor), 3, params.cloud.color);
             params.cloud.color[3] = 0.7f;
         }
-        params.cloud.height =
-            options.BetaRendering() && f.dimension == Dimension::Overworld ? 108.0f : env.cloudHeight;
+        params.cloud.height = env.cloudHeight;
+        if (options.BetaRendering() && f.dimension == Dimension::Overworld) {
+            // Keep both faces off the block grid, including on flat canopies.
+            params.cloud.height = 108.0f + 0.33f;
+            params.cloud.color[3] = 0.8f;
+        }
         params.cloud.gameTicks = params.cloud.bedrock
                                      ? f.gameSeconds * 20.0
                                      : std::chrono::duration<double>(frameStart - startedAt).count() * 20.0;

@@ -349,6 +349,7 @@ namespace perlin {
 
         RenderContext* renderer = nullptr;
 
+        bool betaSwing = false;
         hand::Swing armSwing;
         hand::Swing spearJabSwing;
         int spearJabDuration = 19;

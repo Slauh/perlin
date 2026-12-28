@@ -324,11 +324,8 @@ namespace perlin {
 
     HandSettings ModHost::ModHand() {
         HandSettings hand = deps.options.hand;
-        if (deps.options.BetaAnimations()) {
-            // The Beta player swing lasts eight ticks instead of six.
-            hand.swingSpeed *= 6.0f / 8.0f;
+        if (deps.options.BetaAnimations())
             hand.bedrockRig = false;
-        }
         std::lock_guard lock(modHooks.mutex);
         if (mods::OverrideNow() >= modHooks.viewModel.first)
             return hand;

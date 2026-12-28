@@ -42,6 +42,13 @@ namespace perlin::hand {
         int duration = 6;
         float anim = 0, oAnim = 0;
 
+        // A Beta swing always starts at -1, including rapid repeated attacks.
+        void StartBeta() {
+            time = -1;
+            swinging = true;
+            offhand = false;
+        }
+
         void Start(bool off = false) {
             const bool before = offhand;
             if (begin(duration, off) && before != off)

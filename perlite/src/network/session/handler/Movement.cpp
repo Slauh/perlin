@@ -33,9 +33,10 @@ namespace perlin::server::handler {
 
         // A stop wins over a start in the same packet.
         template <class Stance>
-        bool toggle(const proto::PlayerAuthInputPacket& packet, Session& who, Input start, Input stop) {
+        bool toggle(const proto::PlayerAuthInputPacket& packet, Session& who, Input start, Input stop,
+                    bool allowed = true) {
             const bool was = who.Is<Stance>();
-            const bool is = !has(packet, stop) && (was || has(packet, start));
+            const bool is = allowed && !has(packet, stop) && (was || has(packet, start));
             who.Set<Stance>(is);
             return was != is;
         }
@@ -100,9 +101,10 @@ namespace perlin::server::handler {
             gameplay::SprintIntent(who.Sprinting(), has(packet, Input::StartSprinting),
                                    has(packet, Input::StopSprinting), has(packet, Input::Sprinting),
                                    pushes(packet.moveVector) || pushes(packet.analogueMoveVector));
-        const bool swims = toggle<player::Swimming>(packet, who, Input::StartSwimming, Input::StopSwimming);
-        const bool glides = toggle<player::Gliding>(packet, who, Input::StartGliding, Input::StopGliding);
-        const bool crawls = toggle<player::Crawling>(packet, who, Input::StartCrawling, Input::StopCrawling);
+        const bool modern = who.Rules().modernPostures;
+        const bool swims = toggle<player::Swimming>(packet, who, Input::StartSwimming, Input::StopSwimming, modern);
+        const bool glides = toggle<player::Gliding>(packet, who, Input::StartGliding, Input::StopGliding, modern);
+        const bool crawls = toggle<player::Crawling>(packet, who, Input::StartCrawling, Input::StopCrawling, modern);
         toggle<player::Flying>(packet, who, Input::StartFlying, Input::StopFlying);
         if (!who.Get<player::GameMode>().Untouchable()) {
             who.Drop<player::Flying>();

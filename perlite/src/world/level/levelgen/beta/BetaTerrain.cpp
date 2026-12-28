@@ -12,33 +12,9 @@ namespace perlin::server::beta {
                 frequency *= 0.5;
             }
         }
-        double ClimateAt(const std::vector<Noise>& layers, int x, int z, double scale, double persistence) {
-            double value = 0, amplitude = 0.55;
-            scale /= 1.5;
-            for (const auto& layer : layers) {
-                value += layer.Simplex(x * scale, z * scale) * amplitude;
-                scale *= persistence;
-                amplitude *= 2;
-            }
-            return value;
-        }
-        // Map the old climate table to the nearest network biome identifiers.
-        uint8_t Biome(double t, double r) {
-            r *= t;
-            if (t < 0.1)
-                return 12;
-            if (r < 0.2)
-                return t < 0.5 ? 12 : t < 0.95 ? 35 : 2;
-            if (r > 0.5 && t < 0.7)
-                return 6;
-            if (t < 0.5)
-                return 5;
-            if (t < 0.97)
-                return r < 0.35 ? 1 : 4;
-            return r < 0.45 ? 1 : r < 0.9 ? 4 : 21;
-        }
+
     }
-    BetaTerrain::BetaTerrain(int64_t seed) {
+    BetaTerrain::BetaTerrain(int64_t seed) : BetaClimate(seed) {
         Random random(seed);
         const auto make = [&](auto& layers, int count) {
             layers.reserve(count);
@@ -53,21 +29,6 @@ namespace perlin::server::beta {
         make(scale, 10);
         make(depth, 16);
         make(trees, 8);
-        random = Random(bedrock::WrapMul(seed, 9871));
-        make(heat, 4);
-        random = Random(bedrock::WrapMul(seed, 39811));
-        make(wet, 4);
-        random = Random(bedrock::WrapMul(seed, 543321));
-        make(variation, 2);
-    }
-
-    BetaTerrain::SamplePoint BetaTerrain::ClimateAtPoint(int a, int b) const {
-        const double delta = ClimateAt(variation, a, b, 0.25, 1 / 1.7) * 1.1 + 0.5;
-        const double temp = (ClimateAt(heat, a, b, 0.025f, 0.25) * 0.15 + 0.7) * 0.99 + delta * 0.01;
-        const double rain = (ClimateAt(wet, a, b, 0.05f, 1.0 / 3) * 0.15 + 0.5) * 0.998 + delta * 0.002;
-        const double t = std::clamp(1 - (1 - temp) * (1 - temp), 0.0, 1.0);
-        const double r = std::clamp(rain, 0.0, 1.0);
-        return {t, r, Biome(static_cast<int>(t * 63) / 63.0f, static_cast<int>(r * 63) / 63.0f)};
     }
 
     double BetaTerrain::TreeNoise(int x, int z) const {
@@ -77,18 +38,6 @@ namespace perlin::server::beta {
             frequency *= 0.5;
         }
         return sum;
-    }
-
-    Climate BetaTerrain::Weather(int x, int z) const {
-        Climate result;
-        for (int i = 0; i < 256; ++i) {
-            const int a = x + i / 16, b = z + i % 16;
-            const auto point = ClimateAtPoint(a, b);
-            result.temperature[i] = point.temperature;
-            result.rain[i] = point.rain;
-            result.biome[i] = point.biome;
-        }
-        return result;
     }
 
     void BetaTerrain::Generate(int cx, int cz, const Climate& climate, Blocks& blocks) const {

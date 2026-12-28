@@ -328,6 +328,7 @@ namespace perlin {
         bool deferVanilla = false;
         bool skyTexturesLoaded = false;
         sky::Set customSky;
+        std::optional<int64_t> betaTintSeed;
         bool texturePackResolved = false;
         bool texturePackOpened = false;
         bool atlasLayoutChanged = false;

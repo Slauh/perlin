@@ -374,6 +374,8 @@ namespace perlin::mesh_detail {
         const bool haveTints;
         const int baseX;
         const int baseZ;
+        using BetaColors = std::array<std::optional<std::array<float, 4>>, 512>;
+        std::unique_ptr<BetaColors> betaColors;
         std::vector<std::string> biomeNames;
         std::array<int8_t, 256> grassVaries{};
         std::array<std::optional<std::array<float, 4>>, kBiomeWidth * kBiomeWidth> swampGrass;

@@ -242,6 +242,11 @@ namespace perlin {
 
     void LevelRenderer::ReloadAssetsIfNeeded(bool worldRequested) {
         auto& texturePack = TexturePack::Instance();
+        const auto seed = options.BetaRendering() ? options.betaSeed : std::nullopt;
+        if (seed != betaTintSeed) {
+            betaTintSeed = seed;
+            ReloadResources(true);
+        }
         if (deferVanilla) {
             if (!worldRequested)
                 return;
@@ -392,6 +397,8 @@ namespace perlin {
                 stagedBlocks->SetGlassMode(blocks->GlassMode());
                 stagedBlocks->SetBetterGrass(blocks->BetterGrass());
                 stagedTints = std::make_shared<BiomeTints>();
+                if (betaTintSeed)
+                    stagedTints->SetBetaSeed(*betaTintSeed);
                 stagedEpoch = assetEpoch;
                 stagedPacks = serverPacks.Generation();
                 serverBlocks.Requeue();

@@ -104,6 +104,11 @@ namespace perlin {
                 return false;
             if (action.y < play.dimension.Bottom() || action.y >= play.dimension.Top())
                 return true;
+            if (world.betaWorld && !action.block) {
+                const auto note = game.javaWorld.ResolveBlock(25 << 4);
+                if (note && game.NetLevel().GetBlock(action.x, action.y, action.z) == note)
+                    action.block = 25;
+            }
             if (action.ChestLid())
                 game.BlockEntities().SetLidOpen(action.x, action.y, action.z, action.value > 0);
             if (action.block == 25 && action.value < 25) {

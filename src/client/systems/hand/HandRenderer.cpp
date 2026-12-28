@@ -1222,7 +1222,7 @@ namespace perlin {
         stepStrength.follow(in.walkSpeed, seconds);
         turnSway.turn({in.pitch, in.yaw}, seconds);
         const float yaw = Unwrap(in.yaw);
-        if (!s.sway)
+        if (!s.sway || in.betaAnimations)
             return;
         if (!anim::ClassicFirstPerson(in.bedrockAnimations)) {
             in.viewEffect = in.viewEffect * turnSway.view();

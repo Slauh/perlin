@@ -1,4 +1,5 @@
 #include "client/systems/renderer/chunk/mesh/BlockMesher.hpp"
+#include "client/systems/gfx/BetaLight.hpp"
 
 namespace perlin::mesh_detail {
     float VerticalFaceShade(TerrainLighting lighting, bool up) {
@@ -56,6 +57,36 @@ namespace perlin::mesh_detail {
     void BlockMesher::ShadeFace(const int center[3], const int normal[3], int axis1, int axis2,
                                 const int first[3], float shadeCenter, PackedLight lightCenter,
                                 CornerShade out[2][2]) const {
+        if (terrainLighting == TerrainLighting::Beta173) {
+            // Sample the plane directly outside the face. The original renderer
+            // averaged brightness, without replacing dark cells with the centre
+            // light or multiplying by an additional modern occlusion factor.
+            struct Tap {
+                int block, sky;
+                bool open;
+            };
+            const auto tap = [&](int u, int v) {
+                int p[]{center[0], center[1], center[2]};
+                p[axis1] += u;
+                p[axis2] += v;
+                const auto l = Sample(p[0], p[1], p[2]);
+                return Tap{l[0], std::max(l[0], l[1]), !cache.Occ(p[0], p[1], p[2])};
+            };
+            const Tap side1[]{tap(-1, 0), tap(1, 0)};
+            const Tap side2[]{tap(0, -1), tap(0, 1)};
+            const int block = lightCenter.block / 16;
+            const int sky = std::max(block, lightCenter.sky / 16);
+            for (int i = 0; i < 2; ++i)
+                for (int j = 0; j < 2; ++j) {
+                    const auto& a = side1[i];
+                    const auto& b = side2[j];
+                    const auto diagonal = a.open || b.open ? tap(2 * i - 1, 2 * j - 1)
+                                                           : (normal[0] ? b : a);
+                    out[i][j] = {1.0f, beta_light::Corner(block, a.block, b.block, diagonal.block),
+                                 beta_light::Corner(sky, a.sky, b.sky, diagonal.sky)};
+                }
+            return;
+        }
         const int cx = center[0], cy = center[1], cz = center[2];
         const int rx = normal[0] ? 0 : 1, ry = normal[1] ? 0 : 1, rz = normal[2] ? 0 : 1;
         // The nine cells in front of the face are read by index where the cache and the light hold them.

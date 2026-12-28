@@ -1,5 +1,6 @@
 #pragma once
 #include "client/platform/GameSignals.hpp"
+#include "client/systems/renderer/StreamingMemory.hpp"
 #include "client/application/AppServices.hpp"
 #include "client/application/ConnectionPortsImpl.hpp"
 #include "client/application/ConnectionTarget.hpp"
@@ -502,6 +503,8 @@ namespace perlin {
             std::vector<entity::CollisionActor> collisionActors;
             std::vector<physics::Box> mobScratch;
             TouchState touchState;
+            Clock::time_point nextMemorySample{};
+            StreamingMemory terrainMemory;
             Clock::time_point lastTrim = Clock::now();
             int appliedFullscreen = -1;
             display::FullscreenMode appliedFullscreenMode;

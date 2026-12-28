@@ -9,6 +9,7 @@ namespace perlin::worldgen {
     struct Mechanics {
         bool hunger = true;
         bool sprint = true;
+        bool modernPostures = true;
         bool criticalHits = true;
         bool javaCombat = false;
         bool instantFood = false;
@@ -71,6 +72,7 @@ namespace perlin::worldgen {
                          TerrainKind::Beta173,
                          {.hunger = false,
                           .sprint = false,
+                          .modernPostures = false,
                           .criticalHits = false,
                           .instantFood = true,
                           .instantBow = true,

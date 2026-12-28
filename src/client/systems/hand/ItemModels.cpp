@@ -163,7 +163,10 @@ namespace perlin {
     }
 
     void HandRenderer::Swing(const HandSettings&) {
-        armSwing.Start();
+        if (betaSwing)
+            armSwing.StartBeta();
+        else
+            armSwing.Start();
         bedrockSwing.Start();
     }
 
@@ -209,7 +212,8 @@ namespace perlin {
                                         : static_cast<int>(std::lround(static_cast<float>(ticks) /
                                                                        std::max(0.1f, s.swingSpeed)));
         };
-        const int swingTicks = scaleTicks(SwingTicks(6, in.hasteAmplifier, in.fatigueAmplifier));
+        betaSwing = in.betaAnimations;
+        const int swingTicks = scaleTicks(betaSwing ? 8 : SwingTicks(6, in.hasteAmplifier, in.fatigueAmplifier));
         armSwing.Tick(swingTicks);
         spearJabSwing.Tick(spearJabDuration);
         offSwing.Tick(swingTicks);
@@ -262,8 +266,11 @@ namespace perlin {
             mainHand.oHeight = offHand.oHeight = 1.0f;
         firstTick = false;
         if (s.equipAnimation) {
-            TickEquip(mainHand.item, mainSlot, mainHand.height, in.main, in.slot,
-                      SameItem(mainHand.item, in.main), std::clamp(in.attackStrength, 0.0f, 1.0f));
+            if (in.betaAnimations)
+                TickBetaEquip(mainHand.item, mainSlot, mainHand.height, in.main, in.slot);
+            else
+                TickEquip(mainHand.item, mainSlot, mainHand.height, in.main, in.slot,
+                          SameItem(mainHand.item, in.main), std::clamp(in.attackStrength, 0.0f, 1.0f));
             int offSlot = 0;
             TickEquip(offHand.item, offSlot, offHand.height, in.off, 0, SameItem(offHand.item, in.off));
         }

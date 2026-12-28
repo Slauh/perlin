@@ -39,11 +39,14 @@ namespace perlin::gpu {
 
     void ChunkMeshStore::PrefetchTerrain() {
         if (!gpu || extBytes || trimFrames || memoryPressure || SafeModeLevel().load() ||
-            gpu->Api() != conduit::api::d3d12 || gpu->Settings().validation ||
-            gpu->Caps().adapter.type != conduit::adapter_type::integrated ||
+            gpu->Settings().validation ||
             PERLIN_ENV("PERLIN_NO_TERRAIN_PREFETCH"))
             return;
-        const bool wantIndices = !pattern.Buffer() && !nextIndices.valid();
+        const bool vulkan = gpu->Api() == conduit::api::vulkan;
+        if (!vulkan && (gpu->Api() != conduit::api::d3d12 ||
+                        gpu->Caps().adapter.type != conduit::adapter_type::integrated))
+            return;
+        const bool wantIndices = !vulkan && !pattern.Buffer() && !nextIndices.valid();
         const bool wantVertices = !nextVertices.valid() && std::ranges::none_of(pages, [](const Page& p) {
             return p.live && !p.retiring && p.vb.Unused();
         });
@@ -53,13 +56,18 @@ namespace perlin::gpu {
         const auto budget = device->query_memory_budget();
         if (!TerrainPrefetchBudget(budget.valid, budget.device_budget, budget.device_usage))
             return;
+        const uint64_t bytes = vulkan ? std::clamp<uint64_t>(gpu->Settings().terrainPageBytes,
+                                                             kMinBlockBytes, 64ull << 20)
+                                      : SharedTerrainPageBytes(kBlockBytes);
+        if (budget.device_budget - budget.device_usage < 4 * bytes)
+            return;
         // Only device resource creation runs on workers. Publication, transitions,
         // uploads and destruction remain ordered on the render thread.
         try {
             if (wantVertices)
-                nextVertices = std::async(std::launch::async, [device] {
+                nextVertices = std::async(std::launch::async, [device, bytes] {
                     Arena arena;
-                    arena.Create(*device, static_cast<uint32_t>(SharedTerrainPageBytes(kBlockBytes)), 1,
+                    arena.Create(*device, static_cast<uint32_t>(bytes), 1,
                                  conduit::buffer_usage::vertex | conduit::buffer_usage::storage,
                                  "chunk vertices");
                     return arena;
@@ -423,7 +431,8 @@ namespace perlin::gpu {
         {
             conduit::device& dev = gpu->Dev();
             const conduit::adapter_info& adapter = gpu->Caps().adapter;
-            if (adapter.type != conduit::adapter_type::discrete || adapter.dedicated_vram < (3ull << 30))
+            if (gpu->Api() == conduit::api::vulkan || adapter.type != conduit::adapter_type::discrete ||
+                adapter.dedicated_vram < (3ull << 30))
                 block = std::min<uint64_t>(block, 64ull << 20);
             if (gpu->Api() == conduit::api::d3d12 && adapter.type == conduit::adapter_type::integrated)
                 block = SharedTerrainPageBytes(block);
@@ -442,13 +451,15 @@ namespace perlin::gpu {
             const uint32_t verts =
                 static_cast<uint32_t>(std::min<uint64_t>(block / perVertex, 0x7ffffffcu)) & ~3u;
             const uint32_t vCap = std::max(verts, (minVerts + 3u) & ~3u);
-            if (!extBytes && !memoryPressure && !trimFrames && Ready(nextVertices) &&
-                uint64_t(vCap) * stride <= SharedTerrainPageBytes(kBlockBytes)) {
-                p.vb = TakeArena(nextVertices);
-                if (p.vb.Buffer()) {
+            if (!extBytes && !memoryPressure && !trimFrames && Ready(nextVertices)) {
+                auto warm = TakeArena(nextVertices);
+                if (warm.Buffer() && uint64_t(vCap) * stride <= warm.Capacity() && warm.Capacity() <= block) {
+                    p.vb = std::move(warm);
                     p.vb.SetUnusedLayout(vCap, stride);
                     break;
                 }
+                if (warm.Buffer())
+                    warm.Destroy(gpu->Dev());
             }
             if (BuildPage(gpu->Dev(), vCap, extBytes, stride, p))
                 break;
@@ -720,7 +731,7 @@ namespace perlin::gpu {
         const bool trimming = trimFrames != 0;
         if (trimFrames)
             --trimFrames;
-        if ((memoryProbeTick++ % 120u) == 0 &&
+        if ((memoryProbeTick++ % (pages.size() > 16 ? 30u : 120u)) == 0 &&
             (gpu->Api() == conduit::api::vulkan || gpu->Api() == conduit::api::d3d12 ||
              gpu->Api() == conduit::api::metal)) {
             const auto b = gpu->Dev().query_memory_budget();

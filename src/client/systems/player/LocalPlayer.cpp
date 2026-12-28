@@ -253,7 +253,7 @@ namespace perlin {
             }
         }
         movement::setFlag<movement::Spectator>(actors, self, spectator);
-        movement::setFlag<movement::FlightForbidden>(actors, self, !abilities.MayFly());
+        movement::setFlag<movement::FlightForbidden>(actors, self, !spectator && !abilities.MayFly());
         ecs::run(version.systems->permission, actors);
     }
 

@@ -2,6 +2,7 @@
 #include "DungeonLoot.hpp"
 #include <memory>
 
+
 namespace perlin::server::beta {
     struct Change {
         uint8_t x, y, z, block, depth = 0;
@@ -19,6 +20,7 @@ namespace perlin::server::beta {
     struct Population {
         std::array<std::vector<Change>, 4> blocks;
         std::vector<Dungeon> rooms;
+        std::array<std::vector<Change>, 4> falls;
 
         const auto& operator[](size_t q) const {
             return blocks[q];
@@ -41,8 +43,7 @@ namespace perlin::server::beta {
     }
 
     template <class Read, class Write>
-    void FinishColumn(double temperature, Read&& read, Write&& write) {
-        SettleColumn(read, write);
+    void SnowColumn(double temperature, Read&& read, Write&& write) {
         if (temperature >= 0.8)
             return;
         int y = 128;
@@ -51,7 +52,7 @@ namespace perlin::server::beta {
         if (y == 0 || y == 128 || temperature - (y - 64) / 64.0 * 0.3 >= 0.5)
             return;
         const int floor = read(y - 1);
-        if ((floor < 8 || floor > 11) && floor != 79 && floor != 31 && floor != 32 &&
+        if ((floor < 8 || floor > 11) && floor != 78 && floor != 79 && floor != 31 && floor != 32 &&
             (floor < 37 || floor > 40) && floor != 83 && floor != 104)
             write(y, 78);
     }
@@ -65,6 +66,27 @@ namespace perlin::server::beta {
         int baseX, baseZ;
         std::unique_ptr<uint8_t[]> overlay = std::make_unique_for_overwrite<uint8_t[]>(32 * 32 * 128);
         Population changes;
+        bool serverLighting = false;
+        std::array<bool, 1024> freshCanopy{};
+        std::unique_ptr<uint8_t[]> levels;
+        std::array<std::array<bool, 4>, 2> directions{};
+        static int Cell(int x, int y, int z) { return (x * 32 + z) * 128 + y; }
+
+        bool Passable(int x, int y, int z, bool lava) {
+            if (!Inside(x, y, z))
+                return false;
+            const auto id = Get(x, y, z);
+            return !id || Plant(id) || (Liquid(id) && ((id >= 10) != lava || levels[Cell(x,y,z)]));
+        }
+        std::array<bool, 16> missing{};
+
+        bool Ready(int x, int z) const {
+            for (int i = (x - 8) >> 4; i <= (x + 8) >> 4; ++i)
+                for (int k = (z - 8) >> 4; k <= (z + 8) >> 4; ++k)
+                    if (missing[(i + 1) * 4 + k + 1])
+                        return false;
+            return true;
+        }
 
         static bool Inside(int x, int y, int z) {
             return unsigned(x) < 32 && unsigned(z) < 32 && unsigned(y) < 128;
@@ -82,6 +104,16 @@ namespace perlin::server::beta {
         void Set(int x, int y, int z, uint8_t block, uint8_t depth = 0) {
             if (!Inside(x, y, z))
                 return;
+            // Ore generators place gravel with a delayed gravity tick.
+            // Natural sand from the surface pass has no such placement event.
+            if (block == 13 && y && Ready(x, z)) {
+                const auto below = Get(x, y - 1, z);
+                if (!below || Liquid(below))
+                    changes.falls[(x >> 4) + 2 * (z >> 4)].push_back(
+                        {uint8_t(x & 15), uint8_t(y), uint8_t(z & 15), block});
+            }
+            if (Leaves(block) || block == 17 || block == 100 || block == 102)
+                freshCanopy[x * 32 + z] = true;
             overlay[(x * 32 + z) * 128 + y] = block;
             changes.blocks[(x >> 4) + 2 * (z >> 4)].push_back(
                 {uint8_t(x & 15), uint8_t(y), uint8_t(z & 15), block, depth});
@@ -105,6 +137,21 @@ namespace perlin::server::beta {
         // Grass and flowers survive at light level 8. Leaves attenuate sky
         // light by one per layer, so a canopy need not block planting.
         bool Lit(int x, int y, int z, int required = 8) {
+            // Server height-map updates darken air below the canopy by at
+            // least one per cell. Side lighting is queued until after population.
+            if (serverLighting && freshCanopy[x * 32 + z]) {
+                const int top = Top(x, z);
+                if (top <= y)
+                    return true;
+                if (15 - (top - y) < required)
+                    return false;
+                for (int h = y + 1; h < top; ++h) {
+                    const auto id = Get(x, h, z);
+                    if (id && !Leaves(id) && !Plant(id))
+                        return false;
+                }
+                return true;
+            }
             int light = 15;
             for (int h = y + 1; h < 128; ++h) {
                 const auto id = Get(x, h, z);
@@ -175,6 +222,17 @@ namespace perlin::server::beta {
                                 Set(x + i, y + j, z + k, 1);
                         }
                     }
+            if (serverLighting) {
+                // The server probes the skylight of each carved cell before
+                // queued lateral light updates reach the shaded rim.
+                for (int i = 1; i < 15; ++i)
+                    for (int k = 1; k < 15; ++k)
+                        for (int j = 4; j < 8; ++j)
+                            if (mask[at(i, j, k)] && Get(x + i, y + j - 1, z + k) == 3 &&
+                                Lit(x + i, y + j, z + k, 1))
+                                Set(x + i, y + j - 1, z + k, 2);
+                return;
+            }
             // The exposed dirt rim becomes grass where skylight reaches
             // the hollow. Propagate across the upper half of the lake only.
             std::array<int, 1024> queue;
@@ -448,80 +506,139 @@ namespace perlin::server::beta {
             const int x = Offset(), y = random.NextInt(128), z = Offset();
             for (int n = 0; n < 20; ++n) {
                 const int i = x + Scatter(4), k = z + Scatter(4);
-                if (Get(i, y, k) || (Get(i - 1, y - 1, k) != 9 && Get(i + 1, y - 1, k) != 9 &&
-                                   Get(i, y - 1, k - 1) != 9 && Get(i, y - 1, k + 1) != 9))
+                if (Get(i, y, k))
+                    continue;
+                const auto water = [&](int u, int v) {
+                    const auto id = Get(u, y - 1, v);
+                    return id == 8 || id == 9;
+                };
+                if (!water(i - 1, k) && !water(i + 1, k) && !water(i, k - 1) && !water(i, k + 1))
                     continue;
                 const int height = 2 + random.NextInt(random.NextInt(3) + 1);
-                const auto floor = Get(i, y - 1, k);
-                if (floor == 2 || floor == 3)
-                    for (int h = 0; h < height && !Get(i, y + h, k); ++h)
+                // Only the starting cell must be air. Beta checks the supporting
+                // material for each further segment, even under an overhang.
+                for (int h = 0; h < height; ++h) {
+                    const auto floor = Get(i, y + h - 1, k);
+                    if (floor == 2 || floor == 3 || floor == 83)
                         Set(i, y + h, k, 83);
+                }
             }
         }
 
         // The immediate spring update follows drops before spreading across
         // a flat floor. At the edge of this view leave the flowing front to
         // the live scheduler, which has access to the adjacent chunks.
-        int DropCost(int x, int y, int z, int distance, int back) {
-            if (const auto under = Get(x, y - 1, z); !under || Liquid(under))
+        int DropCost(int x, int y, int z, int distance, int back, bool lava) {
+            if (const auto under = Get(x, y - 1, z); !under || Liquid(under) || Plant(under))
                 return distance;
             int best = 1000;
             if (distance < 4)
                 for (int side = 0; side < 4; ++side) {
                     const int u = x + sides[side][0], v = z + sides[side][1];
-                    if (side != back && Inside(u, y, v) && !Get(u, y, v))
-                        best = std::min(best, DropCost(u, y, v, distance + 1, side ^ 1));
+                    if (side != back && Passable(u, y, v, lava))
+                        best = std::min(best, DropCost(u, y, v, distance + 1, side ^ 1, lava));
                 }
             return best;
         }
 
         void FillSpring(int x, int y, int z, bool lava, int depth) {
-            struct Front {
-                int x, y, z, depth;
+            if (!levels)
+                levels = std::make_unique<uint8_t[]>(32 * 32 * 128);
+            enum Action { Place, Resume, Notify, Side };
+            bool notifying = false;
+            struct Task {
+                Action action;
+                int x, y, z, level, side;
+                bool lava;
             };
-            std::vector<Front> pending{{x, y, z, depth}};
-            const uint8_t still = lava ? 11 : 9;
-            // Visit each wave in order. A long route around a pillar must not
-            // claim a cell before a shorter path reaches it.
-            for (size_t head = 0; head < pending.size(); ++head) {
-                const auto [u, h, v, level] = pending[head];
-                if (!Inside(u, h, v) || Get(u, h, v))
+            std::vector<Task> tasks{{Place, x, y, z, depth, 0, lava}};
+            constexpr int neighbors[6][3] = {{-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}};
+            while (!tasks.empty()) {
+                auto [action, u, h, v, level, side, hot] = tasks.back();
+                tasks.pop_back();
+                if (!Inside(u,h,v))
                     continue;
-                if (!u || !v || u == 31 || v == 31) {
-                    Set(u, h, v, still - 1, level);
-                    continue;
-                }
-                const auto below = Get(u, h - 1, v);
-                if (!lava) {
-                    const auto harden = [&](int a, int b, int c) {
-                        const auto neighbor = Get(a, b, c);
-                        if (neighbor == 10 || neighbor == 11)
-                            Set(a, b, c, 49);
-                    };
-                    harden(u, h - 1, v);
-                    for (const auto& [dx, dz] : sides)
-                        harden(u + dx, h, v + dz);
-                }
-                Set(u, h, v, still, level);
-                if (!h)
-                    continue;
-                if (!below) {
-                    pending.push_back({u, h - 1, v, level | 8});
+                if (action == Resume) {
+                    notifying = false;
                     continue;
                 }
-                const int next = level >= 8 ? 1 : level + (lava ? 2 : 1);
-                if (Liquid(below) || next > 7)
+                if (action == Side) {
+                    if (directions[hot][side])
+                        tasks.push_back({Place,u+sides[side][0],h,v+sides[side][1],level,0,hot});
                     continue;
-                std::array<int, 4> costs{};
+                }
+                const auto id = Get(u,h,v);
+                const auto notify = [&] {
+                    if (!notifying)
+                        for (int n = 5; n >= 0; --n)
+                            tasks.push_back({Notify, u + neighbors[n][0], h + neighbors[n][1],
+                                             v + neighbors[n][2], 0, 0, false});
+                };
+                if (action == Notify && (notifying || !Liquid(id)))
+                    continue;
+                if (action == Notify) {
+                    hot = id >= 10;
+                    level = levels[Cell(u,h,v)];
+                } else if (id && !Plant(id) && !(hot && (id == 8 || id == 9))) {
+                    continue;
+                }
+                if (hot && level <= 4) {
+                    const auto water = [](int id) { return id == 8 || id == 9; };
+                    if (water(Get(u-1,h,v)) || water(Get(u+1,h,v)) || water(Get(u,h,v-1)) ||
+                        water(Get(u,h,v+1)) || water(Get(u,h+1,v))) {
+                        Set(u,h,v,level ? 4 : 49);
+                        notify();
+                        continue;
+                    }
+                }
+                if (action == Notify) {
+                    if (id == 8 || id == 10)
+                        continue;
+                    notifying = true;
+                    tasks.push_back({Resume, u, h, v, level, 0, hot});
+                }
+                const uint8_t still = hot ? 11 : 9;
+                if (action == Place)
+                    notify();
+                if (!u || !v || u == 31 || v == 31 || !Ready(u,v)) {
+                    levels[Cell(u,h,v)] = level;
+                    Set(u,h,v,still-1,level);
+                    continue;
+                }
+                if (level && level < 8) {
+                    for (const auto& [dx,dz] : sides) {
+                        const auto neighbor = Get(u+dx,h,v+dz);
+                        if (neighbor == still || neighbor == still-1) {
+                            int adjacent = levels[Cell(u+dx,h,v+dz)];
+                            level = std::min(level, (adjacent >= 8 ? 0 : adjacent) + (hot ? 2 : 1));
+                        }
+                    }
+                }
+                if (id != still || level != levels[Cell(u,h,v)])
+                    Set(u,h,v,still,level);
+                levels[Cell(u,h,v)] = level;
+                if (h == 0)
+                    continue;
+                const auto below = Get(u,h-1,v);
+                if (!below || Plant(below) || (hot && (below == 8 || below == 9))) {
+                    tasks.push_back({Place,u,h-1,v,level|8,0,hot});
+                    continue;
+                }
+                if (Liquid(below) && level)
+                    continue;
+                std::array<int,4> costs{};
                 int best = 1000;
-                for (int side = 0; side < 4; ++side) {
-                    const int a = u + sides[side][0], b = v + sides[side][1];
-                    costs[side] = Get(a, h, b) ? 2000 : DropCost(a, h, b, 0, side ^ 1);
-                    best = std::min(best, costs[side]);
+                for (int i=0;i<4;++i) {
+                    const int a=u+sides[i][0], b=v+sides[i][1];
+                    costs[i] = Passable(a,h,b,hot) ? DropCost(a,h,b,0,i^1,hot) : 1000;
+                    best = std::min(best,costs[i]);
                 }
-                for (int side = 0; side < 4; ++side)
-                    if (costs[side] == best)
-                        pending.push_back({u + sides[side][0], h, v + sides[side][1], next});
+                const int next = level >= 8 ? 1 : level + (hot ? 2 : 1);
+                for (int i=3;i>=0;--i) {
+                    directions[hot][i] = costs[i] == best;
+                    if (next < 8)
+                        tasks.push_back({Side,u,h,v,next,i,hot});
+                }
             }
         }
 
@@ -553,6 +670,10 @@ namespace perlin::server::beta {
         Decorator(Sample sample, int64_t seed, int x, int z)
             : sample(sample), random(seed), baseX(x), baseZ(z) {
             std::fill_n(overlay.get(), 32 * 32 * 128, 255);
+        }
+
+        void Missing(int x, int z) {
+            missing.at((x + 1) * 4 + z + 1) = true;
         }
 
         // Apply writes that predate this pass without publishing them twice.
@@ -596,7 +717,8 @@ namespace perlin::server::beta {
             return std::move(changes);
         }
 
-        Population Run(Habitat biome, double noise, bool propagate = true) {
+        Population Run(Habitat biome, double noise, bool propagate = true, const BetaClimate* climate = nullptr) {
+            serverLighting = propagate;
             if (random.NextInt(4) == 0) {
                 const int x = random.NextInt(16), y = random.NextInt(128), z = random.NextInt(16);
                 Lake(x, y, z, 9);
@@ -669,6 +791,15 @@ namespace perlin::server::beta {
                 Spring(false, propagate);
             for (int n = 0; n < 20; ++n)
                 Spring(true, propagate);
+            // Beta places snow in the offset decoration square, before the
+            // next origin probes the resulting tree and plant heights.
+            if (climate)
+                for (int x = 8; x < 24; ++x)
+                    for (int z = 8; z < 24; ++z) {
+                        const auto point = climate->ClimateAtPoint(baseX + x, baseZ + z);
+                        SnowColumn(point.temperature, [&](int y) { return Get(x, y, z); },
+                                   [&](int y, uint8_t id) { Set(x, y, z, id); });
+                    }
             return Finish();
         }
     };

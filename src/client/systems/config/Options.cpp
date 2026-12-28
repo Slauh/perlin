@@ -182,8 +182,6 @@ namespace perlin {
             bool nametagShadow = false;
             bool customSkies = true;
             std::string renderingStyle = "java";
-            std::string lightingStyle = "java";
-            std::string bedrockLightingStyle = "bedrock";
             bool bedrockBetterGrass = false;
             bool clouds = true;
             bool perlinBadges = true;
@@ -208,8 +206,10 @@ namespace perlin {
             display::FullscreenMode fullscreenMode{};
             bool bedrockAnimations = false;
             bool betaAnimations = false;
+            bool betaTextures = true;
+            bool streamingMemoryGuard = true;
+            bool betaStyleAnimations = true;
             bool useBetaVisuals = true;
-            bool betaMultiplayer = true;
             std::string attackIndicator = "crosshair";
             std::vector<std::string> emoteSlots{"wave"};
             std::map<std::string, std::map<std::string, double>> inactiveShaderSettings{};
@@ -626,17 +626,13 @@ namespace perlin {
         o.renderingStyle = stored.renderingStyle == "beta-1.7.3" ? "beta-1.7.3"
                            : stored.renderingStyle == "bedrock"  ? "bedrock"
                                                                  : "java";
-        o.lightingStyle = stored.lightingStyle == "beta-1.7.3" ? "beta-1.7.3"
-                          : stored.lightingStyle == "bedrock"  ? "bedrock"
-                                                               : "java";
-        o.bedrockLightingStyle = stored.bedrockLightingStyle == "beta-1.7.3" ? "beta-1.7.3"
-                                 : stored.bedrockLightingStyle == "java"     ? "java"
-                                                                             : "bedrock";
         o.bedrockBetterGrass = stored.bedrockBetterGrass;
         o.bedrockAnimations = stored.bedrockAnimations;
         o.betaAnimations = stored.betaAnimations;
+        o.betaTextures = stored.betaTextures;
+        o.streamingMemoryGuard = stored.streamingMemoryGuard;
+        o.betaStyleAnimations = stored.betaStyleAnimations;
         o.useBetaVisuals = stored.useBetaVisuals;
-        o.betaMultiplayer = stored.betaMultiplayer;
         o.attackIndicator = stored.attackIndicator == "off" || stored.attackIndicator == "hotbar"
                                 ? stored.attackIndicator
                                 : std::string("crosshair");
@@ -762,13 +758,13 @@ namespace perlin {
         stored.nametagShadow = nametagShadow;
         stored.customSkies = customSkies;
         stored.renderingStyle = renderingStyle;
-        stored.lightingStyle = lightingStyle;
-        stored.bedrockLightingStyle = bedrockLightingStyle;
         stored.bedrockBetterGrass = bedrockBetterGrass;
         stored.bedrockAnimations = bedrockAnimations;
         stored.betaAnimations = betaAnimations;
+        stored.betaTextures = betaTextures;
+        stored.streamingMemoryGuard = streamingMemoryGuard;
+        stored.betaStyleAnimations = betaStyleAnimations;
         stored.useBetaVisuals = useBetaVisuals;
-        stored.betaMultiplayer = betaMultiplayer;
         stored.attackIndicator = attackIndicator;
         stored.clouds = clouds;
         stored.perlinBadges = perlinBadges;

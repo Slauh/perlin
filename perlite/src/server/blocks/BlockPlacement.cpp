@@ -1,3 +1,4 @@
+#include "world/level/BetaContent.hpp"
 #include "server/blocks/BlockPlacement.hpp"
 
 #include "network/session/Session.hpp"
@@ -54,6 +55,8 @@ namespace perlin::server {
         const ItemStack& held = by.Inventory().Held();
         const CatalogItem* item = held.Empty() ? nullptr : catalog.ItemById(held.networkId);
         if (by.Dead() || by.Visitor() || by.Spectator() || by.GameMode() == 2 || !there || !item)
+            return refuse();
+        if (by.Rules().betaTools && !beta_content::Item(item->name, held.meta))
             return refuse();
         if (itemOnBlock.Use(by, clicked, face, *item))
             return true;

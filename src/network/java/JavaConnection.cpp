@@ -143,6 +143,8 @@ namespace perlin::java {
         bundle.clear();
         profile = std::move(profileId);
         beta173 = legacy;
+        betaClimate.reset();
+        betaSeed.reset();
         betaDimension = 0;
         betaPlayer = 0;
         error.clear();
@@ -300,7 +302,7 @@ namespace perlin::java {
     void Connection::PollBeta(const Receive& receive) {
         while (offset < pending.size() && (state == State::Login || state == State::Play)) {
             Reader input{std::span<const uint8_t>(pending).subspan(offset)};
-            auto packet = beta::Read(input, betaDimension);
+            auto packet = beta::Read(input, betaDimension, betaClimate.get());
             if (!packet.error.empty()) {
                 Fail(std::move(packet.error));
                 return;
@@ -322,6 +324,8 @@ namespace perlin::java {
                 state = State::Play;
                 uuid = profile;
                 betaPlayer = packet.player;
+                betaSeed = packet.seed;
+                betaClimate = std::make_unique<server::beta::BetaClimate>(packet.seed);
             }
             if (packet.id < 0)
                 continue;

@@ -9,7 +9,7 @@ import java.util.HashSet;
 import java.util.Random;
 
 public class fd {
-    private static final long SEED = 42;
+    private static final long SEED = Long.getLong("beta.seed", 42L);
     private final byte[] grid = new byte[32 * 32 * 128];
     private int startX, startZ;
     public xa t = xa.a(0);
@@ -18,6 +18,10 @@ public class fd {
 
     public long s() { return SEED; }
     public xv a() { return climate; }
+    public boolean h(int x, int y, int z) {
+        uu block = uu.m[a(x, y, z)];
+        return block != null && block.bA.h() && block.d();
+    }
     public boolean l(int x, int y, int z) { return y >= d(x, z); }
     public boolean d(int x, int y, int z) { return a(x, y, z) == 0; }
     public int e(int x, int y, int z) { return 0; }

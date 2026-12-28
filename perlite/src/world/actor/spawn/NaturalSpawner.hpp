@@ -8,6 +8,8 @@
 #include <entt/entity/registry.hpp>
 #include <string>
 #include <unordered_set>
+#include <unordered_map>
+#include <utility>
 
 namespace perlin::server::actor {
     struct SpawnClock {
@@ -18,6 +20,7 @@ namespace perlin::server::actor {
         std::map<BlockPos, Dungeon> dungeons;
         int ticks = 0;
         std::unordered_set<uint64_t> populatedChunks;
+        std::unordered_map<uint64_t, std::pair<int, int>> pendingAnimals;
     };
 
     // The mobs that appear on their own: around players, and with new land.

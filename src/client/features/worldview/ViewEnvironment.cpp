@@ -117,7 +117,7 @@ namespace perlin::worldview {
             return;
         }
         float target = desired;
-        if (live) {
+        if (live && !live->Spectator()) {
             const LevelCollision col(live->NetLevel(), &levelRenderer.Blocks());
             const glm::vec3 pivot(camera.x, camera.y, camera.z);
             const glm::vec3 dir =

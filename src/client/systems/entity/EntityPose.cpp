@@ -899,8 +899,10 @@ namespace perlin::entity {
                 return !e.armor[slot].empty() && e.armor[slot] != "minecraft:air";
             };
             const bool maskSkin = voxelizedSkin && !v.fp && !e.spectator;
-            const bool everyBone = rules.empty() && !maskSkin && !v.fp;
+            const bool everyBone = rules.empty() && !maskSkin && !v.fp && !e.spectator;
             const auto shown = [&](const std::string& bone) {
+                if (e.spectator && e.isPlayer && !v.fp)
+                    return bone == "head" || bone == "hat" || bone == "headwear";
                 if (v.fp && !packPlayer && bone != "rightarm" && bone != "rightsleeve" &&
                     bone != "rightarmclothing" &&
                     (e.mainHand.empty() ||

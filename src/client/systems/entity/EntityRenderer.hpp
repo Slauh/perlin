@@ -109,6 +109,7 @@ namespace perlin::entity {
             std::function<glm::vec3(const glm::dvec3&)> light;
             std::function<glm::ivec2(const glm::dvec3&)> lightLevels;
             bool firstPerson = true;
+            bool spectatorView = false;
             float maxDistance = 96.0f;
             float cameraYaw = 0, cameraPitch = 0;
             double worldTicks = 0;

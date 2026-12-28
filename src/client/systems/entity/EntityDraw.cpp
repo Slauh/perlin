@@ -262,7 +262,8 @@ namespace perlin::entity {
                 return blendLess(*a, *b);
             });
         }
-        const bool hideBody = e.Has(flag::Invisible) && !e.spectator && !v.fp && (!dollModel || paperDoll);
+        const bool ghost = in.spectatorView && e.isPlayer && !v.fp && (e.spectator || e.Has(flag::Invisible));
+        const bool hideBody = !ghost && e.Has(flag::Invisible) && !e.spectator && !v.fp && (!dollModel || paperDoll);
         for (size_t layerIndex = 0; layerIndex < layers.size(); ++layerIndex) {
             const Layer& layer = ordered.empty() ? layers[layerIndex] : *ordered[layerIndex];
             if (hideBody && layer.body && layer.material.emissive != 3)
@@ -275,6 +276,13 @@ namespace perlin::entity {
             if (style) {
                 for (int i = 0; i < 4; ++i)
                     styledTint[i] = layer.tint[i] * style->tint[i];
+                layerTint = styledTint;
+            }
+            const bool translucentBody = ghost && layer.body;
+            if (translucentBody) {
+                if (!style)
+                    std::copy_n(layerTint, 4, styledTint);
+                styledTint[3] *= 38.0f / 255.0f;
                 layerTint = styledTint;
             }
             const bool packSplit = packLit && (layer.material.emissive == 1 || layer.material.emissive == 3);
@@ -541,7 +549,11 @@ namespace perlin::entity {
                     for (int i = 0; i < 3; ++i)
                         draw.overlayLight[i] = layerLight[i] * tint[i] * kOverlayLight * overlay[3];
             }
-            draw.depthWrite = layer.material.depthWrite && draw.blend != 2;
+            if (translucentBody) {
+                draw.alphaCutoff = 0.001f;
+                draw.blend = 1;
+            }
+            draw.depthWrite = layer.material.depthWrite && draw.blend != 2 && !translucentBody;
             draw.depth = layer.material.depthTest;
             draw.depthFunc = layer.material.depthFunc;
 

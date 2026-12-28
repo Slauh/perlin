@@ -1,6 +1,9 @@
 #pragma once
 #include "BetaPopulation.hpp"
 #include <mutex>
+#include <map>
+#include <tuple>
+#include <algorithm>
 
 namespace perlin::server::beta {
     // Keep a single owner for every population origin, including origins that
@@ -16,7 +19,7 @@ namespace perlin::server::beta {
     private:
         static constexpr int width = 8;
         static constexpr int halo = 1;
-        static constexpr int span = width + halo;
+        static constexpr int span = width + 2 * halo;
         static constexpr int cacheSide = 2 * width + halo + 1;
         struct Tile {
             std::mutex lock;
@@ -45,17 +48,69 @@ namespace perlin::server::beta {
         mutable std::array<Entry<Column>, cacheSide * cacheSide> raw;
         mutable std::array<Tile, 4> tiles;
 
-        // All dependencies precede (i,j) in x-major order. The caller
-        // owns this tile's lock. No other tile or mutable chunk is consulted.
+        // The original server probes random columns for a sand beach before
+        // its x-major spawn sweep. Already loaded chunks can complete a 2x2
+        // neighborhood early. Keep this order independent of worker timing.
+        using Point = std::pair<int, int>;
+        using Time = std::tuple<int, int, int>;
+        std::map<Point, int> probes;
+        Point spawn{};
+        bool beach = false;
+
+        Time Loaded(int x, int z) const {
+            const auto it = probes.find({x, z});
+            return it == probes.end() ? Time{0, x, z} : Time{-1, it->second, 0};
+        }
+
+        auto Order(int x, int z) const {
+            // A single load checks self, west, north, then northwest.
+            auto last = std::pair{Loaded(x, z), 0};
+            for (int q = 1; q < 4; ++q)
+                last = std::max(last, std::pair{Loaded(x + q % 2, z + q / 2), q});
+            return last;
+        }
+
+        void ProbeSpawn(int64_t randomSeed) {
+            Random rng(randomSeed);
+            auto& [x, z] = spawn;
+            for (int attempt = 0; attempt < 256; ++attempt) {
+                probes.try_emplace({x >> 4, z >> 4}, attempt);
+                const auto column = Base(x >> 4, z >> 4);
+                const auto* blocks = &column->blocks[Index(x & 15, 0, z & 15)];
+                int y = 63;
+                while (y < 127 && blocks[y + 1])
+                    ++y;
+                if (blocks[y] == 12) {
+                    beach = true;
+                    break;
+                }
+                x += rng.NextInt(64);
+                x -= rng.NextInt(64);
+                z += rng.NextInt(64);
+                z -= rng.NextInt(64);
+            }
+        }
+
+        // Every dependency strictly precedes this pass within the locked tile.
         const Population& Compute(Tile& tile, int i, int j) const {
             auto& slot = tile.passes[i * span + j];
             if (slot)
                 return *slot;
             const int cx = tile.x * width + i - halo, cz = tile.z * width + j - halo;
-            const Population* west = i ? &Compute(tile, i - 1, j) : nullptr;
-            const Population* north = j ? &Compute(tile, i, j - 1) : nullptr;
-            const Population* northwest = i && j ? &Compute(tile, i - 1, j - 1) : nullptr;
-            const Population* southwest = i && j + 1 < span ? &Compute(tile, i - 1, j + 1) : nullptr;
+            const auto order = Order(cx, cz);
+            std::array<Point, 8> prior;
+            int count = 0;
+            for (int dx = -1; dx <= 1; ++dx)
+                for (int dz = -1; dz <= 1; ++dz)
+                    if (unsigned(i + dx) < span && unsigned(j + dz) < span &&
+                        Order(cx + dx, cz + dz) < order)
+                        prior[count++] = {dx, dz};
+            std::sort(prior.begin(), prior.begin() + count, [&](Point a, Point b) {
+                return Order(cx + a.first, cz + a.second) < Order(cx + b.first, cz + b.second);
+            });
+            std::array<const Population*, 8> earlier{};
+            for (int k = 0; k < count; ++k)
+                earlier[k] = &Compute(tile, i + prior[k].first, j + prior[k].second);
 
             const std::array columns{Base(cx, cz), Base(cx + 1, cz), Base(cx, cz + 1), Base(cx + 1, cz + 1)};
             const auto sample = [&](int u, int h, int v) {
@@ -63,28 +118,40 @@ namespace perlin::server::beta {
             };
             const auto mixed = bedrock::WrapAdd(bedrock::WrapMul(cx, saltX), bedrock::WrapMul(cz, saltZ));
             Decorator pass(sample, seed ^ mixed, cx * 16, cz * 16);
-            if (northwest)
-                pass.Inherit(0, (*northwest)[3]);
-            if (west) {
-                pass.Inherit(0, (*west)[1]);
-                pass.Inherit(2, (*west)[3]);
+            for (int k = 0; k < count; ++k) {
+                const auto [dx, dz] = prior[k];
+                for (int q = 0; q < 4; ++q) {
+                    const int u = q % 2 - dx, v = q / 2 - dz;
+                    if (unsigned(u) < 2 && unsigned(v) < 2)
+                        pass.Inherit(q, (*earlier[k])[u + 2 * v]);
+                }
             }
-            if (southwest)
-                pass.Inherit(2, (*southwest)[1]);
-            if (north) {
-                pass.Inherit(0, (*north)[2]);
-                pass.Inherit(1, (*north)[3]);
-            }
+            // Immediate liquid updates require an eight-block loaded margin.
+            for (int u = -1; u <= 2; ++u)
+                for (int v = -1; v <= 2; ++v)
+                    if (Loaded(cx + u, cz + v) > order.first)
+                        pass.Missing(u, v);
             const auto biome = terrain.ClimateAtPoint(cx * 16 + 16, cz * 16 + 16).Vegetation();
-            slot = std::make_shared<Population>(pass.Run(biome, terrain.TreeNoise(cx * 16, cz * 16)));
+            slot = std::make_shared<Population>(pass.Run(biome, terrain.TreeNoise(cx * 16, cz * 16), true, &terrain));
             return *slot;
         }
 
     public:
-        explicit BetaRegion(int64_t worldSeed) : seed(worldSeed), terrain(seed) {
+        explicit BetaRegion(int64_t worldSeed) : BetaRegion(worldSeed, worldSeed) {}
+
+        BetaRegion(int64_t worldSeed, int64_t spawnSeed) : seed(worldSeed), terrain(seed) {
             Random world(seed);
             saltX = world.NextLong() / 2 * 2 + 1;
             saltZ = world.NextLong() / 2 * 2 + 1;
+            ProbeSpawn(spawnSeed);
+        }
+
+        bool Spawn(int& x, int& z) const {
+            if (!beach)
+                return false;
+            x = spawn.first;
+            z = spawn.second;
+            return true;
         }
 
         const BetaTerrain& Terrain() const { return terrain; }
@@ -103,33 +170,55 @@ namespace perlin::server::beta {
 
         // Keep finalization in the compact block-ID space. The sink gets
         // sparse edits and never needs to decode compressed output sections.
-        template <class Write, class Rooms>
-        Blocks Compose(int cx, int cz, Write write, Rooms rooms) const {
+        template <class Write, class Rooms, class Fall>
+        Blocks ComposePending(int cx, int cz, Write write, Rooms rooms, Fall fall) const {
             const auto base = Base(cx, cz);
             Blocks result = base->blocks;
-            for (int dx = -1; dx <= 0; ++dx)
-                for (int dz = -1; dz <= 0; ++dz) {
-                    const auto pass = At(cx + dx, cz + dz);
-                    for (const auto& change : (*pass)[-dx - 2 * dz]) {
-                        auto& id = result[Index(change.x, change.y, change.z)];
-                        if (id == change.block && (id < 8 || id > 11))
-                            continue;
-                        id = change.block;
-                        write(change);
-                    }
-                    if (!pass->rooms.empty())
-                        rooms(dx, dz, pass->rooms);
+            std::array<Point, 4> origins{{{-1, -1}, {-1, 0}, {0, -1}, {0, 0}}};
+            std::sort(origins.begin(), origins.end(), [&](Point a, Point b) {
+                return Order(cx + a.first, cz + a.second) < Order(cx + b.first, cz + b.second);
+            });
+            for (const auto& [dx, dz] : origins) {
+                const auto pass = At(cx + dx, cz + dz);
+                for (const auto& change : (*pass)[-dx - 2 * dz]) {
+                    auto& id = result[Index(change.x, change.y, change.z)];
+                    if (id == change.block && (id < 8 || id > 11))
+                        continue;
+                    id = change.block;
+                    write(change);
                 }
-            for (int x = 0; x < 16; ++x)
-                for (int z = 0; z < 16; ++z) {
-                    auto* column = &result[Index(x, 0, z)];
-                    const auto put = [&](int y, uint8_t id) {
-                        column[y] = id;
-                        write(Change{uint8_t(x), uint8_t(y), uint8_t(z), id});
-                    };
-                    FinishColumn(base->climate.temperature[x * 16 + z],
-                                 [&](int y) { return column[y]; }, put);
+                for (const auto& change : pass->falls[-dx - 2 * dz])
+                    fall(change);
+                if (!pass->rooms.empty())
+                    rooms(dx, dz, pass->rooms);
+            }
+            return result;
+        }
+
+        // Test and preview callers may request the state after gravity ticks.
+        // The live backend schedules the events through its normal tick queue.
+        template <class Write, class Rooms>
+        Blocks Compose(int cx, int cz, Write write, Rooms rooms, bool settle = true) const {
+            std::vector<Change> falls;
+            auto result = ComposePending(cx, cz, write, rooms, [&](const Change& c) {
+                if (settle)
+                    falls.push_back(c);
+            });
+            for (const auto& c : falls) {
+                auto* column = &result[Index(c.x, 0, c.z)];
+                int target = c.y;
+                while (target && (!column[target - 1] || (column[target - 1] >= 8 && column[target - 1] <= 11)))
+                    --target;
+                if (target == c.y)
+                    continue;
+                for (int h = c.y; h < 128 && (column[h] == 12 || column[h] == 13); ++h) {
+                    const auto id = column[h];
+                    column[h] = 0;
+                    column[target] = id;
+                    write(Change{c.x, uint8_t(h), c.z, 0});
+                    write(Change{c.x, uint8_t(target++), c.z, id});
                 }
+            }
             return result;
         }
 

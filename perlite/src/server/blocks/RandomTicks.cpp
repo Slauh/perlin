@@ -1,4 +1,5 @@
 #include "server/blocks/RandomTicks.hpp"
+#include "world/level/BetaLeaves.hpp"
 
 #include "network/session/Session.hpp"
 #include "server/Config.hpp"
@@ -244,11 +245,60 @@ namespace perlin::server {
         blocks.Write(at, With(block, "age", static_cast<int32_t>(0)));
     }
 
+    void RandomTicks::OnBlockChanged(const BlockChange& change) {
+        if (!config.Beta())
+            return;
+        const auto& old = table[change.before];
+        const auto& now = table[change.after];
+        if (change.placed && now.growth == Growth::Leaves) {
+            const auto persistent = With(change.after, "persistent_bit", true);
+            blocks.Write(change.at, With(persistent, "update_bit", false), BlockWrite::Clients);
+        }
+        const int radius = old.Is(BlockRules::Log) && !now.Is(BlockRules::Log) ? 4
+                           : old.growth == Growth::Leaves && now.growth != Growth::Leaves ? 1 : 0;
+        if (!radius)
+            return;
+        const auto& states = bedrock::Blocks::Get();
+        for (int x = -radius; x <= radius; ++x)
+            for (int z = -radius; z <= radius; ++z)
+                for (int y = -radius; y <= radius; ++y) {
+                    const auto pos = change.at.Offset(x, y, z);
+                    const auto id = blocks.Read(pos);
+                    if (id && table[*id].growth == Growth::Leaves && !states.Flag(*id, "persistent_bit") &&
+                        !states.Flag(*id, "update_bit"))
+                        blocks.Write(pos, With(*id, "update_bit", true), BlockWrite::Silent);
+                }
+    }
+
     // A leaf must reach a log through adjacent leaves.
     void RandomTicks::DecayLeaves(const BlockPos& at, uint16_t block) {
         if (bedrock::Blocks::Get().Flag(block, "persistent_bit"))
             return;
-        const int reach = config.Beta() ? 4 : 6;
+        if (config.Beta()) {
+            if (!bedrock::Blocks::Get().Flag(block, "update_bit"))
+                return;
+            const auto result = beta::CheckLeaf([&](int x, int y, int z) {
+                const auto pos = at.Offset(x, y, z);
+                if (!config.Rules().CanBuild(pos.y))
+                    return beta::SupportCell::Empty;
+                const auto id = blocks.Read(pos);
+                if (!id)
+                    return beta::SupportCell::Unloaded;
+                const auto& cell = table[*id];
+                if (cell.Is(BlockRules::Log))
+                    return beta::SupportCell::Wood;
+                return cell.growth == Growth::Leaves ? beta::SupportCell::Leaf : beta::SupportCell::Empty;
+            });
+            if (result == beta::LeafState::Supported)
+                blocks.Write(at, With(block, "update_bit", false), BlockWrite::Silent);
+            if (result != beta::LeafState::Unsupported)
+                return;
+            if (rules.Value("dotiledrops"))
+                drops.Drop(at, block);
+            blocks.Write(at, BlockRegistry::kAir);
+            return;
+        }
+        constexpr int reach = 6;
         std::deque<std::pair<BlockPos, int>> open{{at, 0}};
         std::unordered_set<BlockPos, BlockPosHash> seen{at};
         while (!open.empty() && seen.size() < 1024) {

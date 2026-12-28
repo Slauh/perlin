@@ -1149,7 +1149,7 @@ namespace perlin {
                                        !javaActive && !packActive && !plan.temporal &&
                                        !frame.frameGenRequested && !shadowCasters;
         uint32_t probeWidth = 0, probeHeight = 0;
-        const bool probeTarget = stationaryTerrain && OcclusionTarget(probeWidth, probeHeight);
+        const bool probeTarget = !spectatorCullGrace && stationaryTerrain && OcclusionTarget(probeWidth, probeHeight);
         const bool captureCutout =
             probeTarget && !frame.rgss && !changingCutoutOverflow && meshes.KnowsCutoutTextures();
         if (probeTarget) {
@@ -1179,7 +1179,8 @@ namespace perlin {
             in.cullRadius = chunkCullRadius;
             in.caveCulling = caveCulling;
             uint32_t dw = 0, dh = 0;
-            in.occlusion = features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
+            in.occlusion = !spectatorCullGrace && features.On(gpu::GpuFeatures::Occlusion) &&
+                           OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                                     gpu.Caps().adapter.type == conduit::adapter_type::integrated) &&
                                    !PERLIN_ENV("PERLIN_OCCLUSION");

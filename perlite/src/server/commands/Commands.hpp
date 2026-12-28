@@ -16,9 +16,11 @@ namespace perlin::server {
     struct CommandDef;
 
     // What a command's arguments are looked up in.
+    struct ServerConfig;
     struct CommandScope {
         const PlayerList& players;
         const WorldSpawn& spawn;
+        const ServerConfig* config = nullptr;
     };
 
     enum class ArgKind {

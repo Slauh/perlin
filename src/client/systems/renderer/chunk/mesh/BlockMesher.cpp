@@ -384,6 +384,17 @@ namespace perlin::mesh_detail {
             return {f * 0.6f + (f > 0.0f ? 0.4f : 0.3f), std::clamp(f * f * 0.7f - 0.5f, 0.0f, 1.0f),
                     std::clamp(f * f * 0.6f - 0.7f, 0.0f, 1.0f), 1.0f};
         }
+        if (haveTints && app && tints->HasBetaClimate() && unsigned(x) < 16 && unsigned(z) < 16) {
+            const bool leaves = blk.gi->foliage == FoliageTintKind::Biome;
+            if (leaves || GrassTinted(blk, facts, tile)) {
+                if (!betaColors)
+                    betaColors = std::make_unique<BetaColors>();
+                auto& color = (*betaColors)[int(leaves) * 256 + x * 16 + z];
+                if (!color)
+                    color = GrassTint(tints->BetaTint(baseX + x, baseZ + z, leaves));
+                return *color;
+            }
+        }
         if (!cache.grassBiomes.empty() && app && blk.gi->grass && GrassTinted(blk, facts, tile)) {
             if (!blk.grassTint)
                 blk.grassTint = BlendGrassTint(x, y, z);

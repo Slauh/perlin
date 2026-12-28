@@ -119,5 +119,5 @@ int main(int argc, char** argv) {
     std::cout << "chunks=" << chunks << " corrections=" << corrections << " ticks=" << heartbeats
               << " mobs=" << mobs << " time=" << timeUpdates << " inventory=" << inventory
               << " feet=" << py << " health=" << health << " received=" << connection.RxBytes() << '\n';
-    return joined && landed && corrections && chunks && heartbeats >= 40 && timeUpdates >= 2 && inventory ? 0 : 5;
+    return connection.BetaSeed().has_value() && joined && landed && corrections && chunks && heartbeats >= 40 && timeUpdates >= 2 && inventory ? 0 : 5;
 }

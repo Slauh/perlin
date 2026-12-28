@@ -152,22 +152,18 @@ namespace {
         const auto styled = Options::Load();
         EXPECT_TRUE(styled.BedrockRendering());
         EXPECT_TRUE(styled.BedrockLighting());
-        EXPECT_EQ(styled.lightingStyle, "java");
         EXPECT_FALSE(options.ActiveBetterGrass());
         options.ActiveBetterGrass() = true;
-        options.ActiveLightingStyle() = "java";
-        EXPECT_FALSE(options.BedrockLighting());
         options.renderingStyle = "java";
+        EXPECT_FALSE(options.BedrockLighting() || options.BetaLighting());
         EXPECT_FALSE(options.ActiveBetterGrass());
-        options.ActiveLightingStyle() = "bedrock";
         options.Save();
         auto profiles = Options::Load();
-        EXPECT_TRUE(profiles.BedrockLighting());
+        EXPECT_FALSE(profiles.BedrockLighting());
         EXPECT_FALSE(profiles.ActiveBetterGrass());
         profiles.renderingStyle = "bedrock";
-        EXPECT_FALSE(profiles.BedrockLighting());
+        EXPECT_TRUE(profiles.BedrockLighting());
         EXPECT_TRUE(profiles.ActiveBetterGrass());
-        options.ActiveLightingStyle() = "java";
         {
             Options exporting = options;
             exporting.savedShaderPack = std::exchange(exporting.shaderPack, "for the export");
@@ -212,7 +208,7 @@ namespace {
         EXPECT_TRUE(file::Write(mainFile, R"({"lightingStyle":"bedrock"})"));
         const auto legacy = Options::Load();
         EXPECT_EQ(legacy.renderingStyle, "java");
-        EXPECT_TRUE(legacy.BedrockLighting());
+        EXPECT_FALSE(legacy.BedrockLighting());
         EXPECT_TRUE(file::Write(mainFile, R"({"renderingStyle":"unknown"})"));
         EXPECT_EQ(Options::Load().renderingStyle, "java");
         EXPECT_TRUE(file::Write(mainFile, R"({"language":"fr_FR","touchDpad":false,"unknownOption":1})"));

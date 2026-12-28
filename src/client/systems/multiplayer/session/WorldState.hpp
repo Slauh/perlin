@@ -34,6 +34,7 @@ namespace perlin::session {
 
         bool clientGen = false;
         bool flatWorld = false;
+        std::optional<int64_t> betaSeed;
         bool betaWorld = false;
         uint64_t serial = 0;
         bool hardcore = false;

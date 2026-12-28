@@ -1,3 +1,4 @@
+#include "world/level/BetaContent.hpp"
 #include "server/commands/builtin/BuiltinSupport.hpp"
 #include "server/access/AccessControl.hpp"
 #include "server/level/ActorWorlds.hpp"
@@ -200,6 +201,8 @@ namespace perlin::server {
         std::string mobNames;
         for (const MobType& type : MobRegistry::Instance().All()) {
             const std::string id = type.def.id;
+            if (config.Beta() && !beta_content::Entity(id))
+                continue;
             if (!mobNames.empty())
                 mobNames += '|';
             mobNames += id.substr(id.find(':') + 1);

@@ -249,6 +249,7 @@ namespace perlin {
         void SetChunkCullRadius(int chunks) override {
             chunkCullRadius = chunks;
         }
+        bool TerrainUnderPressure() const override { return meshes.UnderMemoryPressure(); }
         void TrimChunkCaches() override;
         uint64_t MeshFormatEpoch() const override {
             return meshes.FormatEpoch();
@@ -964,8 +965,8 @@ namespace perlin {
         int forcedW = 0, forcedH = 0;
         FrameParams frame{};
         float mvp[16] = {};
-        float skyMvp[16] = {};
-        bool caveCulling = true;
+        bool caveCulling = true, caveCullingEnabled = true;
+        unsigned spectatorCullGrace = 0;
         int chunkCullRadius = 0;
         bool frameOpen = false;
         bool indexedAtlasPrepared = false;

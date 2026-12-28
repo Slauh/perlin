@@ -40,6 +40,10 @@ namespace perlin::movement {
             const auto velocity = static_cast<float>(state.vy);
             std::optional<bds::Gravity> pull;
             if (actors.has<WaterTravel>(actor)) {
+                if (state.betaMovement) {
+                    state.vy -= 0.02;
+                    continue;
+                }
                 pull = bds::PlayerWaterGravity(swims(actors, actor));
             } else if (actors.has<LavaTravel>(actor)) {
                 pull = bds::Gravity{-0.02f, false};

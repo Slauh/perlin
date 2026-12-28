@@ -1,3 +1,4 @@
+#include "world/level/BetaContent.hpp"
 #include "world/actor/spawn/Spawner.hpp"
 
 #include "world/actor/Turn.hpp"
@@ -96,6 +97,8 @@ namespace perlin::server::actor {
             return {};
         }
         const MobDef& def = type->def;
+        if (world->ctx().get<Level>().server.config.Beta() && !beta_content::Entity(def.id))
+            return {};
         const uint64_t id = newId();
         {
             const HookGuard guard(asking);

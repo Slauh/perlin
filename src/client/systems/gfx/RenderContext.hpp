@@ -198,6 +198,7 @@ namespace perlin {
         float playerHealth = 20.0f, playerMaxHealth = 20.0f, playerFood = 20.0f, playerAir = 300.0f,
               playerMaxAir = 300.0f;
         int playerArmor = 0;
+        bool spectatorInsideBlock = false;
         bool playerSpectator = false, playerBurning = false, playerSneaking = false, playerSprinting = false,
              playerOnGround = true, playerElytra = false, playerRiding = false, playerFeetInWater = false,
              playerSwimming = false, firstPerson = true;
@@ -477,6 +478,7 @@ namespace perlin {
         }
         virtual void DrawChunkMeshes(const Frustum& frustum, float camX, float camZ) = 0;
         virtual void SetChunkCullRadius(int) {}
+        virtual bool TerrainUnderPressure() const { return false; }
         virtual void TrimChunkCaches() {}
         virtual uint64_t MeshFormatEpoch() const {
             return 0;

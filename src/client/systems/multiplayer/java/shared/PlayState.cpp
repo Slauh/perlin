@@ -190,6 +190,7 @@ namespace perlin {
             return game.javaPackets.Handle(id, p);
         });
         if (transport->GetState() == java::Connection::State::Play) {
+            game.World().betaSeed = transport->BetaSeed();
             game.javaInventory.Pump();
             game.javaWorld.PumpSkins();
         }

@@ -88,16 +88,16 @@ namespace perlin::server::handler {
             break;
         case Action::StartSprint:
         case Action::StopSprint:
-            who.SetSprinting(packet.action == Action::StartSprint);
+            who.SetSprinting(who.Rules().sprint && packet.action == Action::StartSprint);
             break;
         case Action::Swimming:
         case Action::StopSwimming:
-            who.Set<player::Swimming>(packet.action == Action::Swimming);
+            who.Set<player::Swimming>(who.Rules().modernPostures && packet.action == Action::Swimming);
             who.Put<player::LookChanged>();
             break;
         case Action::StartGlide:
         case Action::StopGlide:
-            who.Set<player::Gliding>(packet.action == Action::StartGlide);
+            who.Set<player::Gliding>(who.Rules().modernPostures && packet.action == Action::StartGlide);
             who.Put<player::LookChanged>();
             break;
         case Action::Jump:

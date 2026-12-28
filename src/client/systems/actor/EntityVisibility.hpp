@@ -9,6 +9,10 @@ namespace perlin::entity {
         constexpr uint64_t invisible = 1ull << 5;
         return (flags & invisible) != 0 || !std::isfinite(scale) || scale <= 0.0f;
     }
+    inline bool PlayerModelHidden(uint64_t flags, float scale, bool isPlayer, bool spectatorView) {
+        return HiddenByMetadata(flags, scale) &&
+               !(spectatorView && isPlayer && std::isfinite(scale) && scale > 0);
+    }
     inline bool RenderHiddenEquipment(uint64_t flags, float scale, bool hasEquipment, bool spectator) {
         constexpr uint64_t invisible = 1ull << 5;
         return (flags & invisible) != 0 && std::isfinite(scale) && scale > 0.0f && hasEquipment && !spectator;

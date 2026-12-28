@@ -882,7 +882,7 @@ namespace perlin::entity {
     EntityRenderer::PreparedActor EntityRenderer::PrepareActor(const Entity& e, const ActorLook& look,
                                                                const FrameIn& in) {
         const bool shadowOnlySelf = e.isSelf && in.firstPerson;
-        const bool modelHidden = e.HiddenByMetadata();
+        const bool modelHidden = PlayerModelHidden(e.flags, e.scale, e.isPlayer, in.spectatorView);
         const auto equipped = [](const auto& item) {
             return !item.empty() && item != "minecraft:air";
         };

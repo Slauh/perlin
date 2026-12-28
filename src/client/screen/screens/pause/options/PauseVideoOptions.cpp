@@ -128,6 +128,7 @@ namespace perlin::screen {
             if (m.panel && live)
                 m.rows.back().numericInput = false;
             m.Group(settings::Page::Quality, "Terrain");
+            m.Toggle("Reduce distance under memory pressure", options.streamingMemoryGuard);
             m.Toggle(i18n::TrOr("options.graphics.fancy", "Fancy Graphics"), options.fancyGraphics);
             m.Toggle("Better Grass", options.ActiveBetterGrass());
             m.Toggle("Cull Inner Leaves", options.cullInnerLeaves);
@@ -147,7 +148,6 @@ namespace perlin::screen {
             m.Group(settings::Page::Perlin, "Network");
             m.Toggle(i18n::TrOr("perlin.options.joinOlderServers", "Join Older Servers"),
                      options.joinOlderServers);
-            m.Toggle("Join Beta Perlite worlds", options.betaMultiplayer);
             m.Toggle("Use Beta visuals on beta servers", options.useBetaVisuals);
             if (live)
                 live->Connection().joinOlderServers = options.joinOlderServers;
@@ -158,8 +158,8 @@ namespace perlin::screen {
             m.Header("Lighting & Shadows");
             m.Choice("Rendering Style", options.renderingStyle,
                      {{"java", "Java"}, {"bedrock", "Bedrock"}, {"beta-1.7.3", "Beta 1.7.3"}});
-            m.Choice("Lighting Style", options.ActiveLightingStyle(),
-                     {{"java", "Java"}, {"bedrock", "Bedrock"}, {"beta-1.7.3", "Beta 1.7.3"}});
+            m.Toggle("Beta textures", options.betaTextures);
+            m.Toggle("Use Beta animations with Beta rendering", options.betaStyleAnimations);
             {
                 static const char* const kQuality[5] = {"Off", "Low", "Medium", "High", "Ultra"};
                 m.Slider("Shadow Quality", kQuality[std::clamp(options.shadowQuality, 0, 4)],

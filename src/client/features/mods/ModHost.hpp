@@ -214,6 +214,7 @@ namespace perlin {
 
         bool ModClientTime(double& worldTicks);
         bool ModClientWeather(float& rain, float& thunder);
+        bool BetaHandAnimations() const { return deps.options.BetaAnimations(); }
         HandSettings ModHand();
 
         std::optional<uint32_t> ModOutline();

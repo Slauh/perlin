@@ -26,7 +26,7 @@ namespace perlin::server::beta {
         palette[15] = block("iron_ore");
         palette[16] = block("coal_ore");
         palette[17] = block("oak_log");
-        palette[18] = block("oak_leaves");
+        palette[18] = registry.Intern("minecraft:oak_leaves", {{"persistent_bit", false}, {"update_bit", false}});
         palette[21] = block("lapis_ore");
         palette[31] = block("short_grass");
         palette[32] = block("deadbush");
@@ -46,9 +46,9 @@ namespace perlin::server::beta {
         palette[83] = block("reeds");
         palette[86] = block("pumpkin");
         palette[100] = block("spruce_log");
-        palette[101] = block("spruce_leaves");
+        palette[101] = registry.Intern("minecraft:spruce_leaves", {{"persistent_bit", false}, {"update_bit", false}});
         palette[102] = block("birch_log");
-        palette[103] = block("birch_leaves");
+        palette[103] = registry.Intern("minecraft:birch_leaves", {{"persistent_bit", false}, {"update_bit", false}});
         palette[104] = block("fern");
         constexpr const char* names[] = {"minecraft:flowing_water", "minecraft:water",
                                          "minecraft:flowing_lava", "minecraft:lava"};
@@ -119,6 +119,10 @@ namespace perlin::server::beta {
     }
 
     bool BetaBackend::FindSpawn(int& x, int& y, int& z) {
+        if (population.Spawn(x, z)) {
+            y = 64;
+            return true;
+        }
         for (int radius = 0; radius <= 5; ++radius)
             for (int dx = -radius; dx <= radius; ++dx)
                 for (int dz = -radius; dz <= radius; ++dz) {
@@ -173,6 +177,9 @@ namespace perlin::server::beta {
                 }
             }
         };
-        population.Compose(pos.x, pos.z, write, rooms);
+        population.ComposePending(pos.x, pos.z, write, rooms, [&](const Change& c) {
+            out.generated.push_back({GeneratedExtra::FallingBlock, pos.x * 16 + c.x, c.y,
+                                     pos.z * 16 + c.z, {}});
+        });
     }
 }

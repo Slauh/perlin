@@ -72,11 +72,9 @@ namespace perlin::ui {
             {"Clouds", "options.renderClouds", "", "Shows or hides the clouds in the sky.", 2},
             {"Cloud Range", "", "", "How far away clouds are drawn. Larger ranges draw more clouds.", 2},
             {"Rendering Style", "", "", "Choose Java, Bedrock or Beta 1.7.3 world rendering.", 2},
-            {"Lighting Style", "", "", "Beta 1.7.3 uses a monochrome light curve.", 2},
             {"Animation Style", "", "", "Choose Java, Bedrock or Beta 1.7.3 hand and camera animations.", 0},
             {"Use Beta visuals on beta servers", "", "",
              "Temporarily use Beta rendering, lighting and animations in detected Beta worlds.", 0},
-            {"Join Beta Perlite worlds", "", "", "Allow multiplayer connections to Perlite Beta worlds.", 0},
             {"Better Grass", "", "",
              "Grass block sides blend with the grass next to them so there are no visible edges between "
              "blocks.",

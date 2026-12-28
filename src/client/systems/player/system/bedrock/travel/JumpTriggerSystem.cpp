@@ -48,6 +48,13 @@ namespace perlin::movement {
                     jumpers,
                 Shared<Terrain> terrain, Change<JumpRequest> requests) {
         for (const auto [actor, state, swim, ability] : jumpers.each()) {
+            if (state.betaMovement && !jumpers.has<Flying>(actor)) {
+                if (state.inWater || state.inLava)
+                    requests.put(actor, JumpRequest::Swim);
+                else if (state.onGround)
+                    requests.put(actor, JumpRequest::Ground);
+                continue;
+            }
             const bool changesPose = swim.value > 0.0f && swim.value < 1.0f;
             if (changesPose || (swims(jumpers, actor) && !jumpers.has<HeadInWater>(actor))) {
                 if (state.inWater) {

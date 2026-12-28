@@ -621,7 +621,7 @@ namespace perlin::screen {
                 row.keywords += " aa msaa antialiasing";
             if (row.label == "Jump Tilt")
                 row.description = "Tilt the camera when jumping and landing.";
-            if (opts.AutoBeta() && (row.label == "Rendering Style" || row.label == "Lighting Style" ||
+            if (opts.AutoBeta() && (row.label == "Rendering Style" ||
                                     row.label == "Animation Style"))
                 row.note = "Beta visuals are active for this world. Change this in Network settings.";
             if (row.label == "Internal Render Scale")
@@ -715,8 +715,9 @@ namespace perlin::screen {
             o.clouds = saved.clouds;
             o.cloudRange = saved.cloudRange;
             o.renderingStyle = saved.renderingStyle;
-            o.lightingStyle = saved.lightingStyle;
-            o.bedrockLightingStyle = saved.bedrockLightingStyle;
+            o.streamingMemoryGuard = saved.streamingMemoryGuard;
+            o.betaTextures = saved.betaTextures;
+            o.betaStyleAnimations = saved.betaStyleAnimations;
             o.bedrockBetterGrass = saved.bedrockBetterGrass;
             o.shadowQuality = saved.shadowQuality;
             o.shadowDistance = saved.shadowDistance;
@@ -861,7 +862,6 @@ namespace perlin::screen {
             break;
         case Page::Perlin:
             o.joinOlderServers = saved.joinOlderServers;
-            o.betaMultiplayer = saved.betaMultiplayer;
             o.useBetaVisuals = saved.useBetaVisuals;
             o.versionMismatchNoAsk = saved.versionMismatchNoAsk;
             o.discordPresence = saved.discordPresence;

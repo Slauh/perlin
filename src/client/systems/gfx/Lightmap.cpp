@@ -1,4 +1,5 @@
 #include "client/systems/gfx/Lightmap.hpp"
+#include "client/systems/gfx/BetaLight.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,8 +35,7 @@ namespace perlin {
         const float ambient = nether ? 0.1f : 0.05f;
         std::array<uint8_t, 16> ramp{};
         for (int i = 0; i < 16; ++i) {
-            const float dark = 1.0f - static_cast<float>(i) / 15.0f;
-            const float value = ambient + (1.0f - ambient) * (1.0f - dark) / (1.0f + 3.0f * dark);
+            const float value = ambient + (1.0f - ambient) * beta_light::Curve(i);
             ramp[i] = static_cast<uint8_t>(255.0f * std::lerp(value, 1.0f, nightVision) + 0.5f);
         }
         for (int sky = 0; sky < 16; ++sky)

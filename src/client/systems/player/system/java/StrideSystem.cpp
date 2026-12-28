@@ -16,7 +16,7 @@ namespace perlin::movement {
             }
         }
 
-        template <class Supported> void stopAtEdge(Stride& stride, Supported supported) {
+        template <class Supported> void stopAtEdge(Stride& stride, Supported supported, bool beta = false) {
             constexpr double step = 0.05;
             double &x = stride.wanted.x, &z = stride.wanted.z;
             while (x != 0 && !supported(x, 0)) {
@@ -25,7 +25,7 @@ namespace perlin::movement {
             while (z != 0 && !supported(0, z)) {
                 z = TowardsZero(z, step);
             }
-            while (x != 0 && z != 0 && !supported(x, z)) {
+            while (!beta && x != 0 && z != 0 && !supported(x, z)) {
                 x = TowardsZero(x, step);
                 z = TowardsZero(z, step);
             }
@@ -39,15 +39,16 @@ namespace perlin::movement {
                 const auto world = terrain.around(state, side);
                 const auto body = Body(state);
                 stopAtEdge(stride, [&](double x, double z) {
-                    return AnyCollision(world, Offset(body, x, -depth, z));
-                });
+                    return AnyCollision(world, Offset(body, x, state.betaMovement ? -1.0 : -depth, z));
+                }, state.betaMovement);
             }
         }
     }
 
     void dropJava189Drift(JavaWalkers<ReadWrite<physics::State>> walkers) {
         for (const auto [actor, state] : walkers.each()) {
-            dropDrift(state, 0.005);
+            if (!state.betaMovement)
+                dropDrift(state, 0.005);
         }
     }
 

@@ -63,6 +63,7 @@ namespace perlin::server {
         });
         blocks.OnChange([this](const BlockChange& c) {
             gravity.OnBlockChanged(c);
+            randomTicks.OnBlockChanged(c);
         });
         blocks.OnChange([this](const BlockChange& c) {
             fluids.OnBlockChanged(c);
@@ -200,7 +201,7 @@ namespace perlin::server {
     }
 
     void Server::AddCommands() {
-        const CommandScope scope{players, spawn};
+        const CommandScope scope{players, spawn, &config};
         RegisterInfoCommands(commands, config, players, plugins);
         RegisterPlayerCommands(commands, scope, config, access, actors, presence);
         RegisterAccessCommands(commands, config, access, players);
@@ -346,7 +347,7 @@ namespace perlin::server {
             plugins.LoadDirectory(config.pluginDir);
         if (RunsPlugins(config))
             BlockCatalog::Instance().LockContent();
-        itemPackets = ItemPackets::Build();
+        itemPackets = ItemPackets::Build(config.Beta());
         if (!saver.LoadActors(error)) {
             UnloadPlugins();
             if (nethernet)

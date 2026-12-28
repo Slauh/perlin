@@ -57,7 +57,6 @@ namespace {
     TEST(Input, BetaVisualsAreScopedToWorld) {
         Options options;
         EXPECT_TRUE(options.useBetaVisuals);
-        EXPECT_TRUE(options.betaMultiplayer);
         options.renderingStyle = "bedrock";
         options.bedrockAnimations = true;
         options.betaWorld = true;
@@ -68,8 +67,8 @@ namespace {
         options.betaWorld = false;
         options.useBetaVisuals = true;
         EXPECT_FALSE(options.BetaRendering() || options.BetaLighting() || options.BetaAnimations());
-        options.bedrockLightingStyle = "beta-1.7.3";
-        EXPECT_TRUE(options.BetaLighting() && options.BedrockRendering());
+        options.renderingStyle = "beta-1.7.3";
+        EXPECT_TRUE(options.BetaLighting() && !options.BedrockLighting() && options.BetaRendering());
     }
 
     TEST(Input, BetaLightmap) {

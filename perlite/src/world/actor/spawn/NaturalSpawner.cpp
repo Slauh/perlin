@@ -26,6 +26,11 @@ namespace perlin::server::actor {
     namespace {
         using Rules = bedrock::SpawnRules;
 
+        constexpr int animalRadius = 8;
+        constexpr uint64_t PopulationKey(int x, int z) {
+            return (uint64_t(uint32_t(x)) << 32) | uint32_t(z);
+        }
+
         struct Candidate {
             Rules::Context context;
             std::string ground;
@@ -289,8 +294,7 @@ namespace perlin::server::actor {
     }
 
     void NaturalSpawner::populate(int chunkX, int chunkZ) const {
-        const uint64_t key =
-            (static_cast<uint64_t>(static_cast<uint32_t>(chunkX)) << 32) | static_cast<uint32_t>(chunkZ);
+        const auto key = PopulationKey(chunkX, chunkZ);
         auto& random = world->ctx().get<Random>();
         if (!world->ctx().get<SpawnClock>().populatedChunks.insert(key).second ||
             !world->ctx().get<Level>().rule("domobspawning") || random.between(0, 1) >= 0.1) {
@@ -298,7 +302,18 @@ namespace perlin::server::actor {
         }
         const int x = chunkX * 16 + random.below(16);
         const int z = chunkZ * 16 + random.below(16);
-        pack("creature", {x, 0, z}, true);
+        // A distant terrain request must not activate thousands of animals.
+        // Keep only the selected spawn sites until a player approaches.
+        bool nearby = false;
+        world->ctx().get<Level>().eachPlayer([&](const Session* player) {
+            const auto at = blockAt(player->X(), 0, player->Z());
+            nearby |= std::abs((at.x >> 4) - chunkX) <= animalRadius &&
+                      std::abs((at.z >> 4) - chunkZ) <= animalRadius;
+        });
+        if (nearby)
+            pack("creature", {x, 0, z}, true);
+        else
+            world->ctx().get<SpawnClock>().pendingAnimals.emplace(key, std::pair{x, z});
     }
 
     NaturalSpawner::Census NaturalSpawner::census() const {
@@ -323,6 +338,28 @@ namespace perlin::server::actor {
         const auto players = level.players();
         if (!level.rule("domobspawning") || players.empty()) {
             return;
+        }
+        auto& pending = world->ctx().get<SpawnClock>().pendingAnimals;
+        for (const Session* player : players) {
+            if (pending.empty())
+                break;
+            const auto at = blockAt(player->X(), 0, player->Z());
+            // Bound work per player after a teleport. Erase before spawning
+            // so overlapping simulation areas cannot duplicate a herd.
+            int remaining = 8;
+            for (int dx = -animalRadius; dx <= animalRadius && remaining; ++dx)
+                for (int dz = -animalRadius; dz <= animalRadius && remaining; ++dz) {
+                    const auto key = PopulationKey((at.x >> 4) + dx, (at.z >> 4) + dz);
+                    const auto found = pending.find(key);
+                    if (found == pending.end())
+                        continue;
+                    const auto [x, z] = found->second;
+                    if (!level.loaded(x, z))
+                        continue;
+                    pending.erase(found);
+                    pack("creature", {x, 0, z}, true);
+                    --remaining;
+                }
         }
         const auto counted = census();
         for (const Session* player : players) {

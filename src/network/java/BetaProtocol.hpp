@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include "../../../perlite/src/world/level/levelgen/beta/BetaClimate.hpp"
 #include "network/java/JavaProtocol.hpp"
 #include "util/JsonText.hpp"
 #include "util/Utf8.hpp"
@@ -17,6 +18,7 @@ namespace perlin::java::beta {
         Writer playerInfo, itemMetadata;
         std::string error;
         bool join = false, handshake = false;
+        int64_t seed = 0;
         uint32_t player = 0;
         int dimension = 0;
     };
@@ -184,7 +186,7 @@ namespace perlin::java::beta {
         return r.ok ? std::move(w.bytes) : Bytes{};
     }
 
-    inline void Column(Reader& r, Packet& packet, bool sky) {
+    inline void Column(Reader& r, Packet& packet, bool sky, const server::beta::BetaClimate* climate = nullptr) {
         const int x = int32_t(r.U32()), y = int16_t(r.U16()), z = int32_t(r.U32());
         const int dx = r.U8() + 1, dy = r.U8() + 1, dz = r.U8() + 1;
         const auto size = r.U32();
@@ -241,7 +243,14 @@ namespace perlin::java::beta {
                         data[2 * count + p * count / 2 + dst / 2] |= nibble(p + 1, src) << ((dst & 1) * 4);
                 }
         if (full) {
-            data.insert(data.end(), 256, 1);
+            // Java chunk tails are z-major. The generator stores x-major columns.
+            if (sky && climate) {
+                const auto weather = climate->Weather(x, z);
+                for (int k = 0; k < 16; ++k)
+                    for (int i = 0; i < 16; ++i)
+                        data.push_back(weather.biome[i * 16 + k]);
+            } else
+                data.insert(data.end(), 256, sky ? 1 : 8);
             w.Array(data);
         }
     }
@@ -257,6 +266,11 @@ namespace perlin::java::beta {
                 if (key == 0) {
                     p.out.U8(0);
                     p.out.U8(value & 3);
+                } else if (key == 16 || key == 17) {
+                    // Shared byte slots include sheep colour/shearing, wolf flags,
+                    // pig saddle, slime size and the creeper fuse/charge.
+                    p.out.U8(key);
+                    p.out.U8(value);
                 }
                 break;
             }
@@ -283,7 +297,7 @@ namespace perlin::java::beta {
         }
     }
 
-    inline Packet Read(Reader& r, int dimension) {
+    inline Packet Read(Reader& r, int dimension, const server::beta::BetaClimate* climate = nullptr) {
         Packet p;
         auto& w = p.out;
         const auto type = r.U8();
@@ -295,7 +309,7 @@ namespace perlin::java::beta {
             p.id = 1;
             p.player = r.U32();
             Text(r);
-            r.U64();
+            p.seed = static_cast<int64_t>(r.U64());
             p.dimension = int8_t(r.U8());
             w.U32(p.player);
             w.U8(0);
@@ -369,16 +383,27 @@ namespace perlin::java::beta {
             r.U8();
             w.U8(0);
             break;
-        case 17:
-            r.Raw(14);
+        case 17: {
+            const auto entity = r.U32();
+            const auto action = r.U8();
+            const int x = int32_t(r.U32()), y = r.U8(), z = int32_t(r.U32());
+            if (action == 0) {
+                p.id = 0x0a;
+                w.Var(entity);
+                w.Position(x, y, z);
+            }
             break;
-        case 18:
-            p.id = 0x0b;
-            w.Var(r.U32());
-            if (r.U8() != 1)
-                p.id = -1;
-            w.U8(0);
+        }
+        case 18: {
+            const auto entity = r.U32();
+            const auto action = r.U8();
+            if (action == 1 || action == 2 || action == 3) {
+                p.id = 0x0b;
+                w.Var(entity);
+                w.U8(action - 1);
+            }
             break;
+        }
         case 20: {
             p.id = 0x0c;
             const auto entity = r.U32();
@@ -423,29 +448,50 @@ namespace perlin::java::beta {
         case 23: {
             p.id = 0x0e;
             w.Var(r.U32());
-            w.Raw(r.Raw(13));
+            const auto kind = r.U8();
+            const bool cart = kind >= 10 && kind <= 12;
+            const bool falling = kind == 70 || kind == 71;
+            w.U8(cart ? 10 : falling ? 70 : kind);
+            w.Raw(r.Raw(12));
             w.U16(0);
-            const auto data = r.U32();
+            const auto owner = r.U32();
+            const uint32_t data = cart ? kind - 10 : falling ? kind - 70 + 12 : owner;
             w.U32(data);
-            if (int32_t(data) > 0)
-                w.Raw(r.Raw(6));
+            // Input length depends on the original field. A translated
+            // variant may require a velocity even when Beta omitted it.
+            if (int32_t(owner) > 0) {
+                const auto velocity = r.Raw(6);
+                if (int32_t(data) > 0)
+                    w.Raw(velocity);
+            } else if (int32_t(data) > 0) {
+                w.U32(0);
+                w.U16(0);
+            }
             break;
         }
-        case 24:
+        case 24: {
             p.id = 0x0f;
             w.Var(r.U32());
-            w.Raw(r.Raw(15));
-            w.U8(0);
+            w.Raw(r.Raw(13));
+            const auto yaw = r.U8();
+            w.U8(yaw);
+            w.U8(r.U8());
+            w.U8(yaw);
             w.U32(0);
             w.U16(0);
             Metadata(r, p);
             w.U8(127);
             break;
-        case 25:
-            r.Raw(4);
-            Text(r);
-            r.Raw(16);
+        }
+        case 25: {
+            p.id = 0x10;
+            w.Var(r.U32());
+            w.String(Text(r));
+            const int x = int32_t(r.U32()), y = int32_t(r.U32()), z = int32_t(r.U32());
+            w.Position(x, y, z);
+            w.U8(r.U32() & 3);
             break;
+        }
         case 28:
             p.id = 0x12;
             w.Var(r.U32());
@@ -493,7 +539,7 @@ namespace perlin::java::beta {
             }
             break;
         case 51:
-            Column(r, p, dimension == 0);
+            Column(r, p, dimension == 0, climate);
             break;
         case 52: {
             p.id = 0x22;
@@ -507,9 +553,14 @@ namespace perlin::java::beta {
             }
             break;
         }
-        case 54:
-            r.Raw(12);
+        case 54: {
+            const int x = int32_t(r.U32()), y = int16_t(r.U16()), z = int32_t(r.U32());
+            p.id = 0x24;
+            w.Position(x, y, z);
+            w.Raw(r.Raw(2));
+            w.Var(0); // Beta resolves the block from the world at this position.
             break;
+        }
         case 60: {
             p.id = 0x27;
             for (int i = 0; i < 3; ++i)
@@ -526,16 +577,24 @@ namespace perlin::java::beta {
             w.U32(0);
             break;
         }
-        case 61:
-            r.Raw(17);
+        case 61: {
+            p.id = 0x28;
+            w.U32(r.U32());
+            const int x = int32_t(r.U32()), y = r.U8(), z = int32_t(r.U32());
+            w.Position(x, y, z);
+            w.U32(r.U32());
+            w.U8(0);
             break;
+        }
         case 70:
             p.id = 0x2b;
             w.U8(r.U8());
             w.F32(0);
             break;
         case 71:
-            r.Raw(17);
+            p.id = 0x2c;
+            w.Var(r.U32());
+            w.Raw(r.Raw(13));
             break;
         case 100: {
             p.id = 0x2d;
@@ -583,10 +642,32 @@ namespace perlin::java::beta {
                 w.String(json::Quote(Text(r)));
             break;
         }
-        case 131:
-            r.Raw(4);
-            r.Raw(r.U8());
+        case 131: {
+            const auto item = r.U16(), map = r.U16();
+            const auto data = r.Raw(r.U8());
+            if (!r.ok || item != 358 || data.empty())
+                break;
+            // Beta sends one vertical pixel strip or a replacement marker list.
+            w.Var(map);
+            w.U8(3);
+            if (data[0] == 0 && data.size() >= 4 && data[1] < 128 && data[2] + data.size() - 3 <= 128) {
+                w.Var(0);
+                w.U8(1);
+                w.U8(static_cast<uint8_t>(data.size() - 3));
+                w.U8(data[1]);
+                w.U8(data[2]);
+                w.Var(static_cast<uint32_t>(data.size() - 3));
+                w.Raw(data.subspan(3));
+            } else if (data[0] == 1 && (data.size() - 1) % 3 == 0) {
+                w.Var(static_cast<uint32_t>((data.size() - 1) / 3));
+                w.Raw(data.subspan(1));
+                w.U8(0);
+            } else {
+                break;
+            }
+            p.id = 0x34;
             break;
+        }
         case 200:
             r.Raw(5);
             break;

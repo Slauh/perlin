@@ -4,7 +4,7 @@ namespace perlin::movement {
     void sinkInWater(
         Query<ReadWrite<physics::State>, Read<SneakInput>, Has<Travelling>, Without<WasFlying>> actors) {
         for (const auto [actor, state, sneak] : actors.each()) {
-            if (sneak.held && state.inWater) {
+            if (!state.betaMovement && sneak.held && state.inWater) {
                 state.vy = static_cast<float>(state.vy) - 0.04f;
             }
         }

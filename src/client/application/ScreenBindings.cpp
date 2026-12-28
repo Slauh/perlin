@@ -98,10 +98,12 @@ namespace perlin {
         ui::ServerLayerData data;
         if (live->World().betaWorld && betaNoticeWorld != live->World().Serial() && !notifications.Full()) {
             betaNoticeWorld = live->World().Serial();
-            notifications.Push("Beta 1.7.3 world",
-                               options.useBetaVisuals ? "Beta visuals enabled for this world."
-                                                      : "Try Beta visuals in Network settings.",
-                               ui::NoticeKind::Info);
+            notifications.Push(
+                "Beta 1.7.3 World",
+                options.useBetaVisuals
+                    ? "Beta visuals are on. Disable them in Settings > Perlin > Network."
+                    : "Enable automatic Beta visuals in Settings > Perlin > Network.",
+                ui::NoticeKind::Info);
         }
         session::ServerToast t;
         if (!notifications.Full() && live->ServerUi().TakeToast(t) &&

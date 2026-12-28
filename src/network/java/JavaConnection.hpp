@@ -11,6 +11,8 @@
 #include <string>
 #include <utility>
 
+namespace perlin::server::beta { class BetaClimate; }
+
 namespace perlin::java {
     std::optional<std::pair<std::string, uint16_t>> LookupSrv(const std::string& host);
     // Transport, framing and login state are independent of the world and UI.
@@ -37,6 +39,9 @@ namespace perlin::java {
         }
         bool SendInjected(uint32_t id, std::span<const uint8_t> body);
         void Close();
+        std::optional<int64_t> BetaSeed() const {
+            return betaSeed;
+        }
         State GetState() const {
             return state.load();
         }
@@ -95,6 +100,8 @@ namespace perlin::java {
         bool beta173 = false;
         uint32_t betaPlayer = 0;
         int betaDimension = 0;
+        std::optional<int64_t> betaSeed;
+        std::unique_ptr<server::beta::BetaClimate> betaClimate;
         bool SendBeta(Bytes bytes);
         void PollBeta(const Receive& receive);
         Bytes pending;

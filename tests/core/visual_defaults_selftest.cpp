@@ -9,7 +9,6 @@ TEST(VisualDefaults, Defaults) {
     const Options defaults;
     EXPECT_TRUE(defaults.entityDamageTint) << "Entity hurt tint must remain enabled by default";
     EXPECT_FALSE(defaults.bedrockAnimations) << "Bedrock animations must be opt-in";
-    EXPECT_EQ(defaults.lightingStyle, "java") << "Java lighting must be the default";
     EXPECT_EQ(defaults.antiAliasing, 0) << "Anti-aliasing must be off by default";
 }
 

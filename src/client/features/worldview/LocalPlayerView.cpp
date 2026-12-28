@@ -67,7 +67,7 @@ namespace perlin::worldview {
             if (self.sleeping) {
                 self.bedPosition = state.BedPosition();
             }
-            self.spectator = interaction::SessionGameMode(live) == ui::GameMode::Spectator;
+            self.spectator = live->Spectator();
             self.hurtSerial = state.HurtCount();
             self.onGround = deps.player.State().onGround;
             live->Entities().CopyLocalPresentation(self);
@@ -79,6 +79,11 @@ namespace perlin::worldview {
         place(self, f);
         dress(self, live);
         move(self);
+        if (live && live->World().betaWorld) {
+            self.flags &= ~(entity::flag::Swimming | entity::flag::Sprinting | entity::flag::Gliding);
+            self.flagsExtended &= ~proto::FlagsMetadataFlags2::Crawling;
+            self.crawling = false;
+        }
     }
 
     void LocalPlayerView::place(entity::Entity& self, const FrameContext& f) const {

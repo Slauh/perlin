@@ -267,7 +267,7 @@ namespace perlin {
         nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
         adapterName = gpu.Caps().adapter.name;
         rendererName = gpu::RendererLabel(gpu.Api(), gpu.Caps());
-        caveCulling = !PERLIN_ENV("PERLIN_NO_CAVECULL");
+        caveCulling = caveCullingEnabled = !PERLIN_ENV("PERLIN_NO_CAVECULL");
         Log("render", "{} on {}", rendererName, adapterName);
         features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
         InitDeviceTuner();

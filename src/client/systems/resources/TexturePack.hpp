@@ -21,6 +21,7 @@ namespace perlin {
         bool Open(const std::string& packsDir, const std::string& name, std::string& error);
         bool OpenStack(const std::string& packsDir, const std::vector<std::string>& names,
                        std::string& error);
+        bool SetBetaTextures(bool enabled);
         void Close();
         // Asked for the folder of a pack that offers several, each time a stack opens.
         void SetChoices(const PackChoices* choices);

@@ -76,7 +76,6 @@ namespace perlin::session {
         int protocolOverride = 0;
         // Whether to join a server on an older Minecraft version, with a warning, or refuse it.
         bool joinOlderServers = true;
-        bool allowBetaWorld = true;
         bool forceBetaWorld = false;
         std::string versionOverride;
 

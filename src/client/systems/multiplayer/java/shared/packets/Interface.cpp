@@ -78,7 +78,7 @@ namespace perlin {
                 uiState.maps.erase(uiState.maps.begin());
             auto& m = uiState.maps[patch.id];
             m.javaScale = patch.scale;
-            if (iconsChanged)
+            if (iconsChanged && !(game.World().betaWorld && patch.width))
                 m.javaIcons = std::move(patch.icons);
 
             if (patch.width) {

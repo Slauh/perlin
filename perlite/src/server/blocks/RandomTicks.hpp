@@ -23,6 +23,7 @@ namespace perlin::server {
                     const Weather& weather, BlockDrops& drops);
 
         void Tick();
+        void OnBlockChanged(const BlockChange& change);
 
     private:
         void TickBlock(const BlockPos& at, uint16_t block);

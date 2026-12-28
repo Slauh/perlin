@@ -176,6 +176,7 @@ namespace perlin::worldview {
         modHost.PrepareModRender(ein);
         ein.capePhysics = options.capePhysics == "shoulder" ? 2 : options.capePhysics == "off" ? 0 : 1;
         describeOwnPlayer(f, ein);
+        ein.spectatorView = f.live && f.live->Spectator();
         ein.frustum = &frustum;
         ein.sectionReached = [&renderer = stage.renderer](int sx, int sy, int sz) {
             return renderer.SectionReached(sx, sy, sz);

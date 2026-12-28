@@ -645,7 +645,8 @@ namespace perlin {
             if (!cloudPackCount || !cloudPackVb.Buffer())
                 return;
             // Same frustum and padded block test as the built-in clouds, in camera-relative space.
-            const Frustum cloudFrustum = Frustum::FromViewProjection(FromArray(frame.skyViewProjection));
+            const Frustum cloudFrustum = Frustum::FromViewProjection(
+                FromArray(frame.hasRelativeViewProjection ? frame.relativeViewProjection : frame.skyViewProjection));
             const float rel[3] = {offset[0] - frame.cameraPosition[0], offset[1] - frame.cameraPosition[1],
                                   offset[2] - frame.cameraPosition[2]};
             if (!CloudMeshVisible(cloudFrustum, rel[0], rel[1], rel[2], cloudBuiltRange, now.bedrock))
@@ -688,7 +689,8 @@ namespace perlin {
         Source indices{cloudIb.Buffer(), 0};
         uint32_t indexCount = cloudIndexCount;
         if (!packActive) {
-            const Frustum cloudFrustum = Frustum::FromViewProjection(FromArray(frame.skyViewProjection));
+            const Frustum cloudFrustum = Frustum::FromViewProjection(
+                FromArray(frame.hasRelativeViewProjection ? frame.relativeViewProjection : frame.skyViewProjection));
             if (!CloudMeshVisible(cloudFrustum, offsetX, now.relativeBottomY, offsetZ, cloudBuiltRange,
                                   now.bedrock))
                 return;
@@ -734,7 +736,8 @@ namespace perlin {
 
         uni.Vec4("u_cloudOffset", offsetX, now.relativeBottomY, offsetZ, CloudCellSize(now.bedrock));
         uni.Set("u_cloudColor", clouds.color, 4);
-        SetMatrix(skyMvp);
+        // Clouds intersect terrain. Match its camera-relative depth, view bob and temporal jitter.
+        SetMatrix(glm::value_ptr(views[static_cast<size_t>(View::World)].proj));
         DrawState s = Base(Program::Cloud, true, true, conduit::compare_op::less_equal);
         s.layout = gpu::VertexLayout::Texture;
         s.mask = conduit::color_mask::rgb;

@@ -31,6 +31,22 @@ namespace perlin::server {
             const double vx = jitter(rng) * 0.4, vz = jitter(rng) * 0.4;
             items.Spawn(stack, {at.dimension, x, at.y + 0.25, z, vx, 0.2, vz});
         };
+        if (config.Beta() && (name.ends_with("_leaves") || name == "minecraft:iron_ore" ||
+                              name == "minecraft:gold_ore")) {
+            std::string drop = name;
+            if (name.ends_with("_leaves") && tool.item != "minecraft:shears") {
+                if (std::uniform_int_distribution<int>(0, 19)(rng) != 0)
+                    return;
+                drop.replace(name.size() - 7, 7, "_sapling");
+            }
+            if (const auto* item = catalog.ItemByName(drop)) {
+                ItemStack stack;
+                stack.networkId = item->networkId;
+                stack.count = 1;
+                spill(stack);
+            }
+            return;
+        }
         const LootBlock view = LootTables::ViewOf(name, registry.States(block));
         const std::string key = "blocks/" + view.java;
         bedrockloot::Context native;
