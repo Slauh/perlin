@@ -59,11 +59,14 @@ namespace perlin::server {
 
         std::string generator = "bedrock";
         bool superflat = false;
+        bool Beta() const {
+            return generator == "beta-1.7.3";
+        }
         bool Flat() const {
             return superflat || generator == "flat";
         }
         int FlatBase() const {
-            return generator == "beta-1.7.3" ? 0 : -64;
+            return Rules().buildFloor;
         }
         const worldgen::Mechanics& Rules() const {
             const auto* profile = worldgen::FindGenerator(generator);

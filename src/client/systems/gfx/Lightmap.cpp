@@ -30,7 +30,7 @@ namespace perlin {
 
     void BuildBetaLightmap(float daylight, bool nether, float nightVision, uint8_t out[kLightmapBytes]) {
         const int darkening =
-            static_cast<int>(std::lround(11.0f * (1.0f - std::clamp(daylight, 0.0f, 1.0f))));
+            static_cast<int>(11.0f * (1.0f - std::clamp(daylight, 0.0f, 1.0f)));
         const float ambient = nether ? 0.1f : 0.05f;
         std::array<uint8_t, 16> ramp{};
         for (int i = 0; i < 16; ++i) {
@@ -40,7 +40,7 @@ namespace perlin {
         }
         for (int sky = 0; sky < 16; ++sky)
             for (int block = 0; block < 16; ++block) {
-                const auto value = ramp[std::max(block, sky - darkening)];
+                const auto value = ramp[nether ? block : std::max(block, sky - darkening)];
                 *out++ = value;
                 *out++ = value;
                 *out++ = value;

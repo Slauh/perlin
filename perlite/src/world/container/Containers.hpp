@@ -17,6 +17,7 @@ namespace perlin::server {
     class PlayerList;
     class Redstone;
     class WorldStorage;
+    struct GeneratedExtra;
 
     // The containers in the world's blocks.
     class Containers {
@@ -59,7 +60,8 @@ namespace perlin::server {
         void SendActors(Session& to, ChunkPos chunk) const;
 
         void Save(WorldStorage& storage);
-        void Load(WorldStorage& storage, int dimension, ChunkPos chunk);
+        void Load(WorldStorage& storage, int dimension, ChunkPos chunk,
+                  std::vector<GeneratedExtra>* restored = nullptr);
 
         StackIds stackIds;
 

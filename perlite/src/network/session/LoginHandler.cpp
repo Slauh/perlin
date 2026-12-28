@@ -344,7 +344,7 @@ namespace perlin::server {
             g.blockProperties.push_back(std::move(entry));
         }
         g.serverIdentifier = cfg.name;
-        if (cfg.generator == "beta-1.7.3")
+        if (cfg.Beta())
             g.scenarioIdentifier = worldgen::kBetaServer;
         Send(g);
     }

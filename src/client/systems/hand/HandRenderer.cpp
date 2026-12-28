@@ -684,11 +684,11 @@ namespace perlin {
         if (!motion.right)
             m = m * kMirrorX;
         Java189Use pose{
-            .swordRaised = SwordRaised(held),
+            .swordRaised = !pass.in.betaAnimations && SwordRaised(held),
             .swingWhileBlocking = !anim::ClassicFirstPerson(pass.in.bedrockAnimations),
         };
         std::optional<ui::HudItem> drawnItem;
-        if (InUse(held)) {
+        if (!pass.in.betaAnimations && InUse(held)) {
             if (use.drawing && look.kind == ItemKind::Bow) {
                 const float drawn = static_cast<float>(usedTicks) - 1.0f;
                 pose.bowTicks = std::max(0.0f, drawn + partial);
@@ -1176,7 +1176,7 @@ namespace perlin {
     void HandRenderer::DrawJavaHands(const Pass& pass, Swings swings, glm::vec2 equip) {
         if (!pass.in.mainRigRendered)
             DrawHand(pass, MainHeld(pass, swings.main, equip.x));
-        if (rules->twoHands || pass.settings.showOffhand)
+        if (!pass.in.betaAnimations && (rules->twoHands || pass.settings.showOffhand))
             DrawHand(pass, OffHeld(pass, swings.off, equip.y));
     }
 

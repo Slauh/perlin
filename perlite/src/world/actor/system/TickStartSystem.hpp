@@ -9,8 +9,9 @@ namespace perlin::server::actor {
     }
 
     inline void spawnMobs(SharedWrite<SpawnClock> clock, NaturalSpawner spawner) {
-        if (++clock->ticks % 20 == 0) {
+        if (!clock->dungeons.empty())
+            spawner.tickDungeons(*clock);
+        if (++clock->ticks % 20 == 0)
             spawner.spawnAroundPlayers();
-        }
     }
 }

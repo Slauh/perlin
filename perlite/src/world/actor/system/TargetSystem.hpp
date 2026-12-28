@@ -1,5 +1,7 @@
 #pragma once
 #include "world/actor/system/System.hpp"
+#include <cmath>
+#include <string_view>
 
 namespace perlin::server::actor {
     inline void spareOwner(Self<Read<Target>, Read<Tamed>, Thinking> self, Change<Target> targets) {
@@ -19,20 +21,62 @@ namespace perlin::server::actor {
     }
 
     inline void
-    chooseTarget(Self<Read<Hunts>, Read<Position>, Read<Age>, Without<Target>, Shape, Thinking> self,
+    chooseTarget(Self<Read<Hunts>, Read<Position>, Read<Age>, Read<Definition>, Without<Target>, Shape, Thinking> self,
                  Change<Target> targets, Shared<Level> level) {
-        const auto [hunts, position, age] = *self;
-        if (level->difficulty() <= 0 || age.ticks % 10 != 0) {
+        const auto [hunts, position, age, definition] = *self;
+        const bool beta = level->server.config.Beta();
+        if (level->difficulty() <= 0 || (!beta && age.ticks % 10 != 0)) {
             return;
         }
+        const bool spider = beta && std::string_view(definition.def->id) == "minecraft:spider";
+        if (spider) {
+            const auto at = blockAt(position);
+            if (!level->dark(at.x, at.y, at.z))
+                return;
+        }
         const float height = bodyOf(self, self).height;
-        const Session* prey = level->nearest(position, hunts.range, [&](const Session& player) {
+        const Session* prey = level->nearest(position, beta ? 16.0 : hunts.range, [&](const Session& player) {
             return attackable(player) &&
-                   (!hunts.mustSee || level->sees(position, height, player.X(), player.Y(), player.Z()));
+                   (spider || (!beta && !hunts.mustSee) || level->sees(position, height, player.X(), player.Y(), player.Z()));
         });
         if (prey) {
             targets.put(self, {prey->Id()});
         }
+    }
+
+    inline void calmSpider(Self<Read<Definition>, Read<Position>, Read<Target>, Thinking> self,
+                           Change<Target> targets, Shared<Level> level, SharedWrite<Random> random) {
+        if (!level->server.config.Beta())
+            return;
+        const auto [definition, position, target] = *self;
+        if (target.provoked || std::string_view(definition.def->id) != "minecraft:spider" || !random->oneIn(100))
+            return;
+        const auto at = blockAt(position);
+        if (!level->dark(at.x, at.y, at.z))
+            targets.remove(self);
+    }
+
+    inline void leapAtPlayer(Self<Read<Definition>, Read<Position>, Read<Target>, ReadWrite<Velocity>,
+                                  Has<OnGround>, Without<InWater>, Thinking> self,
+                             Shared<Level> level, SharedWrite<Random> random) {
+        if (!level->server.config.Beta())
+            return;
+        const auto [definition, position, target, velocity] = *self;
+        if (std::string_view(definition.def->id) != "minecraft:spider")
+            return;
+        const Session* player = level->player(target.player);
+        if (!player)
+            return;
+        const double x = player->X() - position.x, z = player->Z() - position.z;
+        const double y = player->Y() - kEyeHeight - position.y;
+        const double horizontal = x * x + z * z, squared = horizontal + y * y;
+        if (squared <= 4 || squared >= 36 || horizontal < 1e-8 || !random->oneIn(10) ||
+            !level->sees(position, definition.def->height, player->X(), player->Y(), player->Z()))
+            return;
+        const double impulse = 0.4 / std::sqrt(horizontal);
+        velocity.x = x * impulse + velocity.x * 0.2;
+        velocity.z = z * impulse + velocity.z * 0.2;
+        velocity.y = 0.4;
     }
 
     // A player out of sight for long enough is let go, unless the mob was hurt by them.

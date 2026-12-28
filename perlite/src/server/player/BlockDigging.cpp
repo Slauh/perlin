@@ -77,19 +77,25 @@ namespace perlin::server {
         const std::string tool = held.Empty() ? std::string() : ItemNameOf(held.networkId);
         bool correct = false;
         double speed = ToolSpeed(tool, block, correct);
+        const bool beta = who.Rules().betaTools;
+        const bool harvest = LootTables::CanHarvest(block, tool);
+        if (beta && !harvest)
+            return 1.0 / (hardness * 100.0);
         if (const int efficiency = held.Enchant(enchant::Efficiency);
-            correct && speed > 1.0 && efficiency > 0)
+            !beta && correct && speed > 1.0 && efficiency > 0)
             speed += efficiency * efficiency + 1;
-        speed *= 1.0 + 0.2 * std::max(who.EffectLevel(effect::Haste), who.EffectLevel(effect::ConduitPower));
-        speed *= std::pow(0.3, std::min(who.EffectLevel(effect::MiningFatigue), 4));
+        if (!beta) {
+            speed *= 1.0 + 0.2 * std::max(who.EffectLevel(effect::Haste), who.EffectLevel(effect::ConduitPower));
+            speed *= std::pow(0.3, std::min(who.EffectLevel(effect::MiningFatigue), 4));
+        }
         const ItemStack& helmet = who.Inventory().armor[0];
         const auto atEyes = blocks.Read(BlockPos::Containing(who.DimensionId(), who.X(), who.Y(), who.Z()));
         if (atEyes && (touches[*atEyes] & touch::Water) != 0 &&
-            (helmet.Empty() || helmet.Enchant(enchant::AquaAffinity) <= 0))
+            (beta || helmet.Empty() || helmet.Enchant(enchant::AquaAffinity) <= 0))
             speed /= 5.0;
         if (!who.OnGround() && !who.Is<player::Flying>())
             speed /= 5.0;
-        const double seconds = hardness * (LootTables::CanHarvest(block, tool) ? 1.5 : 5.0) / speed;
+        const double seconds = hardness * (harvest ? 1.5 : 5.0) / speed;
         return seconds <= 0.0 ? 1.0 : 1.0 / (seconds * 20.0);
     }
 

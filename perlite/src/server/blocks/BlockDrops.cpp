@@ -76,7 +76,7 @@ namespace perlin::server {
                 }
             }
         }
-        if (tool.explosionRadius <= 0)
+        if (!config.Beta() && tool.explosionRadius <= 0)
             actors.In(at.dimension)
                 .Spawn()
                 .experience(at.x + 0.5, at.y + 0.5, at.z + 0.5,

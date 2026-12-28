@@ -1,7 +1,7 @@
 #include "world/level/GeneratorProfile.hpp"
 #include "world/level/levelgen/DecorationPlan.hpp"
 #include "world/level/levelgen/beta/BetaTerrain.hpp"
-#include "world/level/levelgen/beta/BetaPopulation.hpp"
+#include "world/level/levelgen/beta/BetaRegion.hpp"
 #include <iostream>
 #include "server/Config.hpp"
 
@@ -23,7 +23,7 @@ static_assert(FindGenerator("java")->rules.AttackScale("diamond_sword", 15) == 1
 namespace {
     // One origin populates a two-by-two area. Compare legacy block IDs before subsequent
     // neighbour passes, without metadata or live block updates. The reference harness uses
-    // a simple sky visibility test. Flowing spring cases are tracked separately in the docs.
+    // vertical sky light with one level lost per leaf. Seeds 1 and 4 cover cactus draws and immediate water flow.
     int32_t PopulationHash(int seed) {
         const beta::BetaTerrain terrain(seed);
         std::array<beta::Blocks, 4> area;
@@ -38,9 +38,9 @@ namespace {
             return area[x / 16 + 2 * (z / 16)][beta::Index(x & 15, y, z & 15)];
         };
         beta::Decorator pass(sample, seed, 0, 0);
-        const auto result = pass.Run(terrain.ClimateAtPoint(16, 16).Vegetation(), terrain.TreeNoise(0, 0));
+        const auto result = pass.Run(terrain.ClimateAtPoint(16, 16).Vegetation(), terrain.TreeNoise(0, 0), false);
         for (int q = 0; q < 4; ++q)
-            for (auto [x, y, z, id] : result[q]) {
+            for (auto [x, y, z, id, depth] : result[q]) {
                 if (id == 104)
                     id = 31;
                 else if (id >= 100)
@@ -83,13 +83,43 @@ static_assert(FindGenerator("beta-1.7.3")->rules.Healing("cookie", 2) == 1);
 static_assert(FindGenerator("java")->rules.Healing("cookie", 2) == 2);
 
 int main() {
+    // Java Arrays.hashCode from the Beta client after carving, x then z.
+    constexpr std::array<int32_t, 100> raw42{
+        27430403, 203303586, 842823133, 1158006674, -1677141713,
+        619980181, -2051874151, 2009840265, 830136485, -1715717445,
+        139191791, 778774402, 520814832, 1051960061, -437816656,
+        -1684950816, 1173303103, 1135432810, -468010204, -1083404179,
+        1989852550, 313012896, -1101363857, 1129389005, 4821453,
+        -2114687201, -425687499, 1632600845, -801632909, -1518310963,
+        1322804825, -68623620, 262436537, -1992013519, -1884570583,
+        1502364721, 23447050, 993808013, 480263104, 1584702026,
+        -1111224929, 1103605933, -2129471563, -2038177062, 1901840847,
+        410629677, 403202453, -1914663025, 1124085901, 1380727893,
+        890646012, 1036586710, 1257812872, 190582894, -1203317128,
+        -1920799877, 1224772720, -1799799136, 934602593, -869780512,
+        1532883971, -824019559, 919903836, 848111835, 546215738,
+        -42644607, -1036405026, -1614311205, 2063765932, -1279229454,
+        1599090640, 551560085, 785740252, -165628744, 421478049,
+        -577598125, -446340282, 404504575, 282299374, -548869717,
+        1848323628, -335054511, 1034142108, 1044162886, -635860852,
+        216970316, 182365573, -29538455, 942398078, -848305044,
+        557535068, -1589113716, 1198783799, -2109410691, 1184836617,
+        544165735, 1359084532, -2048578237, -1138384850, -5878675,
+    };
+    beta::BetaRegion region(42);
+    for (int x = -5; x < 5; ++x)
+        for (int z = -5; z < 5; ++z)
+            if (ArrayHash(region.Base(x, z)->blocks) != raw42[(x + 5) * 10 + z + 5]) {
+                std::cerr << "Seed 42 terrain mismatch at " << x << ", " << z << '\n';
+                return 12;
+            }
     // Isolated ore pass on a solid stone volume, compared with the supplied client.
     beta::Decorator pass([](int, int, int) { return uint8_t(1); }, 342, 0, 0);
     pass.Vein(4, 56, 10, 32, 14);
     const auto changes = pass.Finish();
     std::array<uint8_t, 32 * 32 * 128> volume{};
     for (int q = 0; q < 4; ++q)
-        for (auto [x, y, z, block] : changes[q])
+        for (auto [x, y, z, block, depth] : changes[q])
             volume[((x + 16 * (q % 2)) * 32 + z + 16 * (q / 2)) * 128 + y] = block;
     uint32_t hash = 1;
     for (auto id : volume)
@@ -98,14 +128,30 @@ int main() {
         return 9;
 
     constexpr std::pair<int, int32_t> population[] = {
-        {0, 1095074013}, {2, 1272038270}, {3, 376056364}, {5, -1732262751},
-        {6, -1188203526}, {7, -1745482473}, {8, -321979742}, {9, 2081690146},
+        {0, 1095074013}, {1, 1504065292}, {2, 1272038270}, {3, 376056364},
+        {4, 1547847928}, {5, -1732262751},
+        {6, -138685317}, {7, -1745482473}, {8, -60126365}, {9, 2081690146},
     };
     for (auto [seed, expected] : population)
         if (PopulationHash(seed) != expected) {
             std::cerr << "Population mismatch for seed " << seed << '\n';
             return 10;
         }
+    static_assert(!FindGenerator("beta-1.7.3")->rules.CanBuild(-1));
+    static_assert(FindGenerator("beta-1.7.3")->rules.CanBuild(127));
+    static_assert(!FindGenerator("beta-1.7.3")->rules.CanBuild(128));
+    std::array<uint8_t, 128> stack{7, 9, 0, 13, 12, 0, 1, 12};
+    beta::SettleColumn([&](int y) { return stack[y]; }, [&](int y, int id) { stack[y] = id; });
+    if (stack != std::array<uint8_t, 128>{7, 13, 12, 0, 0, 0, 1, 12})
+        return 12;
+    // Reference hash includes overwritten slots and every empty roll.
+    beta::Random loot(42);
+    uint32_t lootHash = 1;
+    for (int n = 0; n < 1024; ++n)
+        for (const auto& item : beta::DungeonChest(loot))
+            lootHash = lootHash * 31 + item.id * 16 + item.count;
+    if (lootHash != 599202836 || loot.NextInt() != 1805779393)
+        return 11;
     ServerConfig config;
     for (const auto& profile : kGenerators) {
         config.generator = profile.id;

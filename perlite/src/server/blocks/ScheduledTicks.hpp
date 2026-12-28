@@ -3,11 +3,13 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
+#include <map>
 #include <unordered_set>
 #include <vector>
 
 namespace perlin::server {
-    // The block ticks that are still to come, in the order they were asked for.
+    // Process earlier deadlines first, preserving insertion order within a tick.
     class ScheduledTicks {
     public:
         void Add(BlockTick kind, const BlockPos& at, uint64_t due);
@@ -15,17 +17,14 @@ namespace perlin::server {
         std::vector<BlockPos> Take(BlockTick kind, uint64_t now, size_t budget = SIZE_MAX);
 
     private:
-        struct Entry {
-            BlockPos at;
-            uint64_t due;
-        };
         struct Lane {
             size_t limit;
             bool unique; // a block waits only once
-            std::vector<Entry> entries;
+            std::map<uint64_t, std::deque<BlockPos>> byTick;
+            size_t count = 0;
             std::unordered_set<BlockPos, BlockPosHash> waiting;
         };
         std::array<Lane, 3> lanes{
-            {{1 << 16, false, {}, {}}, {1 << 16, false, {}, {}}, {1 << 20, true, {}, {}}}};
+            {{1 << 16, false, {}, 0, {}}, {1 << 16, false, {}, 0, {}}, {1 << 20, true, {}, 0, {}}}};
     };
 }

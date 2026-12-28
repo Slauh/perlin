@@ -55,11 +55,18 @@ namespace perlin::server {
         }
     }
 
-    void Containers::Load(WorldStorage& storage, int dimension, ChunkPos chunk) {
+    void Containers::Load(WorldStorage& storage, int dimension, ChunkPos chunk,
+                          std::vector<GeneratedExtra>* restored) {
         const std::vector<nbt::Value> saved = storage.LoadBlockEntities(dimension, chunk);
         for (const nbt::Value& e : saved) {
             const BlockPos at{dimension, static_cast<int>(e.Int("x")), static_cast<int>(e.Int("y")),
                               static_cast<int>(e.Int("z"))};
+            if (restored && at.Chunk() == chunk && e.String("id") == "MobSpawner") {
+                const auto type = e.String("EntityIdentifier");
+                if (type == "minecraft:skeleton" || type == "minecraft:zombie" || type == "minecraft:spider")
+                    restored->push_back({GeneratedExtra::RestoredSpawner, at.x, at.y, at.z, std::string(type)});
+                continue;
+            }
             const auto block = blocks.Read(at);
             const int kind = block ? rules[*block].container : container::None;
             if (at.Chunk() != chunk || !container::Persistent(kind) || containers.contains(at) ||

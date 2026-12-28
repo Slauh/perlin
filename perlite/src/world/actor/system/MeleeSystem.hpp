@@ -27,19 +27,23 @@ namespace perlin::server::actor {
                      dy = (player.Y() - kEyeHeight) - position.y;
         const auto* own = self.find<AttackDamage>();
         float damage = own ? own->amount : definition.def->damage;
-        if (melee.reach <= 0 || damage <= 0 || std::abs(dy) >= 2.0 ||
-            std::sqrt(dx * dx + dz * dz) >= (body.width + 0.9) * melee.reach + 0.5 ||
+        const bool beta = level->server.config.Beta();
+        const double reach = (body.width + 0.9) * melee.reach + 0.5;
+        const double horizontal = dx * dx + dz * dz;
+        const bool outside = beta ? horizontal + dy * dy >= 4.0 || dy >= body.height || dy <= -1.8
+                                  : std::abs(dy) >= 2.0 || horizontal >= reach * reach;
+        if (melee.reach <= 0 || damage <= 0 || outside ||
             !level->sees(position, body.height, player.X(), player.Y(), player.Z())) {
             return;
         }
         if (level->difficulty() == 1) {
-            damage = std::min(damage / 2.0f + 1.0f, damage);
+            damage = beta ? std::floor(damage * 0.5f) + 1.0f : std::min(damage / 2.0f + 1.0f, damage);
         } else if (level->difficulty() == 3) {
-            damage *= 1.5f;
+            damage += beta ? std::floor(damage * 0.5f) : damage * 0.5f;
         }
         player.Damage(damage, Session::DamageCause::Mob, position.x, position.z, definition.def->id);
-        if (melee.cooldown > 0) {
-            cooldowns.put(self, {melee.cooldown});
+        if (beta || melee.cooldown > 0) {
+            cooldowns.put(self, {beta ? 20 : melee.cooldown});
         }
         outbox->events.push_back({id.value, kSwingArms});
     }

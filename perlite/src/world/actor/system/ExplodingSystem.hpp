@@ -14,12 +14,16 @@ namespace perlin::server::actor {
         const Session& player = *level->player(target.player);
         const double dx = player.X() - position.x, dy = (player.Y() - kEyeHeight) - position.y,
                      dz = player.Z() - position.z;
-        const double distance = std::hypot(std::sqrt(dx * dx + dz * dz), dy);
+        const double squared = dx * dx + dy * dy + dz * dz;
         const bool lit = self.has<Fuse>();
-        if (distance < (lit ? explodes.swellStop : explodes.swellStart) &&
+        const float range = lit ? explodes.swellStop : explodes.swellStart;
+        if (squared < range * range &&
             level->sees(position, bodyOf(self, self).height, player.X(), player.Y(), player.Z())) {
             fuses.set(self, true);
             goals.remove(self);
+        } else if (lit && level->server.config.Beta() && self.find<Fuse>()->ticks > 1) {
+            // explodeMobs advances once later in this turn. Net change is -1.
+            fuses.put(self, {self.find<Fuse>()->ticks - 2});
         } else {
             fuses.remove(self);
         }

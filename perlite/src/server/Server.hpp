@@ -146,7 +146,7 @@ namespace perlin::server {
         Support support{blocks, blockRules, rules, drops, players};
         Connections connections{blocks, dimensions, blockRules};
         Rails rails{blocks};
-        Fluids fluids{blocks, blockRules, drops, players};
+        Fluids fluids{blocks, blockRules, drops, players, &config};
         Fire fire{blocks, blockRules, rules, weather, actors};
         RandomTicks randomTicks{config, dimensions, players, blocks, blockRules, rules, weather, drops};
 

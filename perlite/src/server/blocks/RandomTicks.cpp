@@ -45,7 +45,7 @@ namespace perlin::server {
                              const PlayerList& players, LevelBlocks& blocks, const BlockRuleTable& table,
                              const GameRules& rules, const Weather& weather, BlockDrops& drops)
         : config(config), dimensions(dimensions), players(players), blocks(blocks), table(table),
-          rules(rules), weather(weather), drops(drops) {}
+          rules(rules), weather(weather), drops(drops), betaState(static_cast<uint32_t>(config.seed)) {}
 
     bool RandomTicks::Chance(int oneIn) {
         return oneIn <= 1 || rng() % static_cast<uint32_t>(oneIn) == 0;
@@ -75,10 +75,29 @@ namespace perlin::server {
             std::ranges::sort(nearby);
             nearby.erase(std::ranges::unique(nearby).begin(), nearby.end());
             const DimensionRange range = RangeOf(dimension);
+            const bool beta = config.Beta() && dimension == kOverworld;
             for (const auto& [cx, cz] : nearby) {
                 const ChunkColumn* column = world->Column(cx, cz);
                 if (!column)
                     continue;
+                if (beta) {
+                    // Beta samples a whole 128-high column, including flowing
+                    // cave lava that has never received a neighbour update.
+                    for (int pass = 0; pass < speed; ++pass)
+                        for (int i = 0; i < 80; ++i) {
+                            betaState = betaState * 3u + 1013904223u;
+                            const int x = (betaState >> 2) & 15, z = (betaState >> 10) & 15;
+                            const int y = (betaState >> 18) & 127;
+                            const uint16_t id = column->Get(x, y, z);
+                            const auto& rule = table[id];
+                            const BlockPos at{dimension, cx * 16 + x, y, cz * 16 + z};
+                            if (rule.flowing)
+                                blocks.Schedule(BlockTick::Flow, at, 1);
+                            else if (rule.growth != Growth::None)
+                                TickBlock(at, id);
+                        }
+                    continue;
+                }
                 for (int i = 0; i < range.SectionCount() * speed; i++) {
                     const uint32_t r = rng();
                     const int x = static_cast<int>(r & 15), z = static_cast<int>((r >> 4) & 15);
@@ -225,10 +244,11 @@ namespace perlin::server {
         blocks.Write(at, With(block, "age", static_cast<int32_t>(0)));
     }
 
-    // Leaves stay while a log is within 6 steps through other leaves.
+    // A leaf must reach a log through adjacent leaves.
     void RandomTicks::DecayLeaves(const BlockPos& at, uint16_t block) {
         if (bedrock::Blocks::Get().Flag(block, "persistent_bit"))
             return;
+        const int reach = config.Beta() ? 4 : 6;
         std::deque<std::pair<BlockPos, int>> open{{at, 0}};
         std::unordered_set<BlockPos, BlockPosHash> seen{at};
         while (!open.empty() && seen.size() < 1024) {
@@ -242,7 +262,7 @@ namespace perlin::server {
                 if (there.Is(BlockRules::Log) ||
                     !dimensions.Loaded(at.dimension)->Column(next.x >> 4, next.z >> 4))
                     return;
-                if (steps + 1 < 6 && there.growth == Growth::Leaves)
+                if (steps + 1 < reach && there.growth == Growth::Leaves)
                     open.push_back({next, steps + 1});
             }
         }

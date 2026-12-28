@@ -1,7 +1,7 @@
 #pragma once
-#include "BetaPopulation.hpp"
-#include <mutex>
+#include "BetaRegion.hpp"
 #include "world/level/levelgen/Generator.hpp"
+#include <mutex>
 
 namespace perlin::server::beta {
     class BetaBackend final : public TerrainBackend {
@@ -20,7 +20,7 @@ namespace perlin::server::beta {
             return true;
         }
         int DecorationReach() const override {
-            return 1;
+            return 0;
         }
         size_t PreferredBatch() const override {
             return 4;
@@ -33,18 +33,8 @@ namespace perlin::server::beta {
 
     private:
         void Build(ChunkPos pos, ChunkColumn& out) const;
-        std::shared_ptr<const Population> Populate(ChunkPos pos, int dx, int dz,
-                                                   const ChunkColumn* const region[]) const;
-
-        struct Entry {
-            std::mutex lock;
-            int x = 0, z = 0;
-            std::shared_ptr<const Population> data;
-        };
-        mutable std::array<Entry, 256> cache;
-        int64_t seed, saltX, saltZ;
-        BetaTerrain terrain;
+        BetaRegion population;
+        std::array<std::array<uint16_t, 16>, 4> liquids{};
         std::array<uint16_t, 105> palette{};
-        std::array<uint8_t, 65536> legacy{};
     };
 }

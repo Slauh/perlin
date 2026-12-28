@@ -89,6 +89,7 @@ namespace perlin::server {
         int8_t fireSpread = 0; // how readily fire reaches the air next to it
         int8_t burnChance = 0; // how readily it burns away
         int8_t container = -1; // container::Kind of the block
+        bool flowing = false;
         bool known = false;
         uint32_t traits = 0;
     };

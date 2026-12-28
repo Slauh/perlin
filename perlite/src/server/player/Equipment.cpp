@@ -1,3 +1,4 @@
+#include "server/player/BetaArmor.hpp"
 #include "server/player/Equipment.hpp"
 
 #include "network/session/Session.hpp"
@@ -68,8 +69,18 @@ namespace perlin::server {
     }
 
     bool Equipment::Wear(Session& who, ItemStack& item, int amount, bool armor) {
-        const int most = item.Empty() ? 0 : MaxDurability(item.networkId);
-        const int loss = most > 0 ? durability::Loss(item, std::clamp(amount, 0, most + 1), armor, rng) : 0;
+        if (item.Empty())
+            return false;
+        const bool classic = who.Rules().betaTools;
+        int most = MaxDurability(item.networkId);
+        if (classic && armor) {
+            const int maximum = beta::ArmorDurability(ItemNameOf(item.networkId), ArmorSlotFor(item.networkId));
+            if (!maximum)
+                return false;
+            most = maximum + 1;
+        }
+        const int loss = most <= 0 ? 0 : classic ? std::clamp(amount, 0, most)
+                                                 : durability::Loss(item, std::clamp(amount, 0, most + 1), armor, rng);
         if (loss == 0)
             return false;
         item.damage = static_cast<uint16_t>(std::min(most, item.damage + loss));
@@ -96,7 +107,7 @@ namespace perlin::server {
     void Equipment::DamageArmor(Session& who, float hit) {
         if (who.Creative() || who.Spectator())
             return;
-        const int amount = std::max(1, static_cast<int>(std::min(hit / 4.0f, 65535.0f)));
+        const int amount = std::max(1, static_cast<int>(std::min(who.Rules().betaTools ? hit : hit / 4.0f, 65535.0f)));
         bool changed = false;
         for (int slot = 0; slot < 4; slot++) {
             if (!Wear(who, who.Inventory().armor[static_cast<size_t>(slot)], amount, true))

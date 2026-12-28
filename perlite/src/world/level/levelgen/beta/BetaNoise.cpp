@@ -10,10 +10,18 @@ namespace perlin::server::beta {
             return a + t * (b - a);
         }
         double Gradient(int hash, double x, double y, double z) {
-            const int h = hash & 15;
-            const double a = h < 8 ? x : y;
-            const double b = h < 4 ? y : h == 12 || h == 14 ? x : z;
-            return (h & 1 ? -a : a) + (h & 2 ? -b : b);
+            // Each hash selects two signed axes. A lookup avoids branching
+            // on the permutation for every corner of every octave.
+            static constexpr auto directions = [] {
+                std::array<std::array<double, 3>, 16> axes{};
+                for (int h = 0; h < 16; ++h) {
+                    axes[h][h < 8 ? 0 : 1] = h & 1 ? -1 : 1;
+                    axes[h][h < 4 ? 1 : h == 12 || h == 14 ? 0 : 2] = h & 2 ? -1 : 1;
+                }
+                return axes;
+            }();
+            const auto& d = directions[hash & 15];
+            return d[0] * x + d[1] * y + d[2] * z;
         }
     }
 
@@ -67,6 +75,20 @@ namespace perlin::server::beta {
     // Recomputing gradients at every Y changes mountains, even with identical permutations.
     void Noise::Add(double* out, int size, int height, int x, int z, double horizontal, double vertical,
                     double frequency, bool surface) const {
+        struct Row {
+            int cell;
+            double local, fade;
+        };
+        const auto row = [&](int iy) {
+            const double ay = height == 1 ? 0 : (surface ? z + iy : iy) * (vertical * frequency) + oy;
+            const double base = std::floor(ay), v = ay - base;
+            return Row{static_cast<int>(base) & 255, v, Fade(v)};
+        };
+        // Density grids have 17 Y samples, surface grids have 16.
+        std::array<Row, 17> rows;
+        const int cached = std::min(height, int(rows.size()));
+        for (int iy = 0; iy < cached; ++iy)
+            rows[iy] = row(iy);
         const double step = horizontal * frequency;
         for (int ix = 0; ix < size; ++ix) {
             const double ax = (x + ix) * step + ox;
@@ -79,9 +101,7 @@ namespace perlin::server::beta {
                 int previous = -1;
                 double corners[4]{};
                 for (int iy = 0; iy < height; ++iy) {
-                    const double ay = height == 1 ? 0 : (surface ? z + iy : iy) * (vertical * frequency) + oy;
-                    const int Y = static_cast<int>(std::floor(ay)) & 255;
-                    const double v = ay - std::floor(ay);
+                    const auto [Y, v, fy] = iy < cached ? rows[iy] : row(iy);
                     if (Y != previous) {
                         previous = Y;
                         for (int k = 0; k < (height == 1 ? 2 : 4); ++k) {
@@ -92,7 +112,6 @@ namespace perlin::server::beta {
                             corners[k] = Mix(fx, dot(0), dot(1));
                         }
                     }
-                    const double fy = Fade(v);
                     *out++ += (height == 1 ? Mix(fz, corners[0], corners[1])
                                            : Mix(fz, Mix(fy, corners[0], corners[1]),
                                                  Mix(fy, corners[2], corners[3]))) /

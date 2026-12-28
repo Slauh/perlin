@@ -1,16 +1,65 @@
 #pragma once
-#include "BetaTerrain.hpp"
+#include "DungeonLoot.hpp"
 #include <memory>
 
 namespace perlin::server::beta {
     struct Change {
-        uint8_t x, y, z, block;
+        uint8_t x, y, z, block, depth = 0;
     };
-    using Population = std::array<std::vector<Change>, 4>;
+    struct Dungeon {
+        struct Container {
+            int x, z;
+            Chest slots;
+        };
+        int x, y, z;
+        const char* mob;
+        std::vector<Container> chests;
+    };
+
+    struct Population {
+        std::array<std::vector<Change>, 4> blocks;
+        std::vector<Dungeon> rooms;
+
+        const auto& operator[](size_t q) const {
+            return blocks[q];
+        }
+    };
+
+    // Falling blocks settle bottom-up during population. Only touch cells that actually move.
+    template <class Read, class Write> void SettleColumn(Read&& read, Write&& write) {
+        int free = 0;
+        for (int y = 0; y < 128; ++y) {
+            const auto id = read(y);
+            if (!id || (id >= 8 && id <= 11))
+                continue;
+            if ((id == 12 || id == 13) && free < y) {
+                write(y, 0);
+                write(free++, id);
+            } else
+                free = y + 1;
+        }
+    }
+
+    template <class Read, class Write>
+    void FinishColumn(double temperature, Read&& read, Write&& write) {
+        SettleColumn(read, write);
+        if (temperature >= 0.8)
+            return;
+        int y = 128;
+        while (y && !read(y - 1))
+            --y;
+        if (y == 0 || y == 128 || temperature - (y - 64) / 64.0 * 0.3 >= 0.5)
+            return;
+        const int floor = read(y - 1);
+        if ((floor < 8 || floor > 11) && floor != 79 && floor != 31 && floor != 32 &&
+            (floor < 37 || floor > 40) && floor != 83 && floor != 104)
+            write(y, 78);
+    }
 
     // Each population pass starts eight blocks inside its origin and can write into four columns.
     // Keep the writes separate from the immutable terrain so worker scheduling cannot change a seed.
     template <class Sample> class Decorator {
+        static constexpr int sides[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         Sample sample;
         Random random;
         int baseX, baseZ;
@@ -30,19 +79,41 @@ namespace perlin::server::beta {
             return id;
         }
 
-        void Set(int x, int y, int z, uint8_t block) {
+        void Set(int x, int y, int z, uint8_t block, uint8_t depth = 0) {
             if (!Inside(x, y, z))
                 return;
             overlay[(x * 32 + z) * 128 + y] = block;
-            changes[(x >> 4) + 2 * (z >> 4)].push_back(
-                {uint8_t(x & 15), uint8_t(y), uint8_t(z & 15), block});
+            changes.blocks[(x >> 4) + 2 * (z >> 4)].push_back(
+                {uint8_t(x & 15), uint8_t(y), uint8_t(z & 15), block, depth});
+        }
+
+        static bool Plant(uint8_t id) {
+            return id == 31 || id == 32 || id == 104 || id == 83 || (id >= 37 && id <= 40);
         }
 
         int Top(int x, int z) {
             int y = 128;
-            while (y && !Get(x, y - 1, z))
+            while (y) {
+                const auto id = Get(x, y - 1, z);
+                if (id && !Plant(id))
+                    break;
                 --y;
+            }
             return y;
+        }
+
+        // Grass and flowers survive at light level 8. Leaves attenuate sky
+        // light by one per layer, so a canopy need not block planting.
+        bool Lit(int x, int y, int z, int required = 8) {
+            int light = 15;
+            for (int h = y + 1; h < 128; ++h) {
+                const auto id = Get(x, h, z);
+                if (!id || Plant(id))
+                    continue;
+                if (!Leaves(id) || --light < required)
+                    return false;
+            }
+            return true;
         }
 
         int Offset() {
@@ -104,9 +175,39 @@ namespace perlin::server::beta {
                                 Set(x + i, y + j, z + k, 1);
                         }
                     }
+            // The exposed dirt rim becomes grass where skylight reaches
+            // the hollow. Propagate across the upper half of the lake only.
+            std::array<int, 1024> queue;
+            int head = 0, tail = 0;
+            const auto visit = [&](int i, int j, int k) {
+                const int cell = at(i, j, k);
+                if (!mask[cell])
+                    return;
+                mask[cell] = false;
+                queue[tail++] = cell;
+            };
+            for (int i = 1; i < 15; ++i)
+                for (int k = 1; k < 15; ++k)
+                    for (int j = 6; j >= 4; --j)
+                        if (mask[at(i, j, k)]) {
+                            if (Lit(x + i, y + j, z + k, 1))
+                                visit(i, j, k);
+                            break;
+                        }
+            while (head < tail) {
+                const int cell = queue[head++];
+                const int i = cell / 128, j = cell % 8, k = (cell / 8) % 16;
+                if (Get(x + i, y + j - 1, z + k) == 3)
+                    Set(x + i, y + j - 1, z + k, 2);
+                for (auto& [dx, dz] : sides)
+                    visit(i + dx, j, k + dz);
+                if (j > 4)
+                    visit(i, j - 1, k);
+                visit(i, j + 1, k);
+            }
         }
 
-        void Dungeon() {
+        void PlaceDungeon() {
             const int x = Offset(), y = random.NextInt(128), z = Offset();
             const int a = 3 + random.NextInt(2), b = 3 + random.NextInt(2);
             int doors = 0;
@@ -125,10 +226,38 @@ namespace perlin::server::beta {
                     for (int k = -b; k <= b; ++k) {
                         if (std::abs(i) < a && std::abs(k) < b && j >= 0)
                             Set(x + i, y + j, z + k, 0);
-                        else if (Get(x + i, y + j, z + k))
-                            Set(x + i, y + j, z + k, j == -1 && random.NextInt(4) ? 48 : 4);
+                        else {
+                            const auto below = Get(x + i, y + j - 1, z + k);
+                            const auto id = Get(x + i, y + j, z + k);
+                            if (y + j >= 0 && (!below || Liquid(below)))
+                                Set(x + i, y + j, z + k, 0);
+                            else if (id && !Liquid(id))
+                                Set(x + i, y + j, z + k, j == -1 && random.NextInt(4) ? 48 : 4);
+                        }
                     }
+            Dungeon room{x, y, z, nullptr, {}};
+            for (int chest = 0; chest < 2; ++chest)
+                for (int attempt = 0; attempt < 3; ++attempt) {
+                    const int u = x + random.NextInt(2 * a - 1) - a + 1;
+                    const int v = z + random.NextInt(2 * b - 1) - b + 1;
+                    if (Get(u, y, v))
+                        continue;
+                    int walls = 0;
+                    for (auto& [dx, dz] : sides) {
+                        const auto id = Get(u + dx, y, v + dz);
+                        walls += id && !Liquid(id);
+                    }
+                    if (walls == 1) {
+                        Set(u, y, v, 54);
+                        room.chests.push_back({u, v, DungeonChest(random)});
+                        break;
+                    }
+                }
             Set(x, y, z, 52);
+            constexpr const char* mobs[] = {"minecraft:skeleton", "minecraft:zombie",
+                                            "minecraft:zombie", "minecraft:spider"};
+            room.mob = mobs[random.NextInt(4)];
+            changes.rooms.push_back(std::move(room));
         }
 
         static bool Leaves(uint8_t id) {
@@ -230,7 +359,7 @@ namespace perlin::server::beta {
                     for (int k = -radius; k <= radius; ++k) {
                         if (radius && std::abs(i) == radius && std::abs(k) == radius)
                             continue;
-                        if (!Get(x + i, y + h, z + k))
+                        if (const auto id = Get(x + i, y + h, z + k); !id || Plant(id))
                             Set(x + i, y + h, z + k, 101);
                     }
                 if (pine) {
@@ -278,7 +407,7 @@ namespace perlin::server::beta {
                         if (r && std::abs(i) == r && std::abs(k) == r &&
                             (!random.NextInt(2) || h == height))
                             continue;
-                        if (!Get(x + i, y + h, z + k))
+                        if (const auto id = Get(x + i, y + h, z + k); !id || Plant(id))
                             Set(x + i, y + h, z + k, birch ? 103 : 18);
                     }
             }
@@ -297,16 +426,17 @@ namespace perlin::server::beta {
                 const int i = x + Scatter(8), j = y + Scatter(4), k = z + Scatter(8);
                 if (Get(i, j, k) || j <= 0 || j >= 128)
                     continue;
+                // Cactus height is drawn even when the ground fails the placement test.
+                const int height = id == 81 ? 1 + random.NextInt(random.NextInt(3) + 1) : 1;
                 const auto floor = Get(i, j - 1, k);
                 if (id == 81 || id == 32) {
                     if (floor != 12)
                         continue;
                 } else if (id == 39 || id == 40) {
-                    if (!floor || Liquid(floor) || j >= Top(i, k))
+                    if (!floor || Liquid(floor) || Plant(floor) || Lit(i, j, k, 13))
                         continue;
-                } else if ((floor != 2 && floor != 3) || (id != 86 && j < Top(i, k)))
+                } else if ((floor != 2 && floor != 3) || (id != 86 && !Lit(i, j, k)))
                     continue;
-                const int height = id == 81 ? 1 + random.NextInt(random.NextInt(3) + 1) : 1;
                 for (int h = 0; h < height && !Get(i, j + h, k); ++h)
                     Set(i, j + h, k, id);
                 if (id == 86)
@@ -323,13 +453,79 @@ namespace perlin::server::beta {
                     continue;
                 const int height = 2 + random.NextInt(random.NextInt(3) + 1);
                 const auto floor = Get(i, y - 1, k);
-                if (floor == 2 || floor == 3 || floor == 12)
+                if (floor == 2 || floor == 3)
                     for (int h = 0; h < height && !Get(i, y + h, k); ++h)
                         Set(i, y + h, k, 83);
             }
         }
 
-        void Spring(bool lava) {
+        // The immediate spring update follows drops before spreading across
+        // a flat floor. At the edge of this view leave the flowing front to
+        // the live scheduler, which has access to the adjacent chunks.
+        int DropCost(int x, int y, int z, int distance, int back) {
+            if (const auto under = Get(x, y - 1, z); !under || Liquid(under))
+                return distance;
+            int best = 1000;
+            if (distance < 4)
+                for (int side = 0; side < 4; ++side) {
+                    const int u = x + sides[side][0], v = z + sides[side][1];
+                    if (side != back && Inside(u, y, v) && !Get(u, y, v))
+                        best = std::min(best, DropCost(u, y, v, distance + 1, side ^ 1));
+                }
+            return best;
+        }
+
+        void FillSpring(int x, int y, int z, bool lava, int depth) {
+            struct Front {
+                int x, y, z, depth;
+            };
+            std::vector<Front> pending{{x, y, z, depth}};
+            const uint8_t still = lava ? 11 : 9;
+            // Visit each wave in order. A long route around a pillar must not
+            // claim a cell before a shorter path reaches it.
+            for (size_t head = 0; head < pending.size(); ++head) {
+                const auto [u, h, v, level] = pending[head];
+                if (!Inside(u, h, v) || Get(u, h, v))
+                    continue;
+                if (!u || !v || u == 31 || v == 31) {
+                    Set(u, h, v, still - 1, level);
+                    continue;
+                }
+                const auto below = Get(u, h - 1, v);
+                if (!lava) {
+                    const auto harden = [&](int a, int b, int c) {
+                        const auto neighbor = Get(a, b, c);
+                        if (neighbor == 10 || neighbor == 11)
+                            Set(a, b, c, 49);
+                    };
+                    harden(u, h - 1, v);
+                    for (const auto& [dx, dz] : sides)
+                        harden(u + dx, h, v + dz);
+                }
+                Set(u, h, v, still, level);
+                if (!h)
+                    continue;
+                if (!below) {
+                    pending.push_back({u, h - 1, v, level | 8});
+                    continue;
+                }
+                const int next = level >= 8 ? 1 : level + (lava ? 2 : 1);
+                if (Liquid(below) || next > 7)
+                    continue;
+                std::array<int, 4> costs{};
+                int best = 1000;
+                for (int side = 0; side < 4; ++side) {
+                    const int a = u + sides[side][0], b = v + sides[side][1];
+                    costs[side] = Get(a, h, b) ? 2000 : DropCost(a, h, b, 0, side ^ 1);
+                    best = std::min(best, costs[side]);
+                }
+                for (int side = 0; side < 4; ++side)
+                    if (costs[side] == best)
+                        pending.push_back({u + sides[side][0], h, v + sides[side][1], next});
+            }
+        }
+
+        void Spring(bool lava, bool propagate) {
             const int x = Offset();
             const int cap = lava ? random.NextInt(112) + 8 : 120;
             const int y = random.NextInt(random.NextInt(cap) + 8), z = Offset();
@@ -340,14 +536,30 @@ namespace perlin::server::beta {
                 air += id == 0;
                 stone += id == 1;
             }
-            if (air == 1 && stone == 3)
-                Set(x, y, z, lava ? 10 : 8);
+            if (air != 1 || stone != 3)
+                return;
+            // The isolated reference harness stops after the outlet is placed.
+            Set(x, y, z, lava ? 11 : 9);
+            for (const auto& [dx, dz] : sides)
+                if (!Get(x + dx, y, z + dz)) {
+                    if (propagate)
+                        FillSpring(x + dx, y, z + dz, lava, lava ? 2 : 1);
+                    else
+                        Set(x + dx, y, z + dz, lava ? 10 : 8, lava ? 2 : 1);
+                }
         }
 
     public:
         Decorator(Sample sample, int64_t seed, int x, int z)
             : sample(sample), random(seed), baseX(x), baseZ(z) {
             std::fill_n(overlay.get(), 32 * 32 * 128, 255);
+        }
+
+        // Apply writes that predate this pass without publishing them twice.
+        void Inherit(int quadrant, const std::vector<Change>& prior) {
+            const int x = (quadrant & 1) * 16, z = (quadrant >> 1) * 16;
+            for (const auto& c : prior)
+                overlay[((x + c.x) * 32 + z + c.z) * 128 + c.y] = c.block;
         }
 
         void Vein(int x, int y, int z, int size, uint8_t block) {
@@ -384,7 +596,7 @@ namespace perlin::server::beta {
             return std::move(changes);
         }
 
-        Population Run(Habitat biome, double noise) {
+        Population Run(Habitat biome, double noise, bool propagate = true) {
             if (random.NextInt(4) == 0) {
                 const int x = random.NextInt(16), y = random.NextInt(128), z = random.NextInt(16);
                 Lake(x, y, z, 9);
@@ -396,7 +608,7 @@ namespace perlin::server::beta {
                     Lake(x, y, z, 11);
             }
             for (int i = 0; i < 8; ++i)
-                Dungeon();
+                PlaceDungeon();
             struct Deposit {
                 int attempts, height, size;
                 uint8_t id;
@@ -454,9 +666,9 @@ namespace perlin::server::beta {
                 for (int n = 0; n < 10; ++n)
                     Patch(81, 10);
             for (int n = 0; n < 50; ++n)
-                Spring(false);
+                Spring(false, propagate);
             for (int n = 0; n < 20; ++n)
-                Spring(true);
+                Spring(true, propagate);
             return Finish();
         }
     };

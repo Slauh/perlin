@@ -55,6 +55,7 @@ namespace perlin::server {
         const GameRules& rules;
         const Weather& weather;
         BlockDrops& drops;
+        uint32_t betaState;
         std::mt19937 rng{std::random_device{}()};
     };
 }

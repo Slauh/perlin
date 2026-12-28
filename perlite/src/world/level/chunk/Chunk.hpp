@@ -13,9 +13,10 @@ namespace perlin::server {
     // What structure generation leaves for the server once a new chunk is ready: a chest to fill
     // from a loot table, or a mob to spawn (villagers, golems, piglins).
     struct GeneratedExtra {
-        enum Kind : uint8_t { Loot, Entity } kind = Loot;
+        enum Kind : uint8_t { Loot, Entity, ChestSlot, DungeonSpawner, RestoredSpawner, Spring } kind = Loot;
         int x = 0, y = 0, z = 0;
         std::string text;
+        uint8_t slot = 0, count = 0;
     };
 
     // The blocks and biomes of a chunk. Copies share their sections until one of them is written.

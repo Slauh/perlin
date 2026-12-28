@@ -14,7 +14,12 @@ namespace perlin::worldgen {
         bool instantFood = false;
         bool instantBow = false;
         bool betaTools = false;
+        int buildFloor = -64;
         int buildCeiling = 320;
+
+        constexpr bool CanBuild(int y) const {
+            return y >= buildFloor && y < buildCeiling;
+        }
 
         constexpr int Healing(std::string_view item, int fallback) const {
             if (!instantFood)
@@ -70,6 +75,7 @@ namespace perlin::worldgen {
                           .instantFood = true,
                           .instantBow = true,
                           .betaTools = true,
+                          .buildFloor = 0,
                           .buildCeiling = 128}},
     };
 

@@ -4,6 +4,7 @@
 #include "client/systems/gfx/BedrockLighting.hpp"
 #include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
+#include "client/systems/renderer/BetaSky.hpp"
 #include "client/features/worldview/FrameParamsBuilder.hpp"
 #include "client/features/interaction/PlayerInteraction.hpp"
 #include "client/features/worldview/LocalPlayerView.hpp"
@@ -102,6 +103,13 @@ namespace perlin::worldview {
             }
         }
         env = environment.Sample(envIn);
+        if (dimension == Dimension::Overworld && (options.BetaRendering() || options.BetaLighting())) {
+            const auto beta = BetaSky::Sample(worldTicks, rain, thunder);
+            if (options.BetaRendering())
+                beta.Apply(env, rain, thunder, f.eyeClimate ? f.eyeClimate->temperature : 0.5f);
+            if (options.BetaLighting())
+                env.skyLightFactor = beta.skylight;
+        }
         if (options.BedrockRendering() && dimension == Dimension::Overworld) {
             const auto sky = SampleBedrockSky(worldTicks);
             env.sunAngle = env.starAngle = sky.angle;
@@ -254,6 +262,20 @@ namespace perlin::worldview {
             }
         }
 
+        if (options.BetaRendering()) {
+            if (underwater && !eyeInLava) {
+                fog.color = glm::vec4(0.02f, 0.02f, 0.2f, 1.0f);
+                fog.environmentalStart = 0.0f;
+                fog.environmentalEnd = fog.skyEnd = fog.cloudEnd = 32.0f;
+            } else if (eyeInLava) {
+                fog.color = glm::vec4(0.6f, 0.1f, 0.0f, 1.0f);
+            } else if (f.dimension == Dimension::Nether) {
+                fog.color = glm::vec4(0.2f, 0.03f, 0.03f, 1.0f);
+                fog.renderDistanceStart = 0.0f;
+            } else if (f.dimension == Dimension::Overworld) {
+                fog.renderDistanceStart = fog.renderDistanceEnd * 0.25f;
+            }
+        }
         modHost.ApplyModFog(fog);
         if (replayCtl.Playing()) {
             const auto& scene = replayStudio.Scene();
@@ -418,9 +440,7 @@ namespace perlin::worldview {
         std::copy_n(glm::value_ptr(fog.color), 4, params.fogColor);
         params.environmentalFogStart = fog.environmentalStart;
         params.environmentalFogEnd = fog.environmentalEnd;
-        params.renderDistanceFogStart = options.BetaRendering() && f.fogType == FogType::Air
-                                            ? fog.renderDistanceEnd * 0.25f
-                                            : fog.renderDistanceStart;
+        params.renderDistanceFogStart = fog.renderDistanceStart;
         params.renderDistanceFogEnd = fog.renderDistanceEnd;
         params.skyFogEnd = fog.skyEnd;
         params.cloudFogEnd = fog.cloudEnd;

@@ -87,6 +87,8 @@ namespace perlin::server {
             else
                 amount = 1;
         }
+        if (who.Rules().betaTools)
+            return amount;
         if (!custom && who.Rules().javaCombat) {
             if (name.ends_with("_sword") || name.ends_with("_pickaxe"))
                 amount -= 1.0f;
@@ -127,15 +129,16 @@ namespace perlin::server {
                 amount *= who.Rules().AttackScale(ItemNameOf(weapon.networkId), tick - *last.lastStrike);
             last.lastStrike = tick;
         }
-        if (const int impaling = weapon.Enchant(enchant::Impaling);
+        const bool beta = who.Rules().betaTools;
+        if (const int impaling = beta ? 0 : weapon.Enchant(enchant::Impaling);
             impaling > 0 && ItemNameOf(weapon.networkId) == "minecraft:trident")
             amount = projectile_rules::TridentDamage(amount, impaling, TargetIsWet(who, target));
         if (events.PlayerAttack(who, target, amount) || !std::isfinite(amount) || amount <= 0)
             return;
         const bool critical = who.Rules().criticalHits && who.Dropping();
-        const float knockback = (who.Sprinting() ? 0.9f : 0.4f) +
+        const float knockback = beta ? 0.4f : (who.Sprinting() ? 0.9f : 0.4f) +
                                 0.5f * static_cast<float>(std::max(0, weapon.Enchant(enchant::Knockback)));
-        const int fire = weapon.Enchant(enchant::FireAspect);
+        const int fire = beta ? 0 : weapon.Enchant(enchant::FireAspect);
         Session* victim = players.Find(target);
         if (victim ? !HitPlayer(who, *victim, amount, knockback, fire)
                    : !HitMob(who, target, amount, knockback, fire))
@@ -144,7 +147,8 @@ namespace perlin::server {
             for (Session* s : players.In(who.DimensionId()))
                 s->CritAnimation(target);
         equipment.AfterStriking(who);
-        EndSmash(who, weapon);
+        if (!beta)
+            EndSmash(who, weapon);
         who.SetSprinting(false);
     }
 

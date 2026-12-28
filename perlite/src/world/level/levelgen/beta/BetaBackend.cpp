@@ -4,10 +4,11 @@
 #include <numbers>
 
 namespace perlin::server::beta {
-    BetaBackend::BetaBackend(int64_t seed) : seed(seed), terrain(seed) {
+    BetaBackend::BetaBackend(int64_t seed) : population(seed) {
         const auto block = [](const char* name) {
             return BlockCatalog::Instance().DefaultBlock(name);
         };
+        auto& registry = BlockRegistry::Instance();
         palette[1] = block("stone");
         palette[2] = block("grass_block");
         palette[3] = block("dirt");
@@ -33,8 +34,10 @@ namespace perlin::server::beta {
         palette[38] = block("poppy");
         palette[39] = block("brown_mushroom");
         palette[40] = block("red_mushroom");
+        palette[49] = block("obsidian");
         palette[48] = block("mossy_cobblestone");
         palette[52] = block("mob_spawner");
+        palette[54] = block("chest");
         palette[56] = block("diamond_ore");
         palette[73] = block("redstone_ore");
         palette[78] = block("snow_layer");
@@ -47,20 +50,19 @@ namespace perlin::server::beta {
         palette[102] = block("birch_log");
         palette[103] = block("birch_leaves");
         palette[104] = block("fern");
-        for (size_t i = 1; i < palette.size(); ++i)
-            if (palette[i])
-                legacy[palette[i]] = static_cast<uint8_t>(i);
-        Random world(seed);
-        saltX = world.NextLong() / 2 * 2 + 1;
-        saltZ = world.NextLong() / 2 * 2 + 1;
+        constexpr const char* names[] = {"minecraft:flowing_water", "minecraft:water",
+                                         "minecraft:flowing_lava", "minecraft:lava"};
+        for (int i = 0; i < 4; ++i)
+            for (int depth = 0; depth < 16; ++depth) {
+                const auto id = registry.Intern(names[i], {{"liquid_depth", int32_t(depth)}});
+                liquids[i][depth] = id;
+            }
     }
 
     void BetaBackend::Build(ChunkPos pos, ChunkColumn& out) const {
-        Blocks blocks;
-        const auto climate = terrain.Weather(pos.x * 16, pos.z * 16);
-        terrain.Generate(pos.x, pos.z, climate, blocks);
-        terrain.Surface(pos.x, pos.z, climate, blocks);
-        Carve(seed, pos.x, pos.z, blocks);
+        const auto source = population.Base(pos.x, pos.z);
+        const auto& blocks = source->blocks;
+        const auto& climate = source->climate;
         std::array<uint8_t, kCells> biomes;
         for (int x = 0; x < 16; ++x)
             for (int z = 0; z < 16; ++z) {
@@ -93,7 +95,7 @@ namespace perlin::server::beta {
             return false;
         const auto id = kGeneratorBiomes[biome].id;
         const auto check = [&](int px, int pz) {
-            if (terrain.ClimateAtPoint(px, pz).biome != id)
+            if (population.Terrain().ClimateAtPoint(px, pz).biome != id)
                 return false;
             ChunkColumn chunk;
             Build({px >> 4, pz >> 4}, chunk);
@@ -142,48 +144,35 @@ namespace perlin::server::beta {
         return false;
     }
 
-    std::shared_ptr<const Population> BetaBackend::Populate(
-        ChunkPos pos, int dx, int dz, const ChunkColumn* const region[]) const {
-        const int cx = pos.x + dx, cz = pos.z + dz;
-        auto& entry = cache[(uint32_t(cx) & 15) + 16 * (uint32_t(cz) & 15)];
-        std::lock_guard guard(entry.lock);
-        if (entry.data && entry.x == cx && entry.z == cz)
-            return entry.data;
-        const auto sample = [&](int x, int y, int z) {
-            const auto& column = *region[DecorationSlot(dx + (x >> 4), dz + (z >> 4))];
-            return legacy[column.Get(x & 15, y, z & 15)];
+    void BetaBackend::Decorate(ChunkPos pos, const ChunkColumn* const[], ChunkColumn& out) const {
+        const auto write = [&](const Change& change) {
+            const auto id = change.depth ? liquids[change.block - 8][change.depth] : palette[change.block];
+            out.Set(change.x, change.y, change.z, id);
+            if (change.block == 8 || change.block == 10)
+                out.generated.push_back({GeneratedExtra::Spring, pos.x * 16 + change.x, change.y,
+                                         pos.z * 16 + change.z, {}});
         };
-        const auto mixed = bedrock::WrapAdd(bedrock::WrapMul(cx, saltX), bedrock::WrapMul(cz, saltZ));
-        Decorator pass(sample, mixed ^ seed, cx * 16, cz * 16);
-        const auto biome = terrain.ClimateAtPoint(cx * 16 + 16, cz * 16 + 16).Vegetation();
-        entry.data = std::make_shared<Population>(pass.Run(biome, terrain.TreeNoise(cx * 16, cz * 16)));
-        entry.x = cx;
-        entry.z = cz;
-        return entry.data;
-    }
-
-    void BetaBackend::Decorate(ChunkPos pos, const ChunkColumn* const region[], ChunkColumn& out) const {
-        for (int dz = -1; dz <= 0; ++dz)
-            for (int dx = -1; dx <= 0; ++dx) {
-                const auto population = Populate(pos, dx, dz, region);
-                for (const auto& change : (*population)[-dx - 2 * dz])
-                    out.Set(change.x, change.y, change.z, palette[change.block]);
+        const auto rooms = [&](int dx, int dz, const std::vector<Dungeon>& dungeons) {
+            const int x = (pos.x + dx) * 16, z = (pos.z + dz) * 16;
+            const auto owns = [&](int u, int v) {
+                return u / 16 == -dx && v / 16 == -dz;
+            };
+            for (const auto& room : dungeons) {
+                if (owns(room.x, room.z))
+                    out.generated.push_back({GeneratedExtra::DungeonSpawner, x + room.x, room.y,
+                                             z + room.z, room.mob});
+                for (const auto& chest : room.chests) {
+                    if (!owns(chest.x, chest.z))
+                        continue;
+                    for (uint8_t slot = 0; slot < chest.slots.size(); ++slot) {
+                        const auto item = chest.slots[slot];
+                        if (item.count)
+                            out.generated.push_back({GeneratedExtra::ChestSlot, x + chest.x, room.y,
+                                                     z + chest.z, item.Name(), slot, uint8_t(item.count)});
+                    }
+                }
             }
-        const auto weather = terrain.Weather(pos.x * 16, pos.z * 16);
-        for (int x = 0; x < 16; ++x)
-            for (int z = 0; z < 16; ++z) {
-                const double temperature = weather.temperature[x * 16 + z];
-                if (temperature >= 0.8)
-                    continue;
-                int y = 128;
-                while (y > 0 && !out.Get(x, y - 1, z))
-                    --y;
-                if (y == 0 || y == 128 || temperature - (y - 64) / 64.0 * 0.3 >= 0.5)
-                    continue;
-                const auto floor = legacy[out.Get(x, y - 1, z)];
-                if ((floor < 8 || floor > 11) && floor != 79 && floor != 31 && floor != 32 &&
-                    (floor < 37 || floor > 40) && floor != 83 && floor != 104)
-                    out.Set(x, y, z, palette[78]);
-            }
+        };
+        population.Compose(pos.x, pos.z, write, rooms);
     }
 }
