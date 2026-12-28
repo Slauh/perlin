@@ -287,6 +287,7 @@ namespace {
         Hands crystals;
         crystals.player.remove<StartsOnPress>();
         crystals.player.get<UseTarget>().placesEntity = true;
+        crystals.player.get<UseTarget>().insidePlayer = true; // a crystal has no use in the air
         crystals.frame(true, true);
         crystals.holdFor(8);
         EXPECT_EQ(crystals.clicks, 3) << "a held button keeps placing crystals every 200 ms";
