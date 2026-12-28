@@ -100,6 +100,7 @@ namespace perlin::ui {
         HudStyle style = HudStyle::Bedrock;
         int fpsCounter = 0, hudOpacity = 100, hudTextBackground = 0;
         bool hudContrast = false;
+        bool actionBarBackground = false;
         std::vector<HudSlotOverlay> slotOverlays;
         std::vector<HudBossBar> bossBars;
 

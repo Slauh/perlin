@@ -193,6 +193,8 @@ namespace perlin::ui {
         const std::vector<std::string>& UnknownRenderers() const {
             return unknown;
         }
+        // Draw vanilla's backdrop behind the action bar, as Bedrock does. Panels of packs are always drawn.
+        bool actionBarBackground = false;
         void SetPointer(float x, float y) {
             pointerX = x;
             pointerY = y;

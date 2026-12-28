@@ -230,6 +230,8 @@ namespace perlin::screen {
                      options.nametagBackground);
             m.Toggle(i18n::TrOr("perlin.options.nametagShadow", "Nametag Text Shadow"),
                      options.nametagShadow);
+            m.Toggle(i18n::TrOr("perlin.options.actionBarBackground", "Actionbar Background"),
+                     options.actionBarBackground);
             m.Toggle(i18n::TrOr("perlin.options.perlinBadges", "Perlin User Badges"), options.perlinBadges);
             m.Toggle(i18n::TrOr("perlin.options.showPerlinBadge", "Show Me as a Perlin Player"),
                      options.showPerlinBadge);

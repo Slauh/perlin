@@ -681,6 +681,7 @@ namespace perlin::ui {
         mix(s.hudOpacity);
         mix(s.hudTextBackground);
         mix(s.hudContrast);
+        mix(s.actionBarBackground);
         for (const HudEffect& e : s.effects) {
             mix(static_cast<uint64_t>(e.id));
             mix(static_cast<uint64_t>(e.amplifier));

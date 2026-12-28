@@ -138,6 +138,7 @@ namespace perlin {
         bool thirdPersonNametag = false;
         bool nametagBackground = true;
         bool nametagShadow = false;
+        bool actionBarBackground = false;
         bool perlinBadges = true;
         bool showPerlinBadge = true;
         int backgroundFps = 30;

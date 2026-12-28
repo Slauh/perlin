@@ -757,6 +757,7 @@ namespace perlin::screen {
             o.thirdPersonNametag = saved.thirdPersonNametag;
             o.nametagBackground = saved.nametagBackground;
             o.nametagShadow = saved.nametagShadow;
+            o.actionBarBackground = saved.actionBarBackground;
             o.perlinBadges = saved.perlinBadges;
             o.showPerlinBadge = saved.showPerlinBadge;
             o.paperDoll = saved.paperDoll;

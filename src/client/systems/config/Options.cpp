@@ -180,6 +180,7 @@ namespace perlin {
             bool discordJoin = true;
             bool nametagBackground = true;
             bool nametagShadow = false;
+            bool actionBarBackground = false;
             bool customSkies = true;
             std::string renderingStyle = "java";
             bool bedrockBetterGrass = false;
@@ -622,6 +623,7 @@ namespace perlin {
         o.discordJoin = stored.discordJoin;
         o.nametagBackground = stored.nametagBackground;
         o.nametagShadow = stored.nametagShadow;
+        o.actionBarBackground = stored.actionBarBackground;
         o.customSkies = stored.customSkies;
         o.renderingStyle = stored.renderingStyle == "beta-1.7.3" ? "beta-1.7.3"
                            : stored.renderingStyle == "bedrock"  ? "bedrock"
@@ -756,6 +758,7 @@ namespace perlin {
         stored.discordJoin = discordJoin;
         stored.nametagBackground = nametagBackground;
         stored.nametagShadow = nametagShadow;
+        stored.actionBarBackground = actionBarBackground;
         stored.customSkies = customSkies;
         stored.renderingStyle = renderingStyle;
         stored.bedrockBetterGrass = bedrockBetterGrass;

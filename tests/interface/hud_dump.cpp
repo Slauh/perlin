@@ -126,6 +126,10 @@ static int BackdropSelfTest() {
     layout("hud/scoreboard/title_background", 1.0f, true);
     layout("hud/hud_title/title_background", 0.0f, false);
     layout("hud/hud_actionbar_text/actionbar_background", 0.0f, false, "actionbar_background");
+    emitter.actionBarBackground = true;
+    layout("hud/hud_actionbar_text/actionbar_background", 0.0f, true, "actionbar_background");
+    layout("hud/hud_title/title_background", 0.0f, false);
+    emitter.actionBarBackground = false;
     // A pack's own panel, as servers use to turn the action bar into a sidebar.
     layout("hud/hud_actionbar_text/actionbar_background", 0.5f, true, "actionbar_background",
            json::Value(0.5));
