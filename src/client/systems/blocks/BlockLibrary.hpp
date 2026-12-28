@@ -35,6 +35,8 @@ namespace perlin {
         bool tintTop = false;
         bool tintSide = false;
         bool tintBottom = false;
+        // Faces that permit quarter turns, in model order (down, up, north, south, west, east).
+        uint8_t isotropicFaces = 0;
         std::string carriedTex;
         bool useCarriedColor = false;
         bool hasCarriedRGB = false;

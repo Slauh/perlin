@@ -321,6 +321,13 @@ namespace perlin::mesh_detail {
             int blockCentre = 0;
             std::optional<std::array<float, 4>> grassTint{};
             std::array<TileTint, 2> blends{};
+
+            int TextureTurns(int face) const {
+                if (!app || !(app->isotropicFaces & (1u << face)))
+                    return 0;
+                // Reserve the low bits for tile variants and use a separate pair for each face.
+                return static_cast<int>((bhash >> (12 + 2 * face)) & 3u);
+            }
         };
 
         std::array<int, 2> Sample(int lx, int ly, int lz) const;
