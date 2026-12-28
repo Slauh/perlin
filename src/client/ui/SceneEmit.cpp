@@ -1520,8 +1520,11 @@ namespace perlin::ui {
         }
         const bool visualBackdrop =
             n.IsImage() || (n.type == "custom" && n.Str("renderer") == "gradient_renderer");
-        const bool hideBackdrop =
-            visualBackdrop && emitLayout == EmitLayout::Hud && IsHudTextBackdrop(n.id, n.instanceKey);
+        // Vanilla's backdrop fades with the text. One with an opacity of its own is a panel of a pack.
+        const bool packActionBar = !n.Str("alpha").starts_with('@') &&
+                                   (n.instanceKey.contains("actionbar") || n.id.contains("actionbar"));
+        const bool hideBackdrop = visualBackdrop && emitLayout == EmitLayout::Hud && !packActionBar &&
+                                  IsHudTextBackdrop(n.id, n.instanceKey);
         if (hideBackdrop) {
             // Keep any children, labels and input mappings on the original layout.
         } else if (n.IsImage()) {
