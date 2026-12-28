@@ -1018,6 +1018,129 @@ namespace {
         EXPECT_EQ(shiftClick("minecraft:shield", false), std::pair(1, 0));
         EXPECT_EQ(shiftClick("minecraft:arrow", false), std::pair(0, 1));
     }
+
+    TEST(HandlerDispatch, HotbarKeyStacksMatchingPartialStacksBeforeSwapping) {
+        using namespace perlin;
+        using C = proto::ContainerSlotType;
+
+        // Partial stack merge: 20 in hotbar slot 3 + 15 in main slot 0 (address 9) -> 35 and empty.
+        {
+            InventoryRig rig;
+            StrictStacks server;
+            rig.Store(0, C::HotbarAndInventory, 3, 20, 30);
+            rig.Store(0, C::HotbarAndInventory, 9, 15, 31);
+            rig.requests.clear();
+            server.slots = {{{C::HotbarAndInventory, 3}, {20, 30, 0}},
+                            {{C::HotbarAndInventory, 9}, {15, 31, 0}}};
+            rig.session.Inventory().HotbarKey(9, 3);
+            ASSERT_EQ(rig.requests.size(), 1);
+            ASSERT_EQ(rig.requests[0].actions.size(), 1);
+            EXPECT_EQ(rig.requests[0].actions[0].typeId, proto::ItemStackRequestActionsEntryTypeId::Place);
+            EXPECT_TRUE(server.Apply(rig.requests[0]));
+            const auto& slots = rig.session.Carried().inventory;
+            EXPECT_EQ(slots.hotbar[3].count, 35);
+            EXPECT_TRUE(slots.main[0].Empty());
+        }
+
+        // Overflow merge: 50 in hotbar slot 3 + 30 in main slot 0 -> 64 and 16 left over.
+        {
+            InventoryRig rig;
+            StrictStacks server;
+            rig.Store(0, C::HotbarAndInventory, 3, 50, 40);
+            rig.Store(0, C::HotbarAndInventory, 9, 30, 41);
+            rig.requests.clear();
+            server.slots = {{{C::HotbarAndInventory, 3}, {50, 40, 0}},
+                            {{C::HotbarAndInventory, 9}, {30, 41, 0}}};
+            rig.session.Inventory().HotbarKey(9, 3);
+            ASSERT_EQ(rig.requests.size(), 1);
+            ASSERT_EQ(rig.requests[0].actions.size(), 1);
+            EXPECT_EQ(rig.requests[0].actions[0].typeId, proto::ItemStackRequestActionsEntryTypeId::Place);
+            EXPECT_TRUE(server.Apply(rig.requests[0]));
+            const auto& slots = rig.session.Carried().inventory;
+            EXPECT_EQ(slots.hotbar[3].count, 64);
+            EXPECT_EQ(slots.main[0].count, 16);
+        }
+
+        // Full target hotbar slot still swaps.
+        {
+            InventoryRig rig;
+            StrictStacks server;
+            rig.Store(0, C::HotbarAndInventory, 3, 64, 50);
+            rig.Store(0, C::HotbarAndInventory, 9, 10, 51);
+            rig.requests.clear();
+            server.slots = {{{C::HotbarAndInventory, 3}, {64, 50, 0}},
+                            {{C::HotbarAndInventory, 9}, {10, 51, 0}}};
+            rig.session.Inventory().HotbarKey(9, 3);
+            ASSERT_EQ(rig.requests.size(), 1);
+            ASSERT_EQ(rig.requests[0].actions.size(), 1);
+            EXPECT_EQ(rig.requests[0].actions[0].typeId, proto::ItemStackRequestActionsEntryTypeId::Swap);
+            EXPECT_TRUE(server.Apply(rig.requests[0]));
+            const auto& slots = rig.session.Carried().inventory;
+            EXPECT_EQ(slots.hotbar[3].count, 10);
+            EXPECT_EQ(slots.main[0].count, 64);
+        }
+
+        // Different items still swap.
+        {
+            InventoryRig rig;
+            proto::ItemRegistryPacket registry;
+            proto::ItemstatesEntry item;
+            item.name = "minecraft:ender_pearl";
+            item.runtimeId = 7;
+            registry.itemstates.push_back(item);
+            Inject(rig.session, registry);
+            rig.Store(0, C::HotbarAndInventory, 3, 10, 60);
+            proto::InventorySlotPacket pearl;
+            pearl.windowId = static_cast<proto::WindowIDVarint>(0);
+            pearl.container = proto::FullContainerName{};
+            pearl.container->containerId = C::HotbarAndInventory;
+            pearl.slot = 9;
+            pearl.item.networkId = 7;
+            pearl.item.count = 10;
+            pearl.item.hasStackId = true;
+            pearl.item.stackId = 61;
+            pearl.item.extra = proto::ItemExtraDataWithoutBlockingTick{};
+            Inject(rig.session, pearl);
+            rig.requests.clear();
+            rig.session.Inventory().HotbarKey(9, 3);
+            ASSERT_EQ(rig.requests.size(), 1);
+            EXPECT_EQ(rig.requests[0].actions[0].typeId, proto::ItemStackRequestActionsEntryTypeId::Swap);
+            const auto& slots = rig.session.Carried().inventory;
+            EXPECT_EQ(slots.hotbar[3].name, "minecraft:ender_pearl");
+            EXPECT_EQ(slots.main[0].name, "minecraft:arrow");
+        }
+
+        // 16-stackable item respects its stack limit (10 + 10 -> 16 and 4).
+        {
+            InventoryRig rig;
+            proto::ItemRegistryPacket registry;
+            proto::ItemstatesEntry item;
+            item.name = "minecraft:ender_pearl";
+            item.runtimeId = 7;
+            registry.itemstates.push_back(item);
+            Inject(rig.session, registry);
+            for (const auto [slot, stackId] : {std::pair{3, 70}, std::pair{9, 71}}) {
+                proto::InventorySlotPacket pearl;
+                pearl.windowId = static_cast<proto::WindowIDVarint>(0);
+                pearl.container = proto::FullContainerName{};
+                pearl.container->containerId = C::HotbarAndInventory;
+                pearl.slot = slot;
+                pearl.item.networkId = 7;
+                pearl.item.count = 10;
+                pearl.item.hasStackId = true;
+                pearl.item.stackId = stackId;
+                pearl.item.extra = proto::ItemExtraDataWithoutBlockingTick{};
+                Inject(rig.session, pearl);
+            }
+            rig.requests.clear();
+            rig.session.Inventory().HotbarKey(9, 3);
+            ASSERT_EQ(rig.requests.size(), 1);
+            EXPECT_EQ(rig.requests[0].actions[0].typeId, proto::ItemStackRequestActionsEntryTypeId::Place);
+            const auto& slots = rig.session.Carried().inventory;
+            EXPECT_EQ(slots.hotbar[3].count, 16);
+            EXPECT_EQ(slots.main[0].count, 4);
+        }
+    }
 }
 
 namespace perlin::test {
