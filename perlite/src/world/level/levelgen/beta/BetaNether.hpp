@@ -41,7 +41,7 @@ namespace perlin::server::beta {
             return true;
         }
         int DecorationReach() const override {
-            return 1;
+            return 2;
         }
         void Generate(std::span<const ChunkPos> positions, std::span<ChunkColumn> out) override {
             std::vector<uint16_t> cells(32768);
@@ -64,39 +64,22 @@ namespace perlin::server::beta {
             }
         }
         void Decorate(ChunkPos pos, const ChunkColumn* const region[], ChunkColumn& out) const override {
-            std::vector<uint8_t> overlay(32 * 32 * 128);
-            for (int dx = -1; dx <= 0; ++dx)
-                for (int dz = -1; dz <= 0; ++dz) {
-                    std::fill(overlay.begin(), overlay.end(), 255);
-                    auto get = [&](int x, int y, int z) -> int {
-                        if (unsigned(y) >= 128 || unsigned(x) >= 32 || unsigned(z) >= 32)
-                            return 0;
-                        auto value = overlay[(x * 32 + z) * 128 + y];
-                        if (value != 255)
-                            return value;
-                        const auto* column = region[DecorationSlot(dx + x / 16, dz + z / 16)];
-                        if (!column)
-                            return 0;
-                        const auto id = column->Get(x & 15, y, z & 15);
-                        for (int candidate : {0, 87, 7, 88, 13, 89})
-                            if (id == palette[candidate])
-                                return candidate;
-                        return 11;
-                    };
-                    auto set = [&](int x, int y, int z, int id) {
-                        overlay[(x * 32 + z) * 128 + y] = id;
-                        if (x / 16 != -dx || z / 16 != -dz)
-                            return;
-                        out.Set(x & 15, y, z & 15, palette[id]);
-                        if (id == 10)
-                            out.generated.push_back({GeneratedExtra::Spring,
-                                                     (pos.x + dx) * 16 + x,
-                                                     y,
-                                                     (pos.z + dz) * 16 + z,
-                                                     {}});
-                    };
-                    PopulateNether(NetherDecorationRandom(pos.x + dx, pos.z + dz), get, set);
-                }
+            auto read = [&](int x, int y, int z) {
+                const auto* column = region[DecorationSlot(x >> 4, z >> 4)];
+                if (!column)
+                    return 0;
+                const auto id = column->Get(x & 15, y, z & 15);
+                for (int candidate : {0, 87, 7, 88, 13, 89})
+                    if (id == palette[candidate])
+                        return candidate;
+                return 11;
+            };
+            auto write = [&](int x, int y, int z, int id) {
+                out.Set(x, y, z, palette[id]);
+                if (id == 10)
+                    out.generated.push_back({GeneratedExtra::Spring, pos.x * 16 + x, y, pos.z * 16 + z, {}});
+            };
+            DecorateNether(pos.x, pos.z, read, write);
         }
     };
 }

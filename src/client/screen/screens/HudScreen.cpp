@@ -410,7 +410,7 @@ namespace perlin::screen {
         FillHudVitals(s, *live);
         s.aimsAtEntity = aimHit && aimHit->kind == AimHit::Kind::Entity;
         ui::SetTooltipJavaProtocol(s.style == ui::HudStyle::Java ? live->Connection().Protocol() : 0);
-        const bool attackIndicator = live->Rules().attackCooldown;
+        const bool attackIndicator = !s.betaWorld && live->Rules().attackCooldown;
         // GuiIngame.renderHotbar / Gui.renderHotbar: drawn with the hotbar in any perspective
         // while the strength (partial tick 0) is below 1.
         if (attackIndicator && options.attackIndicator == "hotbar" && s.visible &&
@@ -469,12 +469,17 @@ namespace perlin::screen {
             a.displayHealth = health;
             a.lastHealthTick = tick;
         }
+        if (s.betaWorld && health != a.lastHealth) {
+            a.displayHealth = a.lastHealth;
+            if (health > a.lastHealth)
+                a.blinkUntil = tick + 10;
+        }
         if (health < a.lastHealth) {
             a.lastHurtTick = tick;
             a.lastHealthTick = tick;
             a.blinkUntil = tick + 20;
         }
-        if (tick - a.lastHealthTick > 20) {
+        if (tick - a.lastHealthTick > 20 && (!s.betaWorld || tick >= a.blinkUntil)) {
             a.lastHealth = health;
             a.displayHealth = health;
             a.lastHealthTick = tick;
@@ -999,7 +1004,7 @@ namespace perlin::screen {
             (camera.mode == PerspectiveMode::FirstPerson || options.thirdPersonCrosshair) &&
             hudState.mode != ui::GameMode::Spectator && !inputManager.Raw().TouchInteract() &&
             // A Java pack's 15x15 crosshair keeps its own placement on Bedrock servers too.
-            hud->Cursor(hudState.style == ui::HudStyle::Java ||
+            hud->Cursor(hudState.betaWorld || hudState.style == ui::HudStyle::Java ||
                             (levelRenderer && levelRenderer->JavaCrosshair()),
                         hudState.javaAttackIndicator, cursor))
             renderer->DrawHudCursor(cursor);

@@ -8,21 +8,22 @@ namespace perlin::interaction {
         for (const auto [actor, input, target, clock] : ready.each()) {
             const bool aimsAtAir = target.use == blockuse::Use::Nothing;
             const bool due =
-                input.held && target.buildDue.value_or(clock.sinceUse >= UseClock::kRepeatSeconds);
-            const bool throws =
-                input.held && aimsAtAir && ready.has<RepeatingUse>(actor) && clock.airUseReady();
+                input.held && (clock.beta ? clock.repeatDue() : target.buildDue.value_or(clock.repeatDue()));
+            const bool throws = input.held && !clock.beta && aimsAtAir && ready.has<RepeatingUse>(actor) &&
+                                clock.airUseReady();
             if (!input.pressed && !due && !throws) {
                 continue;
             }
+            clock.lastUseTick = clock.tick;
             clock.sinceUse = 0.0;
             if (ready.has<PressAnswered>(actor)) {
                 continue;
             }
-            const bool again = throws || (due && ready.has<UseFinished>(actor));
+            const bool again = throws || (due && (clock.beta || ready.has<UseFinished>(actor)));
             const bool clicksAgain = target.use == blockuse::Use::Place ||
                                      target.use == blockuse::Use::Brush ||
                                      (target.use == blockuse::Use::Interact && target.buildDue);
-            requests.put(actor, {.click = input.pressed || clicksAgain,
+            requests.put(actor, {.click = input.pressed || clicksAgain || (clock.beta && due),
                                  .inAir = (input.pressed || again) && aimsAtAir && !target.insidePlayer &&
                                           clock.airUseReady() && !ready.has<UseNeedsRelease>(actor)});
         }

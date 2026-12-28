@@ -159,3 +159,18 @@ TEST(ProjectileMotion, TracesTerrain) {
     EXPECT_FALSE(terrain.Trace({-1.5, 0.5, 0.5}, {}));
     EXPECT_GE(kMaxPredictionTicks, 8);
 }
+TEST(ProjectileMotion, BetaArrowsAgreeAcrossTransports) {
+    for (bool java : {false, true}) {
+        const auto arrow = *Profile("minecraft:arrow", java, true);
+        EXPECT_EQ(arrow.gravity, 0.03f);
+        EXPECT_EQ(arrow.width, 0.5f);
+        EXPECT_EQ(arrow.height, 0.5f);
+        EXPECT_EQ(arrow.liquidDrag, 0.8f);
+        for (auto type : {"minecraft:snowball", "minecraft:egg"}) {
+            const auto thrown = *Profile(type, java, true);
+            EXPECT_EQ(thrown.gravity, arrow.gravity);
+            EXPECT_EQ(thrown.liquidDrag, arrow.liquidDrag);
+            EXPECT_EQ(thrown.width, 0.25f);
+        }
+    }
+}

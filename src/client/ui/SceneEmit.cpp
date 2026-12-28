@@ -3,6 +3,7 @@
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/hud/HudState.hpp"
+#include "client/systems/hud/BetaBars.hpp"
 #include "client/ui/BackdropPolicy.hpp"
 #include "util/Strings.hpp"
 #include "client/systems/text/FormatCodes.hpp"
@@ -443,10 +444,23 @@ namespace perlin::ui {
             st.alpha *= halpha;
             if (st.alpha <= 0.0f)
                 return;
-            const float nw = n.w * hscale;
-            const float nh = n.h * hscale;
-            const float sx = n.ax + hdx + (n.w - nw) * 0.5f;
-            const float sy = n.ay + hdy + (n.h - nh) * 0.5f;
+            float x = n.ax, y = n.ay, width = n.w, height = n.h;
+            if (hudState && hudState->betaWorld) {
+                const BetaBars bars(hudState->guiW, hudState->guiH);
+                x = bars.SelectionX(hudState->selectedSlot);
+                y = bars.SelectionY();
+                width = 24;
+                height = 22;
+                // The Beta selection covers only the first 22 rows of the widget.
+                st.baseW = st.baseH = st.uw = 24;
+                st.vh = 22;
+                st.u = st.v = 0;
+                st.hasNine = st.keepRatio = false;
+            }
+            const float nw = width * hscale;
+            const float nh = height * hscale;
+            const float sx = x + hdx + (width - nw) * 0.5f;
+            const float sy = y + hdy + (height - nh) * 0.5f;
             RecordHudElementRect("hotbar_selection_renderer", {sx, sy, sx + nw, sy + nh});
             out.Image(sx, sy, nw, nh, n.layer, std::move(texture), st);
             return;
@@ -659,7 +673,7 @@ namespace perlin::ui {
                 if (!to)
                     continue;
                 if (auto command = FormCommand(root, to->StringOrEmpty()); command && !command->empty())
-                    return {*std::move(command), {}};
+                    return std::move(*command);
             }
         for (const auto& child : root.kids)
             if (auto command = ShortcutCommand(*child, source); !command.empty())

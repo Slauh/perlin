@@ -1,5 +1,6 @@
 #pragma once
 #include "world/level/GeneratorProfile.hpp"
+#include "world/level/BetaPortal.hpp"
 #include "network/session/ClientView.hpp"
 #include "server/player/DamageCause.hpp"
 #include "server/player/PlayerBody.hpp"
@@ -97,6 +98,7 @@ namespace perlin::server {
         bool TakeMoved() {
             return std::exchange(moved, false);
         }
+        BetaPortal betaPortal;
         int portalTicks = 0;
         int portalCooldown = 0;
 

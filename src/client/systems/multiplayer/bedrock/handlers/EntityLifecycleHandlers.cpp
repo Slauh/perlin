@@ -95,7 +95,7 @@ namespace perlin {
                 return;
             entities.AddEntity(p.runtimeId, p.uniqueId, p.entityType,
                                {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw, p.headYaw,
-                               MetaFlags(p.metadata), 1.0f, 0, 0, 0);
+                               MetaFlags(p.metadata), 1.0f, 0, 0, 0, false, game.World().betaWorld);
             entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
             ApplyMetadata(game.Entities(), p.runtimeId, p.metadata);
             for (const auto& link : p.links)

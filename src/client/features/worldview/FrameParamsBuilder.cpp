@@ -169,6 +169,14 @@ namespace perlin::worldview {
                                                 glm::vec3(0.0f, 0.0f, 1.0f)) *
                                     camera.viewEffect;
         }
+        if (live && live->World().betaWorld && playerEffects && view.portalTime > 0) {
+            const float t = view.portalTime;
+            const float scale = 5.0f / (t * t + 5.0f) - t * 0.04f;
+            const auto angle = glm::radians(static_cast<float>(std::fmod(f.gameSeconds * 400, 360.0)));
+            const auto rotation = glm::rotate(glm::mat4(1), angle, glm::normalize(glm::vec3(0, 1, 1)));
+            const auto warp = glm::scale(rotation, glm::vec3(1.0f / (scale * scale), 1, 1));
+            camera.viewEffect = warp * glm::transpose(rotation) * camera.viewEffect;
+        }
         modHost.ApplyModCamera(camera.fov, camera.viewEffect);
         // Server and mod cameras can supply an absolute FOV. Magnify the
         // resolved lens once, before both projection and frustum extraction.
@@ -393,7 +401,8 @@ namespace perlin::worldview {
             const auto id = f.live->NetLevel().GetBlock(static_cast<int>(std::floor(eye.x)),
                                                         static_cast<int>(std::floor(eye.y)),
                                                         static_cast<int>(std::floor(eye.z)), loaded);
-            params.spectatorInsideBlock = !loaded || (id && LightRegistry::Instance().Resolve(id).opacity >= kMaxLight);
+            params.spectatorInsideBlock =
+                !loaded || (id && LightRegistry::Instance().Resolve(id).opacity >= kMaxLight);
         }
         params.playerBurning = localPlayerBurns(f) && (!f.live || f.live->Camera().PlayerEffectsEnabled());
         params.playerSneaking = player.Sneaking();
@@ -641,6 +650,8 @@ namespace perlin::worldview {
         }
         const bool playerEffects = !f.live || f.live->Camera().PlayerEffectsEnabled();
         params.portalOverlay = playerEffects ? view.portalTime : 0.0f;
+        if (f.live && f.live->World().betaWorld)
+            params.portalOverlay = BetaPortal::Opacity(params.portalOverlay);
         const glm::vec4 fade = f.live ? f.live->Camera().Tint() : glm::vec4(0.0f);
         std::copy_n(&fade[0], 4, params.screenTint);
     }
@@ -663,6 +674,8 @@ namespace perlin::worldview {
                         top = app && app->top ? static_cast<float>(app->top) : -1.0f;
                         side = app && app->side ? static_cast<float>(app->side) : -1.0f;
                     };
+                    const auto* portal = blocks.LookByName("minecraft:portal");
+                    portalTile = portal && portal->side ? static_cast<float>(portal->side) : -1.0f;
                     readLiquidTiles("minecraft:water", waterTile, flowTile);
                     readLiquidTiles("minecraft:lava", lavaTile, lavaFlowTile);
                     std::vector<uint8_t> foliage = stage.levelRenderer.Blocks().FoliageFlags();
@@ -672,6 +685,7 @@ namespace perlin::worldview {
                     }
                 }
             }
+            params.portalTile = f.live && f.live->World().betaWorld ? portalTile : -1.0f;
             params.waterTile = waterTile;
             params.waterFlowTile = flowTile;
             params.lavaTile = lavaTile;

@@ -190,7 +190,7 @@ namespace perlin::entity {
 
     void EntityTracker::AddEntity(uint64_t rid, int64_t uid, const std::string& type, glm::dvec3 feetPos,
                                   float pitch, float yaw, float headYaw, uint64_t flags, float scale,
-                                  int variant, int markVariant, int color, bool javaEdition) {
+                                  int variant, int markVariant, int color, bool javaEdition, bool betaWorld) {
         auto& world = actors->world;
         const auto actor = actors->spawn(rid, uid, type);
         Actor& e = world.get<Actor>(actor);
@@ -204,7 +204,7 @@ namespace perlin::entity {
             if (known != std::end(serverVehicles))
                 world.emplace_or_replace<ServerVehicle>(actor, known->vehicle);
         }
-        if (const auto profile = motion::Profile(type, javaEdition)) {
+        if (const auto profile = motion::Profile(type, javaEdition, betaWorld)) {
             // AddActor can resynchronise an existing runtime ID.
             if (!javaEdition) {
                 world.remove<Projectile, ProjectileView, OnGround>(actor);

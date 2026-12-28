@@ -19,6 +19,14 @@ namespace perlin::server::beta {
     struct Population {
         std::array<std::vector<Change>, 4> blocks;
         std::vector<Dungeon> rooms;
+        // Downward flows can continue past the four decoration columns.
+        std::array<std::vector<Change>, 16> spill;
+        static constexpr int Slot(int x, int z) {
+            return (x + 1) * 4 + z + 1;
+        }
+        const std::vector<Change>& Edits(int x, int z) const {
+            return unsigned(x) < 2 && unsigned(z) < 2 ? blocks[x + 2 * z] : spill[Slot(x, z)];
+        }
         std::array<std::vector<Change>, 4> falls;
 
         const auto& operator[](size_t q) const {
@@ -60,7 +68,7 @@ namespace perlin::server::beta {
     template <class Sample> class Decorator {
         static constexpr int sides[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         Sample sample;
-        Random random;
+        Random random, fluidRandom;
         int baseX, baseZ;
         std::unique_ptr<uint8_t[]> overlay = std::make_unique_for_overwrite<uint8_t[]>(32 * 32 * 128);
         Population changes;
@@ -72,18 +80,37 @@ namespace perlin::server::beta {
             return (x * 32 + z) * 128 + y;
         }
 
+        struct FlowCell {
+            uint8_t block = 255, depth = 0;
+        };
+        std::array<std::unique_ptr<FlowCell[]>, 16> outside;
+        bool extend = false, updating = false;
+        FlowCell& External(int x, int y, int z) {
+            auto& column = outside[Population::Slot(x >> 4, z >> 4)];
+            if (!column)
+                column = std::make_unique<FlowCell[]>(32768);
+            return column[Index(x & 15, y, z & 15)];
+        }
+        uint8_t& Depth(int x, int y, int z) {
+            return Inside(x, y, z) ? levels[Cell(x, y, z)] : External(x, y, z).depth;
+        }
+        bool InFlowRange(int x, int y, int z) const {
+            return updating ? unsigned(x + 16) < 64 && unsigned(z + 16) < 64 && unsigned(y) < 128
+                            : Inside(x, y, z);
+        }
+
         bool Passable(int x, int y, int z, bool lava) {
-            if (!Inside(x, y, z))
+            if (!InFlowRange(x, y, z))
                 return false;
             const auto id = Get(x, y, z);
-            return !id || Plant(id) || (Liquid(id) && ((id >= 10) != lava || levels[Cell(x, y, z)]));
+            return !id || Plant(id) || (Liquid(id) && ((id >= 10) != lava || Depth(x, y, z)));
         }
-        std::array<bool, 16> missing{};
+        std::array<bool, 36> missing{};
 
         bool Ready(int x, int z) const {
             for (int i = (x - 8) >> 4; i <= (x + 8) >> 4; ++i)
                 for (int k = (z - 8) >> 4; k <= (z + 8) >> 4; ++k)
-                    if (missing[(i + 1) * 4 + k + 1])
+                    if (missing[(i + 2) * 6 + k + 2])
                         return false;
             return true;
         }
@@ -93,17 +120,23 @@ namespace perlin::server::beta {
         }
 
         uint8_t Get(int x, int y, int z) {
-            if (!Inside(x, y, z))
+            if (!InFlowRange(x, y, z))
                 return 0;
-            auto& id = overlay[(x * 32 + z) * 128 + y];
+            auto& id = Inside(x, y, z) ? overlay[Cell(x, y, z)] : External(x, y, z).block;
             if (id == 255)
                 id = sample(x, y, z);
             return id;
         }
 
         void Set(int x, int y, int z, uint8_t block, uint8_t depth = 0) {
-            if (!Inside(x, y, z))
+            if (!Inside(x, y, z)) {
+                if (InFlowRange(x, y, z)) {
+                    External(x, y, z) = {block, depth};
+                    changes.spill[Population::Slot(x >> 4, z >> 4)].push_back(
+                        {uint8_t(x & 15), uint8_t(y), uint8_t(z & 15), block, depth});
+                }
                 return;
+            }
             // Ore generators place gravel with a delayed gravity tick.
             // Natural sand from the surface pass has no such placement event.
             if (block == 13 && y && Ready(x, z)) {
@@ -152,15 +185,62 @@ namespace perlin::server::beta {
                 }
                 return true;
             }
-            int light = 15;
-            for (int h = y + 1; h < 128; ++h) {
-                const auto id = Get(x, h, z);
-                if (!id || Plant(id))
-                    continue;
-                if (!Leaves(id) || --light < required)
-                    return false;
+            if (!serverLighting || required < 8) {
+                int light = 15;
+                for (int h = y + 1; h < 128; ++h) {
+                    const auto id = Get(x, h, z);
+                    if (!id || Plant(id))
+                        continue;
+                    if (!Leaves(id) || --light < required)
+                        return false;
+                }
+                return true;
             }
-            return true;
+            // Older canopies have already received their lateral skylight.
+            // Trace only paths short enough to reach the planting threshold.
+            const int radius = 15 - required;
+            if (Top(x, z) <= y)
+                return true;
+            constexpr int reach = 7, width = 2 * reach + 1;
+            struct Step {
+                int x, z, d;
+            };
+            std::array<Step, width * width> queue;
+            std::array<bool, width * width> visited{};
+            int first = 0, last = 1;
+            queue[0] = {x, z, 0};
+            visited[reach * width + reach] = true;
+            while (first < last) {
+                const auto [u, v, d] = queue[first++];
+                const int top = Top(u, v);
+                if (top <= y + radius - d) {
+                    bool clear = true;
+                    for (int h = y + 1; h < top; ++h) {
+                        const auto id = Get(u, h, v);
+                        if (id && !Leaves(id) && !Plant(id)) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                    if (clear)
+                        return true;
+                }
+                if (d == radius)
+                    continue;
+                for (const auto& [dx, dz] : sides) {
+                    int a = u + dx, b = v + dz;
+                    if (!Inside(a, y, b))
+                        continue;
+                    auto& seen = visited[(a - x + reach) * width + b - z + reach];
+                    if (seen)
+                        continue;
+                    seen = true;
+                    const auto id = Get(a, y, b);
+                    if (!id || Leaves(id) || Plant(id))
+                        queue[last++] = {a, b, d + 1};
+                }
+            }
+            return false;
         }
 
         int Offset() {
@@ -577,7 +657,7 @@ namespace perlin::server::beta {
             while (!tasks.empty()) {
                 auto [action, u, h, v, level, side, hot] = tasks.back();
                 tasks.pop_back();
-                if (!Inside(u, h, v))
+                if (!InFlowRange(u, h, v))
                     continue;
                 if (action == Resume) {
                     notifying = false;
@@ -599,7 +679,7 @@ namespace perlin::server::beta {
                     continue;
                 if (action == Notify) {
                     hot = id >= 10;
-                    level = levels[Cell(u, h, v)];
+                    level = Depth(u, h, v);
                 } else if (id && !Plant(id) && !(hot && (id == 8 || id == 9))) {
                     continue;
                 }
@@ -623,23 +703,43 @@ namespace perlin::server::beta {
                 const uint8_t still = hot ? 11 : 9;
                 if (action == Place)
                     notify();
-                if (!u || !v || u == 31 || v == 31 || !Ready(u, v)) {
-                    levels[Cell(u, h, v)] = level;
+                if (!InFlowRange(u - 1, h, v - 1) || !InFlowRange(u + 1, h, v + 1) || !Ready(u, v)) {
+                    Depth(u, h, v) = level;
                     Set(u, h, v, still - 1, level);
                     continue;
                 }
-                if (level && level < 8) {
+                bool moving = false;
+                if (level) {
+                    int adjacent = 8, sources = 0;
                     for (const auto& [dx, dz] : sides) {
                         const auto neighbor = Get(u + dx, h, v + dz);
                         if (neighbor == still || neighbor == still - 1) {
-                            int adjacent = levels[Cell(u + dx, h, v + dz)];
-                            level = std::min(level, (adjacent >= 8 ? 0 : adjacent) + (hot ? 2 : 1));
+                            const int depth = Depth(u + dx, h, v + dz);
+                            sources += depth == 0;
+                            adjacent = std::min(adjacent, depth >= 8 ? 0 : depth);
                         }
                     }
+                    int updated = adjacent + (hot ? 2 : 1);
+                    const auto above = Get(u, h + 1, v);
+                    if (above == still || above == still - 1)
+                        updated = Depth(u, h + 1, v) | 8;
+                    else if (updated >= 8) {
+                        // An incoming flow can originate outside this pass. Preserve the
+                        // depth until the loaded world's scheduler can resolve the source.
+                        updated = level;
+                    }
+                    const auto support = Get(u, h - 1, v);
+                    if (!hot && sources >= 2 && support && !Liquid(support) && !Plant(support))
+                        updated = 0;
+                    // The world tick RNG is independent of the feature placement stream.
+                    if (hot && updated < 8 && updated > level && fluidRandom.NextInt(4) != 0)
+                        moving = true;
+                    else if (updated < level || updated >= 8)
+                        level = updated;
                 }
-                if (id != still || level != levels[Cell(u, h, v)])
-                    Set(u, h, v, still, level);
-                levels[Cell(u, h, v)] = level;
+                if (moving || id != still || level != Depth(u, h, v))
+                    Set(u, h, v, moving ? still - 1 : still, level);
+                Depth(u, h, v) = level;
                 if (h == 0)
                     continue;
                 const auto below = Get(u, h - 1, v);
@@ -682,28 +782,36 @@ namespace perlin::server::beta {
             Set(x, y, z, lava ? 11 : 9);
             for (const auto& [dx, dz] : sides)
                 if (!Get(x + dx, y, z + dz)) {
-                    if (propagate)
+                    if (propagate) {
+                        updating = extend;
                         FillSpring(x + dx, y, z + dz, lava, lava ? 2 : 1);
-                    else
+                        updating = false;
+                    } else
                         Set(x + dx, y, z + dz, lava ? 10 : 8, lava ? 2 : 1);
                 }
         }
 
     public:
-        Decorator(Sample sample, int64_t seed, int x, int z)
-            : sample(sample), random(seed), baseX(x), baseZ(z) {
+        Decorator(Sample sample, int64_t seed, int x, int z, bool flowHalo = false)
+            : sample(sample), random(seed), fluidRandom(seed), baseX(x), baseZ(z), extend(flowHalo) {
             std::fill_n(overlay.get(), 32 * 32 * 128, 255);
         }
 
         void Missing(int x, int z) {
-            missing.at((x + 1) * 4 + z + 1) = true;
+            missing.at((x + 2) * 6 + z + 2) = true;
         }
 
         // Apply writes that predate this pass without publishing them twice.
         void Inherit(int quadrant, const std::vector<Change>& prior) {
             const int x = (quadrant & 1) * 16, z = (quadrant >> 1) * 16;
-            for (const auto& c : prior)
-                overlay[((x + c.x) * 32 + z + c.z) * 128 + c.y] = c.block;
+            for (const auto& c : prior) {
+                const auto index = Cell(x + c.x, c.y, z + c.z);
+                overlay[index] = c.block;
+                if (c.depth && !levels)
+                    levels = std::make_unique<uint8_t[]>(32 * 32 * 128);
+                if (levels)
+                    levels[index] = c.depth;
+            }
         }
 
         void Vein(int x, int y, int z, int size, uint8_t block) {

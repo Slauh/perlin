@@ -1,4 +1,5 @@
 #pragma once
+#include "world/level/BetaPortal.hpp"
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -41,6 +42,9 @@ namespace perlin::worldview {
             lastDimId = -1;
             lastWorldSerial = 0;
             portalTime = 0.0f;
+            betaPortal = {};
+            lastPortalTick = -1;
+            previousCharge = 0;
         }
 
         bool headUnderwater = false;
@@ -58,6 +62,9 @@ namespace perlin::worldview {
         replay::ReplayController& replayCtl;
         std::function<void()> dimensionChanged;
 
+        BetaPortal betaPortal;
+        int64_t lastPortalTick = -1;
+        float previousCharge = 0;
         int lastDimId = -1;
         uint64_t lastWorldSerial = 0;
         std::chrono::steady_clock::time_point lastPortalAt{};

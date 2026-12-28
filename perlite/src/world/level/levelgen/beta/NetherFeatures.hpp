@@ -1,5 +1,6 @@
 #pragma once
 #include "BetaTerrain.hpp"
+#include <vector>
 
 namespace perlin::server::beta {
     inline Random NetherDecorationRandom(int x, int z) {
@@ -81,5 +82,40 @@ namespace perlin::server::beta {
             random.NextInt(1);
             origins(1, true, patch(id));
         }
+    }
+
+    // In an x-major load sweep, generating the southeast chunk completes a
+    // 2x2 square. Population inherits that chunk's post-surface random state.
+    void PopulateNetherOrigin(int x, int z, auto get, auto set) {
+        PopulateNether(NetherDecorationRandom(x + 1, z + 1), get, set);
+    }
+
+    // Replay the four contributing origins and a one-origin halo. Share the
+    // overlay so a patch from an earlier origin can block a later attempt.
+    void DecorateNether(int cx, int cz, auto read, auto write) {
+        constexpr int side = 64;
+        std::vector<uint8_t> overlay(side * side * 128, 255);
+        auto at = [&](int x, int y, int z) -> uint8_t& {
+            return overlay[((x + 32) * side + z + 32) * 128 + y];
+        };
+        for (int dx = -2; dx <= 0; ++dx)
+            for (int dz = -2; dz <= 0; ++dz) {
+                auto get = [&](int u, int y, int v) -> int {
+                    if (unsigned(y) >= 128)
+                        return 0;
+                    const int x = dx * 16 + u, z = dz * 16 + v;
+                    auto& id = at(x, y, z);
+                    if (id == 255)
+                        id = read(x, y, z);
+                    return id;
+                };
+                auto set = [&](int u, int y, int v, int id) {
+                    const int x = dx * 16 + u, z = dz * 16 + v;
+                    at(x, y, z) = id;
+                    if (unsigned(x) < 16 && unsigned(z) < 16)
+                        write(x, y, z, id);
+                };
+                PopulateNetherOrigin(cx + dx, cz + dz, get, set);
+            }
     }
 }

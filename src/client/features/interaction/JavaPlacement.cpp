@@ -1,4 +1,6 @@
 #include "client/features/interaction/JavaInteraction.hpp"
+#include "client/systems/hand/HandRenderer.hpp"
+#include "world/level/ItemRules.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
 #include "client/features/interaction/PlayerInteraction.hpp"
 #include "util/Java189BlockRules.hpp"
@@ -122,6 +124,8 @@ namespace perlin::interaction {
             }
         }
         if (result.usesItem && SessionGameMode(live) != ui::GameMode::Creative) {
+            if (live.World().betaWorld && held.count > 1)
+                services.handRenderer.LowerAfterUse();
             live.javaInventory.AdjustHeldCount(-1, offhand);
         }
         return result.succeeded ? Use::Succeeded : Use::Failed;
@@ -225,10 +229,16 @@ namespace perlin::interaction {
         const int hunger = vitals.known ? static_cast<int>(vitals.hunger) : fullHunger;
         const bool starts = rules.StartsUsing(held.id, held.damage, hunger, live.javaPlayer.Invulnerable(),
                                               creative, hasArrow);
+        if (live.World().betaWorld && worldgen::BetaHealing(stack.name, 0) > 0) {
+            services.handRenderer.LowerAfterUse();
+            return true;
+        }
         if (starts && !live.World().betaWorld) {
             beginUse(live, offhand, kUseUntilReleased);
         }
         if (rules.ThrowsOnClient(held.id, held.damage, creative)) {
+            if (live.World().betaWorld)
+                services.handRenderer.LowerAfterUse();
             live.javaInventory.AdjustHeldCount(-1, offhand);
         }
         if (held.id == physics::item::FishingRod) {

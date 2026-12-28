@@ -11,6 +11,9 @@ namespace perlin::server::beta {
     // and north. Only the inner passes publish changes to destination chunks.
     class BetaRegion {
     public:
+        // An isolated sweep has no spawn probes, scheduled lighting or liquid updates.
+        enum class PopulationMode { Live, IsolatedSweep };
+
         struct Column {
             Blocks blocks;
             Climate climate;
@@ -31,8 +34,7 @@ namespace perlin::server::beta {
             int x = 0, z = 0;
             std::shared_ptr<const T> data;
 
-            template <class Make>
-            std::shared_ptr<const T> Get(int cx, int cz, Make make) {
+            template <class Make> std::shared_ptr<const T> Get(int cx, int cz, Make make) {
                 std::lock_guard guard(lock);
                 if (!data || x != cx || z != cz) {
                     data = make();
@@ -43,6 +45,7 @@ namespace perlin::server::beta {
             }
         };
 
+        PopulationMode mode;
         int64_t seed, saltX, saltZ;
         BetaTerrain terrain;
         mutable std::array<Entry<Column>, cacheSide * cacheSide> raw;
@@ -102,8 +105,7 @@ namespace perlin::server::beta {
             int count = 0;
             for (int dx = -1; dx <= 1; ++dx)
                 for (int dz = -1; dz <= 1; ++dz)
-                    if (unsigned(i + dx) < span && unsigned(j + dz) < span &&
-                        Order(cx + dx, cz + dz) < order)
+                    if (unsigned(i + dx) < span && unsigned(j + dz) < span && Order(cx + dx, cz + dz) < order)
                         prior[count++] = {dx, dz};
             std::sort(prior.begin(), prior.begin() + count, [&](Point a, Point b) {
                 return Order(cx + a.first, cz + a.second) < Order(cx + b.first, cz + b.second);
@@ -113,37 +115,47 @@ namespace perlin::server::beta {
                 earlier[k] = &Compute(tile, i + prior[k].first, j + prior[k].second);
 
             const std::array columns{Base(cx, cz), Base(cx + 1, cz), Base(cx, cz + 1), Base(cx + 1, cz + 1)};
+            std::array<std::shared_ptr<const Column>, 16> neighbors;
             const auto sample = [&](int u, int h, int v) {
+                if (unsigned(u) >= 32 || unsigned(v) >= 32) {
+                    const int x = u >> 4, z = v >> 4;
+                    auto& column = neighbors[Population::Slot(x, z)];
+                    if (!column)
+                        column = Base(cx + x, cz + z);
+                    return column->blocks[Index(u & 15, h, v & 15)];
+                }
                 return columns[u / 16 + 2 * (v / 16)]->blocks[Index(u & 15, h, v & 15)];
             };
             const auto mixed = bedrock::WrapAdd(bedrock::WrapMul(cx, saltX), bedrock::WrapMul(cz, saltZ));
-            Decorator pass(sample, seed ^ mixed, cx * 16, cz * 16);
+            Decorator pass(sample, seed ^ mixed, cx * 16, cz * 16, true);
             for (int k = 0; k < count; ++k) {
                 const auto [dx, dz] = prior[k];
                 for (int q = 0; q < 4; ++q) {
                     const int u = q % 2 - dx, v = q / 2 - dz;
-                    if (unsigned(u) < 2 && unsigned(v) < 2)
-                        pass.Inherit(q, (*earlier[k])[u + 2 * v]);
+                    pass.Inherit(q, earlier[k]->Edits(u, v));
                 }
             }
             // Immediate liquid updates require an eight-block loaded margin.
-            for (int u = -1; u <= 2; ++u)
-                for (int v = -1; v <= 2; ++v)
+            for (int u = -2; u <= 3; ++u)
+                for (int v = -2; v <= 3; ++v)
                     if (Loaded(cx + u, cz + v) > order.first)
                         pass.Missing(u, v);
             const auto biome = terrain.ClimateAtPoint(cx * 16 + 16, cz * 16 + 16).Vegetation();
-            slot = std::make_shared<Population>(pass.Run(biome, terrain.TreeNoise(cx * 16, cz * 16), true, &terrain));
+            slot = std::make_shared<Population>(
+                pass.Run(biome, terrain.TreeNoise(cx * 16, cz * 16), mode == PopulationMode::Live, &terrain));
             return *slot;
         }
 
     public:
         explicit BetaRegion(int64_t worldSeed) : BetaRegion(worldSeed, worldSeed) {}
 
-        BetaRegion(int64_t worldSeed, int64_t spawnSeed) : seed(worldSeed), terrain(seed) {
+        BetaRegion(int64_t worldSeed, int64_t spawnSeed, PopulationMode population = PopulationMode::Live)
+            : mode(population), seed(worldSeed), terrain(seed) {
             Random world(seed);
             saltX = world.NextLong() / 2 * 2 + 1;
             saltZ = world.NextLong() / 2 * 2 + 1;
-            ProbeSpawn(spawnSeed);
+            if (mode == PopulationMode::Live)
+                ProbeSpawn(spawnSeed);
         }
 
         bool Spawn(int& x, int& z) const {
@@ -154,10 +166,14 @@ namespace perlin::server::beta {
             return true;
         }
 
-        const BetaTerrain& Terrain() const { return terrain; }
+        const BetaTerrain& Terrain() const {
+            return terrain;
+        }
 
         std::shared_ptr<const Column> Base(int x, int z) const {
-            const auto wrap = [](int n) { return (n % cacheSide + cacheSide) % cacheSide; };
+            const auto wrap = [](int n) {
+                return (n % cacheSide + cacheSide) % cacheSide;
+            };
             return raw[wrap(x) * cacheSide + wrap(z)].Get(x, z, [&] {
                 auto base = std::make_shared_for_overwrite<Column>();
                 base->climate = terrain.Weather(x * 16, z * 16);
@@ -174,19 +190,25 @@ namespace perlin::server::beta {
         Blocks ComposePending(int cx, int cz, Write write, Rooms rooms, Fall fall) const {
             const auto base = Base(cx, cz);
             Blocks result = base->blocks;
-            std::array<Point, 4> origins{{{-1, -1}, {-1, 0}, {0, -1}, {0, 0}}};
+            std::array<Point, 16> origins{};
+            int count = 0;
+            for (int u = -2; u <= 1; ++u)
+                for (int v = -2; v <= 1; ++v)
+                    origins[count++] = {u, v};
             std::sort(origins.begin(), origins.end(), [&](Point a, Point b) {
                 return Order(cx + a.first, cz + a.second) < Order(cx + b.first, cz + b.second);
             });
             for (const auto& [dx, dz] : origins) {
                 const auto pass = At(cx + dx, cz + dz);
-                for (const auto& change : (*pass)[-dx - 2 * dz]) {
+                for (const auto& change : pass->Edits(-dx, -dz)) {
                     auto& id = result[Index(change.x, change.y, change.z)];
                     if (id == change.block && (id < 8 || id > 11))
                         continue;
                     id = change.block;
                     write(change);
                 }
+                if (unsigned(-dx) >= 2 || unsigned(-dz) >= 2)
+                    continue;
                 for (const auto& change : pass->falls[-dx - 2 * dz])
                     fall(change);
                 if (!pass->rooms.empty())
@@ -207,7 +229,8 @@ namespace perlin::server::beta {
             for (const auto& c : falls) {
                 auto* column = &result[Index(c.x, 0, c.z)];
                 int target = c.y;
-                while (target && (!column[target - 1] || (column[target - 1] >= 8 && column[target - 1] <= 11)))
+                while (target &&
+                       (!column[target - 1] || (column[target - 1] >= 8 && column[target - 1] <= 11)))
                     --target;
                 if (target == c.y)
                     continue;

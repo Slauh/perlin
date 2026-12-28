@@ -205,8 +205,16 @@ namespace perlin::server::actor {
         }
         const auto shot = place(newId(), projectileDef(type), {x, y, z});
         describeProjectile(shot, type);
-        if (type == ProjectileType::Arrow && world->ctx().get<Level>().server.config.Beta())
-            shot.get<ImpactDamage>().fixed = 4.0f;
+        if (world->ctx().get<Level>().server.config.Beta() &&
+            (type == ProjectileType::Arrow || type == ProjectileType::Snowball ||
+             type == ProjectileType::Egg)) {
+            auto& flight = shot.get<Projectile>().flight;
+            flight.gravity = 0.03f;
+            flight.drag = 0.99f;
+            flight.waterDrag = 0.8f;
+            if (type == ProjectileType::Arrow)
+                shot.get<ImpactDamage>().fixed = 4.0f;
+        }
         shot.emplace<Shooter>(shooter);
         shot.emplace<Persistent>();
         shot.emplace<Pushed>();

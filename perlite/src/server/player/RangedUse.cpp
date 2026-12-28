@@ -49,6 +49,20 @@ namespace perlin::server {
             return std::nullopt;
         }
 
+        struct Launch {
+            double x, y, z, vx, vy, vz;
+        };
+
+        // Beta offsets the spawn point sideways from the eye. Spread is
+        // applied to a normalized direction before multiplying by speed.
+        Launch BetaLaunch(const Session& who, const auto& aim, std::mt19937& rng) {
+            const double yaw = who.Yaw() * std::numbers::pi / 180.0;
+            std::normal_distribution<double> spread(0.0, 0.0075f);
+            return {who.X() - std::cos(yaw) * 0.16f, who.Y() - 0.1f,
+                    who.Z() - std::sin(yaw) * 0.16f, (aim.x + spread(rng)) * 1.5,
+                    (aim.y + spread(rng)) * 1.5,     (aim.z + spread(rng)) * 1.5};
+        }
+
         // The last use before it breaks is not allowed.
         bool WornOut(const Session& who, const ItemStack& trident) {
             return !who.Creative() && trident.damage + 1 >= MaxDurability(trident.networkId);
@@ -114,15 +128,23 @@ namespace perlin::server {
                              ItemNameOf(ammo->networkId) == "minecraft:arrow";
         const bool pickup = !who.Creative() && !endless;
         const Aim aim = AimOf(who);
-        // Aimed off a little, as every arrow of a player is.
-        std::normal_distribution<double> off(0.0, 0.0075);
-        const double x = aim.x + off(rng), y = aim.y + off(rng), z = aim.z + off(rng);
-        const double speed = (instant ? 1.5 : 3.0) * charge / std::max(1e-6, std::sqrt(x * x + y * y + z * z));
-        const auto arrow =
-            actors.In(who.DimensionId())
-                .Spawn()
-                .projectile(Type::Arrow, who.X() + aim.x * 0.5, who.Y() - 0.1 + aim.y * 0.5,
-                            who.Z() + aim.z * 0.5, x * speed, y * speed, z * speed, who.Id(), pickup, ammo);
+        const Launch launch = [&]() -> Launch {
+            if (instant)
+                return BetaLaunch(who, aim, rng);
+            std::normal_distribution<double> off(0.0, 0.0075);
+            const double x = aim.x + off(rng), y = aim.y + off(rng), z = aim.z + off(rng);
+            const double speed = 3.0 * charge / std::max(1e-6, std::sqrt(x * x + y * y + z * z));
+            return {who.X() + aim.x * 0.5,
+                    who.Y() - 0.1 + aim.y * 0.5,
+                    who.Z() + aim.z * 0.5,
+                    x * speed,
+                    y * speed,
+                    z * speed};
+        }();
+        const auto arrow = actors.In(who.DimensionId())
+                               .Spawn()
+                               .projectile(Type::Arrow, launch.x, launch.y, launch.z, launch.vx, launch.vy,
+                                           launch.vz, who.Id(), pickup, ammo);
         if (!arrow)
             return who.SendInventory();
         if (!instant && charge >= 1.0f)
@@ -264,11 +286,16 @@ namespace perlin::server {
             return true;
         }
         const Aim aim = AimOf(who, 0.0f, thrown->raise);
+        const bool classic =
+            who.Rules().instantBow && (thrown->type == Type::Snowball || thrown->type == Type::Egg);
+        const auto launch =
+            classic ? BetaLaunch(who, aim, rng)
+                    : Launch{who.X() + aim.x * 0.3, who.Y() - 0.1 + aim.y * 0.3, who.Z() + aim.z * 0.3,
+                             aim.x * thrown->speed, aim.y * thrown->speed,       aim.z * thrown->speed};
         if (!actors.In(who.DimensionId())
                  .Spawn()
-                 .projectile(thrown->type, who.X() + aim.x * 0.3, who.Y() - 0.1 + aim.y * 0.3,
-                             who.Z() + aim.z * 0.3, aim.x * thrown->speed, aim.y * thrown->speed,
-                             aim.z * thrown->speed, who.Id(), false, &held)) {
+                 .projectile(thrown->type, launch.x, launch.y, launch.z, launch.vx, launch.vy, launch.vz,
+                             who.Id(), false, &held)) {
             who.SendHeldSlot();
             return true;
         }

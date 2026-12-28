@@ -556,8 +556,11 @@ namespace perlin {
 
     void RenderContext_rhi::DrawScreenTint() {
         const float* t = frame.screenTint;
-        if (t[3] <= 0.001f || !screenTri)
+        const bool portal = frame.portalOverlay > 0 && frame.portalTile >= 0 && atlas.used;
+        if ((!portal && t[3] <= 0.001f) || !screenTri)
             return;
+        BindAtlas();
+        uni.Vec4("u_rdMaterial", frame.portalTile, portal ? frame.portalOverlay : 0.0f, 0, 0);
         uni.Vec4("u_modulator", t[0], t[1], t[2], t[3]);
         DrawState state = Base(Program::Screen, false, false, conduit::compare_op::always);
         state.cull = conduit::cull_mode::none;
@@ -1148,7 +1151,8 @@ namespace perlin {
                                        !javaActive && !packActive && !plan.temporal &&
                                        !frame.frameGenRequested && !shadowCasters;
         uint32_t probeWidth = 0, probeHeight = 0;
-        const bool probeTarget = !spectatorCullGrace && stationaryTerrain && OcclusionTarget(probeWidth, probeHeight);
+        const bool probeTarget =
+            !spectatorCullGrace && stationaryTerrain && OcclusionTarget(probeWidth, probeHeight);
         const bool captureCutout =
             probeTarget && !frame.rgss && !changingCutoutOverflow && meshes.KnowsCutoutTextures();
         if (probeTarget) {
@@ -1178,8 +1182,8 @@ namespace perlin {
             in.cullRadius = chunkCullRadius;
             in.caveCulling = caveCulling;
             uint32_t dw = 0, dh = 0;
-            in.occlusion = !spectatorCullGrace && features.On(gpu::GpuFeatures::Occlusion) &&
-                           OcclusionTarget(dw, dh);
+            in.occlusion =
+                !spectatorCullGrace && features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                                     gpu.Caps().adapter.type == conduit::adapter_type::integrated) &&
                                    !PERLIN_ENV("PERLIN_OCCLUSION");

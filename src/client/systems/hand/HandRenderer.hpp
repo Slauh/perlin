@@ -63,6 +63,9 @@ namespace perlin {
         // `frame` is the flame texture of this tick: a square of RGBA pixels.
         void RenderFire(const hand::ScreenFire& fire, int side, const std::vector<uint8_t>& frame);
         void Tick(const TickIn& in, const HandSettings& settings);
+        void LowerAfterUse() {
+            mainHand.height = 0;
+        }
         void Swing(const HandSettings& settings);
         void SwingOffhand() {
             offSwing.Start();

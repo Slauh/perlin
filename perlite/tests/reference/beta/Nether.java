@@ -36,7 +36,17 @@ public class Nether {
                             for (int v=0;v<32;++v)
                                 System.arraycopy(columns[(x + 5 + u/16)*11 + z + 5 + v/16],
                                                  ((u&15)*16+(v&15))*128, grid, (u*32+v)*128,128);
+                        // The southeast column is the last to load in this sweep.
+                        random.setSeed((x+1L) * 341873128712L + (z+1L) * 132897987541L);
+                        byte[] last = new byte[32768];
+                        generator.a(x+1, z+1, last);
+                        generator.b(x+1, z+1, last);
                         generator.a(generator,0,0);
+                        for (int u=0;u<32;++u)
+                            for (int v=0;v<32;++v)
+                                System.arraycopy(grid, (u*32+v)*128,
+                                                 columns[(x+5+u/16)*11+z+5+v/16],
+                                                 ((u&15)*16+(v&15))*128,128);
                         out.write(grid);
                     }
                 }
