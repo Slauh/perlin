@@ -143,11 +143,11 @@ namespace perlin::server::actor {
             return;
         }
         if (cells > capacity) {
-            states = std::make_unique<std::atomic<int8_t>[]>(cells);
+            states = std::make_unique<Cell[]>(cells);
             capacity = cells;
         }
         for (size_t i = 0; i < cells; i++)
-            states[i].store(0, std::memory_order_relaxed);
+            states[i].store(State::Unknown, std::memory_order_relaxed);
     }
 
     std::vector<Block> tracedBlocks(const ChunkManager& world, const BrickTable& bricks, const Blast& blast) {
@@ -207,23 +207,24 @@ namespace perlin::server::actor {
         // the air earlier blasts left). The bricks of all of a tick's blasts are worked out once.
         constexpr int kBrick = 4;
         const auto emptyBrick = [&](int bx, int by, int bz) -> bool { // world block coords
-            std::atomic<int8_t>* state = bricks.at(bx >> 2, by >> 2, bz >> 2);
+            using State = BrickTable::State;
+            auto* state = bricks.at(bx >> 2, by >> 2, bz >> 2);
             if (!state)
                 return false;
-            int8_t v = state->load(std::memory_order_relaxed);
-            if (v == 0) {
-                v = 1;
+            State v = state->load(std::memory_order_relaxed);
+            if (v == State::Unknown) {
+                v = State::Empty;
                 const int x0 = bx & ~3, y0 = by & ~3, z0 = bz & ~3;
-                for (int dy = 0; dy < 4 && v == 1; dy++)
-                    for (int dz = 0; dz < 4 && v == 1; dz++)
-                        for (int dx = 0; dx < 4 && v == 1; dx++) {
+                for (int dy = 0; dy < 4 && v == State::Empty; dy++)
+                    for (int dz = 0; dz < 4 && v == State::Empty; dz++)
+                        for (int dx = 0; dx < 4 && v == State::Empty; dx++) {
                             bool outside = false;
                             if (blockAt(x0 + dx, y0 + dy, z0 + dz, outside) != 0 || outside)
-                                v = 2;
+                                v = State::Occupied;
                         }
                 state->store(v, std::memory_order_relaxed);
             }
-            return v == 1;
+            return v == State::Empty;
         };
         for (const auto& ray : blast.coarse ? coarseRays() : rays()) {
             float intensity = power * (0.7f + unit(local) * 0.6f);

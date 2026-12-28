@@ -14,7 +14,7 @@
 #include "client/systems/renderer/CustomSky.hpp"
 
 #include "client/systems/gfx/MaterialDb.hpp"
-#include "client/ui/draw/Premultiply.hpp"
+#include "util/Rgba.hpp"
 #include "util/Env.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -73,8 +73,7 @@ namespace perlin {
             std::vector<unsigned char> px(image.pixels.begin(),
                                           image.pixels.begin() +
                                               static_cast<size_t>(image.width) * image.height * 4);
-            ui::draw::PremultiplyPixels(px.data(), px.data(),
-                                        static_cast<size_t>(image.width) * image.height);
+            rgba::PremultiplyPixels(px.data(), px.data(), static_cast<size_t>(image.width) * image.height);
             gpu.WriteTexture(crosshair.handle, 0, 0, 0, crosshair.w, crosshair.h, px.data());
             crosshairPx = image.width;
         }

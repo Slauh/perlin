@@ -11,10 +11,11 @@
 namespace perlin::entity::motion {
     std::optional<ProjectileProfile> Profile(std::string_view type, bool javaEdition, bool betaWorld) {
         using P = ProjectileProfile;
+        const bool throwable = type == "minecraft:snowball" || type == "minecraft:egg";
         if (betaWorld) {
             if (type == "minecraft:arrow")
                 return P{0.03f, 0.99f, 0.8f, 0.5f, 0.5f};
-            if (type == "minecraft:snowball" || type == "minecraft:egg")
+            if (throwable)
                 return P{0.03f, 0.99f, 0.8f};
         }
         if (javaEdition) {
@@ -22,19 +23,20 @@ namespace perlin::entity::motion {
             // Fireballs need their own acceleration vector; use existing server corrections for those.
             if (IsArrow(type))
                 return P{0.05f, 0.99f, 0.6f};
-            if (type == "minecraft:snowball" || type == "minecraft:egg" || type == "minecraft:ender_pearl")
+            if (throwable || type == "minecraft:ender_pearl")
                 return P{0.03f, 0.99f, 0.8f};
             if (type == "minecraft:splash_potion")
                 return P{0.05f, 0.99f, 0.8f};
             if (type == "minecraft:xp_bottle")
                 return P{0.07f, 0.99f, 0.8f};
         }
-        if (type == "minecraft:arrow" || type == "minecraft:splash_potion" ||
-            type == "minecraft:lingering_potion" || type == "minecraft:xp_bottle")
+        static constexpr std::string_view standard[] = {"minecraft:arrow", "minecraft:splash_potion",
+                                                        "minecraft:lingering_potion", "minecraft:xp_bottle"};
+        if (std::ranges::contains(standard, type))
             return P{0.05, 0.99, 0.6};
         if (type == "minecraft:thrown_trident")
             return P{0.10, 0.99, 0.99, 0.25f, 0.35f};
-        if (type == "minecraft:snowball" || type == "minecraft:egg")
+        if (throwable)
             return P{0.03, 0.99, 0.6};
         if (type == "minecraft:ender_pearl")
             return P{0.025, 1.0, 1.0};

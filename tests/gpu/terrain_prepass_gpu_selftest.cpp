@@ -132,8 +132,8 @@ TEST_P(TerrainPrepassGpu, MatchesTheSinglePass) {
     const std::vector<uint8_t> pack = perlin::test::shaderPack();
     shader_library lib;
     std::string error;
-    EXPECT_TRUE(lib.load(pack, &error)) << "shader pack: " << error;
-    for (const char* p : {solid, "terrain_depth", "screen"})
+    ASSERT_TRUE(lib.load(pack, &error)) << "shader pack: " << error;
+    for (const char* p : {solid, "terrain_depth", "sunrise"})
         if (!lib.find(p)) {
             GTEST_SKIP() << "the shader pack lacks " << p;
         }
@@ -266,25 +266,25 @@ TEST_P(TerrainPrepassGpu, MatchesTheSinglePass) {
     const shader_handle solidVs = Shader(c, solid, shader_stage::vertex);
     const shader_handle depthVs = Shader(c, "terrain_depth", shader_stage::vertex);
     const shader_handle depthFs = Shader(c, "terrain_depth", shader_stage::fragment);
-    const shader_handle screenFs = Shader(c, "screen", shader_stage::fragment);
-    EXPECT_TRUE(solidVs) << "shaders load from the pack";
-    EXPECT_TRUE(depthVs);
-    EXPECT_TRUE(depthFs);
-    EXPECT_TRUE(screenFs);
+    const shader_handle colourFs = Shader(c, "sunrise", shader_stage::fragment);
+    ASSERT_TRUE(solidVs) << "shaders load from the pack";
+    ASSERT_TRUE(depthVs);
+    ASSERT_TRUE(depthFs);
+    ASSERT_TRUE(colourFs);
     // Both terrain vertex shaders forward the vertex colour to location 0,
-    // which the screen fragment shader writes out unchanged.
+    // which sunrise writes unchanged without sampling the portal atlas.
     const pipeline_handle single =
-        Pipeline(c, solidVs, screenFs, true, compare_op::greater, color_mask::all, true);
+        Pipeline(c, solidVs, colourFs, true, compare_op::greater, color_mask::all, true);
     const pipeline_handle prepass =
         Pipeline(c, depthVs, depthFs, true, compare_op::greater, color_mask::none, true);
     const pipeline_handle colourGe =
-        Pipeline(c, solidVs, screenFs, false, compare_op::greater_equal, color_mask::all, true);
+        Pipeline(c, solidVs, colourFs, false, compare_op::greater_equal, color_mask::all, true);
     const pipeline_handle colourEq =
-        Pipeline(c, solidVs, screenFs, false, compare_op::equal, color_mask::all, true);
-    EXPECT_TRUE(single) << "pipelines build";
-    EXPECT_TRUE(prepass);
-    EXPECT_TRUE(colourGe);
-    EXPECT_TRUE(colourEq);
+        Pipeline(c, solidVs, colourFs, false, compare_op::equal, color_mask::all, true);
+    ASSERT_TRUE(single) << "pipelines build";
+    ASSERT_TRUE(prepass);
+    ASSERT_TRUE(colourGe);
+    ASSERT_TRUE(colourEq);
 
     bool firstUse = true;
     const auto render = [&](auto&& body) {

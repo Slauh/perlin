@@ -18,7 +18,7 @@
 #include "client/ui/draw/SceneView.hpp"
 #include "client/ui/draw/Text.hpp"
 #include "client/ui/draw/NotificationCard.hpp"
-#include "client/ui/draw/Premultiply.hpp"
+#include "util/Rgba.hpp"
 #include "client/ui/draw/MeshLifetime.hpp"
 #include "util/Log.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
@@ -39,7 +39,7 @@ namespace perlin::ui {
         UiBackend::ImageSource gImageSource;
 
         void Premultiply(Texture& t) {
-            draw::PremultiplyPixels(t.pixels.data(), t.pixels.data(), t.pixels.size() / 4);
+            rgba::PremultiplyPixels(t.pixels.data(), t.pixels.data(), t.pixels.size() / 4);
         }
 
     }
@@ -235,10 +235,10 @@ namespace perlin::ui {
                 const size_t rowBytes = static_cast<size_t>(w) * 4;
                 const uint8_t* region =
                     f.Atlas().data() + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
-                draw::ForEachInkBand(region, stride, rowBytes, h, [&](int first, int rows) {
+                rgba::ForEachInkBand(region, stride, rowBytes, h, [&](int first, int rows) {
                     fontScratch.resize(rowBytes * static_cast<size_t>(rows));
                     for (int row = 0; row < rows; row++)
-                        draw::PremultiplyRgba(fontScratch.data() + static_cast<size_t>(row) * rowBytes,
+                        rgba::PremultiplyRgba(fontScratch.data() + static_cast<size_t>(row) * rowBytes,
                                               region + static_cast<size_t>(first + row) * stride,
                                               static_cast<size_t>(w));
                     renderer->UiUpdateTexture(handle, x, y + first, w, rows, fontScratch.data(), w * 4);
@@ -292,7 +292,7 @@ namespace perlin::ui {
                 if (!grayscale && !f.Atlas().empty()) {
                     // Fuse the copy and conversion. Keep the large initial upload temporary.
                     t.pixels.resize(f.Atlas().size());
-                    draw::PremultiplyRgba(t.pixels.data(), f.Atlas().data(), t.pixels.size() / 4);
+                    rgba::PremultiplyRgba(t.pixels.data(), f.Atlas().data(), t.pixels.size() / 4);
                     return Upload(t, bilinear);
                 }
                 t.pixels = f.Atlas();
@@ -400,7 +400,7 @@ namespace perlin::ui {
                 t.pixels = {248, 0, 248, 255, 0, 0, 0, 255, 0, 0, 0, 255, 248, 0, 248, 255};
             }
             if (grayscale)
-                draw::GrayscaleRgba(t.pixels.data(), t.pixels.size() / 4);
+                rgba::GrayscaleRgba(t.pixels.data(), t.pixels.size() / 4);
             Premultiply(t);
             const auto uploaded = Upload(t, bilinear);
             if (uploaded.handle && t.frames && !grayscale)

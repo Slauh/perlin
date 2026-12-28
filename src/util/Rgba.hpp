@@ -7,7 +7,7 @@
 #include <emmintrin.h>
 #endif
 
-namespace perlin::ui::draw {
+namespace perlin::rgba {
     // dst.rgb = (src.rgb * src.a + 127) / 255, dst.a = src.a, exactly as the scalar formula.
     // Works in place (dst == src) and on unaligned buffers.
     inline void PremultiplyPixels(uint8_t* dst, const uint8_t* src, size_t pixels) {
