@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <chrono>
+#include <optional>
 #include <unordered_map>
 #include <string>
 #include <string_view>
@@ -169,6 +170,13 @@ namespace perlin::screen::settings {
         std::chrono::steady_clock::time_point scanResources{}, scanShaders{};
         std::string pendingShader;
         std::vector<std::string> pendingResources;
+        std::optional<int> pendingRenderDistance;
+        void ApplyRenderDistance(int& chunks) {
+            if (pendingRenderDistance) {
+                chunks = *pendingRenderDistance;
+                pendingRenderDistance.reset();
+            }
+        }
         std::bitset<count> changed;
     };
     struct Popup {

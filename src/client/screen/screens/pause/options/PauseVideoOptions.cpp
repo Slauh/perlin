@@ -98,37 +98,12 @@ namespace perlin::screen {
                      });
         }
 
-        void AddVideoWorld(OptionsModel& m, Options& options, GameSession* live) {
+        void AddVideoWorld(OptionsModel& m, Options& options, GameSession* live, settings::State& panel) {
             m.Group(settings::Page::Video, "World & Camera");
             if (!m.panel)
                 m.Header("World");
-            const int maxDistance = platform::RenderDistanceLimit(128);
-            const auto distanceToSlider = [maxDistance](int d) {
-                const float t = static_cast<float>(d - 2) / static_cast<float>(maxDistance - 2);
-                return std::sqrt(std::clamp(t, 0.0f, 1.0f));
-            };
-            m.Slider(i18n::TrOr("options.renderDistance", "Render Distance"),
-                     std::to_string(options.renderDistance) + " " + i18n::TrOr("options.chunks", "chunks") +
-                         (live && live->Loading().GrantedRadius() > 0 &&
-                                  live->Loading().GrantedRadius() < options.renderDistance
-                              ? " (server: " + std::to_string(live->Loading().GrantedRadius()) + ")"
-                              : ""),
-                     distanceToSlider(options.renderDistance), [&options, live, maxDistance](float f) {
-                         f = std::clamp(f, 0.0f, 1.0f);
-                         const int distance =
-                             2 + static_cast<int>(std::lround(f * f * static_cast<float>(maxDistance - 2)));
-                         if (distance != options.renderDistance) {
-                             options.renderDistance = distance;
-                             if (live) {
-                                 live->Loading().SetChunkRadius(options.renderDistance);
-                                 live->Loading().maxViewDistance = std::max(32, options.renderDistance);
-                                 live->RequestChunkRadiusNow();
-                             }
-                         }
-                     });
-            // Numeric probing must never send a sequence of live radius requests.
-            if (m.panel && live)
-                m.rows.back().numericInput = false;
+            m.RenderDistanceSlider(panel, options.renderDistance, live ? live->Loading().GrantedRadius() : 0,
+                                   platform::RenderDistanceLimit(128));
             m.Group(settings::Page::Quality, "Terrain");
             m.Toggle("Reduce distance under memory pressure", options.streamingMemoryGuard);
             m.Toggle(i18n::TrOr("options.graphics.fancy", "Fancy Graphics"), options.fancyGraphics);
@@ -402,7 +377,7 @@ namespace perlin::screen {
             m.rows.back().numericInput = false;
         }
         AddVideoDisplay(m, services.options);
-        AddVideoWorld(m, services.options, live);
+        AddVideoWorld(m, services.options, live, panel);
         AddVideoLighting(m, services.options);
         AddVideoCamera(m, services.options);
         AddVideoZoom(m, services.options);

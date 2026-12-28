@@ -21,6 +21,48 @@ TEST(SettingsPanel, SearchMatchesFoldedText) {
     EXPECT_EQ(std::string_view(categories[int(Page::Storage)].group), "System");
 }
 
+TEST(SettingsPanel, RenderDistanceStaysInThePanelUntilConfirmed) {
+    using namespace perlin::screen;
+    for (const int maximum : {16, 128}) {
+        settings::State state;
+        int applied = 8;
+        OptionsModel model;
+        model.panel = true;
+        const auto refresh = [&] {
+            model.rows.clear();
+            model.RenderDistanceSlider(state, applied, 4, maximum);
+        };
+        refresh();
+        model.rows.front().apply(0.0f, true);
+        EXPECT_EQ(state.pendingRenderDistance, 2);
+        model.rows.front().apply(1.0f, false);
+        refresh();
+        EXPECT_FLOAT_EQ(model.rows.front().fraction, 1.0f);
+        EXPECT_TRUE(model.rows.front().value.starts_with(std::to_string(maximum)));
+        EXPECT_EQ(applied, 8);
+
+        // A reload discards the panel, leaving autosave and the live session on the old distance.
+        state = {};
+        refresh();
+        EXPECT_TRUE(model.rows.front().value.starts_with("8 "));
+        model.rows.front().apply(1.0f, true);
+        state.ApplyRenderDistance(applied);
+        EXPECT_EQ(applied, maximum);
+        EXPECT_FALSE(state.pendingRenderDistance);
+
+        model.rows.front().apply(0.0f, true);
+        state.pendingRenderDistance.reset();
+        state.ApplyRenderDistance(applied);
+        EXPECT_EQ(applied, maximum);
+
+        model.panel = false;
+        refresh();
+        model.rows.front().apply(0.0f, true);
+        EXPECT_EQ(applied, 2);
+        EXPECT_FALSE(state.pendingRenderDistance);
+    }
+}
+
 TEST(SettingsPanel, FrameRateSlider) {
     using namespace perlin::screen::settings;
     for (int rate : {0, 5, 25, 50, 100, 125, 200}) {

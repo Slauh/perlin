@@ -99,9 +99,9 @@ namespace perlin::screen {
             auto& row = m.rows[i];
             const int total = static_cast<int>(row.items.size());
             const int height = (i + 1 < static_cast<int>(l.row.size()) ? l.row[i + 1] : l.height) - l.row[i];
-            const auto popup =
-                settings::SettingsPopup::Place(l.top + 2, l.bottom - 2, v.RowY(i) + height / 2 - 10, 20, total,
-                                       panel.first - static_cast<int>(host.inputManager.Scroll() * 2));
+            const auto popup = settings::SettingsPopup::Place(
+                l.top + 2, l.bottom - 2, v.RowY(i) + height / 2 - 10, 20, total,
+                panel.first - static_cast<int>(host.inputManager.Scroll() * 2));
             panel.first = popup.first;
             v.visible = popup.visible;
             v.dropY = popup.y;
@@ -149,9 +149,17 @@ namespace perlin::screen {
                     optionsUi.signature.clear();
                     return;
                 }
-                if (button(l.right - l.button)) {
+                const bool done = button(l.right - l.button);
+                if (done || (panel.changed.any() && button(l.right - 2 * l.button - 4))) {
+                    panel.ApplyRenderDistance(services.options.renderDistance);
                     CommitPanelPacks();
                     services.options.Save();
+                    if (!done) {
+                        *panelSaved = services.options;
+                        panel.changed.reset();
+                        optionsUi.signature.clear();
+                        return;
+                    }
                     view = pause_view::kMenu;
                     signature.clear();
                     optionsUi.signature.clear();
@@ -161,15 +169,11 @@ namespace perlin::screen {
                 if (v.reset && x >= l.left && x < l.left + std::max(l.button, 62)) {
                     RestorePanelPage(panel.page, Options{}, f);
                     panel.changed.set(static_cast<size_t>(panel.page));
-                } else if (panel.changed.any() && button(l.right - 2 * l.button - 4)) {
-                    CommitPanelPacks();
-                    services.options.Save();
-                    *panelSaved = services.options;
-                    panel.changed.reset();
                 } else if (panel.changed.any() && button(l.right - 3 * l.button - 8)) {
                     for (int i = 0; i < settings::count; ++i)
                         if (panel.changed.test(i))
                             RestorePanelPage(static_cast<Page>(i), *panelSaved, f);
+                    panel.pendingRenderDistance.reset();
                     panel.changed.reset();
                     services.options.Save();
                 }

@@ -118,6 +118,25 @@ namespace perlin::screen {
                                 set(f);
                             }});
         }
+        void RenderDistanceSlider(settings::State& state, int& applied, int granted, int maximum) {
+            // The session and autosave both read the applied distance, even with the panel open.
+            auto* draft = panel ? &state.pendingRenderDistance : nullptr;
+            const int chunks = draft ? draft->value_or(applied) : applied;
+            const float fraction = static_cast<float>(chunks - 2) / static_cast<float>(maximum - 2);
+            auto label = std::to_string(chunks) + " " + i18n::TrOr("options.chunks", "chunks");
+            if (granted > 0 && granted < chunks)
+                label += " (server: " + std::to_string(granted) + ")";
+            Slider(i18n::TrOr("options.renderDistance", "Render Distance"), label,
+                   std::sqrt(std::clamp(fraction, 0.0f, 1.0f)), [draft, &applied, maximum](float f) {
+                       f = std::clamp(f, 0.0f, 1.0f);
+                       const int distance =
+                           2 + static_cast<int>(std::lround(f * f * static_cast<float>(maximum - 2)));
+                       if (draft)
+                           *draft = distance;
+                       else
+                           applied = distance;
+                   });
+        }
         void AnimationStyle(bool& bedrock, bool& beta) {
             const int current = bedrock ? 1 : beta ? 2 : 0;
             const auto select = [&bedrock, &beta](int index) {

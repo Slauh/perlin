@@ -621,8 +621,7 @@ namespace perlin::screen {
                 row.keywords += " aa msaa antialiasing";
             if (row.label == "Jump Tilt")
                 row.description = "Tilt the camera when jumping and landing.";
-            if (opts.AutoBeta() && (row.label == "Rendering Style" ||
-                                    row.label == "Animation Style"))
+            if (opts.AutoBeta() && (row.label == "Rendering Style" || row.label == "Animation Style"))
                 row.note = "Beta visuals are active for this world. Change this in Network settings.";
             if (row.label == "Internal Render Scale")
                 row.keywords = "resolution";
@@ -697,12 +696,7 @@ namespace perlin::screen {
             o.guiScale = saved.guiScale;
             o.gamma = saved.gamma;
             o.fov = saved.fov;
-            o.renderDistance = saved.renderDistance;
-            if (frame.live) {
-                frame.live->Loading().SetChunkRadius(o.renderDistance);
-                frame.live->Loading().maxViewDistance = std::max(32, o.renderDistance);
-                frame.live->RequestChunkRadiusNow();
-            }
+            panel.pendingRenderDistance = saved.renderDistance;
             break;
         case Page::Quality:
             o.antiAliasing = saved.antiAliasing;
