@@ -265,7 +265,10 @@ namespace perlin {
                 mover.Move(addr, hotbar, addressItem.count);
             else if (addrEmpty)
                 mover.Move(hotbar, addr, hotbarItem.count);
-            else
+            else if (SameStack(Raw(addr), Raw(hotbar)) && hotbarItem.count < StackLimit(addressItem.name)) {
+                if (!mover.Move(addr, hotbar, addressItem.count))
+                    return false;
+            } else
                 mover.Swap(hotbar, addr);
             if (inventory::IsCraftAddr(addr))
                 RecomputeOutput();

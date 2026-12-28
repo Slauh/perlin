@@ -92,14 +92,16 @@ namespace perlin::server::actor {
         const ChunkManager& world = blocks();
         const int steps = static_cast<int>(length / 0.25) + 1;
         std::optional<Block> last;
+        const ChunkColumn* column = nullptr;
         for (int i = 1; i < steps; ++i) {
             const double t = static_cast<double>(i) / steps;
             const auto at = blockAt(from.x + dx * t, eye + dy * t, from.z + dz * t);
             if (at == last) {
                 continue;
             }
+            if (!last || (last->x >> 4) != (at.x >> 4) || (last->z >> 4) != (at.z >> 4))
+                column = world.Column(at.x >> 4, at.z >> 4);
             last = at;
-            const ChunkColumn* column = world.Column(at.x >> 4, at.z >> 4);
             if (!column) {
                 return false;
             }

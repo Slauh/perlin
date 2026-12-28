@@ -1,3 +1,4 @@
+#include "world/level/BetaContent.hpp"
 #include "world/actor/spawn/Spawner.hpp"
 
 #include "world/actor/Turn.hpp"
@@ -96,6 +97,8 @@ namespace perlin::server::actor {
             return {};
         }
         const MobDef& def = type->def;
+        if (world->ctx().get<Level>().server.config.Beta() && !beta_content::Entity(def.id))
+            return {};
         const uint64_t id = newId();
         {
             const HookGuard guard(asking);
@@ -107,6 +110,18 @@ namespace perlin::server::actor {
         auto& random = world->ctx().get<Random>();
         const auto mob = place(id, def, {x, y, z});
         describeMob(mob, *type);
+        if (world->ctx().get<Level>().server.config.Beta() && !def.wireId) {
+            const std::string_view kind = def.id;
+            if (kind == "minecraft:sheep" || kind == "minecraft:pig" || kind == "minecraft:cow" ||
+                kind == "minecraft:squid")
+                mob.get<Health>() = {10, 10};
+            else if (kind == "minecraft:spider")
+                mob.get<Health>() = {20, 20};
+            if (kind == "minecraft:creeper")
+                mob.emplace_or_replace<Explodes>(Explodes{3.0f, 3.0f, 7.0f, 30});
+            if (kind == "minecraft:zombie")
+                mob.emplace_or_replace<AttackDamage>(5.0f);
+        }
         if (!type->sizes.empty()) {
             resize(mob, random.below(static_cast<int>(type->sizes.size())));
         } else if (!type->variants.empty()) {
@@ -190,6 +205,16 @@ namespace perlin::server::actor {
         }
         const auto shot = place(newId(), projectileDef(type), {x, y, z});
         describeProjectile(shot, type);
+        if (world->ctx().get<Level>().server.config.Beta() &&
+            (type == ProjectileType::Arrow || type == ProjectileType::Snowball ||
+             type == ProjectileType::Egg)) {
+            auto& flight = shot.get<Projectile>().flight;
+            flight.gravity = 0.03f;
+            flight.drag = 0.99f;
+            flight.waterDrag = 0.8f;
+            if (type == ProjectileType::Arrow)
+                shot.get<ImpactDamage>().fixed = 4.0f;
+        }
         shot.emplace<Shooter>(shooter);
         shot.emplace<Persistent>();
         shot.emplace<Pushed>();

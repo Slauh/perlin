@@ -44,12 +44,16 @@ namespace perlin {
         }
     }
 
-    bool bedrock::Session::Transmit(uint32_t packetId, const std::vector<uint8_t>& body) {
+    bool bedrock::Session::Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool injected) {
         auto& observers = game.Observers();
         auto& stats = game.Stats();
 
         if (packetId > wire::PacketHeader::kIdMask)
             return false;
+        if (!injected && !observers.replayMode &&
+            game.Connection().stage == session::ConnectionStage::InGame &&
+            observers.Intercept(packetId, true, body))
+            return true;
         // Every caller binds the settings for these bytes. Keep that snapshot
         // through taps and logging even if a reconnect changes the session.
         if (observers.sentTapActive.load(std::memory_order_acquire)) {
@@ -64,11 +68,6 @@ namespace perlin {
             std::lock_guard<std::mutex> tl(observers.tapMutex);
             if (observers.recordTap)
                 observers.recordTap(recording::Outgoing, packetId, body);
-        }
-        if (observers.dropOutActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> lk(observers.dropMutex);
-            if (std::ranges::find(observers.droppedOut, packetId) != observers.droppedOut.end())
-                return true;
         }
         std::lock_guard<std::mutex> txLock(txMutex);
         if (!QueueLocked(packetId, body))
@@ -191,17 +190,13 @@ namespace perlin {
         const net::context::Settings codec = game.PacketCodecSettings();
         const net::context::ScopedSettings codecScope(codec);
         const uint64_t seen = game.Stats().ReceivedBedrockPacket(id, body.size());
-        if (game.Observers().onPacket)
-            game.Observers().onPacket(id, body);
+        if (!injected && game.Connection().stage == session::ConnectionStage::InGame &&
+            game.Observers().Intercept(id, false, body))
+            return;
         if (game.Observers().tapActive.load(std::memory_order_acquire)) {
             std::lock_guard<std::mutex> tl(game.Observers().tapMutex);
             if (game.Observers().recordTap)
                 game.Observers().recordTap(injected ? recording::Injected : recording::Incoming, id, body);
-        }
-        if (game.Observers().dropActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> lk(game.Observers().dropMutex);
-            if (std::ranges::find(game.Observers().dropped, id) != game.Observers().dropped.end())
-                return;
         }
         if (!injected && game.Stats().ReceiveTotals().packets <= 12) {
             static const char* hx = "0123456789abcdef";

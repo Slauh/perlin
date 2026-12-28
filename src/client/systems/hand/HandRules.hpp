@@ -22,6 +22,7 @@ namespace perlin::hand {
         int useTicks = -1; // since the session accepted the use, -1 when nothing is in use
         int hasteAmplifier = -1, fatigueAmplifier = -1;
         float attackStrength = 1.0f;
+        bool betaAnimations = false;
     };
 
     struct ItemUse {

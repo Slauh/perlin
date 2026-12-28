@@ -239,6 +239,17 @@ namespace perlin::mods {
 
     void ModManager::CallMod(Plugin& mod) {
         mod.job.error.clear();
+        if (mod.traceEnabled.load(std::memory_order_relaxed)) {
+            std::lock_guard lock(mod.traceMutex);
+            if (mod.eventHistory.size() == 512)
+                mod.eventHistory.pop_front();
+            const auto us =
+                std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch())
+                    .count();
+            mod.eventHistory.push_back({++mod.traceSequence, static_cast<uint32_t>(mod.job.event),
+                                        static_cast<uint32_t>(mod.job.payload.size()),
+                                        static_cast<uint64_t>(us)});
+        }
         mod.lastEventId.store(static_cast<uint32_t>(mod.job.event), std::memory_order_relaxed);
         uint32_t flags = 0;
         std::string error;
@@ -474,7 +485,9 @@ namespace perlin::mods {
     bool ModManager::WantsEvent(abi::Event event) const {
         std::lock_guard lock(mutex);
         return std::ranges::any_of(mods, [event](const auto& mod) {
-            return mod->loaded && !mod->stuck && mod->subs.Has(event);
+            return mod->loaded && !mod->stuck && mod->subs.Has(event) &&
+                   (event != abi::Event::Packet ||
+                    (mod->permissions & static_cast<uint32_t>(abi::Permission::Packets)));
         });
     }
 
@@ -497,7 +510,9 @@ namespace perlin::mods {
         }
         bool cancelled = false;
         for (Plugin* mod : list) {
-            if (!mod->subs.Has(event))
+            if (!mod->subs.Has(event) ||
+                (event == abi::Event::Packet &&
+                 !(mod->permissions & static_cast<uint32_t>(abi::Permission::Packets))))
                 continue;
             bool c = false;
             if (Call(*mod, event, payload, budgetMs, c) && c &&

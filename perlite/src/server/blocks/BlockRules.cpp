@@ -290,6 +290,7 @@ namespace perlin::server {
             r.fluid = BlockRules::Fluid::Water;
         else if (n == "lava" || n == "flowing_lava")
             r.fluid = BlockRules::Fluid::Lava;
+        r.flowing = n == "flowing_water" || n == "flowing_lava";
         if (r.fluid != BlockRules::Fluid::None)
             r.fluidDepth = static_cast<int8_t>(bedrock::Blocks::Get().Int(id, "liquid_depth").value_or(0));
         r.joint = JointOf(id, n);

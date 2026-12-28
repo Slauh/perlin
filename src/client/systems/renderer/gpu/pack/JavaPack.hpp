@@ -754,6 +754,7 @@ namespace perlin::gpu {
             uint32_t width = 0, height = 0;
             conduit::format format = conduit::format::unknown;
             uint32_t mips = 1;
+            bool canClear = false;
         };
         std::vector<Feedback> feedback;
         uint64_t passSerial = 1;

@@ -595,6 +595,36 @@ TEST(SettingsPanel, HoveredRowIsExplained) {
     EXPECT_NE(TextsOf(before.scene.nodes).find("Restart to apply."), std::string::npos);
 }
 
+TEST(SettingsPanel, FrameLimitsChangeOnlyAtTheirControls) {
+    for (const auto [w, h] : sizes) {
+        panel::SettingsView v(w, h);
+        perlin::screen::OptionsModel model;
+        bool vsync = false;
+        model.Header("Display");
+        model.Toggle("VSync", vsync);
+        model.rows.back().description = "Synchronizes frames with the display.";
+        model.rows.push_back(Slider("Max Framerate", "Unlimited"));
+        model.rows.back().description = "Caps the number of frames per second.";
+        v.Arrange(model.rows);
+        v.scroll = 17;
+
+        const auto& sync = model.rows[1];
+        const int center = v.RowY(1) + v.Height(1) / 2;
+        EXPECT_FALSE(v.HitControl(sync, v.layout.split + 16, center, 1));
+        EXPECT_FALSE(v.HitControl(sync, v.PackEnd() - 8, v.RowY(1) + 1, 1));
+        EXPECT_TRUE(v.HitControl(sync, v.PackEnd() - 26, center, 1));
+        EXPECT_TRUE(v.HitControl(sync, v.PackEnd() - 8, center, 1));
+
+        const auto& limit = model.rows[2];
+        const int track = v.RowY(2) + v.Height(2) / 2 + (limit.stackCaption ? 6 : 0);
+        EXPECT_FALSE(v.HitControl(limit, v.ControlX(), v.RowY(2) + 1, 2));
+        EXPECT_FALSE(v.HitControl(limit, v.ControlX() - 1, track, 2));
+        EXPECT_TRUE(v.HitControl(limit, v.ControlX(), track, 2));
+        EXPECT_TRUE(v.HitControl(limit, v.ControlX() + v.layout.slider - 1, track, 2));
+        EXPECT_FALSE(v.HitControl(limit, v.ControlX() + v.layout.slider, track, 2));
+    }
+}
+
 TEST(SettingsPanel, InlineDescriptionsAndPackControls) {
     for (const auto [w, h] : sizes) {
         panel::SettingsView v(w, h);

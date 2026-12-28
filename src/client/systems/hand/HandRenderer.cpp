@@ -434,6 +434,7 @@ namespace perlin {
             drawAs("minecraft:crossbow_pulling_" + std::to_string(frame));
         } else if (look.kind == ItemKind::Bow && bowUseTicks >= 0.0f) {
             const int frame = java189                ? Java189BowFrame(bowUseTicks)
+                              : nativePose           ? entity::bedrock::BowFrame(bowUseTicks) - 1
                               : bowUseTicks >= 18.0f ? 2
                               : bowUseTicks >= 13.0f ? 1
                                                      : 0;
@@ -598,17 +599,17 @@ namespace perlin {
         attachable::Geometry source;
         source.textureWidth = 64.0f;
         source.textureHeight = 64.0f;
-        const float w = in.Slim() ? 3.0f : 4.0f;
         for (int side = 0; side < 2; side++) {
             const bool right = side == 0;
+            const auto box = ArmBox::For(right, in.Slim());
             attachable::Bone bone;
             bone.name = right ? "rightsleeve" : "leftsleeve";
-            bone.inflate = 0.25f;
+            bone.inflate = ArmBox::kSleeve;
             attachable::Cube cube;
-            cube.size = {w, 12.0f, 4.0f};
-            cube.origin = {right ? (in.Slim() ? -7.0f : -8.0f) : 4.0f, 0.0f, -2.0f};
+            cube.size = box.hi - box.lo;
+            cube.origin = {box.lo.x + (right ? -5.0f : 5.0f), 0.0f, box.lo.z};
             cube.uv = right ? glm::vec2(40.0f, 32.0f) : glm::vec2(48.0f, 48.0f);
-            cube.inflate = 0.25f;
+            cube.inflate = ArmBox::kSleeve;
             cube.boxUv = true;
             cube.mirror = false;
             bone.cubes.push_back(cube);
@@ -684,11 +685,11 @@ namespace perlin {
         if (!motion.right)
             m = m * kMirrorX;
         Java189Use pose{
-            .swordRaised = SwordRaised(held),
+            .swordRaised = !pass.in.betaAnimations && SwordRaised(held),
             .swingWhileBlocking = !anim::ClassicFirstPerson(pass.in.bedrockAnimations),
         };
         std::optional<ui::HudItem> drawnItem;
-        if (InUse(held)) {
+        if (!pass.in.betaAnimations && InUse(held)) {
             if (use.drawing && look.kind == ItemKind::Bow) {
                 const float drawn = static_cast<float>(usedTicks) - 1.0f;
                 pose.bowTicks = std::max(0.0f, drawn + partial);
@@ -1096,13 +1097,21 @@ namespace perlin {
 
     bool HandRenderer::PlayerAttachable(attachable::ItemState& state,
                                         std::shared_ptr<attachable::Attachables::Instance>& instance,
-                                        attachable::Frame& out, bool packPose) {
+                                        attachable::Frame& out, bool packPose, bool bedrockFrames,
+                                        const CrossbowState* crossbow) {
         const ItemKind kind = itemLook(state.identifier, 0).kind;
         attachables.Configure(uiAssets.VanillaRoot());
         const bool ownPose = packPose && attachables.HasMounted(state.identifier);
         if ((kind == ItemKind::Shield && !ownPose) || attachables.IsWorn(state.identifier))
             return false;
-        if (state.using_ && kind == ItemKind::Bow) {
+        if (bedrockFrames) {
+            const float drawnTicks = state.using_ ? state.usedTicks : -1.0f;
+            if (kind == ItemKind::Bow)
+                state.animationFrame = entity::bedrock::BowFrame(drawnTicks);
+            else if (kind == ItemKind::Crossbow)
+                state.animationFrame = std::max(
+                    0, entity::bedrock::CrossbowFrame(crossbow ? *crossbow : CrossbowState{}, drawnTicks));
+        } else if (state.using_ && kind == ItemKind::Bow) {
             const float pull = state.usedTicks / 20.0f;
             state.animationFrame = pull >= 0.9f ? 3 : pull >= 0.65f ? 2 : 1;
         } else if (state.using_ && kind == ItemKind::Crossbow) {
@@ -1167,16 +1176,17 @@ namespace perlin {
                 (this->*pass.steps.item)(pass, held);
             }
         } else if (held.main && !(pass.in.packHands && pass.in.mainRigRendered)) {
-            DrawArm(in, held.motion.right,
-                    pass.steps.arm(pass.ArmSpace(held.motion.right), held.motion, in.Slim(),
-                                   pass.settings.scale));
+            const bool right = held.motion.right;
+            auto arm = pass.steps.arm(pass.ArmSpace(right), held.motion, in.Slim(), pass.settings.scale);
+            arm[3].y -= ArmBox::For(right, in.Slim()).ShoulderDrop(arm);
+            DrawArm(in, right, arm);
         }
     }
 
     void HandRenderer::DrawJavaHands(const Pass& pass, Swings swings, glm::vec2 equip) {
         if (!pass.in.mainRigRendered)
             DrawHand(pass, MainHeld(pass, swings.main, equip.x));
-        if (rules->twoHands || pass.settings.showOffhand)
+        if (!pass.in.betaAnimations && (rules->twoHands || pass.settings.showOffhand))
             DrawHand(pass, OffHeld(pass, swings.off, equip.y));
     }
 
@@ -1222,7 +1232,7 @@ namespace perlin {
         stepStrength.follow(in.walkSpeed, seconds);
         turnSway.turn({in.pitch, in.yaw}, seconds);
         const float yaw = Unwrap(in.yaw);
-        if (!s.sway)
+        if (!s.sway || in.betaAnimations)
             return;
         if (!anim::ClassicFirstPerson(in.bedrockAnimations)) {
             in.viewEffect = in.viewEffect * turnSway.view();
@@ -1243,9 +1253,10 @@ namespace perlin {
         if (!s.show || firstTick || use.scoping)
             return;
 
-        const Style style = chooseStyle(*rules, in.bedrockAnimations);
+        const Style style = in.betaAnimations ? Style::Java189 : chooseStyle(*rules, in.bedrockAnimations);
         Pass pass{in, s, steps[static_cast<size_t>(style)], in.viewEffect, in.viewEffect};
-        if (s.viewBobbing && s.bobHand && !anim::ClassicFirstPerson(in.bedrockAnimations))
+        if (s.viewBobbing && s.bobHand && !in.betaAnimations &&
+            !anim::ClassicFirstPerson(in.bedrockAnimations))
             pass.armView = glm::translate(
                 pass.view,
                 entity::bedrock::ArmWalk(in.walkDistance, stepStrength.value() * s.bobStrength, in.Slim()));

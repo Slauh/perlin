@@ -19,11 +19,26 @@ namespace perlin::ui {
                                 return true;
                             node.x += patch.dx;
                             node.y += patch.dy;
+                            if (patch.width > 0)
+                                node.w = patch.width;
+                            if (patch.height > 0)
+                                node.h = patch.height;
+                            if (patch.fontSize > 0)
+                                node.size = patch.fontSize;
+                            if (!patch.align.empty())
+                                node.align = patch.align;
                             if (!patch.text.empty() &&
                                 (node.kind == ui::SceneNode::Text || node.kind == ui::SceneNode::Label)) {
                                 node.runs.resize(1);
                                 node.runs[0].text = patch.text;
                                 node.runs[0].colored.clear();
+                            }
+                            if (!patch.color.empty()) {
+                                node.color = patch.color;
+                                if (node.kind == ui::SceneNode::Image)
+                                    node.tint = patch.color;
+                                for (auto& run : node.runs)
+                                    run.color = patch.color;
                             }
                         }
                 }

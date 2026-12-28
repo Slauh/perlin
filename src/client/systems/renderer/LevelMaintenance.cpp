@@ -14,15 +14,11 @@ namespace perlin {
         if (!level)
             return;
         TerrainLighting desiredLighting = TerrainLighting::Java;
-        if (!options.BedrockLighting())
-            desiredLighting = options.BedrockRendering() ? TerrainLighting::BedrockStyleJavaLighting
-                                                         : TerrainLighting::Java;
+        if (options.BetaRendering())
+            desiredLighting = TerrainLighting::Beta173;
         else if (options.BedrockRendering())
             desiredLighting = dimension == Dimension::Nether ? TerrainLighting::BedrockStyleNether
                                                              : TerrainLighting::BedrockStyle;
-        else
-            desiredLighting =
-                dimension == Dimension::Nether ? TerrainLighting::BedrockNether : TerrainLighting::Bedrock;
         if (desiredLighting != terrainLighting) {
             terrainLighting = desiredLighting;
             InvalidateMeshes(true);

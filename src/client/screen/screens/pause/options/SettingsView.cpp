@@ -393,11 +393,11 @@ namespace perlin::screen::settings {
             const int ty = v.ToolY(y, height, bool(r.clearKey));
             const int textX = r.icon.empty() ? 9 : 40;
             const int toolWidth = r.clearKey ? v.ToolsWidth() : v.PackWidth(r);
-            const int textEnd = tools ? (stack ? end : end - toolWidth)
-                              : r.selection ? end - (r.configure ? 78 : 16)
-                              : toggle ? end - 34
-                              : r.value.empty() && r.fraction < 0 ? end
-                                                                 : rx;
+            const int textEnd = tools                               ? (stack ? end : end - toolWidth)
+                                : r.selection                       ? end - (r.configure ? 78 : 16)
+                                : toggle                            ? end - v.switchWidth
+                                : r.value.empty() && r.fraction < 0 ? end
+                                                                    : rx;
             const int textWidth = textEnd - textX - 5;
             const int center = mid - (stack ? 11 : 0);
             if (!r.icon.empty())
@@ -443,7 +443,7 @@ namespace perlin::screen::settings {
                 continue;
             }
             if (r.fraction >= 0) {
-                const int track = mid + (r.stackCaption ? 6 : 0);
+                const int track = v.TrackY(r, mid);
                 const int fill = int(std::lround(std::clamp(r.fraction, 0.f, 1.f) * (l.slider - 12)));
                 const int offset = r.stackCaption ? 0 : l.slider + 10;
                 Text(b, rx + offset, mid - (r.stackCaption ? 14 : 4), l.control - offset, r.value, "#ffffff",
@@ -457,7 +457,7 @@ namespace perlin::screen::settings {
                     kit::Rect(b, rx + 5 + (l.slider - 12) * tick / (r.stops - 1), track - 2, 2, 4, "#101114");
                 Cap(b, rx + fill, track - 6, 12, hover, hover && v.down);
             } else if (toggle) {
-                Switch(b, end - 34, mid - 8, r.value == yes, hover, v.down);
+                Switch(b, end - v.switchWidth, mid - 8, r.value == yes, hover, v.down);
             } else if (!r.items.empty()) {
                 const bool open = i == state.dropdown;
                 kit::Rect(b, rx, mid - 10, l.control, 20, hover || open ? "#ffffff" : "#08090b");

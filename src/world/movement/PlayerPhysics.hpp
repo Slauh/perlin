@@ -148,10 +148,15 @@ namespace perlin::physics {
         Box box;
         bool hasBox = false;
 
+        // Part of the predicted body so correction replay uses the same physics.
+        bool betaMovement = false;
+
         bool HorizontalPose() const {
-            return crawling || swimming || gliding || spinAttack;
+            return !betaMovement && (crawling || swimming || gliding || spinAttack);
         }
         double Height(bool sneaking) const {
+            if (betaMovement)
+                return kStandHeight;
             if (bodySize)
                 return (*bodySize)[1];
             return HorizontalPose() ? kCrawlHeight : sneaking ? kSneakHeight : kStandHeight;

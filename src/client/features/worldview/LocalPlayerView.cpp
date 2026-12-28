@@ -40,7 +40,7 @@ namespace perlin::worldview {
             self.scale = f.live->Player().Scale();
             self.dying = !self.spectator && f.live->Player().DeathPending();
             if (self.sleeping) {
-                layInBed(deps.blockRegistry, f.live->NetLevel(), self, deps.options.bedrockAnimations);
+                layInBed(deps.blockRegistry, f.live->NetLevel(), self, deps.options.BedrockAnimations());
             }
         }
         f.self = &self;
@@ -67,7 +67,7 @@ namespace perlin::worldview {
             if (self.sleeping) {
                 self.bedPosition = state.BedPosition();
             }
-            self.spectator = interaction::SessionGameMode(live) == ui::GameMode::Spectator;
+            self.spectator = live->Spectator();
             self.hurtSerial = state.HurtCount();
             self.onGround = deps.player.State().onGround;
             live->Entities().CopyLocalPresentation(self);
@@ -79,6 +79,11 @@ namespace perlin::worldview {
         place(self, f);
         dress(self, live);
         move(self);
+        if (live && live->World().betaWorld) {
+            self.flags &= ~(entity::flag::Swimming | entity::flag::Sprinting | entity::flag::Gliding);
+            self.flagsExtended &= ~proto::FlagsMetadataFlags2::Crawling;
+            self.crawling = false;
+        }
     }
 
     void LocalPlayerView::place(entity::Entity& self, const FrameContext& f) const {
@@ -122,7 +127,7 @@ namespace perlin::worldview {
             self.armorEnchanted[i] = piece.enchanted;
             self.armorColor[i] = piece.hasColor ? static_cast<uint32_t>(piece.color) & 0xFFFFFFu : -1ll;
         }
-        if (!live || !deps.options.bedrockAnimations) {
+        if (!live || !deps.options.BedrockAnimations()) {
             return;
         }
         if (bedrock::FindSpear(self.mainHand)) {
@@ -171,7 +176,7 @@ namespace perlin::worldview {
             return;
         }
         self.vehicleType = vehicle.type;
-        if (entity::bedrock::UsePlayerPose(false, false, deps.options.bedrockAnimations)) {
+        if (entity::bedrock::UsePlayerPose(false, false, deps.options.BedrockAnimations())) {
             self.riderRootYOffset = entity::bedrock::RiderRootYOffset(vehicle.type);
         }
         const float mountYaw =

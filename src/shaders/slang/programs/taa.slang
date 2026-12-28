@@ -51,15 +51,44 @@ static vec2 v_texcoord0;
 
 vec3 fetchCur(vec2 texel)
 {
-    vec2 uv = (texel + vec2_splat(0.5)) / u_taaSize.xy;
-    return texture2DLod(s_cur, clamp(uv, vec2_splat(0.0), vec2_splat(1.0)), 0.0).rgb;
+    // The source is point-clamped, and every tap is already integral.
+    int2 at = int2(clamp(texel, vec2_splat(0.0), u_taaSize.xy - 1.0));
+    return s_cur.Load(int3(at, 0)).rgb;
 }
 
+#ifdef PERLIN_DEPTH_GATHER
+void gatherDepth(vec2 base, out float centreDepth, out float nearest, out vec2 depthTexel)
+{
+    vec2 inv = 1.0 / u_taaSize.xy;
+    float4 a = s_depth.GatherRed(s_depth_s, base * inv);
+    float4 b = s_depth.GatherRed(s_depth_s, (base + vec2(1.0, 0.0)) * inv);
+    float4 c = s_depth.GatherRed(s_depth_s, (base + vec2(0.0, 1.0)) * inv);
+    float4 d = s_depth.GatherRed(s_depth_s, (base + 1.0) * inv);
+    // Each gather returns rows wz, xy. Keep center priority, then the
+    // first row-major occurrence of the maximum, even at clamped edges.
+    float3 rows[3] = {float3(a.wz, b.z), float3(a.xy, b.y), float3(c.xy, d.y)};
+    centreDepth = a.y;
+    nearest = centreDepth;
+    depthTexel = base;
+    [unroll] for (int y = 0; y < 3; ++y)
+    {
+        [unroll] for (int x = 0; x < 3; ++x)
+        {
+            if (rows[y][x] > nearest)
+            {
+                nearest = rows[y][x];
+                depthTexel = base + vec2(float(x - 1), float(y - 1));
+            }
+        }
+    }
+}
+#else
 float fetchDepth(vec2 texel)
 {
-    vec2 uv = (texel + vec2_splat(0.5)) / u_taaSize.xy;
-    return texture2DLod(s_depth, clamp(uv, vec2_splat(0.0), vec2_splat(1.0)), 0.0).x;
+    int2 at = int2(clamp(texel, vec2_splat(0.0), u_taaSize.xy - 1.0));
+    return s_depth.Load(int3(at, 0)).x;
 }
+#endif
 
 void stageMain()
 {
@@ -75,15 +104,22 @@ void stageMain()
     // Preserve center-sample priority for equal depths, but do not read
     // depth or accumulate history moments when history is unavailable.
     bool history = u_taa.y > 0.5;
+    vec2 depthTexel = base;
+#ifdef PERLIN_DEPTH_GATHER
+    float centreDepth = 0.0;
+    float nearest = 0.0;
+    [branch] if (history)
+        gatherDepth(base, centreDepth, nearest, depthTexel);
+#else
     float centreDepth = history ? fetchDepth(base) : 0.0;
     float nearest = centreDepth;
+#endif
     // The Gaussian is separable. Reuse the axis weights across the footprint.
     vec2 delta = base - centre;
     vec3 dx = vec3(-1.0, 0.0, 1.0) + delta.x;
     vec3 dy = vec3(-1.0, 0.0, 1.0) + delta.y;
     vec3 wx = exp(-1.6 * dx * dx);
     vec3 wy = exp(-1.6 * dy * dy);
-    vec2 depthTexel = base;
     for (int y = -1; y <= 1; y++)
     {
         for (int x = -1; x <= 1; x++)
@@ -97,11 +133,13 @@ void stageMain()
             {
                 m1 += c;
                 m2 += c * c;
+#ifndef PERLIN_DEPTH_GATHER
                 if (x != 0 || y != 0)
                 {
                     float depth = fetchDepth(texel);
                     if (depth > nearest) { nearest = depth; depthTexel = texel; }
                 }
+#endif
             }
         }
     }

@@ -117,7 +117,7 @@ namespace perlin::worldview {
             return;
         }
         float target = desired;
-        if (live) {
+        if (live && !live->Spectator()) {
             const LevelCollision col(live->NetLevel(), &levelRenderer.Blocks());
             const glm::vec3 pivot(camera.x, camera.y, camera.z);
             const glm::vec3 dir =
@@ -165,6 +165,7 @@ namespace perlin::worldview {
         auto& handLightAt = stage.loop.handLightAt;
         auto& handSky = stage.loop.handSky;
         auto& handBlock = stage.loop.handBlock;
+        const bool beta = live && live->World().betaWorld;
         bool inPortalNow = false;
         const Level* eyeLevel = live ? &live->NetLevel() : (samplePreview ? previewLevel.get() : nullptr);
         if (eyeLevel) {
@@ -197,13 +198,37 @@ namespace perlin::worldview {
             {
                 const int fy = static_cast<int>(std::floor(camera.y - 1.62f));
                 const int fx = static_cast<int>(std::floor(e.x)), fz = static_cast<int>(std::floor(e.z));
-                inPortalNow = cell.portal || col.Query(fx, fy, fz).portal;
+                if (beta) {
+                    const auto eye = f.playerViewBeforeOverride ? f.playerViewBeforeOverride->position
+                                                                : glm::vec3(camera.x, camera.y, camera.z);
+                    const int x = static_cast<int>(std::floor(eye.x));
+                    const int y = static_cast<int>(std::floor(eye.y - 1.62f));
+                    const int z = static_cast<int>(std::floor(eye.z));
+                    inPortalNow = col.Query(x, y, z).portal || col.Query(x, y + 1, z).portal;
+                } else {
+                    inPortalNow = cell.portal || col.Query(fx, fy, fz).portal;
+                }
             }
         }
 
         headUnderwater = underwater;
         headInLava = eyeInLava;
-        {
+        if (beta) {
+            if (lastDimId >= 0 && lastDimId != live->World().DimensionId())
+                betaPortal.Arrive();
+            const double ticks = f.gameSeconds * 20.0;
+            const auto tick = static_cast<int64_t>(ticks);
+            if (lastPortalTick < 0 || tick < lastPortalTick)
+                lastPortalTick = tick;
+            // A loading stall must not charge a portal while the player is frozen.
+            lastPortalTick = std::max(lastPortalTick, tick - 10);
+            while (lastPortalTick < tick) {
+                previousCharge = betaPortal.charge;
+                betaPortal.Tick(inPortalNow);
+                ++lastPortalTick;
+            }
+            portalTime = std::lerp(previousCharge, betaPortal.charge, static_cast<float>(ticks - tick));
+        } else {
             const auto nowPortal = std::chrono::steady_clock::now();
             if (lastPortalAt == std::chrono::steady_clock::time_point{})
                 lastPortalAt = nowPortal;

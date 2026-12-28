@@ -1,7 +1,8 @@
 struct CullParams
 {
     float4 planes[6];
-    float4 camera;
+    uint reuseCommandTail;
+    uint pad0, pad1, pad2;
     uint recordCount;
     int cullRadius;
     int cameraChunkX;
@@ -66,6 +67,9 @@ void csMain(uint3 id : SV_DispatchThreadID)
     uint at = i * 5;
     commands[at + 0] = visible ? r.count : 0u;
     commands[at + 1] = visible ? 1u : 0u;
+    // Fixed slots keep their geometry across camera-only dispatches.
+    if (params.reuseCommandTail != 0u)
+        return;
     commands[at + 2] = r.first;
     commands[at + 3] = 0u;
     commands[at + 4] = 0u;

@@ -1,3 +1,4 @@
+#include "client/systems/player/system/shared/BetaInteraction.hpp"
 #include "client/features/interaction/PlayerInteraction.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
@@ -253,7 +254,10 @@ namespace perlin::interaction {
             const auto& aimedItem = player.Equipped().held();
             const bool bedrockSpear = !java && aimedItem.name.ends_with("_spear");
             double entityReach = EntityPickRange(creative);
-            if (java)
+            const bool beta = live && live->World().betaWorld;
+            if (beta)
+                entityReach = 3.0;
+            else if (java)
                 entityReach = physics::java189::EntityReach(creative);
             else if (bedrockSpear && !creative)
                 entityReach = 4.5;
@@ -263,8 +267,9 @@ namespace perlin::interaction {
                                            : glm::dvec3(camera.x, camera.y, camera.z);
             const auto& rules = live ? live->Rules() : session::bedrockRules;
             const glm::dvec3 look = AimDirection(f);
-            const double blockReach = java ? physics::java189::BlockReach(creative)
-                                           : PickRange(creative, static_cast<int>(input.ActiveDevice()));
+            const double blockReach = beta   ? 4.0
+                                      : java ? physics::java189::BlockReach(creative)
+                                             : PickRange(creative, static_cast<int>(input.ActiveDevice()));
             aimHit = Raycast(
                 live ? live->NetLevel() : *previewLevel, blocks, frameEntities,
                 [&](const entity::Entity& e) {
@@ -276,8 +281,8 @@ namespace perlin::interaction {
                 selfUid != 0 ? EntityFilter(std::cref(ridesSelf)) : EntityFilter{});
 
             if (const auto face = heldbuild::BridgeFace(look);
-                face && !java && !spectator && aimHit.kind == AimHit::Kind::None && !aimedItem.Empty() &&
-                aimedItem.blockRuntimeId != 0) {
+                face && !java && !beta && !spectator && aimHit.kind == AimHit::Kind::None &&
+                !aimedItem.Empty() && aimedItem.blockRuntimeId != 0) {
                 const std::vector<entity::Entity> noEntities;
                 AimHit below = Raycast(
                     live ? live->NetLevel() : *previewLevel, blocks, noEntities,
@@ -338,7 +343,7 @@ namespace perlin::interaction {
             live->Actions().SendBreakAction(1, cell.x, cell.y, cell.z, breaking->face);
             live->BlockChanges().ClearCrack(cell.x, cell.y, cell.z);
         }
-        actor.get_or_emplace<StopBreakRequest>(StopBreakRequest::Abort);
+        (void)actor.get_or_emplace<StopBreakRequest>(StopBreakRequest::Abort);
         Run(stopBreak);
         if (!java)
             localCrack.active = false;
@@ -420,8 +425,10 @@ namespace perlin::interaction {
         // The frame of the press answers it after its ticks.
         const bool holds = input.Captured() && !input.TextMode() && !replayPlaying() &&
                            inputManager.IsDown(Action::Attack) && !inputManager.Pressed(Action::Attack);
-        if (holds && !held.name.ends_with("_spear") && player.Actor().get<UseClock>().airUseReady() &&
-            MinesAimedBlock(live, held))
+        const bool repeat = !live.World().betaWorld ||
+                            betaAttackDue(player.Actor(), holds, inputManager.Pressed(Action::Attack));
+        if (repeat && holds && !held.name.ends_with("_spear") &&
+            player.Actor().get<UseClock>().airUseReady() && MinesAimedBlock(live, held))
             SwingAtBlock(live);
         if (!holds || SessionGameMode(live) != ui::GameMode::Creative || !TrackCreativeHold(live, held)) {
             heldDestroy.Reset();
@@ -446,7 +453,7 @@ namespace perlin::interaction {
     void Player::HitBlock(const BreakingBlock& target, const std::string& blockName) {
         const glm::ivec3 cell = target.cell;
         particles.Crack(cell.x, cell.y, cell.z, target.face, target.block);
-        if (target.hits % 4 == 0 && !blockName.empty())
+        if (target.hits % 4 == (options.betaWorld ? 1 : 0) && !blockName.empty())
             sounds.PlayBlockEvent(blockName, "hit", glm::dvec3(cell) + 0.5);
     }
 
@@ -459,6 +466,10 @@ namespace perlin::interaction {
         c.heldItem = held.Empty() ? std::string() : held.name;
         c.onGround = onGround;
         c.inWater = inWater;
+        c.beta = live.World().betaWorld;
+        if (c.beta)
+            return destroy::ProgressPerTick(
+                destroy::Lookup(blockName, serverBlocks.MiningHardness(blockName)), c);
         constexpr int efficiencyEnchantment = 15;
         for (const auto& [id, level] : held.enchants)
             if (id == efficiencyEnchantment)
@@ -732,7 +743,8 @@ namespace perlin::interaction {
             report(authoritative ? proto::Action::PredictBreak : proto::Action::StopBreak);
             FinishBlockBreak(live, cell.x, cell.y, cell.z, name);
             live.BlockChanges().ClearCrack(cell.x, cell.y, cell.z);
-            SwingAtBlock(live);
+            if (!live.World().betaWorld)
+                SwingAtBlock(live);
         }
         live.Movement().EndBlockActionTick();
     }

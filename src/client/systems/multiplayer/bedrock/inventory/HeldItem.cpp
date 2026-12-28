@@ -29,6 +29,35 @@ namespace perlin {
         }
     }
 
+    bool bedrock::GameSession::MatchesIngredient(const session::RecipeChoice& choice,
+                                                 const session::ItemStackInfo& item) const {
+        bedrock::InventoryState::RecipeIngredientInfo ingredient;
+        ingredient.empty = false;
+        ingredient.name = choice.name;
+        ingredient.tag = choice.tag;
+        ingredient.meta = choice.meta;
+        return item.count >= choice.count && ingredient.Matches(item);
+    }
+
+    std::optional<session::RecipeDetail> bedrock::GameSession::InspectRecipe(int index) {
+        if (index < 0 || static_cast<size_t>(index) >= inventoryState.recipes.size())
+            return {};
+        const auto& recipe = inventoryState.recipes[index];
+        session::RecipeDetail result;
+        result.id = recipe.id;
+        result.kind = recipe.shaped ? "shaped" : "shapeless";
+        if (recipe.shaped) {
+            result.width = static_cast<uint32_t>(recipe.w);
+            result.height = static_cast<uint32_t>(recipe.h);
+        }
+        for (const auto& in : recipe.in) {
+            auto& cell = result.cells.emplace_back();
+            if (!in.empty)
+                cell.push_back({in.name, in.tag, in.meta, 1});
+        }
+        return result;
+    }
+
     std::vector<session::RecipeEntry> bedrock::GameSession::GetRecipes(int side) const {
         const bool filterLocked = inventoryState.RecipeBookUsesUnlocks();
         std::vector<session::RecipeEntry> out;

@@ -12,10 +12,11 @@ namespace perlin::server {
 
     FlatCpuBackend::FlatCpuBackend(const ServerConfig& config) {
         std::vector<uint16_t> profile(static_cast<size_t>(kHeight), BlockRegistry::kAir);
-        size_t top = 0;
+        size_t top = static_cast<size_t>(config.FlatBase() - kMinY);
+        const auto limit = static_cast<size_t>(config.Rules().buildCeiling - kMinY);
         for (const FlatLayer& layer : config.flatLayers) {
             const uint16_t id = BlockCatalog::Instance().DefaultBlock(layer.block);
-            for (int i = 0; i < layer.count && top < profile.size(); i++)
+            for (int i = 0; i < layer.count && top < limit; i++)
                 profile[top++] = id;
         }
         std::array<uint16_t, kCells> cells;
@@ -34,7 +35,8 @@ namespace perlin::server {
     int FlatSurfaceY(const ServerConfig& config) {
         int total = 0;
         for (const FlatLayer& l : config.flatLayers)
-            total += l.count;
-        return kMinY + total;
+            total = std::min(config.Rules().buildCeiling - config.FlatBase(),
+                             total + std::clamp(l.count, 0, kHeight));
+        return config.FlatBase() + total;
     }
 }

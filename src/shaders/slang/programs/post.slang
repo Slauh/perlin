@@ -32,22 +32,38 @@ float perlinAADepth(vec2 uv)
 
 bool perlinGeometryEdge(vec2 uv, vec2 texel)
 {
+#ifdef PERLIN_DEPTH_GATHER
+    // At matching resolutions, diagonal gathers cover the five-point
+    // stencil. The rows of a gather are wz and xy in texture coordinates.
+    float4 upper = s_depth.GatherRed(s_depth_s, uv - 0.5 * texel);
+    float4 lower = s_depth.GatherRed(s_depth_s, uv + 0.5 * texel);
+    float c = upper.y;
+#else
     float c = perlinAADepth(uv);
+#endif
     float bend = 0.0;
     float scale = c;
     // Skip an axis at the screen border instead of reading a clamped
     // neighbour, which would turn every sloped face into an edge there.
     [branch] if (uv.x > texel.x && uv.x < 1.0 - texel.x)
     {
+#ifdef PERLIN_DEPTH_GATHER
+        float w = upper.x, e = lower.z;
+#else
         float w = perlinAADepth(uv - vec2(texel.x, 0.0));
         float e = perlinAADepth(uv + vec2(texel.x, 0.0));
+#endif
         bend = abs(w + e - 2.0 * c);
         scale = max(scale, max(w, e));
     }
     [branch] if (uv.y > texel.y && uv.y < 1.0 - texel.y)
     {
+#ifdef PERLIN_DEPTH_GATHER
+        float n = upper.z, s = lower.x;
+#else
         float n = perlinAADepth(uv - vec2(0.0, texel.y));
         float s = perlinAADepth(uv + vec2(0.0, texel.y));
+#endif
         bend = max(bend, abs(n + s - 2.0 * c));
         scale = max(scale, max(n, s));
     }

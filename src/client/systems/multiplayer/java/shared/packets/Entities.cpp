@@ -147,7 +147,8 @@ namespace perlin {
                     const auto raw = static_cast<uint16_t>(((packed & 0xfff) << 4) | ((packed >> 12) & 15));
                     variant = game.Palette().RuntimeId(world.ResolveBlock(raw));
                 }
-                entities.AddEntity(eid, eid, type, pos, pitch, yaw, yaw, 0, 1, variant, 0, 0, true);
+                entities.AddEntity(eid, eid, type, pos, pitch, yaw, yaw, 0, 1, variant, 0, 0, true,
+                                   game.World().betaWorld);
                 if (kind == 1)
                     entities.SetBoundingBox(eid, legacy.boatBox.first, legacy.boatBox.second);
                 else if (kind == 10)

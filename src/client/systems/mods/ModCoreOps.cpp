@@ -22,6 +22,30 @@ namespace perlin::mods {
     using support::UnixMs;
 
     void ModManager::RegisterCore() {
+        Register(abi::Op::ClientEventTrace, [](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
+            auto q = r.read<abi::ClientEventTraceRequest>();
+            if (!r.Ok() || r.Remaining() || q.limit > 512)
+                return abi::Status::BadArguments;
+            auto* mod = static_cast<Plugin*>(ctx.user);
+            if (!mod)
+                return abi::Status::Unavailable;
+            abi::ClientEventTraceResponse result;
+            {
+                std::lock_guard lock(mod->traceMutex);
+                mod->traceEnabled.store(q.limit != 0, std::memory_order_relaxed);
+                if (!q.limit)
+                    mod->eventHistory.clear();
+                for (const auto& row : mod->eventHistory) {
+                    if (row.sequence <= q.after)
+                        continue;
+                    result.entries.push_back(row);
+                    if (result.entries.size() == q.limit)
+                        break;
+                }
+            }
+            w.write(result);
+            return abi::Status::Ok;
+        });
         RegisterBatchOps();
         RegisterExtensionOps();
         Register(abi::Op::Log, [](CallContext& ctx, abi::Reader& r, abi::Writer&) {

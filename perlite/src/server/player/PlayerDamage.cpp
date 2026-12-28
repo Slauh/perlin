@@ -1,3 +1,4 @@
+#include "server/player/BetaArmor.hpp"
 #include "server/player/PlayerDamage.hpp"
 
 #include "network/session/GameplayRules.hpp"
@@ -98,6 +99,19 @@ namespace perlin::server {
     }
 
     float PlayerDamage::AfterArmor(Session& who, float amount, DamageCause cause, const Session* attacker) {
+        if (config.Beta() && !Unstoppable(cause)) {
+            beta::Armor armor;
+            const auto& pieces = who.Inventory().armor;
+            for (int slot = 0; slot < 4; ++slot) {
+                const auto& piece = pieces[slot];
+                if (!piece.Empty())
+                    armor.Add(slot, beta::ArmorDurability(ItemNameOf(piece.networkId), slot), piece.damage);
+            }
+            const int hit = static_cast<int>(std::clamp(amount, 0.0f, 65535.0f));
+            if (armor.capacity && hit)
+                equipment.DamageArmor(who, hit);
+            return static_cast<float>(armor.Damage(hit, who.Get<player::Health>().armorRemainder));
+        }
         // The armour as it was at the impact, also a piece that breaks from this hit.
         const int protection =
             Unstoppable(cause) || cause == Starving ? 0 : ProtectionOf(who.Inventory(), cause);
@@ -125,7 +139,7 @@ namespace perlin::server {
         if (harmless() || !Allowed(who, cause) ||
             events.PlayerDamage(who, amount, cause, blow.attacker, blow.source) || harmless())
             return false;
-        if (Struck(cause) && !blow.piercesShield)
+        if (!config.Beta() && Struck(cause) && !blow.piercesShield)
             if (ItemStack* shield = ShieldAgainst(who, fromX, fromZ)) {
                 for (Session* s : players.In(who.DimensionId()))
                     s->PlaySound("ShieldBlock", who.X(), who.Y(), who.Z());
@@ -160,7 +174,7 @@ namespace perlin::server {
             who.SetVelocity(dx / distance * strength, std::min(0.4f, 0.36f * strength / 0.4f + 0.04f),
                             dz / distance * strength);
         }
-        if (health.value <= 0 && (Unstoppable(cause) || !UseTotem(who)))
+        if (health.value <= 0 && (config.Beta() || Unstoppable(cause) || !UseTotem(who)))
             death.Die(who, cause, blow.attacker ? blow.attacker->Name() : blow.source);
         else
             who.SendAttributes();

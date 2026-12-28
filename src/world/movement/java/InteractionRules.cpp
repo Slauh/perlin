@@ -383,6 +383,8 @@ namespace perlin::physics::interact {
         const bool harvest = rules.needsBlade ? held.tool == Tool::Sword || held.tool == Tool::Shears
                                               : block.harvestLevel == 0 || (held.tool == block.tool &&
                                                                             held.level >= block.harvestLevel);
+        if (c.beta && !harvest)
+            return 1.0f / block.hardness / 100.0f;
         if (speed > 1 && c.efficiency > 0) {
             const float n = static_cast<float>(std::clamp(c.efficiency, 0, 255));
             speed += n * n + 1;

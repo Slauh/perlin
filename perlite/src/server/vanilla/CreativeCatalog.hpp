@@ -10,5 +10,5 @@ namespace perlin::server {
     };
 
     // Build the packet and the server-side entry lookup together, using the same ordered data.
-    CreativeContent BuildCreativeContent(const BlockCatalog& catalog);
+    CreativeContent BuildCreativeContent(const BlockCatalog& catalog, bool betaWorld = false);
 }

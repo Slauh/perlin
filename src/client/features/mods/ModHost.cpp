@@ -1,6 +1,7 @@
 #include "client/screen/PauseNavigation.hpp"
 #include "client/features/mods/ModHost.hpp"
 #include "client/features/mods/ModViews.hpp"
+#include "client/features/mods/ModSlots.hpp"
 #include "client/systems/bindings/KeyMapping.hpp"
 #include "client/systems/config/AntiAliasing.hpp"
 #include "client/systems/i18n/Lang.hpp"
@@ -10,6 +11,7 @@
 #include "client/systems/resources/ShaderPack.hpp"
 #include "network/Transport.hpp"
 #include "util/JsonValue.hpp"
+#include "util/Log.hpp"
 #include "util/Platform.hpp"
 
 #include <algorithm>
@@ -239,18 +241,19 @@ namespace perlin {
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
-            modLive->Inventory().SwapSlots(a, b);
-            return Status::Ok;
+            return modLive->Inventory().SwapSlots(a, b) ? Status::Ok : Status::Failed;
         });
 
         scope.Register(Op::InventoryClick, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const int32_t slot = r.get<int32_t>();
             const bool right = r.boolean();
             const bool shift = r.boolean();
-            if (!r.Ok() || slot < 0 || slot >= perlin::inventory::kPlayerSlots)
+            if (!r.Ok() || r.Remaining() || slot < 0 || slot >= perlin::inventory::kTotal)
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
+            if (!mods::ValidSlot(modLive->Carried().inventory, slot))
+                return Status::BadArguments;
             if (shift)
                 modLive->Inventory().ShiftClick(slot);
             else
@@ -272,6 +275,8 @@ namespace perlin {
     }
 
     void ModHost::SetupModWorldApi() {
+        RegisterClientAccess();
+        RegisterExtendedAccess();
         RegisterBlockOps();
         RegisterTerrainOps();
         RegisterEntityOps();
@@ -280,9 +285,11 @@ namespace perlin {
     void ModHost::SetupModClientApi() {
         using abi::Op;
         using mods::CallContext;
-        const auto optionTable = [this]() {
+        const auto optionTable = [this](std::string_view requested = {}) {
             std::vector<OptionAccess> t;
             const auto boolean = [&](const char* key, bool& ref) {
+                if (!requested.empty() && requested != key)
+                    return;
                 t.push_back({key,
                              [&ref] {
                                  return std::string(ref ? "true" : "false");
@@ -295,6 +302,8 @@ namespace perlin {
                              }});
             };
             const auto integer = [&](const char* key, int& ref, int lo, int hi) {
+                if (!requested.empty() && requested != key)
+                    return;
                 t.push_back({key,
                              [&ref] {
                                  return std::to_string(ref);
@@ -302,13 +311,15 @@ namespace perlin {
                              [&ref, lo, hi](const std::string& v) {
                                  char* end = nullptr;
                                  const long n = std::strtol(v.c_str(), &end, 10);
-                                 if (!end || *end || v.empty())
+                                 if (end != v.data() + v.size() || v.empty())
                                      return false;
                                  ref = static_cast<int>(std::clamp<long>(n, lo, hi));
                                  return true;
                              }});
             };
             const auto real = [&](const char* key, float& ref, float lo, float hi) {
+                if (!requested.empty() && requested != key)
+                    return;
                 t.push_back({key,
                              [&ref] {
                                  return std::to_string(ref);
@@ -316,13 +327,15 @@ namespace perlin {
                              [&ref, lo, hi](const std::string& v) {
                                  char* end = nullptr;
                                  const float n = std::strtof(v.c_str(), &end);
-                                 if (!end || *end || v.empty() || !std::isfinite(n))
+                                 if (end != v.data() + v.size() || v.empty() || !std::isfinite(n))
                                      return false;
                                  ref = std::clamp(n, lo, hi);
                                  return true;
                              }});
             };
             const auto choice = [&](const char* key, std::string& ref, std::vector<std::string> allowed) {
+                if (!requested.empty() && requested != key)
+                    return;
                 t.push_back({key,
                              [&ref] {
                                  return ref;
@@ -334,6 +347,105 @@ namespace perlin {
                                  return true;
                              }});
             };
+            boolean("centerCursor", deps.options.centerCursor);
+            boolean("mouseWheelHotbar", deps.options.mouseWheelHotbar);
+            boolean("clouds", deps.options.clouds);
+            boolean("nametagBackground", deps.options.nametagBackground);
+            boolean("nametagShadow", deps.options.nametagShadow);
+            boolean("customSkies", deps.options.customSkies);
+            boolean("bedrockAnimations", deps.options.bedrockAnimations);
+            boolean("shadowEntities", deps.options.shadowEntities);
+            boolean("jumpTilt", deps.options.jumpTilt);
+            boolean("cullInnerLeaves", deps.options.cullInnerLeaves);
+            boolean("forceUnicode", deps.options.forceUnicode);
+            boolean("packParticles", deps.options.packParticles);
+            boolean("skins3d", deps.options.skins3d);
+            boolean("paperDoll", deps.options.paperDoll);
+            boolean("paperDollAlways", deps.options.paperDollAlways);
+            boolean("padInvertY", deps.options.padInvertY);
+            boolean("padVibration", deps.options.padVibration);
+            boolean("touchDpad", deps.options.touchDpad);
+            boolean("touchAutoSprint", deps.options.touchAutoSprint);
+            boolean("touchFloatingStick", deps.options.touchFloatingStick);
+            boolean("touchDebugButtons", deps.options.touchDebugButtons);
+            boolean("touchLeftHanded", deps.options.touchLeftHanded);
+            boolean("touchInvertY", deps.options.touchInvertY);
+            boolean("touchCircle", deps.options.touchCircle);
+            boolean("hudPreferences.showFps", deps.options.hudPreferences.showFps);
+            boolean("hudPreferences.highContrast", deps.options.hudPreferences.highContrast);
+            boolean("hudPreferences.textBackground", deps.options.hudPreferences.textBackground);
+            boolean("hudPreferences.reduceMotion", deps.options.hudPreferences.reduceMotion);
+            boolean("sound.directional", deps.options.sound.directional);
+            boolean("sound.subtitles", deps.options.sound.subtitles);
+            boolean("sound.muteUnfocused", deps.options.sound.muteUnfocused);
+            boolean("chat.bottom", deps.options.chat.bottom);
+            boolean("hand.show", deps.options.hand.show);
+            boolean("hand.viewBobbing", deps.options.hand.viewBobbing);
+            boolean("hand.bobCamera", deps.options.hand.bobCamera);
+            boolean("hand.bobHand", deps.options.hand.bobHand);
+            boolean("hand.swing", deps.options.hand.swing);
+            boolean("hand.equipAnimation", deps.options.hand.equipAnimation);
+            boolean("hand.sway", deps.options.hand.sway);
+            boolean("hand.leftHanded", deps.options.hand.leftHanded);
+            boolean("hand.showOffhand", deps.options.hand.showOffhand);
+            boolean("hand.bedrockRig", deps.options.hand.bedrockRig);
+            boolean("hand.attachables", deps.options.hand.attachables);
+            boolean("zoom.resetOnPress", deps.options.zoom.resetOnPress);
+            boolean("zoom.cinematic", deps.options.zoom.cinematic);
+            boolean("zoom.scaleSensitivity", deps.options.zoom.scaleSensitivity);
+            integer("hudPreferences.notificationSeconds", deps.options.hudPreferences.notificationSeconds, 2,
+                    15);
+            integer("hudPreferences.opacity", deps.options.hudPreferences.opacity, 0, 100);
+            integer("hudPreferences.backgroundOpacity", deps.options.hudPreferences.backgroundOpacity, 0,
+                    100);
+            integer("upscaleSharpness", deps.options.upscaleSharpness, 0, 100);
+            integer("renderResolution", deps.options.renderResolution, 25, 100);
+            integer("backgroundFps", deps.options.backgroundFps, 0, 240);
+            integer("upscaleTargetFps", deps.options.upscaleTargetFps, 0, 360);
+            integer("shadowDistance", deps.options.shadowDistance, 0, 256);
+            integer("shadowQuality", deps.options.shadowQuality, 0, 4);
+            integer("particleAmount", deps.options.particleAmount, 0, 200);
+            real("glintSpeed", deps.options.glintSpeed, 0.0f, 1.0f);
+            real("glintStrength", deps.options.glintStrength, 0.0f, 1.0f);
+            real("bloom", deps.options.bloom, 0.0f, 1.0f);
+            real("chat.textOpacity", deps.options.chat.textOpacity, 0.0f, 1.0f);
+            real("chat.backgroundOpacity", deps.options.chat.backgroundOpacity, 0.0f, 1.0f);
+            real("chat.lineSpacing", deps.options.chat.lineSpacing, 0.0f, 1.0f);
+            real("sound.master", deps.options.sound.master, 0.0f, 1.0f);
+            real("sound.music", deps.options.sound.music, 0.0f, 1.0f);
+            real("sound.record", deps.options.sound.record, 0.0f, 1.0f);
+            real("sound.weather", deps.options.sound.weather, 0.0f, 1.0f);
+            real("sound.block", deps.options.sound.block, 0.0f, 1.0f);
+            real("sound.hostile", deps.options.sound.hostile, 0.0f, 1.0f);
+            real("sound.neutral", deps.options.sound.neutral, 0.0f, 1.0f);
+            real("sound.player", deps.options.sound.player, 0.0f, 1.0f);
+            real("sound.ambient", deps.options.sound.ambient, 0.0f, 1.0f);
+            real("sound.voice", deps.options.sound.voice, 0.0f, 1.0f);
+            real("paperDollScale", deps.options.paperDollScale, 0.5f, 2.5f);
+            real("chat.scale", deps.options.chat.scale, 0.0f, kChatMaxScale);
+            real("chat.width", deps.options.chat.width, 0.0f, kChatMaxWidth);
+            real("chat.focusedHeight", deps.options.chat.focusedHeight, 0.0f, kChatMaxHeight);
+            real("chat.unfocusedHeight", deps.options.chat.unfocusedHeight, 0.0f, kChatMaxHeight);
+            real("hand.bobStrength", deps.options.hand.bobStrength, 0.0f, 3.0f);
+            real("hand.swingSpeed", deps.options.hand.swingSpeed, 0.1f, 5.0f);
+            real("hand.scale", deps.options.hand.scale, 0.25f, 2.0f);
+            real("hand.armScale", deps.options.hand.armScale, 0.1f, 4.0f);
+            real("hand.itemScale", deps.options.hand.itemScale, 0.1f, 4.0f);
+            real("padSensitivity", deps.options.padSensitivity, 0.1f, 4.0f);
+            real("touchSensitivity", deps.options.touchSensitivity, 0.1f, 4.0f);
+            real("zoom.inSeconds", deps.options.zoom.inSeconds, 0.0f, 5.0f);
+            real("zoom.outSeconds", deps.options.zoom.outSeconds, 0.0f, 5.0f);
+            real("zoom.smoothing", deps.options.zoom.smoothing, 0.0f, 100.0f);
+            real("zoom.scrollStep", deps.options.zoom.scrollStep, 0.0f, 0.9f);
+            real("zoom.level", deps.options.zoom.level, deps.options.zoom.minLevel,
+                 deps.options.zoom.maxLevel);
+            real("padDeadzone", deps.options.padDeadzone, 0.0f, 0.6f);
+            real("touchScale", deps.options.touchScale, 0.5f, 1.8f);
+            real("touchOpacity", deps.options.touchOpacity, 0.2f, 1.0f);
+            real("touchCircleSize", deps.options.touchCircleSize, 0.3f, 3.0f);
+            real("touchHoldDelay", deps.options.touchHoldDelay, 0.1f, 1.0f);
+            real("touchDpadGap", deps.options.touchDpadGap, 0.0f, 0.5f);
+            choice("attackIndicator", deps.options.attackIndicator, {"off", "crosshair", "hotbar"});
             integer("maxFps", deps.options.maxFps, 0, platform::kOs == platform::Os::Android ? 300 : 260);
             boolean("vsync", deps.options.vsync);
             integer("renderDistance", deps.options.renderDistance, 2, platform::RenderDistanceLimit(256));
@@ -407,6 +519,8 @@ namespace perlin {
                              return deps.options.shaderPack;
                          },
                          nullptr});
+            if (!requested.empty() && !requested.starts_with("shader."))
+                return t;
             for (const ShaderSetting& st : ShaderPack::Instance().Settings())
                 t.push_back({"shader." + st.id,
                              [this, st] {
@@ -418,7 +532,7 @@ namespace perlin {
                              [this, st](const std::string& v) {
                                  char* end = nullptr;
                                  const double d = std::strtod(v.c_str(), &end);
-                                 if (end == v.c_str() || !std::isfinite(d))
+                                 if (end != v.data() + v.size() || v.empty() || !std::isfinite(d))
                                      return false;
                                  deps.options.shaderSettings[st.id] = std::clamp(d, st.min, st.max);
                                  return true;
@@ -437,9 +551,9 @@ namespace perlin {
 
         scope.Register(Op::OptionGet, [optionTable](CallContext&, abi::Reader& r, abi::Writer& w) {
             const std::string key = r.str();
-            if (!r.Ok())
+            if (!r.Ok() || r.Remaining() || key.empty())
                 return Status::BadArguments;
-            for (const OptionAccess& o : optionTable())
+            for (const OptionAccess& o : optionTable(key))
                 if (o.key == key) {
                     const std::string v = o.get();
                     w.raw(v.data(), v.size());
@@ -448,19 +562,24 @@ namespace perlin {
             return Status::NotFound;
         });
 
-        scope.Register(Op::OptionSet, [this, optionTable](CallContext&, abi::Reader& r, abi::Writer&) {
+        scope.Register(Op::OptionSet, [this, optionTable](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             const std::string key = r.str();
             const std::string value = r.str();
-            if (!r.Ok())
+            if (!r.Ok() || r.Remaining() || key.empty())
                 return Status::BadArguments;
-            for (const OptionAccess& o : optionTable())
+            for (const OptionAccess& o : optionTable(key))
                 if (o.key == key) {
                     if (!o.set)
                         return Status::Denied;
                     const std::string before = o.get();
                     if (!o.set(value))
                         return Status::BadArguments;
-                    if (o.get() != before && !saveOptionsAt)
+                    const std::string after = o.get();
+                    if (after == before)
+                        return Status::Ok;
+                    if (key == "vsync" || key == "maxFps" || key == "backgroundFps")
+                        Log("mods", "{} changed {} from {} to {}", ctx.plugin, key, before, after);
+                    if (!saveOptionsAt)
                         saveOptionsAt = Clock::now() + std::chrono::seconds(1);
                     return Status::Ok;
                 }

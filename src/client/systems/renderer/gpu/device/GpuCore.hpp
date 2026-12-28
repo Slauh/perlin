@@ -10,6 +10,7 @@
 #include "client/systems/renderer/gpu/device/SurfaceResizeState.hpp"
 #include "client/systems/renderer/gpu/device/GpuWork.hpp"
 #include "client/systems/renderer/gpu/device/IndexedAtlas.hpp"
+#include "client/systems/renderer/gpu/device/TextureStates.hpp"
 #include "client/systems/renderer/gpu/transfer/TextureScatter.hpp"
 
 #include <array>
@@ -268,6 +269,7 @@ namespace perlin::gpu {
         }
 
         int Program(std::string_view name) const;
+        bool UseDepthGather() const;
         bool GraphicsProgramAvailable(int program) const {
             return program >= 0 && static_cast<size_t>(program) < vertexShaders.size() &&
                    static_cast<size_t>(program) < fragmentShaders.size() && vertexShaders[program] &&
@@ -618,7 +620,7 @@ namespace perlin::gpu {
         void DemoteAllScatter();
         bool StageScatter(conduit::command_list& list);
         void RecordScatter(conduit::command_list& list);
-        std::unordered_map<uint32_t, conduit::state> textureStates;
+        TextureStates textureStates;
         uint64_t textureLifetimeEpoch = 0;
         std::unordered_map<uint32_t, conduit::state> bufferStates;
 

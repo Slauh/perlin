@@ -9,11 +9,19 @@ namespace perlin::interaction {
         static constexpr std::chrono::milliseconds kAirUseDelay{200};
 
         uint64_t tick = 0;
+        bool beta = false;
+        uint64_t lastUseTick = 0;
         Time frame{};
         Time nextAirUse{};
         double sinceUse = 0.0;
 
+        bool repeatDue() const {
+            return beta ? tick - lastUseTick >= 5 : sinceUse >= kRepeatSeconds;
+        }
+
         bool airUseReady() const {
+            if (beta)
+                return true;
             return frame >= nextAirUse;
         }
         void delayAirUse() {

@@ -1,4 +1,6 @@
 #include "server/level/Portals.hpp"
+#include "server/level/BetaPortalSite.hpp"
+#include <random>
 
 #include "network/session/Session.hpp"
 #include "server/level/Dimensions.hpp"
@@ -45,6 +47,13 @@ namespace perlin::server {
 
         double Distance(const BlockPos& a, const BlockPos& b, double heightWeight) {
             return std::hypot(a.x - b.x, a.z - b.z) + std::abs(a.y - b.y) * heightWeight;
+        }
+
+        double PortalDistance(const BlockPos& a, const BlockPos& b, bool beta) {
+            if (!beta)
+                return Distance(a, b, 0.01);
+            const double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+            return dx * dx + dy * dy + dz * dz;
         }
 
         // Where a nether portal at the player's feet leads.
@@ -94,6 +103,8 @@ namespace perlin::server {
                 !Obsidian(blocks, frame.Inside(-1, frame.height)) ||
                 !Obsidian(blocks, frame.Inside(frame.width, frame.height)))
                 return std::nullopt;
+        if (dimensions.Beta() && (frame.width != 2 || frame.height != 3))
+            return std::nullopt;
         if (frame.width < 2 || frame.height < 3)
             return std::nullopt;
         return frame;
@@ -160,12 +171,39 @@ namespace perlin::server {
         const int dimension = nearby.dimension;
         const DimensionRange range = RangeOf(dimension);
         const bool nether = dimension == kNether;
-        const int top = nether ? 122 : range.MaxY() - 6;
-        const int bottom = nether ? 1 : range.minY + 1;
+        const bool classic = dimensions.Beta();
+        const int top = (classic || nether) ? 122 : range.MaxY() - 6;
+        const int bottom = (classic || nether) ? 1 : range.minY + 1;
         ChunkManager& world = dimensions.World(dimension);
         for (int cx = (nearby.x - 16) >> 4; cx <= (nearby.x + 16) >> 4; cx++)
             for (int cz = (nearby.z - 16) >> 4; cz <= (nearby.z + 16) >> 4; cz++)
                 world.Load({cx, cz});
+        if (classic) {
+            static thread_local std::mt19937 random{std::random_device{}()};
+            const auto site = FindBetaPortalSite(
+                nearby.x, nearby.y, nearby.z, random() & 3,
+                [&](int x, int y, int z) {
+                    const auto* c = world.Column(x >> 4, z >> 4);
+                    return c && c->Get(x & 15, y, z & 15) == BlockRegistry::kAir;
+                },
+                [&](int x, int y, int z) {
+                    return Ground(blocks, {dimension, x, y, z});
+                });
+            const Frame frame{{dimension, site.x, site.y, site.z}, site.axis, 2, 3};
+            const auto obsidian = BlockCatalog::Instance().DefaultBlock("obsidian");
+            if (site.platform)
+                for (int d = -1; d <= 1; ++d)
+                    for (int w = 0; w < 2; ++w)
+                        for (int h = -1; h <= 2; ++h)
+                            blocks.Write(frame.Inside(w, h).Offset(d, 0, 0),
+                                         h < 0 ? obsidian : BlockRegistry::kAir);
+            for (int w = -1; w <= 2; ++w)
+                for (int h = -1; h <= 3; ++h)
+                    if (w == -1 || w == 2 || h == -1 || h == 3)
+                        blocks.Write(frame.Inside(w, h), obsidian);
+            Fill(frame);
+            return frame;
+        }
         const auto fits = [&](const BlockPos& at) {
             for (int w = -1; w <= 2; w++)
                 if (!Ground(blocks, at.Offset(w, -1, 0)))
@@ -192,7 +230,8 @@ namespace perlin::server {
         const uint16_t obsidian = BlockCatalog::Instance().DefaultBlock("obsidian");
         if (!best) {
             best = BlockPos{dimension, nearby.x,
-                            std::clamp(nearby.y, std::max(bottom + 1, nether ? 32 : 70), top - 2), nearby.z};
+                            std::clamp(nearby.y, std::max(bottom + 1, nether && !classic ? 32 : 70), top - 2),
+                            nearby.z};
             for (int w = -1; w <= 2; w++)
                 for (int d = -1; d <= 1; d++)
                     for (int h = -1; h <= 3; h++)
@@ -219,7 +258,8 @@ namespace perlin::server {
         const auto isPortal = [&](uint16_t block) {
             return block != BlockRegistry::kAir && all.IsKind(block, kind);
         };
-        reach = std::min(reach, 48); // farther portals are found through the remembered ones
+        if (!dimensions.Beta())
+            reach = std::min(reach, 48); // farther portals are found through the remembered ones
         std::optional<BlockPos> best;
         for (int cx = (nearby.x - reach) >> 4; cx <= (nearby.x + reach) >> 4; cx++)
             for (int cz = (nearby.z - reach) >> 4; cz <= (nearby.z + reach) >> 4; cz++) {
@@ -234,7 +274,10 @@ namespace perlin::server {
                             continue;
                         const BlockPos at{nearby.dimension, cx * 16 + (cell & 15),
                                           kMinY + section * 16 + (cell >> 8), cz * 16 + ((cell >> 4) & 15)};
-                        if (!best || Distance(at, nearby, 0.01) < Distance(*best, nearby, 0.01))
+                        if (dimensions.Beta() && IsPortal(at.Down()))
+                            continue;
+                        if (!best || PortalDistance(at, nearby, dimensions.Beta()) <
+                                         PortalDistance(*best, nearby, dimensions.Beta()))
                             best = at;
                     }
                 }
@@ -259,7 +302,8 @@ namespace perlin::server {
         for (const Frame& f : frames)
             if (f.corner.dimension == nearby.dimension && std::abs(f.corner.x - nearby.x) <= reach &&
                 std::abs(f.corner.z - nearby.z) <= reach &&
-                (!best || Distance(f.corner, nearby, 0.01) < Distance(best->corner, nearby, 0.01)))
+                (!best || PortalDistance(f.corner, nearby, dimensions.Beta()) <
+                              PortalDistance(best->corner, nearby, dimensions.Beta())))
                 best = &f;
         if (!best)
             return std::nullopt;
@@ -273,8 +317,9 @@ namespace perlin::server {
         if (!toEnd) {
             const BlockPos at = Across(who);
             to = at.dimension;
-            low = at.Offset(-16, 0, -16).Chunk();
-            high = at.Offset(16, 0, 16).Chunk();
+            const int margin = dimensions.Beta() ? 18 : 16;
+            low = at.Offset(-margin, 0, -margin).Chunk();
+            high = at.Offset(margin, 0, margin).Chunk();
         } else if (who.DimensionId() == kEnd) {
             return true;
         }
@@ -303,7 +348,7 @@ namespace perlin::server {
     void Portals::Travel(Session& who) {
         BlockPos nearby = Across(who);
         const DimensionRange range = RangeOf(nearby.dimension);
-        const int reach = nearby.dimension == kNether ? 16 : 128;
+        const int reach = nearby.dimension == kNether && !dimensions.Beta() ? 16 : 128;
         auto target = Known(nearby, reach);
         if (!target && (target = Search(nearby, reach)))
             frames.push_back(*target);
@@ -314,13 +359,14 @@ namespace perlin::server {
         const double middle = target->width / 2.0;
         const BlockPos& corner = target->corner;
         who.portalCooldown = 1;
-        presence.Move(who, nearby.dimension, corner.x + (target->axis == 0 ? middle : 0.5), corner.y + kEye,
+        presence.Move(who, nearby.dimension, corner.x + (target->axis == 0 ? middle : 0.5),
+                      corner.y + kEye + (dimensions.Beta() ? 0.5 : 0.0),
                       corner.z + (target->axis == 0 ? 0.5 : middle));
     }
 
     void Portals::Tick() {
         for (Session* s : players.InGame())
-            if (!s->Dead() && !s->Spectator())
+            if (!s->Dead() && !s->Spectator() && !s->ChangingDimension())
                 Stand(*s);
     }
 
@@ -341,7 +387,19 @@ namespace perlin::server {
                 fight.EnterGateway(who, feet.x, feet.y, feet.z);
             return;
         }
-        const bool nether = in("minecraft:portal"), end = in("minecraft:end_portal");
+        const bool nether = in("minecraft:portal"),
+                   end = who.Rules().endDimension && in("minecraft:end_portal");
+        if (dimensions.Beta()) {
+            const bool charged = who.betaPortal.Tick(nether);
+            // Keep the destination resident while charging, including brief exits.
+            who.portalTicks = who.betaPortal.charge > 0 ? 1 : 0;
+            if (nether && !who.betaPortal.cooldown && TargetReady(who, false) && charged) {
+                who.betaPortal.Arrive();
+                who.portalTicks = 0;
+                Travel(who);
+            }
+            return;
+        }
         if (!nether && !end) {
             who.portalTicks = 0;
             who.portalCooldown = 0;

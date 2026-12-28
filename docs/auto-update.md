@@ -51,7 +51,7 @@ against the release SHA-256 manifest. The web client opens the nightly release p
 
 | Download | Update behavior |
 |---|---|
-| Windows MSI | Downloads the matching MSI. **Install update** opens Windows Installer, requests administrator approval, and closes Perlin so Windows can replace it. |
+| Windows MSI | Perlin checks that Windows Installer can open the download. **Install update** starts the upgrade and closes Perlin. Windows requests administrator approval when needed. If the check fails, **Download MSI manually** opens the matching download in your browser. |
 | Windows Setup EXE | Downloads the matching Setup EXE and opens its upgrade wizard. |
 | Windows portable and plain ZIPs, Linux ZIP, FreeBSD ZIP | Stages an in-place update and offers a restart. Portable settings and worlds stay in the data directory. |
 | macOS ZIP or DMG | An app copied from either download updates in place from the matching ZIP. A read-only disk image offers the release download. |

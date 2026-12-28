@@ -52,6 +52,7 @@ namespace perlin {
                 environment.commands = cmds;
         }
         benchmark = std::make_unique<bench::Driver>(std::move(settings), std::move(environment));
+        pluginBenchmark = {};
         benchmarkTelemetry = {};
         benchmarkGeneratedSeen = fgPacer.GeneratedShown();
         fgPacer.TrackPacing(true);
@@ -154,6 +155,16 @@ namespace perlin {
         report.stats =
             bench::Compute(benchmark->Current().FrameTimes(), benchmark->Current().GeneratedFrames(),
                            benchmark->Current().ShownIntervals());
+        const auto& stats = report.stats;
+        pluginBenchmark = {static_cast<uint32_t>(bench::Phase::Done),
+                           stats.seconds,
+                           stats.frames,
+                           stats.averageFps,
+                           stats.low1Fps,
+                           stats.low01Fps,
+                           stats.p95Ms,
+                           stats.p99Ms,
+                           stats.worstMs};
         report.telemetry = benchmarkTelemetry;
         report.frameTimesMs = benchmark->Current().FrameTimes();
         report.renderScale = benchmarkTelemetry.samples ? benchmarkTelemetry.minScale : 1.0f;
@@ -170,7 +181,7 @@ namespace perlin {
         report.height = h;
         report.renderDistance = options.renderDistance;
         report.vsync = options.vsync;
-        report.maxFps = modHost.ModFrameLimit(options.EffectiveFpsCap());
+        report.maxFps = effectiveFrameLimit();
         report.telemetry.frameWorkers = workers ? workers->Size() : 0;
         report.frameGen = std::max(1, fgActive);
         const std::string json = bench::ToJson(report);

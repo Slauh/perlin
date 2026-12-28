@@ -113,15 +113,12 @@ namespace perlin::gpu {
             conduit::buffer_handle indices;
             std::span<const GatheredTerrainBatch> batches;
         };
-        struct BlendBatch {
-            uint32_t page, indices;
-            uint64_t vertexOffset;
-        };
         struct GatheredBlend {
             conduit::buffer_handle vertices;
             std::span<const BlendBatch> batches;
+            bool uploading = false;
         };
-        GatheredBlend GatherBlendedTerrain(RenderLayer layer, std::span<const Run> runs);
+        GatheredBlend GatherBlendedTerrain(RenderLayer layer, std::span<const Run> runs, uint64_t byteBudget);
         void RecordBlendCopies(conduit::command_list& list);
         struct CullRecord {
             float minX, minY, minZ, maxX, maxY, maxZ;
@@ -337,6 +334,7 @@ namespace perlin::gpu {
             uint64_t from, to, bytes;
         };
         struct BlendCache {
+            static constexpr uint64_t kCopyBytesPerFrame = 1u << 20;
             std::vector<Run> runs;
             std::vector<BlendCopy> copies;
             std::vector<BlendBatch> batches;

@@ -18,6 +18,7 @@
 #include "client/systems/player/component/bedrock/interaction/StartUseRequest.hpp"
 #include "client/systems/player/component/bedrock/interaction/StartsOnPress.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseClock.hpp"
+#include "world/level/ItemRules.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseInput.hpp"
 #include "client/systems/player/system/bedrock/interaction/ItemUseTick.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
@@ -89,6 +90,7 @@ namespace perlin::interaction {
                                               inputManager.Pressed(Action::Attack));
         auto& clock = actor.get_or_emplace<UseClock>();
         clock.tick = player.TickCount();
+        clock.beta = f.live && f.live->World().betaWorld;
         clock.frame = f.frameStart;
     }
 
@@ -457,6 +459,9 @@ namespace perlin::interaction {
             heldBuild.Used(BuildTime(), !pressed, local);
         const bool places = use == blockuse::Use::Place;
         if (places && holdsBlock) {
+            if (live && live->World().betaWorld && held.count > 1 &&
+                SessionGameMode(*live) != ui::GameMode::Creative)
+                handRenderer.LowerAfterUse();
             const auto& shape = LevelCollision::ShapeOf(block);
             heldBuild.Built(target.cell,
                             heldbuild::IsSnappable(
@@ -501,7 +506,8 @@ namespace perlin::interaction {
             return;
         CustomItemDef custom;
         const bool known = serverBlocks.Item(held.name, custom);
-        if (!onCooldown && (ThrowSwingsArm(held.name) || (known && custom.throwSwingsArm))) {
+        if (!onCooldown && (!live.World().betaWorld || held.name == "minecraft:fishing_rod") &&
+            (ThrowSwingsArm(held.name) || (known && custom.throwSwingsArm))) {
             if (player.Actor().get<HeldItem>().hand == Hand::Off)
                 handRenderer.SwingOffhand();
             else
@@ -519,10 +525,16 @@ namespace perlin::interaction {
     }
 
     bool Player::UseInAir(GameSession& live, const ui::HudItem& held, bool starts) {
+        if (live.World().betaWorld)
+            starts = false;
         player.Actor().get<UseClock>().delayAirUse();
         const bool onCooldown = live.HeldItemUseOnCooldown();
         if (!live.Actions().SendUseItemInAir(EyeOf(camera).data(), starts))
             return false;
+        if (live.World().betaWorld && !onCooldown &&
+            (worldgen::BetaHealing(held.name, 0) > 0 || held.name == "minecraft:egg" ||
+             held.name == "minecraft:snowball"))
+            handRenderer.LowerAfterUse();
         if (starts && !onCooldown)
             BeginItemUse(live, player.Actor().get<HeldItem>().hand, HeldUseDuration(held, live));
         return true;
@@ -577,7 +589,9 @@ namespace perlin::interaction {
         const auto mode = SessionGameMode(live);
         const bool may =
             mode == ui::GameMode::Creative ? name == "minecraft:potion" : mode != ui::GameMode::Spectator;
-        return may && ui::CanEatNow(name, static_cast<int>(std::lround(live.Player().vitals.hunger)));
+        return may && ui::CanEatNow(name, live.World().betaWorld
+                                              ? 0
+                                              : static_cast<int>(std::lround(live.Player().vitals.hunger)));
     }
 
     bool Player::AimTakesUse(GameSession& live, const std::string& name) const {

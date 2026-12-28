@@ -274,7 +274,7 @@ namespace perlin {
         for (int dz = -radius; dz <= radius; dz++) {
             const int z = cz + dz;
             if (in.frustum && (dz + radius) % weather_visuals::RowsPerGroup == 0)
-                planes = weather_visuals::RowGroupMask(in.frustum->planes, cx, camY, cz, radius, dz);
+                planes = weather_visuals::RowGroupMask(in.frustum->soa, cx, camY, cz, radius, dz);
             if (planes == kFrustumOutside)
                 continue;
             for (int dx = -radius; dx <= radius; dx++) {
@@ -297,7 +297,7 @@ namespace perlin {
                 if (alpha < 0.01f)
                     continue;
                 if (planes &&
-                    !FrustumVisibleMasked(in.frustum->planes, planes, x - .25f, static_cast<float>(yBottom),
+                    !FrustumVisibleMasked(in.frustum->soa, planes, x - .25f, static_cast<float>(yBottom),
                                           z - .25f, x + 1.25f, static_cast<float>(yTop), z + 1.25f))
                     continue;
                 const auto axis = SheetAxis(dx, dz);

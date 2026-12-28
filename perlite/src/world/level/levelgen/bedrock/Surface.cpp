@@ -440,7 +440,7 @@ namespace perlin::server::bedrock {
         float temperature, depth;
     };
 
-    SurfacePass::SurfacePass(int64_t seed, const PositionalFactory& factory)
+    SurfacePass::SurfacePass(int64_t seed, const PositionalFactory& factory, bool java)
         : depth([&] {
               Xoroshiro r = factory.HashOf("minecraft:surface");
               return PerlinSimplex(r, 4, true);
@@ -456,6 +456,8 @@ namespace perlin::server::bedrock {
           badlandsPillar(MakeNoise(Level32Factory(seed), "minecraft:badlands_pillar", -2, 4)),
           badlandsRoof(MakeNoise(Level32Factory(seed), "minecraft:badlands_pillar_roof", -8, 1)),
           bands(GenerateBands(static_cast<uint32_t>(LevelSeed32(seed)))) {
+        if (java)
+            floorRandom = factory.HashOf("minecraft:bedrock_floor").ForkPositional();
         for (int i = 0; i < kBiomeTableSize; i++)
             if (kBiomeTable[i].generated)
                 biomes[static_cast<size_t>(kBiomeTable[i].id)] = SurfaceOf(kBiomeTable[i], palette);
@@ -479,6 +481,15 @@ namespace perlin::server::bedrock {
         MersenneTwister random = ChunkRandom(chunk.x, chunk.z);
         for (int lx = 0; lx < 16; lx++)
             for (int lz = 0; lz < 16; lz++) {
+                if (floorRandom) {
+                    chunk.Set(lx, minY, lz, palette.bedrock);
+                    for (int o = 1; o < 5; ++o) {
+                        auto at = floorRandom->At(chunk.MinX() + lx, minY + o, chunk.MinZ() + lz);
+                        if (at.NextFloat() < 1.0f - static_cast<float>(o) / 5.0f)
+                            chunk.Set(lx, minY + o, lz, palette.bedrock);
+                    }
+                    continue;
+                }
                 const int layers = random.NextInt(4) + 2;
                 for (int o = 0; o < layers; o++)
                     chunk.Set(lx, minY + o, lz, palette.bedrock);

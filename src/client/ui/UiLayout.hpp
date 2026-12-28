@@ -3,6 +3,7 @@
 #include "client/systems/resources/FontKind.hpp"
 #include "client/systems/sprites/UiTextureMeta.hpp"
 #include <jsonui/detail/UiLayout.hpp>
+#include <list>
 
 namespace perlin::ui {
     using jsonui::engine::FactoryItem;
@@ -34,17 +35,22 @@ namespace perlin::ui {
 
     private:
         struct Entry {
-            std::string key;
+            size_t hash = 0;
+            std::string ns, parentPath, key;
             Vars vars;
             std::shared_ptr<Node> node;
         };
-        using Entries = std::unordered_multimap<size_t, Entry>;
+        using Entries = std::unordered_multimap<size_t, std::list<Entry>::iterator>;
+        // Active HUDs can use hundreds of distinct factory variables (one per chat message);
+        // a small cache evicts every entry it is about to ask for again and rebuilds the rows.
+        static constexpr size_t kCacheLimit = 1024;
 
         std::shared_ptr<Node> Find(const DeferredFactory& factory, const Vars& vars);
 
         std::function<UiLibrary&()> library;
         std::function<void(Node&)> prepare;
-        Entries recent, older;
+        std::list<Entry> entries; // most recently used first
+        Entries index;
         std::unordered_set<std::string> missing;
     };
 

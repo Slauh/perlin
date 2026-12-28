@@ -42,6 +42,18 @@ namespace perlin::packs {
     }
 
     void PackManager::PollPlayerPacks() {
+        const bool beta = options.BetaRendering() && options.betaTextures;
+        if (betaTextures != beta) {
+            betaTextures = beta;
+            texturePack.SetBetaTextures(beta);
+            if (levelRenderer)
+                levelRenderer->ReloadResources(true);
+            entityRenderer.ClearCaches();
+            uiAssets.ClearItemCache();
+            handRenderer.UnloadLevelResources();
+            if (hud)
+                hud->Reload();
+        }
         const uint64_t opened = texturePack.Generation();
         if (unpackedGeneration == opened)
             return;

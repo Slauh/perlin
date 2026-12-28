@@ -107,11 +107,22 @@ namespace perlin {
         conduit::bind_group_handle textureGroup;
         const auto terrainProgram = static_cast<size_t>(state.program);
         const auto& variants = atlasGrid == 1 ? terrainHardwareLodPrograms : terrainCellLodPrograms;
+        int specialistProgram = -1;
         if (terrainProgram < variants.size() && variants[terrainProgram] >= 0 && !frame.rgss &&
             atlasTiles > 0 && atlasTiles <= kAtlasPageTiles && !javaActive && !packActive && !PackRunning() &&
-            gpu::SafeModeLevel().load() == 0 && !CanCacheStockTerrain()) {
+            gpu::SafeModeLevel().load() == 0 && !CanCacheStockTerrain())
+            specialistProgram = variants[terrainProgram];
+        else if (state.program == Program::Temporal)
+            specialistProgram = temporalGatherProgram;
+        // The two depth gathers require a one-to-one pixel grid. Keep the
+        // individual point samples for rescaling and underwater distortion.
+        else if (state.program == Program::Post && view == View::BlurOut && frame.antiAliasing > 0 &&
+                 post.worldDepth && post.worldW == vd.w && post.worldH == vd.h &&
+                 !(packActive && frame.cameraMedium == 1))
+            specialistProgram = postGatherProgram;
+        if (specialistProgram >= 0) {
             auto specialist = key;
-            specialist.program = static_cast<uint16_t>(variants[terrainProgram]);
+            specialist.program = static_cast<uint16_t>(specialistProgram);
             const auto shader = gpu.Pipeline(specialist);
             if (gpu.Dev().get_pipeline_status(shader) == conduit::pipeline_status::ready) {
                 pipeline = shader;

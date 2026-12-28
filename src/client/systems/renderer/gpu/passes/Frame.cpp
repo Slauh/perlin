@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/passes/SpectatorVisibility.hpp"
 #include "client/systems/renderer/gpu/passes/DepthClearPolicy.hpp"
 #include "client/systems/renderer/gpu/pack/PackPresentationPolicy.hpp"
 #include "client/systems/renderer/gpu/passes/DynamicLightBound.hpp"
@@ -275,6 +276,11 @@ namespace perlin {
         gpuCullFrame = fixedCullFrame = false;
         frameOpen = true;
         frame = params;
+        // A solid camera cell has no valid starting portal. Keep the bypass
+        // briefly on exit so a boundary crossing cannot reuse stale visibility.
+        spectatorCullGrace = perlin::NextCullGrace(spectatorCullGrace, frame.playerSpectator,
+                                                    frame.spectatorInsideBlock);
+        caveCulling = caveCullingEnabled && !spectatorCullGrace;
         if (jpack)
             jpack->SetFluidTiles(static_cast<int>(params.waterTile), static_cast<int>(params.waterFlowTile),
                                  static_cast<int>(params.lavaTile), static_cast<int>(params.lavaFlowTile));
@@ -339,7 +345,6 @@ namespace perlin {
         }
 
         ConvertDepth(params.viewProjection, mvp);
-        ConvertDepth(params.skyViewProjection, skyMvp);
 
         if (plan.temporal) {
             float* m = mvp;

@@ -43,6 +43,19 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 public class PerlinActivity extends SDLActivity {
+    private final GameSignals gameSignals = new GameSignals();
+
+    // JNI entry point called by the SDL client thread.
+    public int[] perlinGameUpdate(int phase) {
+        return gameSignals.update(this, phase);
+    }
+
+    @Override
+    protected void onPause() {
+        gameSignals.pause(this);
+        super.onPause();
+    }
+
     private final CapturedMouse capturedMouse = new CapturedMouse();
     static volatile boolean alive = false;
 
@@ -68,7 +81,7 @@ public class PerlinActivity extends SDLActivity {
             mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
                 @Override
                 public void surfaceCreated(SurfaceHolder holder) {
-                    requestFastestFrameRate(holder.getSurface());
+                    requestGameFrameRate(holder.getSurface());
                 }
 
                 @Override
@@ -81,39 +94,41 @@ public class PerlinActivity extends SDLActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-        preferFastestDisplayMode();
+        applyDisplayMode();
         installKeyboardResize();
         handleInstallStatus(getIntent());
     }
 
-    private static Display.Mode fastestDisplayMode(Display display) {
+    private Display.Mode preferredMode(Display display) {
         Display.Mode current = display.getMode();
         Display.Mode best = current;
+        boolean battery = gameSignals.batteryMode();
         for (Display.Mode mode : display.getSupportedModes()) {
             if (mode.getPhysicalWidth() == current.getPhysicalWidth()
                     && mode.getPhysicalHeight() == current.getPhysicalHeight()
-                    && mode.getRefreshRate() > best.getRefreshRate())
+                    && (battery ? Math.abs(mode.getRefreshRate() - 60f) < Math.abs(best.getRefreshRate() - 60f)
+                                : mode.getRefreshRate() > best.getRefreshRate()))
                 best = mode;
         }
         return best;
     }
 
     // Since Android 15 a game gets 60 Hz, whatever the display mode, until its surface asks for more.
-    private void requestFastestFrameRate(Surface surface) {
+    private void requestGameFrameRate(Surface surface) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !surface.isValid())
             return;
-        float rate = fastestDisplayMode(getWindowManager().getDefaultDisplay()).getRefreshRate();
+        float rate = preferredMode(getWindowManager().getDefaultDisplay()).getRefreshRate();
         surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
         Log.i("Perlin", "requested frame rate " + rate + " Hz");
     }
 
     // many 90/120 Hz panels keep an app at 60 Hz unless it asks for a faster mode at the same resolution
-    private void preferFastestDisplayMode() {
+    private void applyDisplayMode() {
         Display display = getWindowManager().getDefaultDisplay();
         Display.Mode current = display.getMode();
-        Display.Mode best = fastestDisplayMode(display);
-        if (best.getModeId() == current.getModeId()) {
-            Log.i("Perlin", "display refresh: " + current.getRefreshRate() + " Hz (already preferred)");
+        Display.Mode best = preferredMode(display);
+        if (getWindow().getAttributes().preferredDisplayModeId == best.getModeId()) {
+            Log.i("Perlin", "display refresh: " + best.getRefreshRate() + " Hz (already preferred)");
             return;
         }
         WindowManager.LayoutParams params = getWindow().getAttributes();
@@ -125,10 +140,12 @@ public class PerlinActivity extends SDLActivity {
 
     @Override
     protected void onResume() {
+        gameSignals.resume(this);
         super.onResume();
+        if (mSurface != null) requestGameFrameRate(mSurface.getHolder().getSurface());
         // Some phones revert to their default display mode after leaving the
-        // game for the device-code browser. Reapply the user's high-Hz mode.
-        preferFastestDisplayMode();
+        // game for the device-code browser. Reapply the selected game mode.
+        applyDisplayMode();
     }
 
     private void installKeyboardResize() {

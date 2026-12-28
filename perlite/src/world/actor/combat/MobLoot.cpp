@@ -79,7 +79,8 @@ namespace perlin::server::actor {
         if ((baby && !(def.flags & mobflag::BabyLoot)) || !level.rule("domobloot")) {
             return;
         }
-        if (killer) {
+        const bool beta = level.server.config.Beta();
+        if (killer && !beta) {
             const bool hostile = (def.flags & mobflag::Hostile) != 0;
             Spawner(world).experience(at.x, at.y + 0.5, at.z,
                                       LootTables::MobXp(def.id, baby, hostile, random.engine));
@@ -93,6 +94,40 @@ namespace perlin::server::actor {
         // Tables from plugins come first, also under the names of old mobs.
         if (!def.wireId && id.starts_with("minecraft:") && !bedrockloot::LegacyOverride("entities/" + java) &&
             !bedrockloot::LegacyOverride("entities/" + id.substr(10))) {
+            if (beta) {
+                const auto give = [&](const std::string& name, int count) {
+                    const auto* item = BlockCatalog::Instance().ItemByName(name);
+                    if (!item)
+                        return;
+                    ItemStack stack;
+                    stack.networkId = item->networkId;
+                    stack.count = 1;
+                    for (int i = 0; i < count; ++i)
+                        drop(level, random, stack, at);
+                };
+                if (id == "minecraft:zombie" || id == "minecraft:chicken")
+                    give("minecraft:feather", random.below(3));
+                else if (id == "minecraft:cow")
+                    give("minecraft:leather", random.below(3));
+                else if (id == "minecraft:pig")
+                    give(burning ? "minecraft:cooked_porkchop" : "minecraft:porkchop", random.below(3));
+                else if (id == "minecraft:sheep") {
+                    if (!sheared)
+                        give(woolOf(color ? color->value : 0), 1);
+                } else if (id == "minecraft:spider")
+                    give("minecraft:string", random.below(3));
+                else if (id == "minecraft:creeper")
+                    give("minecraft:gunpowder", random.below(3));
+                else if (id == "minecraft:skeleton") {
+                    give("minecraft:arrow", random.below(3));
+                    give("minecraft:bone", random.below(3));
+                } else if (id == "minecraft:squid")
+                    give("minecraft:ink_sac", 1 + random.below(3));
+                else if (id != "minecraft:wolf")
+                    for (const auto& item : definedDrops(def, random))
+                        give(item.item, item.count);
+                return;
+            }
             bedrockloot::Context context;
             context.entity = id;
             context.killedByPlayer = killer != nullptr;

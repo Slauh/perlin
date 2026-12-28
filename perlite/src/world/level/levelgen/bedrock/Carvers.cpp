@@ -36,7 +36,21 @@ namespace perlin::server::bedrock {
                                       -1.0f, -0.4f, 0.0f, 40,   4,    4,    4,    6};
         const CaveSettings* const kCarvers[2] = {&kUnderground, &kExtra};
 
-        float Draw(float lo, float hi, MersenneTwister& r) {
+        MersenneTwister BranchRandom(MersenneTwister& r) {
+            return MersenneTwister(r.NextU32() >> 1);
+        }
+        LegacyRandom BranchRandom(LegacyRandom& r) {
+            return LegacyRandom(r.NextLong());
+        }
+        bool SkipCave(MersenneTwister& r, const CaveSettings& s) {
+            return r.NextInt(s.skipCarveChance) != 0;
+        }
+        bool SkipCave(LegacyRandom&, const CaveSettings&) {
+            // Java rolls the probability before drawing the number of tunnels.
+            return false;
+        }
+
+        float Draw(float lo, float hi, auto& r) {
             return lo == hi ? lo : lo + (hi - lo) * r.NextFloat();
         }
 
@@ -47,10 +61,10 @@ namespace perlin::server::bedrock {
             return count != 0 && w[3] % static_cast<uint32_t>(s.skipCarveChance) == 0;
         }
 
-        int TunnelLength(MersenneTwister& r) {
+        int TunnelLength(auto& r) {
             return 112 - r.NextInt(28);
         }
-        float TunnelThickness(MersenneTwister& r) {
+        float TunnelThickness(auto& r) {
             const float first = r.NextFloat();
             const float doubled = first + first;
             float t = r.NextFloat() + doubled;
@@ -70,12 +84,12 @@ namespace perlin::server::bedrock {
             int step, length;
         };
 
-        void TunnelSegments(const CaveSettings& s, MersenneTwister& parent, std::array<float, 3> at, Tunnel t,
-                            Cave cave, std::vector<Carvers::Segment>& out) {
-            MersenneTwister r(parent.NextU32() >> 1);
+        void TunnelSegments(const CaveSettings& s, auto& parent, std::array<float, 3> at, Tunnel t, Cave cave,
+                            std::vector<Carvers::Segment>& out) {
+            auto r = BranchRandom(parent);
             int branchStep = 0;
             if (t.length != 1)
-                branchStep = static_cast<int>(r.NextU32() % (static_cast<uint32_t>(t.length) >> 1));
+                branchStep = r.NextInt(t.length >> 1);
             const float pitchDecay = r.NextInt(s.steepChance) != 0 ? 0.7f : 0.92f;
             if (t.step >= t.length)
                 return;
@@ -118,13 +132,13 @@ namespace perlin::server::bedrock {
             }
         }
 
-        void CaveSegments(const CaveSettings& s, MersenneTwister& r, int chunkX, int chunkZ,
+        void CaveSegments(const CaveSettings& s, auto& r, int chunkX, int chunkZ,
                           std::vector<Carvers::Segment>& out) {
             out.clear();
             const int bound = r.NextInt(s.caveBound);
             const int bound2 = r.NextInt(bound + 1);
             const int count = r.NextInt(bound2 + 1);
-            if (count == 0 || r.NextInt(s.skipCarveChance) != 0)
+            if (count == 0 || SkipCave(r, s))
                 return;
             for (int n = 0; n < count; n++) {
                 const int z = r.NextInt(16) + chunkZ * 16;
@@ -139,7 +153,7 @@ namespace perlin::server::bedrock {
                 int tunnels = 1;
                 if (r.NextInt(s.roomChance) == 0) {
                     const float thickness = r.NextFloat() * 6.0f + 1.0f;
-                    MersenneTwister room(r.NextU32() >> 1);
+                    auto room = BranchRandom(r);
                     const float yScale = Draw(s.yScaleMin, s.yScaleMax, room);
                     const int length = TunnelLength(room);
                     const int step = length >> 1;
@@ -273,9 +287,9 @@ namespace perlin::server::bedrock {
         }
     }
 
-    Carvers::Carvers(uint32_t levelSeed)
-        : levelSeed(levelSeed), multipliers(LargeFeatureMultipliers(levelSeed)), flags(65536),
-          sandstone(BlockCatalog::Instance().DefaultBlock("sandstone")),
+    Carvers::Carvers(uint32_t levelSeed, std::optional<int64_t> javaSeed)
+        : javaSeed(javaSeed), levelSeed(levelSeed), multipliers(LargeFeatureMultipliers(levelSeed)),
+          flags(65536), sandstone(BlockCatalog::Instance().DefaultBlock("sandstone")),
           grass(BlockCatalog::Instance().DefaultBlock("grass_block")), plans(1024) {
         const auto mark = [&](uint8_t bits, std::initializer_list<const char*> names) {
             for (const char* name : names)
@@ -295,6 +309,23 @@ namespace perlin::server::bedrock {
     }
 
     Carvers::Plan Carvers::PlanAt(int x, int z) const {
+        if (javaSeed) {
+            Plan plan;
+            for (int i = 0; i < 3; ++i) {
+                const auto salt = WrapAdd(*javaSeed, i);
+                LegacyRandom root(salt);
+                const int64_t a = root.NextLong(), b = root.NextLong();
+                const auto local = WrapMul(x, a) ^ WrapMul(z, b) ^ salt;
+                LegacyRandom random(local);
+                if (i == 2) {
+                    MersenneTwister canyon(static_cast<uint32_t>(random.NextInt()));
+                    plan.canyon = MakeCanyon(canyon, x, z);
+                } else if (random.NextFloat() < 0.15f) {
+                    CaveSegments(*kCarvers[i], random, x, z, plan.caves[i]);
+                }
+            }
+            return plan;
+        }
         const uint32_t seed = DecorationSeed(levelSeed, multipliers, x, z);
         const auto words = MersenneTwister::LeadingWords<4>(seed);
         Plan plan;

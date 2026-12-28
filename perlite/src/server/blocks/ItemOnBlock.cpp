@@ -104,6 +104,8 @@ namespace perlin::server {
     }
 
     bool ItemOnBlock::SetEye(Session& by, const BlockPos& at) {
+        if (!by.Rules().endDimension)
+            return false;
         const auto& all = bedrock::Blocks::Get();
         const uint16_t frame = blocks.Read(at).value_or(BlockRegistry::kAir);
         if (!all.NameIs(frame, "minecraft:end_portal_frame") || HasEye(at))

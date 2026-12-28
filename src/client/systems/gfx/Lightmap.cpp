@@ -1,6 +1,8 @@
 #include "client/systems/gfx/Lightmap.hpp"
+#include "client/systems/gfx/BetaLight.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace perlin {
@@ -25,6 +27,25 @@ namespace perlin {
         const float d = next(random);
         value += (a - b) * c * d * 0.1f;
         value *= 0.9f;
+    }
+
+    void BuildBetaLightmap(float daylight, bool nether, float nightVision, uint8_t out[kLightmapBytes]) {
+        const int darkening =
+            static_cast<int>(11.0f * (1.0f - std::clamp(daylight, 0.0f, 1.0f)));
+        const float ambient = nether ? 0.1f : 0.05f;
+        std::array<uint8_t, 16> ramp{};
+        for (int i = 0; i < 16; ++i) {
+            const float value = ambient + (1.0f - ambient) * beta_light::Curve(i);
+            ramp[i] = static_cast<uint8_t>(255.0f * std::lerp(value, 1.0f, nightVision) + 0.5f);
+        }
+        for (int sky = 0; sky < 16; ++sky)
+            for (int block = 0; block < 16; ++block) {
+                const auto value = ramp[nether ? block : std::max(block, sky - darkening)];
+                *out++ = value;
+                *out++ = value;
+                *out++ = value;
+                *out++ = 255;
+            }
     }
 
     void BuildLightmap(const LightmapParams& params, uint8_t out[kLightmapBytes]) {

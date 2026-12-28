@@ -193,8 +193,8 @@ namespace perlin {
             &notifications
 #if PERLIN_API_REVISION >= 15
             ,
-            [this, client = std::shared_ptr<discord::Client>{}, appId = std::string{}](
-                const std::optional<ModHost::Deps::DiscordPresence>& next) mutable {
+            [this, client = std::shared_ptr<discord::Client>{},
+             appId = std::string{}](const std::optional<ModHost::Deps::DiscordPresence>& next) mutable {
                 if (!next) {
                     if (client) {
                         client->Set(std::nullopt);
@@ -228,6 +228,63 @@ namespace perlin {
                 client->Set(std::move(p));
             }
 #endif
-        }};
+            ,
+            &packManager.Choices(),
+            [this](bool reload) {
+                packManager.PackSettingsChanged(reload);
+            },
+            [this](abi::ClientFormState& out) {
+                if (!form.IsOpen() || form.book || form.closing || form.answeredUntil)
+                    return false;
+                const auto& model = form.model;
+                out.token = form.formToken;
+                out.id = model.id;
+                out.kind = static_cast<uint32_t>(model.type);
+                out.ddui = form.ddui.has_value();
+                out.title = model.title;
+                out.content = model.content;
+                out.canClose = model.showClose;
+                if (model.type == ui::FormModel::Type::Modal)
+                    out.rows = {{model.button1, true}, {model.button2, true}};
+                else
+                    for (const auto& button : model.buttons)
+                        out.rows.push_back({button.text, ui::SelectableFormRow(button)});
+                for (const auto& e : model.elements)
+                    out.elements.push_back(
+                        {static_cast<uint32_t>(e.kind), e.text, e.visible, e.disabled, e.options});
+                return true;
+            },
+            [this](uint64_t token, int row) {
+                if (!form.IsOpen() || form.book || form.ddui || form.closing || form.answeredUntil ||
+                    form.queuedChoice || form.formToken != token)
+                    return false;
+                const auto& model = form.model;
+                if (row == -1) {
+                    if (!model.showClose)
+                        return false;
+                } else if (model.type == ui::FormModel::Type::Modal) {
+                    if (row < 0 || row > 1)
+                        return false;
+                } else if (model.type != ui::FormModel::Type::Simple ||
+                           !ui::FormButtonResponse(model.buttons, row))
+                    return false;
+                form.queuedChoice = row;
+                return true;
+            },
+            [this](abi::ClientBookState& out) {
+                if (!form.IsOpen() || !form.book || form.book->document.editable)
+                    return false;
+                const auto& document = form.book->document;
+                out.token = document.token;
+                out.title = document.title;
+                out.author = document.author;
+                out.page = static_cast<uint32_t>(form.book->page);
+                for (const auto& page : document.pages)
+                    out.pages.push_back(page.text);
+                return true;
+            },
+            [this](abi::Op op, abi::Reader& r, abi::Writer& w) {
+                return pluginApplicationOp(op, r, w);
+            }}};
     }
 }

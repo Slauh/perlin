@@ -12,6 +12,8 @@
 #include "server/level/WorldSaver.hpp"
 #include "server/level/WorldSpawn.hpp"
 #include "world/container/Containers.hpp"
+#include "world/actor/spawn/NaturalSpawner.hpp"
+#include "world/level/storage/WorldStorage.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/block/Blocks.hpp"
 #include "world/level/end/DragonFight.hpp"
@@ -35,7 +37,8 @@ namespace perlin::server {
             return;
         const bool generated = std::exchange(entry->column.generatedNow, false);
         if (WorldStorage* storage = parts.saver.Storage())
-            parts.containers.Load(*storage, dimension, pos);
+            parts.containers.Load(*storage, dimension, pos,
+                                  parts.config.Beta() ? &entry->column.generated : nullptr);
         if (generated) {
             parts.content.OnNewChunk(dimension, pos, entry->column);
             parts.events.ChunkGenerated(dimension, pos);
@@ -61,6 +64,49 @@ namespace perlin::server {
                 PlaceBonusChest(pos, extras);
         }
         for (const GeneratedExtra& e : extras) {
+            const BlockPos at{dimension, e.x, e.y, e.z};
+            if (e.kind == GeneratedExtra::FallingBlock) {
+                parts.blocks.Schedule(BlockTick::Fall, at, 3);
+                continue;
+            }
+            if (e.kind == GeneratedExtra::Spring) {
+                const auto block = parts.blocks.Read(at);
+                if (block && BlockLiquid(*block))
+                    parts.blocks.Schedule(BlockTick::Flow, at,
+                                          BlockRegistry::Instance().Name(*block).ends_with("lava") ? 30 : 5);
+                continue;
+            }
+            if (e.kind == GeneratedExtra::ChestSlot) {
+                auto* chest = parts.containers.At(at);
+                if (!chest || chest->kind != container::Chest || e.slot >= chest->slots.size())
+                    continue;
+                if (const auto* item = BlockCatalog::Instance().ItemByName(e.text)) {
+                    auto& slot = chest->slots[e.slot];
+                    if (slot.Empty()) {
+                        slot.networkId = item->networkId;
+                        slot.count = e.count;
+                    }
+                }
+                continue;
+            }
+            if (e.kind == GeneratedExtra::DungeonSpawner || e.kind == GeneratedExtra::RestoredSpawner) {
+                if (parts.blocks.Read(at) != BlockCatalog::Instance().DefaultBlock("mob_spawner"))
+                    continue;
+                auto& registry = parts.actors.In(dimension).World();
+                registry.ctx().get<actor::SpawnClock>().dungeons.try_emplace(at, e.text);
+                if (auto* storage = parts.saver.Storage(); storage && e.kind == GeneratedExtra::DungeonSpawner) {
+                    auto saved = storage->LoadBlockEntities(dimension, pos);
+                    auto tag = nbt::Value::Make(nbt::Compound);
+                    tag.SetString("id", "MobSpawner");
+                    tag.SetString("EntityIdentifier", e.text);
+                    tag.SetInt("x", e.x);
+                    tag.SetInt("y", e.y);
+                    tag.SetInt("z", e.z);
+                    saved.push_back(std::move(tag));
+                    storage->SaveBlockEntities(dimension, pos, saved);
+                }
+                continue;
+            }
             if (e.kind == GeneratedExtra::Loot) {
                 FillChest(dimension, e);
                 continue;

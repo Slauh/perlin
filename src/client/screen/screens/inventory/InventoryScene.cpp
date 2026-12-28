@@ -1,7 +1,11 @@
 #include "client/screen/screens/inventory/RecipeBook.hpp"
 #include "client/screen/screens/inventory/windows/WindowDrawing.hpp"
 #include "client/systems/hud/EffectData.hpp"
+#include "client/ui/draw/Color.hpp"
 #include "util/Platform.hpp"
+
+#include <algorithm>
+#include <cmath>
 
 namespace perlin::ui {
     HudItem* ItemAt(InventoryView& view, SlotRef slot) {
@@ -69,6 +73,35 @@ namespace perlin::ui {
         if (item.count > 1)
             kit::Label(b, static_cast<float>(countX), static_cast<float>(countY), 19, "cnt",
                        kit::Plain(std::to_string(item.count)), "6");
+    }
+
+    void AddDurabilityBar(SceneBuilder& b, const HudItem& item, float x, float y, float w, int z) {
+        if (item.Empty() || item.maxDamage <= 0 || item.aux <= 0)
+            return;
+
+        constexpr float kBarWidth = 12.0f;
+        constexpr float kBarHeight = 1.0f;
+        constexpr float kShadow = 1.0f;
+        const double ratio =
+            std::clamp(static_cast<double>(item.maxDamage - item.aux) / item.maxDamage, 0.0, 1.0);
+        const float span = kBarWidth + kShadow;
+        float fillWidth = std::floor(static_cast<float>(span * ratio));
+        if (span - fillWidth < 1.0f)
+            fillWidth = span;
+
+        const float barX = x + (w - span) * 0.5f;
+        const float barY = y + 13.0f;
+        kit::Rect(b, barX, barY, span, kBarHeight + kShadow, "#000000", std::to_string(z));
+        if (fillWidth <= 0)
+            return;
+
+        const double red = std::min(1.0, 2.0 * (1.0 - ratio));
+        const double green = std::min(1.0, 2.0 * ratio);
+        const auto channel = [](double value) {
+            return static_cast<uint32_t>(std::lround(std::clamp(value, 0.0, 1.0) * 255.0));
+        };
+        const uint32_t color = (channel(red) << 24) | (channel(green) << 16) | 0xffu;
+        kit::Rect(b, barX, barY, fillWidth, kBarHeight, draw::HexRgba(color), std::to_string(z + 1));
     }
 
     void EndSlot(SceneBuilder& b) {
@@ -155,13 +188,14 @@ namespace perlin::ui {
         SceneNode& item = kit::Item(b, 0, 0, 16, 16, stack.Key());
         if (stack.enchanted)
             item.glint = "1";
+        AddDurabilityBar(b, stack, 0, 0, 16, 30);
         if (stack.count > 1)
             kit::Label(b, -3, 9, 19, "cnt", kit::Plain(std::to_string(stack.count)), "31");
         b.End();
     }
 
     void AddInventoryTooltip(SceneBuilder& b, const InventoryView& view, glm::vec2 pointer, int guiW,
-                             int guiH, std::string_view packText) {
+                             int guiH) {
         if (!view.cursor.Empty())
             return;
         std::vector<TooltipLine> lines;
@@ -174,9 +208,7 @@ namespace perlin::ui {
         } else if (const auto slot = SlotOf(view.hovered.target)) {
             item = ItemAt(view, *slot);
         }
-        if (!packText.empty())
-            lines = {{std::string(packText)}};
-        else if (item && !item->Empty())
+        if (item && !item->Empty())
             lines = BuildItemTooltip(*item, view.advancedTooltips, {}, view.javaTooltips);
         if (!lines.empty())
             AddTooltip(b, lines, static_cast<int>(pointer.x), static_cast<int>(pointer.y), guiW, guiH);

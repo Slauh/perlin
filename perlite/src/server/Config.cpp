@@ -64,6 +64,7 @@ namespace perlin::server {
         c.iceUdpMux = root["ice_udp_mux"].boolean(c.iceUdpMux);
         c.iceBindAddress = root["ice_bind_address"].str(c.iceBindAddress);
         c.generator = root["generator"].str(c.generator);
+        c.superflat = root["superflat"].boolean(false);
         if (root["flat_layers"].isArray()) {
             c.flatLayers.clear();
             for (json::View l : root["flat_layers"].items()) {
@@ -95,6 +96,7 @@ namespace perlin::server {
             << "  \"bind_address\": \"" << perlin::json::Escape(bindAddress) << "\",\n"
             << "  \"ice_udp_mux\": " << (iceUdpMux ? "true" : "false") << ",\n"
             << "  \"ice_bind_address\": \"" << perlin::json::Escape(iceBindAddress) << "\",\n"
+            << "  \"superflat\": " << (superflat ? "true" : "false") << ",\n"
             << "  \"generator\": \"" << perlin::json::Escape(generator) << "\",\n"
             << "  \"operators\": [";
         for (size_t i = 0; i < operators.size(); i++)
@@ -294,7 +296,8 @@ namespace perlin::server {
             {"perlite-autosave-seconds", "300",
              "Seconds between automatic saves. 0 saves only on stop and /save."},
             {"perlite-generator", "bedrock",
-             "Terrain for new chunks: bedrock or flat (legacy vanilla maps to bedrock)."},
+             "New world edition: bedrock, java or beta-1.7.3."},
+            {"perlite-superflat", "false", "Use flat layers with the selected edition."},
             {"perlite-flat-layers", "minecraft:bedrock*1,minecraft:dirt*2,minecraft:grass_block*1",
              "Layers of a flat world, bottom up: block*count separated by commas."},
             {"perlite-plugin-dir", "", "Folder with plugins. Empty uses plugins/ in the data folder."},
@@ -555,6 +558,8 @@ namespace perlin::server {
                 bad("None, Dropped or Disabled");
             return true;
         }
+        if (key == "perlite-superflat")
+            return boolean(superflat);
         if (key == "perlite-generator") {
             generator = lower == "vanilla" ? "bedrock" : lower;
             return true;
@@ -730,6 +735,8 @@ namespace perlin::server {
                 value = worldStorage;
             else if (key == "perlite-autosave-seconds")
                 value = std::to_string(autosaveSeconds);
+            else if (key == "perlite-superflat")
+                value = Bool(superflat);
             else if (key == "perlite-generator")
                 value = generator;
             else if (key == "perlite-flat-layers")

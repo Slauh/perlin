@@ -163,6 +163,7 @@ namespace perlin {
             std::string capePhysics = "off";
             bool webTuned = false;
             std::map<std::string, std::string> padKeys{};
+            std::map<std::string, std::vector<std::string>> alternateKeys{};
             float padSensitivity = 1.0f;
             float padDeadzone = 0.15f;
             bool padInvertY = false;
@@ -181,8 +182,6 @@ namespace perlin {
             bool nametagShadow = false;
             bool customSkies = true;
             std::string renderingStyle = "java";
-            std::string lightingStyle = "java";
-            std::string bedrockLightingStyle = "bedrock";
             bool bedrockBetterGrass = false;
             bool clouds = true;
             bool perlinBadges = true;
@@ -206,6 +205,11 @@ namespace perlin {
             bool packParticles = true;
             display::FullscreenMode fullscreenMode{};
             bool bedrockAnimations = false;
+            bool betaAnimations = false;
+            bool betaTextures = true;
+            bool streamingMemoryGuard = true;
+            bool betaStyleAnimations = true;
+            bool useBetaVisuals = true;
             std::string attackIndicator = "crosshair";
             std::vector<std::string> emoteSlots{"wave"};
             std::map<std::string, std::map<std::string, double>> inactiveShaderSettings{};
@@ -534,6 +538,20 @@ namespace perlin {
                 o.keys[i] = binding;
         }
         for (size_t i = 0; i < kActionCount; i++) {
+            const auto id = ActionId(static_cast<Action>(i));
+            if (auto alt = stored.alternateKeys.find(id); alt != stored.alternateKeys.end()) {
+                auto& dest = o.alternateKeys[i];
+                for (const auto& name : alt->second) {
+                    if (dest.size() >= 8)
+                        break;
+                    if (name.empty() || name.size() > 128)
+                        continue;
+                    const auto b = Binding::Parse(name);
+                    if (b.device != Binding::Device::None && b.Serialize() == name &&
+                        !std::ranges::contains(dest, b))
+                        dest.push_back(b);
+                }
+            }
             const auto it = stored.padKeys.find(ActionId(static_cast<Action>(i)));
             if (it == stored.padKeys.end())
                 continue;
@@ -605,11 +623,16 @@ namespace perlin {
         o.nametagBackground = stored.nametagBackground;
         o.nametagShadow = stored.nametagShadow;
         o.customSkies = stored.customSkies;
-        o.renderingStyle = stored.renderingStyle == "bedrock" ? "bedrock" : "java";
-        o.lightingStyle = stored.lightingStyle == "bedrock" ? "bedrock" : "java";
-        o.bedrockLightingStyle = stored.bedrockLightingStyle == "java" ? "java" : "bedrock";
+        o.renderingStyle = stored.renderingStyle == "beta-1.7.3" ? "beta-1.7.3"
+                           : stored.renderingStyle == "bedrock"  ? "bedrock"
+                                                                 : "java";
         o.bedrockBetterGrass = stored.bedrockBetterGrass;
         o.bedrockAnimations = stored.bedrockAnimations;
+        o.betaAnimations = stored.betaAnimations;
+        o.betaTextures = stored.betaTextures;
+        o.streamingMemoryGuard = stored.streamingMemoryGuard;
+        o.betaStyleAnimations = stored.betaStyleAnimations;
+        o.useBetaVisuals = stored.useBetaVisuals;
         o.attackIndicator = stored.attackIndicator == "off" || stored.attackIndicator == "hotbar"
                                 ? stored.attackIndicator
                                 : std::string("crosshair");
@@ -695,6 +718,9 @@ namespace perlin {
             stored.keys[ActionId(static_cast<Action>(i))] = keys[i].Serialize();
         for (size_t i = 0; i < kActionCount; i++)
             stored.padKeys[ActionId(static_cast<Action>(i))] = padKeys[i].Serialize();
+        for (size_t i = 0; i < kActionCount; ++i)
+            for (const auto& key : alternateKeys[i])
+                stored.alternateKeys[ActionId(static_cast<Action>(i))].push_back(key.Serialize());
         stored.webTuned = webTuned;
         stored.padSensitivity = padSensitivity;
         stored.padDeadzone = padDeadzone;
@@ -732,10 +758,13 @@ namespace perlin {
         stored.nametagShadow = nametagShadow;
         stored.customSkies = customSkies;
         stored.renderingStyle = renderingStyle;
-        stored.lightingStyle = lightingStyle;
-        stored.bedrockLightingStyle = bedrockLightingStyle;
         stored.bedrockBetterGrass = bedrockBetterGrass;
         stored.bedrockAnimations = bedrockAnimations;
+        stored.betaAnimations = betaAnimations;
+        stored.betaTextures = betaTextures;
+        stored.streamingMemoryGuard = streamingMemoryGuard;
+        stored.betaStyleAnimations = betaStyleAnimations;
+        stored.useBetaVisuals = useBetaVisuals;
         stored.attackIndicator = attackIndicator;
         stored.clouds = clouds;
         stored.perlinBadges = perlinBadges;

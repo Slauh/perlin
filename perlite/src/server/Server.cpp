@@ -63,6 +63,7 @@ namespace perlin::server {
         });
         blocks.OnChange([this](const BlockChange& c) {
             gravity.OnBlockChanged(c);
+            randomTicks.OnBlockChanged(c);
         });
         blocks.OnChange([this](const BlockChange& c) {
             fluids.OnBlockChanged(c);
@@ -200,7 +201,7 @@ namespace perlin::server {
     }
 
     void Server::AddCommands() {
-        const CommandScope scope{players, spawn};
+        const CommandScope scope{players, spawn, &config};
         RegisterInfoCommands(commands, config, players, plugins);
         RegisterPlayerCommands(commands, scope, config, access, actors, presence);
         RegisterAccessCommands(commands, config, access, players);
@@ -224,8 +225,8 @@ namespace perlin::server {
         };
         if (config.generator == "vanilla")
             config.generator = "bedrock"; // legacy embedded hosts and configuration
-        if (config.generator != "flat" && config.generator != "bedrock") {
-            error = "unknown generator '" + config.generator + "' (\"flat\" or \"bedrock\")";
+        if (!worldgen::FindGenerator(config.generator)) {
+            error = "unknown generator '" + config.generator + "' (bedrock, java, beta-1.7.3 or flat)";
             return false;
         }
 
@@ -280,7 +281,7 @@ namespace perlin::server {
                 x = spawn.x;
                 y = spawn.y;
                 z = spawn.z;
-            } else if (config.generator != "flat" && terrain->FindSpawn(x, y, z))
+            } else if (!config.Flat() && terrain->FindSpawn(x, y, z))
                 Log("perlite", "World spawn at {}, {}, {} ({} ms)", x, y, z,
                     static_cast<int>(std::chrono::duration<double, std::milli>(
                                          std::chrono::steady_clock::now() - spawnStart)
@@ -346,7 +347,7 @@ namespace perlin::server {
             plugins.LoadDirectory(config.pluginDir);
         if (RunsPlugins(config))
             BlockCatalog::Instance().LockContent();
-        itemPackets = ItemPackets::Build();
+        itemPackets = ItemPackets::Build(config.Beta());
         if (!saver.LoadActors(error)) {
             UnloadPlugins();
             if (nethernet)

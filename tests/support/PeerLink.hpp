@@ -12,10 +12,12 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <regex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace perlin::test {
@@ -80,6 +82,7 @@ namespace perlin::test {
     class PeerLink {
     public:
         using Filter = std::function<std::vector<Datagram>(Side sender, const Datagram&)>;
+        using Exchange = std::function<void(rtc::DataChannel& offerer, rtc::DataChannel& answerer)>;
 
         explicit PeerLink(Filter filter) : filter(std::move(filter)) {}
         ~PeerLink() {
@@ -89,13 +92,20 @@ namespace perlin::test {
         }
 
         // Milliseconds from the answer to an open channel, or -1. Adds `answerLine` to the answer.
-        int Connect(std::chrono::milliseconds linger = {}, const std::string& answerLine = {}) {
+        int Connect(std::chrono::milliseconds linger = {}, const std::string& answerLine = {},
+                    const Exchange& exchange = {}) {
             using namespace std::chrono_literals;
             rtc::Configuration config;
             config.bindAddress = "127.0.0.1";
             config.disableAutoNegotiation = true;
-            Event offerReady, answerReady, open;
+            Event offerReady, answerReady, open, remoteReady;
+            std::shared_ptr<rtc::DataChannel> remote;
             rtc::PeerConnection offerer(config), answerer(config);
+            if (exchange)
+                answerer.onDataChannel([&](std::shared_ptr<rtc::DataChannel> incoming) {
+                    remote = std::move(incoming);
+                    remoteReady.Set();
+                });
             offerer.onGatheringStateChange([&](rtc::PeerConnection::GatheringState state) {
                 if (state == rtc::PeerConnection::GatheringState::Complete)
                     offerReady.Set();
@@ -125,9 +135,14 @@ namespace perlin::test {
             const auto started = std::chrono::steady_clock::now();
             offerer.setRemoteDescription(
                 rtc::Description(answer.substr(0, media) + answerLine + answer.substr(media), "answer"));
-            const bool opened = open.Wait(10s);
+            bool opened = open.Wait(10s);
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - started);
+            if (opened && exchange) {
+                opened = remoteReady.Wait(5s);
+                if (opened)
+                    exchange(*channel, *remote);
+            }
             std::this_thread::sleep_for(linger);
             channel->resetCallbacks();
             offerer.close();

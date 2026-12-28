@@ -7,6 +7,8 @@
 
 namespace perlin {
     bool InputManager::Matches(Action action, const Binding& binding) const {
+        if (options.HasAlternate(action, binding))
+            return true;
         if (binding.device == Binding::Device::Gamepad)
             return options.GetPadKey(action) == binding;
         return options.GetKey(action) == binding;
@@ -18,7 +20,10 @@ namespace perlin {
                 rebinding.reset();
                 return;
             }
-            options.SetKey(*rebinding, binding);
+            if (binding.device == Binding::Device::Gamepad)
+                options.SetPadKey(*rebinding, binding);
+            else
+                options.SetKey(*rebinding, binding);
             rebinding.reset();
             options.Save();
             return;
@@ -201,15 +206,15 @@ namespace perlin {
                 if (event.type == InputEvent::MouseDown && event.key >= Mouse::Middle) {
                     if (event.key != Mouse::Middle)
                         typed.push_back({false, 0, event.ctrl, event.shift, event.key});
-                    if (options.GetKey(Action::MenuBack) == Binding::MouseButton(event.key))
+                    if (Matches(Action::MenuBack, Binding::MouseButton(event.key)))
                         typed.push_back({false, Key::Escape, false, false, event.key});
                 } else if (event.type == InputEvent::KeyDown && event.key != Key::Escape &&
-                           options.GetKey(Action::MenuBack) == Binding::KeyboardKey(event.key)) {
+                           Matches(Action::MenuBack, Binding::KeyboardKey(event.key))) {
                     typed.push_back({false, Key::Escape, false, false});
                 }
                 // Fullscreen toggles from menus too; text never types this key.
                 if (event.type == InputEvent::KeyDown && !rebinding &&
-                    options.GetKey(Action::Fullscreen) == Binding::KeyboardKey(event.key))
+                    Matches(Action::Fullscreen, Binding::KeyboardKey(event.key)))
                     pressed.set(static_cast<size_t>(Action::Fullscreen));
                 continue;
             }
@@ -291,29 +296,34 @@ namespace perlin {
     }
 
     float InputManager::PadMovementValue(Action action) const {
-        const Binding& binding = options.GetPadKey(action);
-        if (!AnalogBinding(binding))
-            return 0;
-        switch (binding.code) {
-        case Pad::LeftStickUp:
-            return std::max(0.0f, -input.PadMoveY());
-        case Pad::LeftStickDown:
-            return std::max(0.0f, input.PadMoveY());
-        case Pad::LeftStickLeft:
-            return std::max(0.0f, -input.PadMoveX());
-        case Pad::LeftStickRight:
-            return std::max(0.0f, input.PadMoveX());
-        case Pad::RightStickUp:
-            return std::max(0.0f, -input.PadLookY());
-        case Pad::RightStickDown:
-            return std::max(0.0f, input.PadLookY());
-        case Pad::RightStickLeft:
-            return std::max(0.0f, -input.PadLookX());
-        case Pad::RightStickRight:
-            return std::max(0.0f, input.PadLookX());
-        default:
-            return 0;
-        }
+        const auto value = [&](const Binding& binding) -> float {
+            if (!AnalogBinding(binding))
+                return 0.f;
+            switch (binding.code) {
+            case Pad::LeftStickUp:
+                return std::max(0.0f, -input.PadMoveY());
+            case Pad::LeftStickDown:
+                return std::max(0.0f, input.PadMoveY());
+            case Pad::LeftStickLeft:
+                return std::max(0.0f, -input.PadMoveX());
+            case Pad::LeftStickRight:
+                return std::max(0.0f, input.PadMoveX());
+            case Pad::RightStickUp:
+                return std::max(0.0f, -input.PadLookY());
+            case Pad::RightStickDown:
+                return std::max(0.0f, input.PadLookY());
+            case Pad::RightStickLeft:
+                return std::max(0.0f, -input.PadLookX());
+            case Pad::RightStickRight:
+                return std::max(0.0f, input.PadLookX());
+            default:
+                return 0.f;
+            }
+        };
+        float result = value(options.GetPadKey(action));
+        for (const auto& b : options.alternateKeys[static_cast<size_t>(action)])
+            result = std::max(result, value(b));
+        return result;
     }
 
     bool InputManager::IsDownImpl(Action action, bool applyServerLocks, bool includeAnalog) const {
@@ -323,26 +333,24 @@ namespace perlin {
             return controlTick < controlUntil && controlActions.test(static_cast<size_t>(action));
         if (holds[static_cast<size_t>(action)] > std::chrono::steady_clock::now())
             return true;
-        const Binding& padBinding = options.GetPadKey(action);
-        if (MovementAction(action) && AnalogBinding(padBinding)) {
-            if (includeAnalog && Device() == InputDevice::Gamepad && PadMovementValue(action) > 0)
-                return true;
-        } else if (padBinding.device == Binding::Device::Gamepad && input.IsPadDown(padBinding.code)) {
+        if (MovementAction(action) && includeAnalog && Device() == InputDevice::Gamepad &&
+            PadMovementValue(action) > 0)
             return true;
-        }
-        const Binding& binding = options.GetKey(action);
-        if ((grabMouse && binding.device == Binding::Device::Mouse) ||
-            (grabKeyboard && binding.device == Binding::Device::Keyboard))
-            return false;
-        switch (binding.device) {
-        case Binding::Device::Keyboard:
-            return input.IsKeyDown(binding.code);
-        case Binding::Device::Mouse:
-            return input.IsMouseDown(binding.code) &&
-                   polledButtons.test(binding.code & Input::kMouseButtonMask);
-        default:
-            return false;
-        }
+        const auto down = [&](const Binding& key) {
+            switch (key.device) {
+            case Binding::Device::Gamepad:
+                return !(MovementAction(action) && AnalogBinding(key)) && input.IsPadDown(key.code);
+            case Binding::Device::Keyboard:
+                return !grabKeyboard && input.IsKeyDown(key.code);
+            case Binding::Device::Mouse:
+                return !grabMouse && input.IsMouseDown(key.code) &&
+                       polledButtons.test(key.code & Input::kMouseButtonMask);
+            default:
+                return false;
+            }
+        };
+        return down(options.GetKey(action)) || down(options.GetPadKey(action)) ||
+               std::ranges::any_of(options.alternateKeys[static_cast<size_t>(action)], down);
     }
 
     float InputManager::Axis(Action positive, Action negative) const {

@@ -337,6 +337,20 @@ namespace perlin::audio {
             v.stopping = true;
     }
 
+    std::optional<Voice> AudioEngine::InspectVoice(uint64_t id) const {
+        std::lock_guard lock(mutex);
+        for (const auto& voice : voices)
+            if (voice.id == id && !voice.stopping)
+                return voice;
+        return {};
+    }
+
+    glm::dvec3 AudioEngine::ListenerPosition(float& yaw) const {
+        std::lock_guard lock(settingsMutex);
+        yaw = listenerYaw;
+        return listener;
+    }
+
     bool AudioEngine::Active(uint64_t id) const {
         std::lock_guard lock(mutex);
         return std::ranges::any_of(voices, [id](const Voice& v) {
@@ -642,6 +656,35 @@ namespace perlin::audio {
             left *= master;
             rightSample *= master;
         }
+        if (monitorRemaining && frames > 0) {
+            const auto n = static_cast<uint32_t>(frames);
+            const auto keep = std::min(n, 4096u);
+            const auto start = static_cast<uint32_t>((monitorSequence + n - keep) % 4096);
+            const auto first = std::min(4096u - start, keep);
+            const float* source = out + 2 * (n - keep);
+            std::copy_n(source, 2 * first, monitor.begin() + 2 * start);
+            std::copy_n(source + 2 * first, 2 * (keep - first), monitor.begin());
+            monitorSequence += n;
+            monitorValid = std::min(4096u, monitorValid + keep);
+            monitorRemaining -= std::min(n, monitorRemaining);
+        } else if (!monitorRemaining)
+            monitorValid = 0;
+    }
+
+    void AudioEngine::ReadMonitor(uint32_t frames, int& sampleRate, uint64_t& sequence,
+                                  std::vector<float>& stereo) {
+        frames = std::min(frames, 4096u);
+        stereo.resize(2 * frames);
+        std::lock_guard lock(mutex);
+        sampleRate = rate;
+        sequence = monitorSequence;
+        monitorRemaining = frames ? static_cast<uint32_t>(std::max(rate, 1)) : 0;
+        const auto n = std::min(frames, monitorValid);
+        stereo.resize(2 * n);
+        const auto start = static_cast<uint32_t>((sequence - n) % 4096);
+        const auto first = std::min(4096u - start, n);
+        std::copy_n(monitor.begin() + 2 * start, 2 * first, stereo.begin());
+        std::copy_n(monitor.begin(), 2 * (n - first), stereo.begin() + 2 * first);
     }
     uint32_t AudioEngine::StreamOpen(const StreamParams& params) {
         if (params.rate < 8000 || params.rate > 96000 || params.channels < 1 || params.channels > 2)

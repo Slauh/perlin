@@ -69,7 +69,7 @@ namespace perlin::java::session {
                                   std::vector<ActorField>& out) const = 0;
 
         bool Open(const std::string& host, uint16_t port, const std::string& username,
-                  const Connection::Authorize& authorize, const std::string& profile = {});
+                  const Connection::Authorize& authorize, const std::string& profile = {}, bool beta173 = false);
         void OpenReplay(const std::string& username, const std::string& uuid, Connection::Sink sink = {});
         Connection* Transport() const;
         bool SendShared(uint32_t id, const Writer& body);

@@ -97,6 +97,10 @@ namespace perlin::mods {
         std::atomic<bool> revoked{false};
         AtomicSubscriptions subs;
         std::atomic<uint32_t> lastEventId{0};
+        std::atomic<bool> traceEnabled{false};
+        std::mutex traceMutex;
+        uint64_t traceSequence = 0;
+        std::deque<abi::ClientEventRecord> eventHistory;
         std::atomic<double> lastEventMs{0};
         std::atomic<uint64_t> observedEvents{0}, observedEventNanos{0}, observedPeakNanos{0};
         std::atomic<bool> profileEnabled{false};

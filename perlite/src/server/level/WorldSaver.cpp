@@ -62,6 +62,11 @@ namespace perlin::server {
         LevelInfo info;
         info.name = config.levelName;
         known = world->LoadLevel(info);
+        if (known && !info.perliteGenerator.empty() &&
+            !worldgen::FindGenerator(info.perliteGenerator)) {
+            error = "Unsupported saved generator: " + info.perliteGenerator;
+            return false;
+        }
         if (known)
             Restore(info);
         const auto seed = static_cast<int64_t>(config.seed);
@@ -82,14 +87,17 @@ namespace perlin::server {
         config.seed = info.seed;
         config.randomSeed = false;
         // What the world was made with stays with it: a flat world reopened keeps generating flat chunks.
-        if (info.generator == 2)
+        config.superflat = info.generator == 2;
+        if (config.superflat && info.perliteGenerator.empty())
             config.generator = "flat";
         else {
             if (info.perliteGenerator == "vanilla")
                 LogWarn(
                     "perlite",
                     "World contains legacy Java-derived chunks; new chunks use Bedrock terrain. Back up the world before exploring new areas.");
-            config.generator = "bedrock";
+            config.generator = info.perliteGenerator.empty() || info.perliteGenerator == "vanilla"
+                                   ? "bedrock"
+                                   : info.perliteGenerator;
         }
         config.generateStructures = info.generateStructures;
         // Hardcore is chosen when a world is made and stays with it, on dedicated servers too.
@@ -133,11 +141,11 @@ namespace perlin::server {
         info.currentTick = static_cast<int64_t>(parts.clock.tick);
         info.gameType = config.gameMode;
         info.difficulty = config.difficulty;
-        info.generator = config.generator == "flat" ? 2 : 1;
+        info.generator = config.Flat() ? 2 : 1;
         info.perliteGenerator = config.generator;
         info.commandsEnabled = config.allowCheats;
         info.hardcore = config.hardcore;
-        if (config.generator == "flat") {
+        if (config.Flat()) {
             for (const FlatLayer& l : config.flatLayers)
                 info.flatLayers +=
                     (info.flatLayers.empty() ? "" : ",") + l.block + "*" + std::to_string(l.count);

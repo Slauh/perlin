@@ -4,13 +4,16 @@
 namespace perlin::server::actor {
     inline void catchFireInDaylight(
         Self<Read<Position>, Read<Definition>, Has<BurnsInDaylight>, Without<Burning, InWater, Baby>> self,
-        Shared<Level> level, Combat combat) {
+        Shared<Level> level, SharedWrite<Random> random, Combat combat) {
         constexpr int kSunFireTicks = 160;
         const auto [position, definition] = *self;
         const auto at = blockAt(position);
         if (level->day() && !level->server.weather.Raining() &&
             level->surfaceY(at.x, at.z) <= position.y + definition.def->height) {
-            combat.ignite(self, kSunFireTicks);
+            if (!level->server.config.Beta())
+                combat.ignite(self, kSunFireTicks);
+            else if (random->between(0, 30) < 1.2)
+                combat.ignite(self, 300);
         }
     }
 

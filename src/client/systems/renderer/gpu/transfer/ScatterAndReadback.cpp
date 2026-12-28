@@ -238,7 +238,7 @@ namespace perlin::gpu {
         list.barrier(toRead, {});
         list.end_debug_label();
         for (const texture_barrier& b : toRead)
-            textureStates[b.texture.value] = state::shader_read;
+            textureStates.Track(b.texture.value) = state::shader_read;
         scatterStaged.clear();
     }
 }

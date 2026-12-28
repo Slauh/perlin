@@ -16,7 +16,8 @@ namespace perlin {
         BedrockNether,
         BedrockStyle,
         BedrockStyleNether,
-        BedrockStyleJavaLighting
+        BedrockStyleJavaLighting,
+        Beta173
     };
 
     constexpr bool UsesBedrockStyle(TerrainLighting lighting) {
@@ -25,7 +26,8 @@ namespace perlin {
     }
 
     constexpr bool UsesJavaLighting(TerrainLighting lighting) {
-        return lighting == TerrainLighting::Java || lighting == TerrainLighting::BedrockStyleJavaLighting;
+        return lighting == TerrainLighting::Java || lighting == TerrainLighting::Beta173 ||
+               lighting == TerrainLighting::BedrockStyleJavaLighting;
     }
 
     constexpr bool UsesNetherLighting(TerrainLighting lighting) {

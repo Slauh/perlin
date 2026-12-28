@@ -10,6 +10,31 @@ namespace perlin {
         constexpr uint32_t kSkinSlotBits = 20;
         constexpr uint32_t kSkinSlotMask = (1u << kSkinSlotBits) - 1;
         constexpr uint64_t kSkinOutMin = 4ull << 20;
+
+        conduit::pipeline_handle QuadSkinPipeline(gpu::Gpu& device, const char* name,
+                                                  conduit::pipeline_layout_handle layout,
+                                                  conduit::shader_handle& shader) {
+            const auto* info = device.Library().find(name);
+            if (!info)
+                return {};
+            const auto target = device.ShaderTarget();
+            conduit::shader_desc sd;
+            sd.stage = conduit::shader_stage::compute;
+            sd.code = device.Library().code(*info, sd.stage, target);
+            if (sd.code.empty())
+                return {};
+            sd.format = conduit::shader_library::format_for(target);
+            sd.entry = conduit::shader_library::entry_for(sd.stage, target);
+            sd.name = name;
+            shader = device.Dev().create_shader(sd);
+            if (!shader)
+                return {};
+            conduit::compute_pipeline_desc cp;
+            cp.compute = shader;
+            cp.layout = layout;
+            cp.name = name;
+            return device.Dev().create_compute_pipeline(cp);
+        }
     }
 
     bool RenderContext_rhi::CpuEntityFallback() const {
@@ -104,6 +129,9 @@ namespace perlin {
                                 ? dev.create_compute_pipeline(cp)
                                 : conduit::pipeline_handle{};
         skinning.failed = !skinning.pipeline;
+        if (skinning.pipeline && !skinning.uniformParams)
+            skinning.quadPipeline =
+                QuadSkinPipeline(gpu, "entity_skin_quads", skinning.layout, skinning.quadShader);
         if (skinning.failed)
             Log("render", "gpu entity skinning is unavailable: entities are posed on the cpu");
         else
@@ -163,6 +191,9 @@ namespace perlin {
         cp.layout = skinning.batchLayout;
         cp.name = "entity_skin_batch";
         skinning.batchPipeline = dev.create_compute_pipeline(cp);
+        if (skinning.batchPipeline && !skinning.uniformParams)
+            skinning.batchQuadPipeline = QuadSkinPipeline(gpu, "entity_skin_batch_quads",
+                                                          skinning.batchLayout, skinning.batchQuadShader);
         return static_cast<bool>(skinning.batchPipeline);
     }
 
@@ -194,6 +225,8 @@ namespace perlin {
         SkinGpu& rec = skinning.skins[slot];
         rec.buffer = buffer;
         rec.count = vertexCount & ~3u;
+        rec.rigidQuads = !skinning.uniformParams && vertexCount > 64 &&
+                         gpu::RigidSkinQuads(std::span(vertices, vertexCount));
         rec.used = true;
         rec.recent = {};
         return ((rec.generation & 0xfffu) << kSkinSlotBits) | (slot + 1);
@@ -279,6 +312,7 @@ namespace perlin {
         const uint32_t indexCount = count / kVerticesPerQuad * kIndicesPerQuad;
         SkinJob job;
         job.skin = rec.buffer;
+        job.rigidQuads = rec.rigidQuads;
         job.skinToken = skin;
         job.bonesBytes = bonesBytes;
         job.boneCount = draw.boneCount;
@@ -404,6 +438,10 @@ namespace perlin {
                 bound = pipeline;
             }
         };
+        const auto ready = [&](conduit::pipeline_handle pipeline) {
+            return pipeline && gpu.Dev().get_pipeline_status(pipeline) == conduit::pipeline_status::ready;
+        };
+        const bool quadReady = ready(skinning.quadPipeline);
         const auto recordOne = [&](SkinJob& job) {
             conduit::bind_group_entry entries[4] = {};
             entries[0].binding = 0;
@@ -430,13 +468,19 @@ namespace perlin {
             if (!group)
                 return;
             begin();
-            bind(skinning.pipeline);
+            const bool quads = job.rigidQuads && quadReady;
+            bind(quads ? skinning.quadPipeline : skinning.pipeline);
             list.set_bind_group(0, group);
             if (!skinning.uniformParams)
                 list.push_constants(&job.params, sizeof(job.params));
-            list.dispatch((job.params.count + 63) / 64, 1, 1);
+            list.dispatch(gpu::SkinWorkgroups(job.params.count, quads), 1, 1);
             job.recorded = true;
         };
+        const bool multiple = std::any_of(pending + 1, skinning.jobs.end(), [](const SkinJob& job) {
+            return !job.recorded;
+        });
+        const bool batching = multiple && EnsureSkinBatch();
+        const bool batchQuadReady = batching && ready(skinning.batchQuadPipeline);
         const auto recordBatch = [&](std::span<const uint32_t> batch) {
             if (batch.size() < 2 || batch.size() > 65535)
                 return false;
@@ -444,7 +488,10 @@ namespace perlin {
             if (!range.valid)
                 return false;
             const auto& first = skinning.jobs[skinning.batchJobs[batch.front()]];
-            if ((uint64_t(first.params.count) + 63) / 64 > 65535)
+            // SameSkinBatch guarantees one immutable mesh and vertex count.
+            const bool quads = first.rigidQuads && batchQuadReady;
+            const uint32_t groups = gpu::SkinWorkgroups(first.params.count, quads);
+            if (groups > 65535)
                 return false;
             const uint64_t alignment = std::max<uint64_t>(256, gpu.Caps().limits.storage_buffer_alignment);
             const uint64_t bytes = batch.size() * sizeof(SkinParams);
@@ -475,17 +522,14 @@ namespace perlin {
             if (!group)
                 return false;
             begin();
-            bind(skinning.batchPipeline);
+            bind(quads ? skinning.batchQuadPipeline : skinning.batchPipeline);
             list.set_bind_group(0, group);
-            list.dispatch((first.params.count + 63) / 64, static_cast<uint32_t>(batch.size()), 1);
+            list.dispatch(groups, static_cast<uint32_t>(batch.size()), 1);
             for (auto index : batch)
                 skinning.jobs[skinning.batchJobs[index]].recorded = true;
             return true;
         };
-        const bool multiple = std::any_of(pending + 1, skinning.jobs.end(), [](const SkinJob& job) {
-            return !job.recorded;
-        });
-        if (multiple && EnsureSkinBatch()) {
+        if (batching) {
             auto& inputs = skinning.batchInputs;
             inputs.clear();
             inputs.reserve(skinning.jobs.size());
@@ -549,6 +593,10 @@ namespace perlin {
         for (SkinGpu& rec : skinning.skins)
             if (rec.used)
                 dev.destroy(rec.buffer);
+        dev.destroy(skinning.batchQuadPipeline);
+        dev.destroy(skinning.batchQuadShader);
+        dev.destroy(skinning.quadPipeline);
+        dev.destroy(skinning.quadShader);
         dev.destroy(skinning.batchPipeline);
         dev.destroy(skinning.batchLayout);
         dev.destroy(skinning.batchBindLayout);

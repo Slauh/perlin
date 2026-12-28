@@ -21,6 +21,7 @@ namespace perlin {
         bool Open(const std::string& packsDir, const std::string& name, std::string& error);
         bool OpenStack(const std::string& packsDir, const std::vector<std::string>& names,
                        std::string& error);
+        bool SetBetaTextures(bool enabled);
         void Close();
         // Asked for the folder of a pack that offers several, each time a stack opens.
         void SetChoices(const PackChoices* choices);
@@ -61,6 +62,10 @@ namespace perlin {
                        size_t limit = 1u << 20) const;
         bool AssetFiles(uint64_t version, uint32_t layer, const std::string& directory,
                         const std::string& suffix, std::vector<std::string>& out) const;
+        bool PatchRuntime(const std::string& owner, runtime_assets::Files writes,
+                          const std::vector<std::string>& removes);
+        bool ReadRuntime(const std::string& owner, const std::string& path, uint32_t offset, uint32_t limit,
+                         uint32_t& total, std::vector<uint8_t>& bytes) const;
         bool ReplaceRuntime(const std::string& owner, runtime_assets::Files files);
         bool RemoveRuntime(const std::string& owner);
         std::vector<std::string> RuntimeFiles(const std::string& owner) const;
@@ -76,6 +81,7 @@ namespace perlin {
         struct Impl;
 
     private:
+        bool CommitRuntimeLocked(const std::string& owner, runtime_assets::Files files);
         TexturePack();
         ~TexturePack();
         std::unique_ptr<Impl> impl;

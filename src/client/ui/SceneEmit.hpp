@@ -205,19 +205,12 @@ namespace perlin::ui {
         void SetSlotFinder(std::function<std::optional<SlotRef>(const LNode&)> finder) {
             slotFinder = std::move(finder);
         }
-        // Whether the last emission gave this slot a visible hover_text control, which is what
-        // draws an item tooltip in Bedrock. Anything that was not a slot reports true.
-        bool SlotShowsHoverText(const SceneHit& hit) const {
-            const auto it = slotHoverText.find(hit);
-            return it == slotHoverText.end() || it->second.has_value();
+        // Null keeps the full item tooltip. Empty text hides it. Valid until the next emission.
+        const std::string* SlotTooltipOverride(const SceneHit& hit) const {
+            const auto it = slotTooltips.find(hit);
+            return it == slotTooltips.end() ? nullptr : &it->second;
         }
-        // The text of that control. A menu can keep data in its item names and show only a part of it.
-        // Empty when the control has no text of its own.
-        std::string_view SlotHoverText(const SceneHit& hit) const {
-            const auto it = slotHoverText.find(hit);
-            return it != slotHoverText.end() && it->second ? std::string_view(*it->second)
-                                                           : std::string_view{};
-        }
+        bool AllowsSlotTransfer(const SceneHit& hit) const;
         void SetElements(std::unordered_map<std::string, std::string> map) {
             elements = std::move(map);
         }
@@ -284,6 +277,7 @@ namespace perlin::ui {
         const LNode* parent = nullptr;
         struct PointerActions {
             std::string primary, secondary;
+            bool hoverOnly = false;
         };
         std::map<SceneHit, PointerActions> pointerActions;
         void Visit(const LNode& n, SceneWriter& out);
@@ -332,7 +326,8 @@ namespace perlin::ui {
         ScrollThumb thumb, fallbackThumb;
         std::function<std::optional<SlotRef>(const LNode&)> slotFinder;
         std::function<std::string(const LNode&)> widgetNamer;
-        std::map<SceneHit, std::optional<std::string>> slotHoverText;
+        void ReadSlotTooltip(const SceneHit& hit, const LNode& slot);
+        std::map<SceneHit, std::string> slotTooltips;
         std::optional<SlotRef> currentSlot;
         std::unordered_map<std::string, std::string> elements;
         const LNode* grouped = nullptr;

@@ -1,4 +1,6 @@
+#include "world/level/BetaContent.hpp"
 #include "server/commands/Commands.hpp"
+#include "server/Config.hpp"
 
 #include "network/session/Session.hpp"
 #include "server/commands/CommandRegistry.hpp"
@@ -667,6 +669,12 @@ namespace perlin::server {
                 if (cut != std::string::npos)
                     name.resize(cut);
                 const std::string full = "minecraft:" + StripNamespace(str::Lower(name));
+                if (scope.config && scope.config->Beta() &&
+                    !(p.kind == ArgKind::Block ? beta_content::Block(full) : beta_content::Item(full))) {
+                    st.status = 1;
+                    st.error = full + " is unavailable in Beta 1.7.3";
+                    return st;
+                }
                 if (p.kind == ArgKind::Block && (full == "minecraft:air" || full == "minecraft:cave_air" ||
                                                  full == "minecraft:void_air")) {
                     v.text = "minecraft:air";

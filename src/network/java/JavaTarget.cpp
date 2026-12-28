@@ -3,6 +3,8 @@
 namespace perlin::java {
     TargetProtocol ProtocolForTarget(std::string_view address) {
         address = str::TrimView(address);
+        if (address.starts_with(kSchemeBeta))
+            return TargetProtocol::Beta173;
         if (address.starts_with(kScheme1201))
             return TargetProtocol::Java1201;
 
@@ -27,6 +29,8 @@ namespace perlin::java {
 
     std::string_view Scheme(TargetProtocol protocol) {
         switch (protocol) {
+        case TargetProtocol::Beta173:
+            return kSchemeBeta;
         case TargetProtocol::Java189:
             return kScheme;
         case TargetProtocol::Java1201:

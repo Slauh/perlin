@@ -12,7 +12,7 @@
 #include <unordered_map>
 
 namespace perlin::server {
-    ItemPackets ItemPackets::Build() {
+    ItemPackets ItemPackets::Build(bool betaWorld) {
         ItemPackets out;
         BlockCatalog& catalog = BlockCatalog::Instance();
         proto::ItemRegistryPacket registry;
@@ -31,7 +31,7 @@ namespace perlin::server {
                 entry.nbt.bytes = *it->second;
             registry.itemstates.push_back(std::move(entry));
         }
-        auto creative = BuildCreativeContent(catalog);
+        auto creative = BuildCreativeContent(catalog, betaWorld);
         Log("perlite", "Creative catalog (BDS {}): {} items, {} groups", creative_data::kBdsVersion,
             creative.packet.items.size(), creative.packet.groups.size());
         if (!creative.missing.empty()) {

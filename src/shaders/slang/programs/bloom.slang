@@ -51,18 +51,23 @@ vec3 sampleSrc(vec2 uv)
     return texture2DLod(s_cur, uv, 0.0).rgb;
 }
 
-vec3 downsampleInner(vec2 uv, vec2 t)
+vec3 downsampleCore(vec2 uv, vec2 t)
 {
     vec3 d = sampleSrc(uv + t * vec2(-1.0, -1.0));
     vec3 e = sampleSrc(uv + t * vec2(1.0, -1.0));
     vec3 g = sampleSrc(uv);
     vec3 i = sampleSrc(uv + t * vec2(-1.0, 1.0));
     vec3 j = sampleSrc(uv + t * vec2(1.0, 1.0));
+    return (d + e + g + i + j) * 0.125;
+}
+
+vec3 downsampleSides(vec2 uv, vec2 t)
+{
     vec3 b = sampleSrc(uv + t * vec2(0.0, -2.0));
     vec3 f = sampleSrc(uv + t * vec2(-2.0, 0.0));
     vec3 h = sampleSrc(uv + t * vec2(2.0, 0.0));
     vec3 l = sampleSrc(uv + t * vec2(0.0, 2.0));
-    return (d + e + g + i + j) * 0.125 + (b + f + h + l) * 0.0625;
+    return (b + f + h + l) * 0.0625;
 }
 
 vec3 downsampleCorners(vec2 uv, vec2 t)
@@ -108,7 +113,15 @@ void stageMain()
     vec3 color;
     if (u_bloomParams.x < 0.5)
     {
-        vec3 inner = downsampleInner(v_texcoord0, t);
+        vec3 core = downsampleCore(v_texcoord0, t);
+        // Four UNORM sides add at most 4/16 before the corner cutoff.
+        // Add that bound in the same order as the full filter.
+        [branch] if (u_bloomTexel.z > 0.0 && max(core.r, max(core.g, core.b)) + 0.25 < u_bloomTexel.z)
+        {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+        }
+        vec3 inner = core + downsampleSides(v_texcoord0, t);
         // Only UNORM extraction supplies a positive cutoff. Even four white
         // corners cannot reach the soft knee below this conservative bound.
         [branch] if (u_bloomTexel.z > 0.0 && max(inner.r, max(inner.g, inner.b)) < u_bloomTexel.z)
@@ -133,7 +146,8 @@ void stageMain()
     }
     else if (u_bloomParams.x < 1.5)
     {
-        color = downsampleInner(v_texcoord0, t) + downsampleCorners(v_texcoord0, t);
+        color = (downsampleCore(v_texcoord0, t) + downsampleSides(v_texcoord0, t)) +
+                downsampleCorners(v_texcoord0, t);
     }
     else if (u_bloomParams.x < 2.5)
     {

@@ -65,7 +65,7 @@ namespace perlin::items {
         Ammunition ammunition = Ammunition::None;
         Rarity rarity = Rarity::Common;
         // Held by its handle; empty when no server says so.
-        std::optional<bool> handEquipped;
+        std::optional<bool> handEquipped{};
         bool alwaysEdible = false;
         bool glides = false;
         bool repeatsAirUse = false;

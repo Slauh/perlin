@@ -237,6 +237,19 @@ namespace perlin {
         NetLevel().EnableUndo(kReplayUndoBytes);
     }
 
+    bool java::GameSession::SendRaw(uint32_t id, const std::vector<uint8_t>& body) {
+        auto* transport = javaPlay.Transport();
+        return transport && transport->SendInjected(id, body);
+    }
+
+    bool java::GameSession::InjectModPacket(uint32_t id, const std::vector<uint8_t>& body) {
+        auto* transport = javaPlay.Transport();
+        if (!transport || transport->GetState() != java::Connection::State::Play || Observers().replayMode)
+            return false;
+        java::Reader in{body};
+        return javaPackets.Handle(id, in);
+    }
+
     void java::GameSession::HandleInjected(uint32_t id, const std::vector<uint8_t>& body) {
         java::Reader in{body};
         if (Observers().replayMode && !javaPackets.Handle(id, in))
@@ -253,6 +266,28 @@ namespace perlin {
             if (enchant == id)
                 return level;
         return 0;
+    }
+
+    std::optional<session::RecipeDetail> java::GameSession::InspectRecipe(int index) {
+        const auto& recipes = javaPlay.state1201.book.recipes;
+        if (index < 0 || static_cast<size_t>(index) >= recipes.size())
+            return {};
+        const auto& recipe = recipes[index];
+        perlin::session::RecipeDetail result;
+        result.id = recipe.id;
+        result.kind = recipe.type;
+        result.width = recipe.width;
+        result.height = recipe.height;
+        for (const auto& options : recipe.ingredients) {
+            auto& cell = result.cells.emplace_back();
+            for (const auto& slot : options) {
+                if (java::Empty(slot))
+                    continue;
+                const auto item = javaInventory.DescribeItem(slot);
+                cell.push_back({item.name, {}, item.aux, item.count});
+            }
+        }
+        return result;
     }
 
     std::vector<session::RecipeEntry> java::GameSession::GetRecipes(int side) const {

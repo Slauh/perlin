@@ -376,6 +376,15 @@ namespace perlin::entity {
                 v.localVariableNames.push_back(name);
                 overrides.emplace_back(molang::Intern(name), value);
             }
+            if (in.modVariables) {
+                auto entry = in.modVariables->find(e.isSelf ? 0 : e.runtimeId);
+                if (entry != in.modVariables->end()) {
+                    for (const auto& [name, value] : entry->second) {
+                        v.localVariableNames.push_back(name);
+                        overrides.emplace_back(molang::Intern(name), value);
+                    }
+                }
+            }
             const auto applyOverrides = [&] {
                 for (const auto& [id, value] : overrides)
                     vars.SetNumber(id, value);
@@ -410,6 +419,22 @@ namespace perlin::entity {
             for (const auto& s : scripts.preAnimation)
                 s->Eval(script);
             applyOverrides();
+            if (in.watches) {
+                const auto it = in.watches->find(e.isSelf ? 0 : e.runtimeId);
+                if (it != in.watches->end())
+                    for (const auto& watch : it->second) {
+                        std::unique_lock lock(watch->mutex, std::try_to_lock);
+                        if (!lock)
+                            continue;
+                        watch->values.clear();
+                        for (const auto& name : watch->names) {
+                            const auto* value = vars.Find(molang::Intern(name));
+                            if (value && value->IsNumber() && std::isfinite(value->n))
+                                watch->values.emplace_back(name, value->n);
+                        }
+                        ++watch->sequence;
+                    }
+            }
             if (e.isPlayer) {
                 const HeldUse tool = e.Has(flag::UsingItem) ? HeldUseOf(e.mainHand) : HeldUse::None;
                 vars.SetNumber(kSwim, host.swimAmount);
@@ -535,6 +560,7 @@ namespace perlin::entity {
             return false;
         };
         const bool classicRig = ClassicRig(e, bindGeometry);
+        v.isolatedRightArm = v.fp && classicRig && e.mainHand.empty() && e.offHand.empty();
         const bool nativePlayer =
             builtinPlayer || (e.isPlayer && classicRig && look == PlayerLook::BedrockPosesOnly);
         const bool nativeElytra = bedrockActor && e.armor[1] == "minecraft:elytra";
@@ -892,13 +918,10 @@ namespace perlin::entity {
                 return !e.armor[slot].empty() && e.armor[slot] != "minecraft:air";
             };
             const bool maskSkin = voxelizedSkin && !v.fp && !e.spectator;
-            const bool everyBone = rules.empty() && !maskSkin && !v.fp;
+            const bool everyBone = rules.empty() && !maskSkin && !v.fp && !e.spectator;
             const auto shown = [&](const std::string& bone) {
-                if (v.fp && !packPlayer && bone != "rightarm" && bone != "rightsleeve" &&
-                    bone != "rightarmclothing" &&
-                    (e.mainHand.empty() ||
-                     (bone != "leftarm" && bone != "leftsleeve" && bone != "leftarmclothing")))
-                    return false;
+                if (e.spectator && e.isPlayer && !v.fp)
+                    return bone == "head" || bone == "hat" || bone == "headwear";
                 if (maskSkin &&
                     policy::ArmorCoversSkinLayer(bone, worn(0), worn(1) && e.armor[1] != "minecraft:elytra",
                                                  worn(2), worn(3)))
@@ -907,6 +930,14 @@ namespace perlin::entity {
                 for (const auto& [pattern, on] : rules)
                     if (policy::BoneMatches(pattern, bone))
                         visible = on;
+                if (v.fp && visible && bone != "rightarm" && bone != "rightsleeve" &&
+                    bone != "rightarmclothing") {
+                    if (!packPlayer && (e.mainHand.empty() || (bone != "leftarm" && bone != "leftsleeve" &&
+                                                               bone != "leftarmclothing")))
+                        return false;
+                    // A pack can show a full rig or other artwork alongside the hand.
+                    v.isolatedRightArm = false;
+                }
                 return visible;
             };
             auto& materialRules = scratch.materialRules;
@@ -1084,8 +1115,10 @@ namespace perlin::entity {
                 item.mainHandItem = e.mainHand;
                 item.offHandItem = e.offHand;
                 {
+                    const CrossbowState& crossbow = item.mainHand ? e.mainHandCrossbow : e.offHandCrossbow;
                     std::lock_guard lock(itemMutex);
-                    if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame, packPlayer))
+                    if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame, packPlayer,
+                                                        bedrockActor, &crossbow))
                         return;
                 }
                 const glm::mat4 boneWorld = bedrockActor && item.mainHand && name == "minecraft:heavy_core"

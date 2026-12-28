@@ -1,3 +1,4 @@
+#include "client/systems/player/component/bedrock/ForcedSneak.hpp"
 #include "client/systems/mods/PresentationOverrides.hpp"
 #include "client/systems/player/MovementState.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
@@ -194,10 +195,11 @@ namespace perlin {
         actors.get<movement::JumpInput>(self).update(!asleep && input.IsDown(Action::Jump));
         actors.get<movement::SneakInput>(self).update(sneakToggle ? sneakLatch : input.IsDown(Action::Sneak));
         actors.get<movement::SprintInput>(self).update(
-            sprintToggle ? sprintLatch || input.InjectedDown(Action::Sprint) : input.IsDown(Action::Sprint));
+            !session.World().betaWorld &&
+            (sprintToggle ? sprintLatch || input.InjectedDown(Action::Sprint) : input.IsDown(Action::Sprint)));
         movement::setFlag<movement::TouchInput>(actors, self, input.Device() == InputDevice::Touch);
         actors.emplace_or_replace<movement::Look>(self, camera.yaw, camera.pitch);
-        if (itemSlow && input.IsDown(Action::Use) && (!itemSlowUntil || tickCounter < itemSlowUntil))
+        if (!session.World().betaWorld && itemSlow && input.IsDown(Action::Use) && (!itemSlowUntil || tickCounter < itemSlowUntil))
             actors.emplace_or_replace<movement::ItemUseSlowdown>(self, itemSlowModifier);
         else
             actors.remove<movement::ItemUseSlowdown>(self);
@@ -244,7 +246,7 @@ namespace perlin {
         struct {
             bool flying, noClip;
             float gravityScale = 1, jumpScale = 1;
-        } tuned{Flying(), Flying() && actors.all_of<movement::Spectator>(self)};
+        } tuned{Flying(), actors.all_of<movement::Spectator>(self)};
         mods::PresentationOverrides::Get().ApplyMovement(tuned, attributes);
         movement::setFlag<movement::NoClip>(actors, self, tuned.noClip);
         if (tuned.gravityScale != 1 || tuned.jumpScale != 1)
@@ -305,6 +307,12 @@ namespace perlin {
                               !asleep && !dimensionChanging;
         ReadInput(session, input, camera);
         ReadSession(session, effects);
+        const bool beta = session.World().betaWorld;
+        state.betaMovement = beta;
+        if (beta) {
+            actors.remove<movement::Sprinting, movement::Swimming, movement::Crawling, movement::Gliding>(self);
+            actors.get<movement::SwimAmount>(self).value = 0.0f;
+        }
         actors.emplace_or_replace<movement::InputTick>(self, nextTick);
         movement::setFlag<movement::Simulated>(actors, self, simulate);
         movement::setFlag<movement::Teleported>(actors, self, tickTeleport.has_value());
@@ -319,6 +327,13 @@ namespace perlin {
         ecs::run(version.systems->immerse, actors);
         ecs::run(version.systems->sense, actors);
         ecs::run(version.systems->tick, actors);
+        if (beta) {
+            // The intent systems also start swimming on double-tap and crawling in low gaps.
+            // Strip both the local posture and its request before prediction and packet capture.
+            actors.remove<movement::Sprinting, movement::Swimming, movement::Crawling, movement::Gliding,
+                          movement::SprintRequest, movement::SwimRequest, movement::CrawlRequest,
+                          movement::GlideRequest, movement::ForcedSneak>(self);
+        }
         ecs::run(version.systems->prepare, actors);
 
         const auto& look = actors.get<movement::Look>(self);
@@ -332,6 +347,11 @@ namespace perlin {
         movement::PredictedTick rec;
         attributes.speed = session.Player().movementState.Predict(Sprinting(), freezeStrength, effects);
         rec.movementAttribute = session.Player().movementState;
+        if (beta) {
+            attributes.maxAutoStep = 0.5f;
+            attributes.underwaterSpeed = 0.02f;
+            attributes.waterWalkSpeedEnchant = 0;
+        }
         ApplyMods(attributes);
         if (simulate) {
             auto& starting = actors.get_or_emplace<movement::StartingEffects>(self).effects;

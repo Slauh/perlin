@@ -88,6 +88,90 @@ TEST(PackTargetPolicy, UntouchedClearedTargetsStayCleared) {
     EXPECT_TRUE(clears.contains(texture));
 }
 
+TEST(PackTargetPolicy, FeedbackKeepsOriginalClearUntilTheAttachmentLoads) {
+    const conduit::texture_handle source{1}, copy{2};
+    perlin::gpu::PackPendingClears clears;
+    for (bool depth : {false, true}) {
+        clears.add({source, {0.25f, 0, 0, 1}, 1920, 1080, depth});
+        const auto snapshot = clears.snapshot(source, copy);
+        ASSERT_TRUE(snapshot);
+        EXPECT_EQ(snapshot->texture, copy);
+        EXPECT_EQ(snapshot->width, 1920u);
+        EXPECT_EQ(snapshot->height, 1080u);
+        EXPECT_EQ(snapshot->depth, depth);
+        EXPECT_FALSE(clears.contains(copy));
+        const auto load = clears.take(source);
+        ASSERT_TRUE(load);
+        EXPECT_EQ(load->texture, source);
+        EXPECT_EQ(load->color, snapshot->color);
+        EXPECT_FALSE(clears.snapshot(source, copy));
+    }
+}
+
+TEST(PackTargetPolicy, AttachmentSnapshotsKeepTheOriginalClearUntilRead) {
+    using conduit::texture_usage;
+    using perlin::gpu::PackCanCopyClear;
+    const conduit::texture_handle source{1}, target{2};
+    for (bool depth : {false, true}) {
+        perlin::gpu::PackPendingClears clears;
+        clears.add({source, {0.25f, 0, 0, 1}, 1919, 1079, depth});
+        const auto copy = clears.snapshot(source, target);
+        ASSERT_TRUE(copy);
+        conduit::texture_desc src;
+        src.width = 1919;
+        src.height = 1079;
+        src.format = depth ? conduit::format::d32_float : conduit::format::rgba8_unorm;
+        src.usage = depth ? texture_usage::depth_target : texture_usage::color_target;
+        auto dst = src;
+        EXPECT_TRUE(PackCanCopyClear(*copy, &src, &dst));
+        clears.add(*copy);
+        clears.take(source);
+        clears.add({source, {1, 0, 0, 1}, 1919, 1079, depth});
+        const auto read = clears.settle(target);
+        ASSERT_TRUE(read);
+        EXPECT_EQ(read->color, copy->color);
+        EXPECT_EQ(read->depth, depth);
+        EXPECT_TRUE(clears.contains(source));
+        EXPECT_FALSE(PackCanCopyClear(*copy, nullptr, &dst));
+        dst.width++;
+        EXPECT_FALSE(PackCanCopyClear(*copy, &src, &dst));
+        dst = src;
+        dst.format = conduit::format::unknown;
+        EXPECT_FALSE(PackCanCopyClear(*copy, &src, &dst));
+        dst = src;
+        dst.usage = src.usage | texture_usage::storage;
+        EXPECT_FALSE(PackCanCopyClear(*copy, &src, &dst));
+        dst.usage = texture_usage::copy_dst;
+        EXPECT_FALSE(PackCanCopyClear(*copy, &src, &dst));
+    }
+}
+
+TEST(PackTargetPolicy, BatchOnlySettlesFirstReadsAndPreservesOutstandingClears) {
+    struct Read {
+        conduit::texture_handle texture;
+    };
+    const conduit::texture_handle color{1}, depth{2}, feedback{3}, unused{4};
+    perlin::gpu::PackPendingClears clears;
+    clears.add({color, {0, 1, 0, 1}, 1920, 1080});
+    clears.add({depth, {}, 1920, 1080, true});
+    clears.add({feedback, {}, 960, 540});
+    clears.add({unused, {}, 16, 16});
+    ASSERT_TRUE(clears.settle(feedback));
+    const std::vector<Read> reads{{depth}, {feedback}, {color}, {depth}};
+    const auto batch = clears.settleReads(reads);
+    ASSERT_EQ(batch.size(), 2u);
+    EXPECT_EQ(batch[0].texture, depth);
+    EXPECT_TRUE(batch[0].depth);
+    EXPECT_EQ(batch[1].texture, color);
+    EXPECT_EQ(batch[1].color[1], 1.0f);
+    EXPECT_TRUE(clears.settleReads(reads).empty());
+    EXPECT_TRUE(clears.contains(unused));
+    EXPECT_FALSE(clears.take(color));
+    clears.add({color, {0, 1, 0, 1}, 1920, 1080});
+    EXPECT_EQ(clears.settleReads(reads).size(), 1u);
+    EXPECT_TRUE(clears.take(unused));
+}
+
 TEST(PackTargetPolicy, OnlyWholeWritesOverwriteTargets) {
     using perlin::gpu::PackOverwritesTargets;
     static_assert(PackOverwritesTargets(2, 0b111, 0, 0));

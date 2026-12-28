@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace perlin {
     struct ChunkPos {
@@ -28,6 +31,23 @@ namespace perlin {
     constexpr int kSections = kHeight / 16;
     constexpr int kCells = 4096;
     constexpr uint8_t kDefaultBiome = 1;
+
+    // Whether any of the `count` 16-bit ids is nonzero; eight ids per iteration.
+    inline bool AnyNonZeroId(const uint16_t* cells, size_t count) {
+        size_t i = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+        const __m128i zero = _mm_setzero_si128();
+        __m128i any = zero;
+        for (; i + 8 <= count; i += 8)
+            any = _mm_or_si128(any, _mm_loadu_si128(reinterpret_cast<const __m128i*>(cells + i)));
+        if (_mm_movemask_epi8(_mm_cmpeq_epi8(any, zero)) != 0xFFFF)
+            return true;
+#endif
+        for (; i < count; ++i)
+            if (cells[i] != 0)
+                return true;
+        return false;
+    }
 
     struct DimensionRange {
         int minY = kMinY;

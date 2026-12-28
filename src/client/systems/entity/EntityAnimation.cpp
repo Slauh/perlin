@@ -88,7 +88,7 @@ namespace perlin::entity {
 
     // Isolated to one view. Effects, input callbacks and draws stay in actor order.
     bool EntityRenderer::AdvanceView(const Entity& e, View& v, const FrameIn& in) const {
-        const float dt = std::clamp(in.dt, in.replay || in.paused ? 0.0f : 0.001f, 0.25f);
+        const float dt = std::clamp(in.dt, 0.0f, 0.25f);
         v.dt = dt;
         // Scripts keep moments of their life, so an actor out of sight for a while does not start a new one.
         const bool resumed = v.init && in.time >= v.now;
@@ -204,6 +204,8 @@ namespace perlin::entity {
         const bool remotePlayer = e.isPlayer && !e.isSelf;
         const bool newSwing = e.swingSerial != v.swingSerial;
         const auto swingTicks = [&](bool offhand) {
+            if (in.betaAnimations)
+                return 8;
             if (!nativeBedrockPlayer)
                 return 6;
             const auto now = SimClock::Now();
@@ -218,7 +220,10 @@ namespace perlin::entity {
                                                   perlin::bedrock::FindSpear(e.offHand));
                 v.remotePlayerSwing.duration = swingTicks(v.remotePlayerSwing.offhand);
             }
-            v.remotePlayerSwing.Start(offhand);
+            if (in.betaAnimations)
+                v.remotePlayerSwing.StartBeta();
+            else
+                v.remotePlayerSwing.Start(offhand);
         }
         {
             if (fresh) {

@@ -197,6 +197,8 @@ namespace perlin::gpu {
 
         bool CreatePipelines();
         bool CreateHizPipeline();
+        bool TryHizPipeline(bool gather);
+        void ReleaseHizPipeline();
         bool RecordHiz(conduit::command_list& list, conduit::texture_handle depth, uint32_t levels);
         void TryWorkGraph();
         void UploadChunkTable();
@@ -245,6 +247,7 @@ namespace perlin::gpu {
 
         uint32_t recordCapacity = 0, bucketCapacity = 0, caveCapacity = 0, commandCapacity = 0;
         conduit::bind_group_handle hizGroup;
+        bool hizGather = false;
         conduit::texture_handle hizGroupDepth;
         uint64_t hizGroupTextureEpoch = 0;
         uint32_t hizW = 0, hizH = 0, hizLevels = 0;

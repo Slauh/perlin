@@ -1,4 +1,5 @@
 #pragma once
+#include "world/level/GeneratorProfile.hpp"
 #include "client/systems/storage/WorldLaunch.hpp"
 #include "network/java/JavaTarget.hpp"
 #include <chrono>
@@ -24,6 +25,7 @@ namespace perlin::ui {
         long long realmId = 0;
         std::string xuid{};
         bool pingable = false;
+        bool betaMechanics = false;
     };
 
     enum class ServerTab : uint8_t { Saved, Lan, Realms, Friends };
@@ -60,6 +62,7 @@ namespace perlin::ui {
         long long lastPlayed = 0;
         long long seed = 0;
         int gameType = 0, difficulty = 2, generator = 1;
+        std::string generatorId;
         bool cheats = false, structures = true, hardcore = false;
         bool legacyExternalSave = false;
         std::string flatWorldLayers;
@@ -90,7 +93,7 @@ namespace perlin::ui {
         inline constexpr int kNameField = 0, kSeedField = 1;
         inline constexpr int kSurvival = 0, kCreative = 1, kAdventure = 2, kHardcore = 3;
         inline constexpr int kPeaceful = 0, kEasy = 1, kNormal = 2, kHard = 3;
-        inline constexpr int kDefault = 0, kSuperflat = 1;
+        inline constexpr int kDefault = 0;
     }
 
     enum class AccountDialog { None, Editions, Link, Unlink, Remove };
@@ -143,6 +146,7 @@ namespace perlin::ui {
         }
         int scroll = 0;
         bool adding = false;
+        bool editBetaMechanics = false;
         java::TargetProtocol serverProtocol = java::TargetProtocol::Bedrock;
         bool protocolOpen = false;
         java::TargetProtocol protocolHighlight = java::TargetProtocol::Bedrock;
@@ -183,6 +187,7 @@ namespace perlin::ui {
         int createMode = world_creation::kSurvival;
         int createDifficulty = world_creation::kNormal;
         bool createCheats = false;
+        bool createFlat = false;
         int createType = world_creation::kDefault;
         bool createStructures = true, createBonus = false;
         // Superflat layers in the game's preset text form, top layer last: "minecraft:bedrock,2*minecraft:dirt,..."
@@ -259,6 +264,7 @@ namespace perlin::ui {
     inline constexpr const char* kEditWorldCancel = "ew_cancel";
     inline constexpr const char* kDeleteWorldOk = "dw_ok";
     inline constexpr const char* kDeleteWorldCancel = "dw_cancel";
+    inline constexpr const char* kCreateFlat = "c_flat";
     inline constexpr const char* kCreateCustomize = "c_customize";
     inline constexpr const char* kFlatField = "sf_text";
     inline constexpr const char* kFlatPreset = "sf_preset";
@@ -279,6 +285,7 @@ namespace perlin::ui {
     inline constexpr const char* kServerCancel = "servers_cancel";
     inline constexpr const char* kEditName = "edit_name";
     inline constexpr const char* kEditAddress = "edit_address";
+    inline constexpr const char* kEditMechanics = "edit_mechanics";
     inline constexpr const char* kEditDone = "edit_done";
     inline constexpr const char* kEditCancel = "edit_cancel";
     inline constexpr const char* kTitleAccounts = "title_accounts";

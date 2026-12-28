@@ -539,6 +539,11 @@ namespace perlin {
         }
         mm.SetAutoReload(deps.options.hotReload);
         mm.SetTick(deps.hudTicks());
+        if (modLive != live) {
+            std::lock_guard lock(modRev2.mutex);
+            modRev2.variables.clear();
+            modRev2.watches.clear();
+        }
         modLive = live;
         modLevel = level;
         SyncModLightingWorld(level, live ? live->World().DimensionId() : -1);
@@ -766,20 +771,11 @@ namespace perlin {
             }
         }
 
-        modWantPackets = mm.WantsEvent(abi::Event::Packet);
-        {
-            std::vector<std::pair<uint32_t, std::vector<uint8_t>>> list;
-            {
-                std::lock_guard lock(modMutex);
-                list.swap(modPackets);
-            }
-            for (auto& p : list) {
-                abi::EventPacket e;
-                e.id = p.first;
-                e.outgoing = false;
-                e.body = std::move(p.second);
+        if (live) {
+            auto list = live->Observers().capture.Drain(mm.WantsEvent(abi::Event::Packet));
+            for (auto& packet : list) {
                 abi::Writer w;
-                w.write(e);
+                w.write(abi::EventPacket{packet.id, packet.outgoing, std::move(packet.body)});
                 mm.Dispatch(abi::Event::Packet, w);
             }
         }

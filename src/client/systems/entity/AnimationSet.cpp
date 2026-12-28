@@ -49,7 +49,11 @@ namespace perlin::entity {
         void aimBedrockProjectile(const Entity& e, float partial, std::optional<glm::vec2>& angles) {
             angles.reset();
             if (e.flightKnown) {
-                angles = glm::mix(e.prevFlightAngles, e.flightAngles, std::clamp(partial, 0.0f, 1.0f));
+                const float t = std::clamp(partial, 0.0f, 1.0f);
+                angles = {
+                    e.prevFlightAngles.x + math::WrapDegrees(e.flightAngles.x - e.prevFlightAngles.x) * t,
+                    e.prevFlightAngles.y + math::WrapDegrees(e.flightAngles.y - e.prevFlightAngles.y) * t,
+                };
             }
         }
 

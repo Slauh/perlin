@@ -1,3 +1,4 @@
+#include "world/level/levelgen/DecorationPlan.hpp"
 #include "util/Log.hpp"
 #include "util/ThreadPool.hpp"
 #include "server/ViewDistance.hpp"
@@ -187,32 +188,19 @@ namespace perlin::server {
     }
 
     void ChunkManager::Finish(const std::vector<ChunkPos>& batch, std::vector<ChunkColumn>& columns) {
-        std::vector<ChunkPos> wanted;
-        for (const ChunkPos& p : batch)
-            for (int dz = -kDecorationReach; dz <= kDecorationReach; dz++)
-                for (int dx = -kDecorationReach; dx <= kDecorationReach; dx++) {
-                    const ChunkPos q{p.x + dx, p.z + dz};
-                    if (std::ranges::find(wanted, q) == wanted.end())
-                        wanted.push_back(q);
+        const DecorationPlan plan(batch, backend->DecorationReach());
+        const int reach = plan.reach;
+        const auto raws = Raws(plan.wanted);
+        for (size_t i = 0; i < batch.size(); ++i) {
+            const ChunkColumn* region[kDecorationArea]{};
+            bool complete = true;
+            for (int dz = -reach; dz <= reach; ++dz)
+                for (int dx = -reach; dx <= reach; ++dx) {
+                    const auto slot = DecorationSlot(dx, dz);
+                    region[slot] = raws[plan.regions[i][slot]].get();
+                    complete &= region[slot] != nullptr;
                 }
-        std::ranges::sort(wanted, [&](const ChunkPos& a, const ChunkPos& b) {
-            const bool ia = std::find(batch.begin(), batch.end(), a) != batch.end();
-            const bool ib = std::find(batch.begin(), batch.end(), b) != batch.end();
-            return ia > ib;
-        });
-        const auto raws = Raws(wanted);
-        for (size_t i = 0; i < batch.size(); i++) {
-            const ChunkColumn* region[kDecorationArea] = {};
-            for (int dz = -kDecorationReach; dz <= kDecorationReach; dz++)
-                for (int dx = -kDecorationReach; dx <= kDecorationReach; dx++) {
-                    const ChunkPos q{batch[i].x + dx, batch[i].z + dz};
-                    const size_t at = static_cast<size_t>(std::ranges::find(wanted, q) - wanted.begin());
-                    region[DecorationSlot(dx, dz)] = raws[at].get();
-                }
-            // Stopped before every neighbour was made.
-            if (std::ranges::any_of(region, [](const ChunkColumn* c) {
-                    return !c;
-                }))
+            if (!complete)
                 continue;
             columns[i] = region[DecorationSlot(0, 0)]->Clone();
             backend->Decorate(batch[i], region, columns[i]);

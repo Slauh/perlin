@@ -3,6 +3,7 @@
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/hand/HandMotion.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
+#include "client/systems/hand/JavaHandPose.hpp"
 #include "../support/TestData.hpp"
 #include "util/FileIo.hpp"
 #include "world/item/Items.hpp"
@@ -587,6 +588,45 @@ namespace {
         }
     }
 
+    TEST(FirstPersonHand, EmptyArmKeepsTheShoulderBelowTheView) {
+        const auto projection = HandRenderer::Projection(hand::kHandFovDegrees, 2940.0f / 1846.0f, 256);
+        for (const bool slim : {false, true}) {
+            for (const bool right : {false, true}) {
+                const auto box = hand::ArmBox::For(right, slim);
+                for (const float pitch : {0.0f, 10.0f, 45.0f}) {
+                    const auto view = turn(pitch, X);
+                    for (int step = 0; step <= 100; ++step) {
+                        const float swing = step / 100.0f;
+                        const hand::Motion motion{.swing = swing, .right = right};
+                        for (const auto& pose : {view * hands::ArmTransform(swing, 0, !right, slim),
+                                                 hand::javaArm(view, motion, slim, 1)}) {
+                            const float drop = box.ShoulderDrop(pose);
+                            if (pitch == 0 && step == 0)
+                                EXPECT_EQ(drop, 0.0f);
+                            if (pitch == 45 && step == 0)
+                                EXPECT_GT(drop, 0.0f);
+                            const auto clip = projection * move({0, -drop, 0}) * pose;
+                            float highest = -INFINITY;
+                            for (const float g : {0.0f, hand::ArmBox::kSleeve})
+                                for (const float x : {box.lo.x - g, box.hi.x + g})
+                                    for (const float z : {box.lo.z - g, box.hi.z + g}) {
+                                        const auto p = clip * glm::vec4(x, box.lo.y - g, z, 1);
+                                        highest = std::max(highest, p.y + p.w);
+                                    }
+                            ASSERT_LE(highest, 1e-5f) << pitch << " " << swing;
+                            if (drop > 0)
+                                ASSERT_NEAR(highest, 0.0f, 1e-5f) << "move only as far as the screen edge";
+                            if (step == 0) {
+                                const auto fist = clip * glm::vec4(0, box.hi.y, 0, 1);
+                                EXPECT_GT(fist.y, -fist.w);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     TEST(FirstPersonHand, BrushStrokesHaveNoSteps) {
         glm::mat4 last = hands::FirstPersonBrushTransform(0, 0, 0, false);
         for (int step = 1; step <= 240 * 5; ++step) {
@@ -762,6 +802,42 @@ namespace {
         in.useTicks = -1;
         renderer.Tick(in, {});
         EXPECT_LT(renderer.ConsumeTicks(0.5f), 0);
+    }
+
+    TEST(FirstPersonHand, PlayerAttachableUsesBedrockBowAndCrossbowFrames) {
+        HandRenderer renderer;
+        std::shared_ptr<attachable::Attachables::Instance> instance;
+        attachable::Frame out;
+
+        attachable::ItemState bow;
+        bow.identifier = "minecraft:bow";
+        bow.using_ = true;
+        bow.usedTicks = 9.0f;
+        renderer.PlayerAttachable(bow, instance, out, false, true);
+        EXPECT_EQ(bow.animationFrame, 2) << "Bedrock bow reaches frame 2 at tick 9";
+        renderer.PlayerAttachable(bow, instance, out, false, false);
+        EXPECT_EQ(bow.animationFrame, 1) << "Java bow stays on frame 1 at tick 9";
+
+        bow.usedTicks = 15.0f;
+        renderer.PlayerAttachable(bow, instance, out, false, true);
+        EXPECT_EQ(bow.animationFrame, 3) << "Bedrock bow reaches frame 3 at tick 15";
+        renderer.PlayerAttachable(bow, instance, out, false, false);
+        EXPECT_EQ(bow.animationFrame, 2) << "Java bow stays on frame 2 at tick 15";
+
+        attachable::ItemState crossbow;
+        crossbow.identifier = "minecraft:crossbow";
+        crossbow.using_ = false;
+        CrossbowState loadedArrow{.projectile = CrossbowState::Projectile::Arrow};
+        renderer.PlayerAttachable(crossbow, instance, out, false, true, &loadedArrow);
+        EXPECT_EQ(crossbow.animationFrame, 4) << "Bedrock loaded arrow crossbow selects frame 4";
+
+        CrossbowState quickCharge{.quickCharge = 3};
+        crossbow.using_ = true;
+        crossbow.usedTicks = 9.0f;
+        renderer.PlayerAttachable(crossbow, instance, out, false, true, &quickCharge);
+        EXPECT_EQ(crossbow.animationFrame, 4) << "Bedrock Quick Charge III speeds up draw frames";
+        renderer.PlayerAttachable(crossbow, instance, out, false, false, &quickCharge);
+        EXPECT_EQ(crossbow.animationFrame, 1) << "Java crossbow path ignores Quick Charge";
     }
 
     TEST(FirstPersonHand, StepsStayEvenOnALongWalk) {

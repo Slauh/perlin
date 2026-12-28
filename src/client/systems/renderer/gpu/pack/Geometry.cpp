@@ -326,26 +326,40 @@ namespace perlin::gpu {
             });
         if (slot == feedback.size()) {
             const bool isDepth = format == conduit::format::d32_float;
-            auto tex = MakeTexture(
-                w, h, format,
-                (isDepth ? conduit::texture_usage::depth_target : conduit::texture_usage{}) |
-                    conduit::texture_usage::sampled | conduit::texture_usage::copy_dst |
-                    conduit::texture_usage::copy_src |
-                    (mips > 1 && !isDepth ? conduit::texture_usage::color_target : conduit::texture_usage{}),
-                "pack feedback copy", mips);
+            using conduit::texture_usage;
+            const auto usage = texture_usage::sampled | texture_usage::copy_dst | texture_usage::copy_src |
+                               (isDepth    ? texture_usage::depth_target
+                                : mips > 1 ? texture_usage::color_target
+                                           : texture_usage::none);
+            const bool direct = PackDirectSampling(gpu.Api());
+            const bool requestTarget = direct && !isDepth && mips == 1 &&
+                                       conduit::has(sd->usage, texture_usage::color_target) &&
+                                       pendingClears.contains(src);
+            conduit::texture_handle tex{};
+            if (requestTarget)
+                tex = MakeTexture(w, h, format, usage | texture_usage::color_target, "pack feedback copy",
+                                  mips);
+            const bool canClear = direct && (isDepth || mips > 1 || tex);
+            if (!tex)
+                tex = MakeTexture(w, h, format, usage, "pack feedback copy", mips);
             if (!tex)
                 return {};
-            feedback.push_back({tex, {}, ~0ull, w, h, format, mips});
+            feedback.push_back({tex, {}, ~0ull, w, h, format, mips, canClear});
         }
         Feedback& f = feedback[slot];
         if (f.serial != passSerial) {
-            CopyAttachment(list, src, f.tex);
+            const auto clear = f.canClear ? pendingClears.snapshot(src, f.tex) : std::nullopt;
+            if (clear) {
+                ClearNow(list, std::span(&*clear, 1));
+            } else {
+                CopyAttachment(list, src, f.tex);
+                statCopies++;
+                if (trace)
+                    std::fprintf(stderr, "[jshader] feedback copy %ux%u fmt %d\n", w, h,
+                                 static_cast<int>(format));
+            }
             f.serial = passSerial;
             f.source = src;
-            statCopies++;
-            if (trace)
-                std::fprintf(stderr, "[jshader] feedback copy %ux%u fmt %d\n", w, h,
-                             static_cast<int>(format));
         }
         return f.tex;
     }

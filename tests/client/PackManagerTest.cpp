@@ -1,5 +1,6 @@
 #include "client/features/packs/PackManager.hpp"
 #include "client/screen/screens/pause/options/PausePackOptions.hpp"
+#include "client/ui/Hud.hpp"
 #include "SelfTestGlobals.hpp"
 #include "TestEnvironment.hpp"
 #include "util/FileIo.hpp"
@@ -231,6 +232,35 @@ namespace perlin::test {
         r.manager.CommitTexturePacks({});
         EXPECT_EQ(r.reloaded, 2) << "clearing the stack reloads again";
         EXPECT_TRUE(r.options.texturePacks.empty()) << "options record the empty stack";
+    }
+
+    TEST_F(PackManagerTest, RegisteredUiFilesBuildInPackPriorityOrder) {
+        MakeZip(packs + "/base.mcpack",
+                {{"ui/_ui_defs.json", R"({"ui_defs":["ui/hud_screen.json","uidx/hotbar.uidx",
+                    "./uidx/hotbar.uidx","extras/xp.json","ui/slot.uidx","../bad","/bad",false]})"},
+                 {"ui/hud_screen.json", R"({"namespace":"hud","hud_screen":{"type":"panel","controls":[
+                    {"bar@custom.hotbar":{}},{"xp@custom.xp":{}},{"slot@custom.slot":{}}]}})"},
+                 {"uidx/hotbar.uidx", R"({"namespace":"custom","hotbar":{"type":"label","text":"base"}})"},
+                 {"extras/xp.json", R"({"namespace":"custom","xp":{"type":"panel"}})"},
+                 {"ui/slot.uidx", R"({"namespace":"custom","slot":{"type":"image"}})"},
+                 {"uidx/unused.uidx", R"({"namespace":"unused","extra":{"type":"panel"}})"}});
+        MakeZip(packs + "/top.mcpack", {{"uidx/Hotbar.uidx", R"({"hotbar":{"text":"top"}})"}});
+        auto& pack = G().texturePack;
+        std::string error;
+        ASSERT_TRUE(pack.OpenStack(packs, {"top.mcpack", "base.mcpack"}, error)) << error;
+        ui::UiLibrary library;
+        library.SetRoots(ui::ExtractPackUi(data.Path().string(), "pack_ui_test"));
+        pack.Close();
+        ASSERT_TRUE(library.Scan());
+        EXPECT_FALSE(library.Has("unused"));
+        ui::BuildReport report;
+        const auto tree = ui::BuildTree(library, "hud.hud_screen", {}, report);
+        ASSERT_TRUE(tree);
+        EXPECT_TRUE(report.missingControls.empty());
+        ASSERT_EQ(tree->children.size(), 3u);
+        const auto* label = tree->children.front()->props.Find("text");
+        ASSERT_TRUE(label);
+        EXPECT_EQ(label->StringOrEmpty(), "top");
     }
 
     TEST_F(PackManagerTest, EncryptedServerPacksAreReadable) {

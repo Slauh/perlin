@@ -14,6 +14,7 @@ namespace perlin::screen {
         int difficulty = 2;
         bool cheats = false;
         bool flat = false;
+        std::string generatorId = "bedrock";
         bool structures = true;
         bool bonusChest = false;
         bool hardcore = false;

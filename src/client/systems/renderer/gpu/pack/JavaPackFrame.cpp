@@ -318,16 +318,28 @@ namespace perlin::gpu {
         for (auto [src, dst] : copies) {
             if (!src || !dst || src == dst)
                 continue;
-            SettleClear(list, src);
             pendingClears.take(dst);
+            if (const auto clear = pendingClears.snapshot(src, dst)) {
+                // Snapshot the value before the next write to src. A later
+                // attachment load can perform the clear without a copy pass.
+                if (PackDirectSampling(gpu.Api()) &&
+                    PackCanCopyClear(*clear, gpu.Dev().get_desc(src), gpu.Dev().get_desc(dst))) {
+                    DeferClear(*clear);
+                    continue;
+                }
+                SettleClear(list, src);
+            }
             transitions.push_back({src, conduit::state::copy_src});
             transitions.push_back({dst, conduit::state::copy_dst});
         }
         FinishPass(list);
+        if (transitions.empty())
+            return;
         gpu.TransitionBatch(list, transitions);
-        for (auto [src, dst] : copies) {
-            if (!src || !dst || src == dst)
-                continue;
+        // Only physical copies appended a source/destination pair above.
+        for (size_t i = 0; i < transitions.size(); i += 2) {
+            const auto src = transitions[i].texture;
+            const auto dst = transitions[i + 1].texture;
             mipValidity.written(dst);
             conduit::texture_copy c{};
             const auto* sd = gpu.Dev().get_desc(src);

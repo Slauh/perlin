@@ -1,8 +1,10 @@
 #pragma once
 #include "server/blocks/BlockRules.hpp"
 #include "server/blocks/LevelBlocks.hpp"
+#include "world/level/levelgen/bedrock/Random.hpp"
 
 namespace perlin::server {
+    struct ServerConfig;
     class BlockDrops;
     class PlayerList;
 
@@ -13,7 +15,7 @@ namespace perlin::server {
         using Kind = BlockRules::Fluid;
 
         Fluids(LevelBlocks& blocks, const BlockRuleTable& table, BlockDrops& drops,
-               const PlayerList& players);
+               const PlayerList& players, const ServerConfig* config = nullptr);
 
         void OnBlockChanged(const BlockChange& change) {
             Wake(change.at);
@@ -35,7 +37,8 @@ namespace perlin::server {
         Level LevelAt(const BlockPos& at) const;
         void FlowAt(const BlockPos& at);
         bool Harden(const BlockPos& at, int depth);
-        bool Fall(const BlockPos& at, Kind kind);
+        bool Fall(const BlockPos& at, Kind kind, int depth);
+        bool Beta() const;
         void Spread(const BlockPos& at, Flow flow, int depth);
         // A fluid takes the place of what is there.
         void Flood(const BlockPos& at, Kind kind, int depth);
@@ -45,5 +48,7 @@ namespace perlin::server {
         const BlockRuleTable& table;
         BlockDrops& drops;
         const PlayerList& players;
+        const ServerConfig* config;
+        bedrock::LegacyRandom lavaRandom;
     };
 }

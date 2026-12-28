@@ -53,6 +53,25 @@ TEST(UpdatePackage, PackageNames) {
 #endif
 }
 
+TEST(UpdatePackage, InstallerGetsAnAbsoluteNativePath) {
+    namespace fs = std::filesystem;
+    EXPECT_TRUE(InstallerPath({}).empty());
+    const auto relative = fs::path("profile name/update/nightly") / "Perlin-windows-x64.msi";
+    const auto expected =
+        fs::current_path() / "profile name" / "update" / "nightly" / "Perlin-windows-x64.msi";
+    EXPECT_EQ(InstallerPath(relative).native(), expected.native());
+#ifdef _WIN32
+    // Path equality alone treats both separators as equivalent on Windows.
+    const auto data = fs::path(L"C:/Users/Andr\u00e9 Test/AppData/Roaming/Perlin");
+    const auto msi = InstallerPath(data / "update" / "nightly" / "Perlin-windows-arm64.msi");
+    EXPECT_EQ(
+        msi.native(),
+        L"C:\\Users\\Andr\u00e9 Test\\AppData\\Roaming\\Perlin\\update\\nightly\\Perlin-windows-arm64.msi");
+    const auto network = InstallerPath(L"//server/share/Perlin/update/Perlin-windows-x64.msi");
+    EXPECT_EQ(network.native(), LR"(\\server\share\Perlin\update\Perlin-windows-x64.msi)");
+#endif
+}
+
 TEST(UpdatePackage, VerifiesPackages) {
     namespace fs = std::filesystem;
     const auto file = fs::temp_directory_path() /

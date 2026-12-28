@@ -428,7 +428,7 @@ namespace perlin::entity {
                        const std::string& mainHand, bool javaEdition = false);
         void AddEntity(uint64_t rid, int64_t uid, const std::string& type, glm::dvec3 feetPos, float pitch,
                        float yaw, float headYaw, uint64_t flags, float scale, int variant, int markVariant,
-                       int color, bool javaEdition = false);
+                       int color, bool javaEdition = false, bool betaWorld = false);
         void AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count, int aux,
                      uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture = {});
         void Remove(int64_t uid);
@@ -527,6 +527,8 @@ namespace perlin::entity {
         void PlayServerAnimation(std::span<const uint64_t> targets, uint64_t localRuntimeId,
                                  const std::shared_ptr<const ServerAnimation>& animation);
         ServerAnimations LocalServerAnimations() const;
+        uint32_t StopServerClip(uint64_t id, uint64_t local, const std::string& animation,
+                                const std::string& controller);
         void CopyLocalPresentation(Entity& self) const;
         bool StartLocalEmote(emotes::Id id);
         void MoveLocalEmote(glm::dvec3 step);

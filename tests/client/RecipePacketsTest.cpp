@@ -1,5 +1,7 @@
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
+#include "MovementProtocolFixtures.hpp"
 #include "network/Stream.hpp"
+#include "network/java/1.20.1/Java1201.hpp"
 
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -61,6 +63,37 @@ namespace {
 }
 
 namespace perlin::test {
+    TEST(RecipePackets, JavaInspectionPreservesIngredientChoicesAndEmptyCells) {
+        using namespace perlin;
+        java::GameSession session(java::Version::Release1201);
+        auto& recipes = MovementProtocolTestAccess::JavaPlay(session).state1201.book.recipes;
+        EXPECT_FALSE(session.InspectRecipe(0));
+
+        auto& recipe = recipes.emplace_back();
+        recipe.id = "test:recipe";
+        recipe.type = "minecraft:crafting_shaped";
+        recipe.width = 2;
+        recipe.height = 1;
+        const auto apple = java::v763::ItemStack(java::v763::ItemId("minecraft:apple"), 1);
+        const auto carrot = java::v763::ItemStack(java::v763::ItemId("minecraft:carrot"), 1);
+        recipe.ingredients = {{apple, {}, carrot}, {}};
+
+        const auto detail = session.InspectRecipe(0);
+        ASSERT_TRUE(detail);
+        EXPECT_EQ(detail->id, recipe.id);
+        EXPECT_EQ(detail->kind, recipe.type);
+        EXPECT_EQ(detail->width, 2u);
+        EXPECT_EQ(detail->height, 1u);
+        ASSERT_EQ(detail->cells.size(), 2u);
+        ASSERT_EQ(detail->cells[0].size(), 2u);
+        EXPECT_EQ(detail->cells[0][0].name, "minecraft:apple");
+        EXPECT_EQ(detail->cells[0][1].name, "minecraft:carrot");
+        EXPECT_EQ(detail->cells[0][0].count, 1);
+        EXPECT_TRUE(detail->cells[1].empty());
+        EXPECT_FALSE(session.InspectRecipe(-1));
+        EXPECT_FALSE(session.InspectRecipe(1));
+    }
+
     TEST(RecipePackets, BookFollowsTheUnlocks) {
         bedrock::GameSession session;
         session.BeginReplayMode("recipes", 7, kBedrockProtocol);

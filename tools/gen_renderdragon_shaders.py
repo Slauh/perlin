@@ -324,9 +324,20 @@ vec2 v_texcoord0 : TEXCOORD0;
     for base, inputs, color in [('sunrise', 'a_position, a_color0', 'a_color0 * u_modulator'), ('screen', 'a_position', 'u_modulator')]:
         write('varying_' + base + '.def.sc', sky_varying)
         far_depth = ' if (u_skyDepth.x > 0.5) gl_Position.z = 0.0;' if base == 'sunrise' else ''
+        uv = 'vec2_splat(0.0)'
+        suffix = ''
+        if base == 'screen':
+            uv = 'a_position.xy * vec2(0.5, -0.5) + vec2_splat(0.5)'
+            # Composite any camera fade over the portal in one straight-alpha draw.
+            suffix = '''if (u_rdMaterial.y > 0.0) {
+    vec4 portal = perlinAtlasLod(vec3(v_texcoord0, u_rdMaterial.x), 0.0);
+    float behind = portal.a * u_rdMaterial.y * (1.0 - color.a);
+    float opacity = color.a + behind;
+    color = vec4((color.rgb * color.a + portal.rgb * behind) / max(opacity, 0.00001), opacity);
+}'''
         write('vs_' + base + '.sc', '$input ' + inputs + '\n$output ' + sky_io + '\n' + COMMON +
-              '\nvoid main() { gl_Position = mul(u_mvp, vec4(a_position, 1.0));' + far_depth + ' v_color0 = ' + color + '; v_texcoord0 = vec2_splat(0.0); }\n')
-        fragment('fs_' + base, 'Sky', 'Opaque', sky_io, sky_args, sky_uniforms, sky_io)
+              '\nvoid main() { gl_Position = mul(u_mvp, vec4(a_position, 1.0));' + far_depth + ' v_color0 = ' + color + '; v_texcoord0 = ' + uv + '; }\n')
+        fragment('fs_' + base, 'Sky', 'Opaque', sky_io, sky_args, sky_uniforms, sky_io, suffix)
     programs = {}
     for program, (vs, fs, varying) in PROGRAMS.items():
         text = renderdragon_to_slang.convert(sources[vs + '.sc'], sources[fs + '.sc'], sources[varying + '.def.sc'], [],

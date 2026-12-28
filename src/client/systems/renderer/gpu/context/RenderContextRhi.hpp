@@ -249,6 +249,7 @@ namespace perlin {
         void SetChunkCullRadius(int chunks) override {
             chunkCullRadius = chunks;
         }
+        bool TerrainUnderPressure() const override { return meshes.UnderMemoryPressure(); }
         void TrimChunkCaches() override;
         uint64_t MeshFormatEpoch() const override {
             return meshes.FormatEpoch();
@@ -360,6 +361,7 @@ namespace perlin {
             uint32_t boneCount = 0, skinToken = 0;
             size_t poseOffset = 0;
             bool recorded = false;
+            bool rigidQuads = false;
             SkinParams params{};
         };
         struct SkinGpu {
@@ -367,6 +369,7 @@ namespace perlin {
             uint32_t count = 0;
             uint32_t generation = 0;
             bool used = false;
+            bool rigidQuads = false;
             gpu::RecentSkinJobs recent;
         };
         struct Skinning {
@@ -387,6 +390,8 @@ namespace perlin {
             conduit::bind_layout_handle batchBindLayout;
             conduit::pipeline_layout_handle batchLayout;
             conduit::pipeline_handle batchPipeline;
+            conduit::shader_handle quadShader, batchQuadShader;
+            conduit::pipeline_handle quadPipeline, batchQuadPipeline;
             bool batchAttempted = false;
             std::vector<gpu::SkinBatchInput> batchInputs;
             std::vector<uint32_t> batchOrder, batchJobs;
@@ -960,8 +965,8 @@ namespace perlin {
         int forcedW = 0, forcedH = 0;
         FrameParams frame{};
         float mvp[16] = {};
-        float skyMvp[16] = {};
-        bool caveCulling = true;
+        bool caveCulling = true, caveCullingEnabled = true;
+        unsigned spectatorCullGrace = 0;
         int chunkCullRadius = 0;
         bool frameOpen = false;
         bool indexedAtlasPrepared = false;
@@ -1086,6 +1091,7 @@ namespace perlin {
         uint64_t surfaceAtlasRevision = 0;
         std::array<int, 3> terrainHardwareLodPrograms{-1, -1, -1};
         std::array<int, 3> terrainCellLodPrograms{-1, -1, -1};
+        int postGatherProgram = -1, temporalGatherProgram = -1;
         std::array<uint16_t, 32> changingCutoutTextures{};
         size_t changingCutoutCount = 0;
         bool changingCutoutOverflow = false;

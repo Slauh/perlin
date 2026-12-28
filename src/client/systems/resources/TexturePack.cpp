@@ -2,6 +2,7 @@
 #include "client/systems/resources/TexturePack.hpp"
 
 #include "client/systems/resources/JavaPack.hpp"
+#include "client/systems/resources/BetaTextures.hpp"
 #include "client/systems/resources/PackRoots.hpp"
 #include "client/systems/resources/TextureAnimation.hpp"
 #include "util/ZipFile.hpp"
@@ -42,6 +43,8 @@ namespace perlin {
         struct Layer {
             std::string runtimeOwner;
             runtime_assets::Files memory;
+            bool beta = false;
+            Texture betaTerrain, betaItems;
             bool java = false;
 
             bool legacyGui = false;
@@ -60,11 +63,20 @@ namespace perlin {
         std::vector<std::unique_ptr<Layer>> layers;
         std::string serverOverlay;
         bool serverLoaded = false;
+        bool betaEnabled = false;
+
+        void AppendBeta() {
+            auto layer = std::make_unique<Layer>();
+            layer->label = "Beta 1.7.3";
+            layer->beta = layer->java = true;
+            layers.push_back(std::move(layer));
+        }
         const PackChoices* choices = nullptr;
         mutable std::mutex mutex;
 
         void Reset() {
             layers.clear();
+            betaEnabled = false;
             serverLoaded = false;
         }
     };
@@ -113,6 +125,19 @@ namespace perlin {
             return files;
         }
 
+    }
+
+    bool TexturePack::SetBetaTextures(bool enabled) {
+        std::lock_guard lock(impl->mutex);
+        if (impl->betaEnabled == enabled)
+            return false;
+        if (enabled)
+            impl->AppendBeta();
+        else
+            std::erase_if(impl->layers, [](const auto& layer) { return layer->beta; });
+        impl->betaEnabled = enabled;
+        ++generation;
+        return true;
     }
 
     void TexturePack::Close() {
@@ -302,6 +327,8 @@ namespace perlin {
             if (!mount(packsDir, name, name, one))
                 error += (error.empty() ? "" : "; ") + one;
         }
+        if (impl->betaEnabled)
+            impl->AppendBeta();
         return !impl->layers.empty();
     }
 
@@ -314,6 +341,47 @@ namespace perlin {
         if (owner.empty() || !runtime_assets::Valid(files))
             return false;
         std::lock_guard lock(impl->mutex);
+        return CommitRuntimeLocked(owner, std::move(files));
+    }
+    bool TexturePack::PatchRuntime(const std::string& owner, runtime_assets::Files writes,
+                                   const std::vector<std::string>& removes) {
+        if (owner.empty() || !runtime_assets::Valid(writes) || removes.size() > runtime_assets::MaxFiles)
+            return false;
+        std::lock_guard lock(impl->mutex);
+        runtime_assets::Files merged;
+        for (const auto& layer : impl->layers)
+            if (layer->runtimeOwner == owner) {
+                merged = layer->memory;
+                break;
+            }
+        for (const auto& path : removes)
+            if (writes.contains(path) || !merged.erase(path))
+                return false;
+        for (auto& [path, bytes] : writes)
+            merged.insert_or_assign(path, std::move(bytes));
+        if (!runtime_assets::Valid(merged))
+            return false;
+        return CommitRuntimeLocked(owner, std::move(merged));
+    }
+    bool TexturePack::ReadRuntime(const std::string& owner, const std::string& path, uint32_t offset,
+                                  uint32_t limit, uint32_t& total, std::vector<uint8_t>& bytes) const {
+        if (owner.empty() || !runtime_assets::Path(path) || !limit || limit > (1u << 20))
+            return false;
+        std::lock_guard lock(impl->mutex);
+        for (const auto& layer : impl->layers) {
+            if (layer->runtimeOwner != owner)
+                continue;
+            auto it = layer->memory.find(path);
+            if (it == layer->memory.end() || offset > it->second.size())
+                return false;
+            total = static_cast<uint32_t>(it->second.size());
+            auto begin = it->second.begin() + offset;
+            bytes.assign(begin, begin + std::min(total - offset, limit));
+            return true;
+        }
+        return false;
+    }
+    bool TexturePack::CommitRuntimeLocked(const std::string& owner, runtime_assets::Files files) {
         size_t total = runtime_assets::Bytes(files), count = 0;
         for (const auto& layer : impl->layers)
             if (!layer->runtimeOwner.empty() && layer->runtimeOwner != owner) {
@@ -376,6 +444,11 @@ namespace perlin {
                     return true;
                 continue;
             }
+            if (l->beta) {
+                if (betaart::Find(rel).sheet)
+                    return true;
+                continue;
+            }
             if (l->java || l->legacyGui)
                 for (const javapack::Source& source : javapack::Sources(rel)) {
                     if (l->archive ? l->index.contains(str::Lower(source.path))
@@ -403,6 +476,8 @@ namespace perlin {
 
     namespace {
         bool LoadDirect(TexturePack::Impl::Layer* l, const std::string& rel, Texture& out) {
+            if (l->beta)
+                return betaart::Load(rel, l->betaTerrain, l->betaItems, out);
             if (!l->runtimeOwner.empty()) {
                 const auto it = l->memory.find(rel);
                 return it != l->memory.end() &&
@@ -552,6 +627,8 @@ namespace perlin {
         }
 
         bool LoadJava(TexturePack::Impl::Layer& l, const std::string& rel, Texture& out) {
+            if (l.beta)
+                return rel == "textures/blocks/grass_side_overlay.png" && LoadDirect(&l, rel, out);
             Texture scratch;
             if (javapack::Compose(
                     rel,
@@ -603,7 +680,7 @@ namespace perlin {
                     if (std::string mcmeta; ReadLayerText(l.get(), rel + ".mcmeta", mcmeta))
                         out.animation = ParseTextureAnimation(mcmeta, out.width, out.height);
                     if (match)
-                        *match = {i, rel};
+                        *match = {i, rel, l->beta};
                     return finish(rel);
                 }
             for (const auto& rel : paths)

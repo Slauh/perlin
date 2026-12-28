@@ -11,6 +11,8 @@
 #include <string>
 #include <utility>
 
+namespace perlin::server::beta { class BetaClimate; }
+
 namespace perlin::java {
     std::optional<std::pair<std::string, uint16_t>> LookupSrv(const std::string& host);
     // Transport, framing and login state are independent of the world and UI.
@@ -25,13 +27,21 @@ namespace perlin::java {
         Connection(const Connection&) = delete;
         Connection& operator=(const Connection&) = delete;
         bool Open(std::string host, uint16_t port, std::string username, Authorize authorize,
-                  bool status = false, Version version = Version::Release189, std::string profile = {});
+                  bool status = false, Version version = Version::Release189, std::string profile = {},
+                  bool beta173 = false);
         // Stands in for the server of a recorded session: nothing arrives, and what is sent goes to
         // the sink, or is dropped without one.
         void OpenReplay(Version version, std::string username, std::string uuid, Sink sink = {});
         void Poll(const Receive& receive);
         bool Send(uint32_t id, std::span<const uint8_t> body = {});
+        void SetPlayFilter(Sink filter) {
+            playFilter = std::move(filter);
+        }
+        bool SendInjected(uint32_t id, std::span<const uint8_t> body);
         void Close();
+        std::optional<int64_t> BetaSeed() const {
+            return betaSeed;
+        }
         State GetState() const {
             return state.load();
         }
@@ -65,7 +75,7 @@ namespace perlin::java {
         bool HandleLogin(uint32_t id, Reader& in);
         bool SetCompression(Reader& in);
         bool Encryption(Reader& in);
-        bool SendFrame(uint32_t id, std::span<const uint8_t> body);
+        bool SendFrame(uint32_t id, std::span<const uint8_t> body, bool injected = false);
         bool Handshake();
         void Fail(std::string reason);
         util::SocketSet socket;
@@ -73,6 +83,7 @@ namespace perlin::java {
         uint16_t port = 0;
         Authorize authorize;
         Sink sink;
+        Sink playFilter;
         std::atomic<State> state{State::Closed};
         std::chrono::steady_clock::time_point deadline{};
         bool statusOnly = false;
@@ -86,6 +97,13 @@ namespace perlin::java {
         bool inBundle = false;
         size_t bundleBytes = 0;
         std::vector<std::pair<uint32_t, Bytes>> bundle;
+        bool beta173 = false;
+        uint32_t betaPlayer = 0;
+        int betaDimension = 0;
+        std::optional<int64_t> betaSeed;
+        std::unique_ptr<server::beta::BetaClimate> betaClimate;
+        bool SendBeta(Bytes bytes);
+        void PollBeta(const Receive& receive);
         Bytes pending;
         size_t offset = 0;
         std::atomic<uint64_t> txBytes{0}, rxBytes{0}, txPackets{0}, rxPackets{0};

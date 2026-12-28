@@ -24,6 +24,8 @@ namespace perlin::server::player {
     inline void
     getHungry(Query<ReadWrite<Food>, Read<Effects>, Read<GameMode>, Has<Playing>, Without<Dead>> players,
               Shared<World> world, Change<AttributesChanged> changed) {
+        if (!world->config.Rules().hunger)
+            return;
         const bool peaceful = world->config.difficulty == 0;
         for (const auto [player, food, effects, mode] : players.each()) {
             if (mode.Untouchable()) {
@@ -69,6 +71,8 @@ namespace perlin::server::player {
                                    Read<GameMode>, Has<Playing>, Without<Dead>>
                                  players,
                              Shared<World> world, Change<AttributesChanged> changed) {
+        if (!world->config.Rules().hunger)
+            return;
         const int difficulty = world->config.difficulty;
         const bool regenerates = world->rules.Value("naturalregeneration") != 0;
         for (const auto [player, food, health, hits, effects, mode] : players.each()) {

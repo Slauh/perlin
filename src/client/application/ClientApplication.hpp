@@ -1,4 +1,6 @@
 #pragma once
+#include "client/platform/GameSignals.hpp"
+#include "client/systems/renderer/StreamingMemory.hpp"
 #include "client/application/AppServices.hpp"
 #include "client/application/ConnectionPortsImpl.hpp"
 #include "client/application/ConnectionTarget.hpp"
@@ -126,6 +128,9 @@
 
 class AppPlatform;
 
+namespace perlin::frame {
+    class Profiler;
+}
 namespace perlin {
     struct FrameContext;
     class ClientApplication final : public Application {
@@ -250,6 +255,8 @@ namespace perlin {
         bool holdsPicture() const;
         void leaveToServerList(ui::Hud& hud);
         int frameGenMultiplier();
+        platform::GameSignals gameSignals;
+        int effectiveFrameLimit();
         bool frameGenScreenSafe();
 
         void applyActiveAccount();
@@ -269,6 +276,7 @@ namespace perlin {
         // A few seconds into a singleplayer world, one frame without the HUD becomes its preview icon.
         void updateWorldIcon();
         void requestWorldIcon();
+        abi::Status pluginApplicationOp(abi::Op op, abi::Reader& r, abi::Writer& w);
         void startBenchmark(bench::Settings settings);
         void updateBenchmark(FrameContext& f);
         void finishBenchmark();
@@ -382,6 +390,7 @@ namespace perlin {
         } serverLayer;
         ui::Notifications notifications;
         uint64_t notificationGeneration = 0;
+        uint64_t betaNoticeWorld = 0;
         struct Toast {
             std::string text, title, message;
             TimePoint at;
@@ -458,6 +467,10 @@ namespace perlin {
             bool persistent = true;
         } localLaunch;
 #endif
+        std::chrono::steady_clock::time_point pluginPauseUntil{};
+        frame::Profiler* pluginProfiler = nullptr;
+        abi::BenchmarkState pluginBenchmark{};
+        std::optional<bench::Settings> queuedBenchmark;
         std::unique_ptr<bench::Driver> benchmark;
         bool benchmarkCliStarted = false;
         bench::Telemetry benchmarkTelemetry;
@@ -490,6 +503,8 @@ namespace perlin {
             std::vector<entity::CollisionActor> collisionActors;
             std::vector<physics::Box> mobScratch;
             TouchState touchState;
+            Clock::time_point nextMemorySample{};
+            StreamingMemory terrainMemory;
             Clock::time_point lastTrim = Clock::now();
             int appliedFullscreen = -1;
             display::FullscreenMode appliedFullscreenMode;

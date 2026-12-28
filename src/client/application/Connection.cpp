@@ -1,3 +1,4 @@
+#include "network/java/JavaTarget.hpp"
 #include "client/application/ClientApplication.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
@@ -64,18 +65,19 @@ namespace perlin {
             joined->SetPackDirectory(paths::DataDir() + "/server_packs");
             session = std::move(joined);
         }
-        session->Observers().onPacket = [this](uint32_t id, const std::vector<uint8_t>& body) {
-            if (!modHost.modWantPackets.load() || body.size() > 65536)
-                return;
-            std::lock_guard lock(modHost.modMutex);
-            if (modHost.modPackets.size() < 2000)
-                modHost.modPackets.emplace_back(id, body);
-        };
         session->Connection().SetPlayerName(options.playerName);
         session->Connection().friendLease = serverBrowser.FriendLease();
         session->Loading().SetChunkRadius(options.renderDistance);
         session->Loading().maxViewDistance = std::max(32, options.renderDistance);
         session->Connection().joinOlderServers = options.joinOlderServers;
+        if (target.route == ConnectionTarget::Route::Server && !target.javaVersion) {
+            session->Connection().forceBetaWorld = std::ranges::any_of(title.servers, [&](const auto& entry) {
+                return entry.betaMechanics && entry.address == options.server;
+            });
+        }
+        betaNoticeWorld = 0;
+        session->Connection().beta173 =
+            target.javaVersion && java::ProtocolForTarget(options.server) == java::TargetProtocol::Beta173;
         session->Connection().inputDevice = input.ActiveDevice();
         ServerPacks::Instance().SetRoot(paths::DataDir() + "/server_packs_extracted");
     }

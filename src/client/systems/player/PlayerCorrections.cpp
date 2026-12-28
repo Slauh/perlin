@@ -106,7 +106,11 @@ namespace perlin {
 
     void LocalPlayer::ApplyMovementFlagUpdates(GameSession& session) {
         size_t first = history.ticks.size();
-        for (const auto& update : session.Player().TakeMovementFlagUpdates()) {
+        for (auto update : session.Player().TakeMovementFlagUpdates()) {
+            if (session.World().betaWorld) {
+                update.sprinting = update.swimming = update.gliding = false;
+                update.crawling = false;
+            }
             const auto correction =
                 movement::correctMovementFlags(history, session.Movement().rewindHistorySize, update,
                                                {Sprinting(), Gliding(), Swimming(), Crawling()}, state);

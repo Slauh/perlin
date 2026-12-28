@@ -148,14 +148,21 @@ namespace perlin {
         }
         connection.gameVersion = std::string(profile->name);
         PrepareProtocol(javaVersion);
+        game.World().betaWorld = connection.beta173;
+        if (connection.beta173)
+            connection.gameVersion = "Beta 1.7.3";
         game.Connection().stage = perlin::session::ConnectionStage::Connecting;
         Log("java", "connecting to {} (protocol {})", connection.serverAddress,
-            static_cast<int>(javaVersion));
-        if (!game.javaSession->Open(host, port, game.Connection().playerName, authorize, profileId)) {
+            connection.beta173 ? 14 : static_cast<int>(javaVersion));
+        if (!game.javaSession->Open(host, port, game.Connection().playerName, authorize, profileId,
+                                    connection.beta173)) {
             game.Connection().Fail(Transport()->Error().empty() ? "Invalid Java address or username"
                                                                 : Transport()->Error());
             return false;
         }
+        Transport()->SetPlayFilter([this](uint32_t id, std::span<const uint8_t> body) {
+            return game.Observers().Intercept(id, true, body);
+        });
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         while (!game.Connection().Cancelled() && !game.Connection().InGame() && !game.Connection().Failed()) {
             game.Update();
@@ -176,9 +183,14 @@ namespace perlin {
             game.Connection().Failed())
             return;
         transport->Poll([this](uint32_t id, java::Reader& p) {
+            if (game.Observers().Intercept(id, false, p.data.subspan(p.at))) {
+                p.at = p.data.size();
+                return true;
+            }
             return game.javaPackets.Handle(id, p);
         });
         if (transport->GetState() == java::Connection::State::Play) {
+            game.World().betaSeed = transport->BetaSeed();
             game.javaInventory.Pump();
             game.javaWorld.PumpSkins();
         }

@@ -27,6 +27,7 @@ perlin_test_program(perlin_entity_tests SOURCES
     tests/entity/animation_set_selftest.cpp
     tests/entity/hand_style_selftest.cpp
     tests/entity/hand_anim_selftest.cpp
+    tests/entity/beta_interaction_test.cpp
     tests/entity/first_person_hand_selftest.cpp
     tests/entity/screen_fire_selftest.cpp
     tests/entity/actor_matrices_selftest.cpp

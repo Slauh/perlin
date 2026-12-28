@@ -1,3 +1,4 @@
+#include "client/systems/hud/BetaBars.hpp"
 #include "client/ui/Scrollbar.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/text/WrapFormattedText.hpp"
@@ -35,8 +36,8 @@ namespace perlin::ui {
     }
 
     bool HeartsBlink(const HudState& s) {
-        return s.healthBlinkUntil > static_cast<int>(s.tick) &&
-               ((s.healthBlinkUntil - static_cast<int>(s.tick)) / 3) % 2 == 1;
+        const int remaining = s.healthBlinkUntil - static_cast<int>(s.tick);
+        return remaining >= (s.betaWorld ? 10 : 1) && (remaining / 3) % 2 == 1;
     }
 
     bool HeartsShake(const HudState& s) {
@@ -55,7 +56,7 @@ namespace perlin::ui {
     }
 
     BubbleRow BubblesOf(const HudState& s) {
-        if (!s.Survival() || !(s.inWater || s.air < s.maxAir))
+        if (!s.Survival() || !(s.inWater || (!s.betaWorld && s.air < s.maxAir)))
             return {};
         const int air = std::max(0, s.air);
         const int full = static_cast<int>(std::ceil((air - 2) * 10.0 / s.maxAir));
@@ -134,10 +135,12 @@ namespace perlin::ui {
             const int normalHearts = NormalHearts(s);
             int absorptionLeft = absorption;
             (void)rows;
-            for (int i = total - 1; i >= 0; i--) {
+            const BetaBars beta(s.guiW, s.guiH);
+            for (int slot = 0; slot < total; ++slot) {
+                const int i = s.betaWorld ? slot : total - 1 - slot;
                 const int row = i / 10, col = i % 10;
-                const float x = n.ax + col * 8;
-                float y = n.ay - row * rowHeight;
+                const float x = s.betaWorld ? beta.Heart(col) : n.ax + col * 8;
+                float y = (s.betaWorld ? beta.baseline : n.ay) - row * rowHeight;
                 if (shaking)
                     y += random.NextInt(2);
                 if (i == lifted)
@@ -170,9 +173,10 @@ namespace perlin::ui {
 
         void Armor(const HudState& s, const LNode& n, SceneWriter& w) {
             const int rows = HealthRows(s);
-            const float y = n.ay - 10 - (rows - 1) * RowHeight(s);
+            const BetaBars beta(s.guiW, s.guiH);
+            const float y = s.betaWorld ? beta.baseline : n.ay - 10 - (rows - 1) * RowHeight(s);
             for (int i = 0; i < 10; i++) {
-                const float x = n.ax + i * 8;
+                const float x = s.betaWorld ? beta.Armor(i) : n.ax + i * 8;
                 const char* tex = i * 2 + 1 < s.armor ? "armor_full"
                                                       : (i * 2 + 1 == s.armor ? "armor_half" : "armor_empty");
                 Tex(w, n, x, y, 9, tex);
@@ -180,6 +184,8 @@ namespace perlin::ui {
         }
 
         void Hunger(const HudState& s, const LNode& n, SceneWriter& w) {
+            if (!s.showHunger)
+                return;
             JavaRandom random(static_cast<int64_t>(s.tick) * 312871);
             const bool effect = s.hungerEffect;
             const bool shaking = HungerShakes(s);
@@ -202,9 +208,13 @@ namespace perlin::ui {
 
         void Bubbles(const HudState& s, const LNode& n, SceneWriter& w) {
             const BubbleRow bubbles = BubblesOf(s);
+            const BetaBars beta(s.guiW, s.guiH);
             const float right = n.ax + 1;
-            for (int i = 0; i < bubbles.full + bubbles.popping; i++)
-                Tex(w, n, right - i * 8 - 9, n.ay, 9, i < bubbles.full ? "bubble" : "bubble_pop");
+            for (int i = 0; i < bubbles.full + bubbles.popping; i++) {
+                const float x = s.betaWorld ? beta.Heart(i) : right - i * 8 - 9;
+                const float y = s.betaWorld ? beta.BubbleY() : n.ay;
+                Tex(w, n, x, y, 9, i < bubbles.full ? "bubble" : "bubble_pop");
+            }
         }
 
         void Offhand(const HudState& s, float slotX, float slotY, float slotW, float slotH, int layer,

@@ -63,6 +63,9 @@ namespace perlin {
         // `frame` is the flame texture of this tick: a square of RGBA pixels.
         void RenderFire(const hand::ScreenFire& fire, int side, const std::vector<uint8_t>& frame);
         void Tick(const TickIn& in, const HandSettings& settings);
+        void LowerAfterUse() {
+            mainHand.height = 0;
+        }
         void Swing(const HandSettings& settings);
         void SwingOffhand() {
             offSwing.Start();
@@ -102,6 +105,7 @@ namespace perlin {
             // Set when a pack of the server moves the hands.
             const attachable::RigHands* packHands = nullptr;
             bool bedrockAnimations = false;
+            bool betaAnimations = false;
             const float* armHurtColor = nullptr;
             bool spinAttack = false;
             bool mainRigRendered = false;
@@ -184,7 +188,8 @@ namespace perlin {
         }
         bool PlayerAttachable(attachable::ItemState& state,
                               std::shared_ptr<attachable::Attachables::Instance>& instance,
-                              attachable::Frame& out, bool packPose = false);
+                              attachable::Frame& out, bool packPose = false, bool bedrockFrames = false,
+                              const CrossbowState* crossbow = nullptr);
 
         struct RigState {
             float attackTime = 0, armHeight = 1, offArmHeight = 1;
@@ -348,6 +353,7 @@ namespace perlin {
 
         RenderContext* renderer = nullptr;
 
+        bool betaSwing = false;
         hand::Swing armSwing;
         hand::Swing spearJabSwing;
         int spearJabDuration = 19;

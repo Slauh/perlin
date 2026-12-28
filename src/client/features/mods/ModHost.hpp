@@ -48,6 +48,7 @@ namespace perlin::gpu {
 }
 
 namespace perlin {
+    class PackChoices;
     class TexturePack;
     namespace replay {
         class Studio;
@@ -143,6 +144,12 @@ namespace perlin {
             };
             std::function<void(const std::optional<DiscordPresence>&)> setDiscordPresence;
 #endif
+            PackChoices* packChoices = nullptr;
+            std::function<void(bool)> packChanged{};
+            std::function<bool(abi::ClientFormState&)> readForm{};
+            std::function<bool(uint64_t, int)> chooseForm{};
+            std::function<bool(abi::ClientBookState&)> readBook{};
+            std::function<abi::Status(abi::Op, abi::Reader&, abi::Writer&)> applicationOp{};
         };
 
         explicit ModHost(Deps d) : deps(std::move(d)) {}
@@ -152,6 +159,8 @@ namespace perlin {
         void SetupMods();
         void SetupModPlayerApi();
         void SetupModWorldApi();
+        void RegisterClientAccess();
+        void RegisterExtendedAccess();
         void RegisterBlockOps();
         void RegisterTerrainOps();
         void RegisterEntityOps();
@@ -205,6 +214,7 @@ namespace perlin {
 
         bool ModClientTime(double& worldTicks);
         bool ModClientWeather(float& rain, float& thunder);
+        bool BetaHandAnimations() const { return deps.options.BetaAnimations(); }
         HandSettings ModHand();
 
         std::optional<uint32_t> ModOutline();
@@ -288,6 +298,15 @@ namespace perlin {
             std::map<std::string, std::vector<abi::TerrainMaterial>> materials;
             size_t remapPaletteCount = 0;
             abi::BlockRemapStateData remapState;
+            struct VariableSet {
+                TimePoint until;
+                uint64_t world;
+                std::vector<abi::MolangNumeric> variables;
+            };
+            std::map<std::pair<std::string, uint64_t>, VariableSet> variables;
+            entity::EntityRenderer::FrameIn::ModVariables frameVariables;
+            std::map<std::string, std::shared_ptr<entity::EntityRenderer::FrameIn::VariableWatch>> watches;
+            entity::EntityRenderer::FrameIn::Watches frameWatches;
             struct BoneSet {
                 TimePoint until;
                 std::vector<entity::EntityRenderer::FrameIn::ModBone> bones;
@@ -406,7 +425,6 @@ namespace perlin {
         std::atomic<int> modHttpActive{0};
         std::vector<abi::EventSound> modSounds;
         std::map<std::string, bool> modKeyDown;
-        std::atomic<bool> modWantPackets{false};
         TimePoint nextLocalActorSweep{};
         std::optional<TimePoint> saveOptionsAt;
         bool modWasConnected = false, modWasDead = false;
@@ -448,7 +466,6 @@ namespace perlin {
         const GameSession* commandSession = nullptr;
         bool commandsPublished = false;
         uint32_t modCommandsVersion = 0;
-        std::vector<std::pair<uint32_t, std::vector<uint8_t>>> modPackets;
         mods::OpScope scope{deps.manager};
 
     private:

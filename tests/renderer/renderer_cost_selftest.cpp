@@ -32,6 +32,36 @@ TEST(RendererCost, SkinBudget) {
     }
 }
 
+TEST(RendererCost, ShareSkinLightingOnlyAcrossRigidFaces) {
+    std::array<perlin::SkinVertex, 8> mesh{};
+    for (size_t i = 0; i < mesh.size(); ++i) {
+        mesh[i].x = static_cast<float>(i);
+        mesh[i].v = static_cast<float>(i % 2);
+        mesh[i].bone = static_cast<uint32_t>(i / 4);
+        mesh[i].ny = i < 4 ? -1.0f : 1.0f;
+    }
+    EXPECT_TRUE(RigidSkinQuads(mesh));
+    EXPECT_FALSE(RigidSkinQuads({}));
+    EXPECT_FALSE(RigidSkinQuads(std::span(mesh).first(7)));
+    mesh[7].bone = 3;
+    EXPECT_FALSE(RigidSkinQuads(mesh));
+    mesh[7].bone = 1;
+    mesh[6].nz = 0.125f;
+    EXPECT_FALSE(RigidSkinQuads(mesh));
+    mesh[6].nz = -0.0f;
+    EXPECT_FALSE(RigidSkinQuads(mesh));
+    EXPECT_EQ(SkinWorkgroups(288, true), 2u);
+    EXPECT_EQ(SkinWorkgroups(288, false), 5u);
+    for (uint32_t count = 4; count <= 4096; count += 4) {
+        for (bool rigid : {true, false}) {
+            const uint32_t perGroup = rigid ? 256 : 64;
+            const uint32_t groups = SkinWorkgroups(count, rigid);
+            ASSERT_GE(groups * perGroup, count);
+            ASSERT_LT((groups - 1) * perGroup, count);
+        }
+    }
+}
+
 TEST(RendererCost, SkinBatchesCoverEveryJob) {
     std::mt19937 rng(918732u);
     std::vector<uint32_t> order;

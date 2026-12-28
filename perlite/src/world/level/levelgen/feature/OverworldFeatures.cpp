@@ -151,9 +151,9 @@ namespace perlin::server::bedrock {
         }
     };
 
-    OverworldFeatures::OverworldFeatures(int64_t worldSeed)
-        : seed(static_cast<uint32_t>(worldSeed)), multipliers(LargeFeatureMultipliers(seed)),
-          rules(UndergroundRules()) {
+    OverworldFeatures::OverworldFeatures(int64_t worldSeed, bool java)
+        : javaSeed(java ? std::optional{worldSeed} : std::nullopt), seed(static_cast<uint32_t>(worldSeed)),
+          multipliers(LargeFeatureMultipliers(seed)), rules(UndergroundRules()) {
         passEnds[0] = rules.size();
         std::ranges::move(SurfaceRules(), std::back_inserter(rules));
         passEnds[1] = rules.size();
@@ -164,7 +164,14 @@ namespace perlin::server::bedrock {
     SourceBlocks OverworldFeatures::BlocksOf(ChunkPos source, ChunkPos center,
                                              const ChunkColumn* const region[], RawSurface& surface) const {
         RegionView view(center, source, region, surface);
-        SourcePass pass{view, source, DecorationSeed(seed, multipliers, source.x, source.z)};
+        uint32_t local = DecorationSeed(seed, multipliers, source.x, source.z);
+        if (javaSeed) {
+            Xoroshiro random(*javaSeed);
+            const auto a = random.NextLong() | 1LL, b = random.NextLong() | 1LL;
+            const auto decoration = WrapAdd(WrapMul(source.x * 16, a), WrapMul(source.z * 16, b)) ^ *javaSeed;
+            local = static_cast<uint32_t>(MixStafford13(decoration));
+        }
+        SourcePass pass{view, source, local};
         const auto biomes =
             region[DecorationSlot(source.x - center.x, source.z - center.z)]->DecorationBiomes();
         size_t first = 0;

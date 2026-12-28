@@ -303,10 +303,14 @@ namespace perlin::gpu {
         const bool indexedSupported =
             IndexedAtlasSupported(Api(), Caps(), library.texture_slots().size(), settings.indexedAtlas);
         const auto& programs = library.programs();
+        const bool allowGather = UseDepthGather();
         vertexShaders.assign(programs.size(), {});
         fragmentShaders.assign(programs.size(), {});
         for (size_t i = 0; i < programs.size(); i++) {
             if (programs[i].name.ends_with(kAtlasVariantSuffix) && !indexedSupported)
+                continue;
+            // GLES also consumes SPIR-V, including on devices without gather.
+            if (!allowGather && programs[i].name.ends_with("_depth_gather"))
                 continue;
             uniformRangeBytes =
                 std::max(uniformRangeBytes, static_cast<uint32_t>(AlignUp(programs[i].uniform_bytes, 256)));
@@ -495,7 +499,7 @@ namespace perlin::gpu {
         device->wait_idle();
         device.reset();
         instance.reset();
-        textureStates.clear();
+        textureStates.Clear();
         bufferStates.clear();
         decltype(pendingBytes)().swap(pendingBytes);
         pendingPeak = 0;
@@ -575,6 +579,12 @@ namespace perlin::gpu {
                 indexedVariants[i] = variant;
         }
         return true;
+    }
+
+    bool Gpu::UseDepthGather() const {
+        return (Api() == api::vulkan || Api() == api::d3d12 || Api() == api::d3d11) &&
+               SafeModeLevel().load() == 0 &&
+               has(Caps().format_support(format::d32_float), format_use::sampled);
     }
 
     void Gpu::BuildSamplers() {

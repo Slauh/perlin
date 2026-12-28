@@ -293,6 +293,54 @@ function(perlin_patch_dtls_source variable)
     # then spends on the loading screen. Start at 250 ms, longer than a usual round trip.
     perlin_replace_once(code "// Initiate the handshake"
         "DTLS_set_timer_cb(mSsl, [](SSL *, unsigned int us) { return us ? us + us / 2 : 250000u; });\n		// Initiate the handshake")
+
+    # doRecv consumes one scheduled receive. Calling it directly from the timer
+    # makes the count negative and lets a burst enqueue one task per datagram.
+    perlin_replace_once(code [=[		ThreadPool::Instance().schedule(timeout, [weak_this = weak_from_this()]() {
+			if (auto locked = weak_this.lock())
+				locked->doRecv();]=] [=[		ThreadPool::Instance().schedule(timeout, [weak_this = weak_from_this()]() {
+			if (auto locked = weak_this.lock(); locked && locked->state() == State::Connecting)
+				locked->enqueueRecv();]=])
+
+    # One datagram can carry multiple DTLS records. SSL_read delivers at most
+    # one at a time, and SSL_pending misses records buffered by read-ahead.
+    # Deliver outside the SSL lock: SCTP can send an acknowledgement immediately.
+    perlin_replace_once(code [=[			if (state() == State::Connected) {
+				int ret, err;
+				{
+					std::lock_guard lock(mSslMutex);
+					ret = SSL_read(mSsl, buffer, bufferSize);
+					err = SSL_get_error(mSsl, ret);
+				}
+
+				if (err == SSL_ERROR_ZERO_RETURN) {
+					PLOG_DEBUG << "TLS connection cleanly closed";
+					break;
+				}
+
+				if (openssl::check_error(err))
+					recv(make_message(buffer, buffer + ret));
+			}]=] [=[			if (state() == State::Connected) {
+				int err;
+				bool more;
+				do {
+					int ret;
+					{
+						std::lock_guard lock(mSslMutex);
+						ret = SSL_read(mSsl, buffer, bufferSize);
+						err = SSL_get_error(mSsl, ret);
+						more = ret > 0 && (SSL_has_pending(mSsl) || BIO_ctrl_pending(mInBio));
+					}
+					if (err == SSL_ERROR_ZERO_RETURN || !openssl::check_error(err))
+						break;
+					recv(make_message(buffer, buffer + ret));
+				} while (more && state() == State::Connected);
+
+				if (err == SSL_ERROR_ZERO_RETURN) {
+					PLOG_DEBUG << "TLS connection cleanly closed";
+					break;
+				}
+			}]=])
     set(${variable} "${code}" PARENT_SCOPE)
 endfunction()
 

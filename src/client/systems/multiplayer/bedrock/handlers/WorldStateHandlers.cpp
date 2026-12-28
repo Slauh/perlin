@@ -137,7 +137,7 @@ namespace perlin {
                                         p.position.y,
                                         p.position.z,
                                         game.Movement().pose.yaw,
-                                        game.Movement().pose.pitch,
+                                        world.betaWorld ? 0.0f : game.Movement().pose.pitch,
                                         game.Movement().pose.headYaw,
                                         false,
                                         true};

@@ -3,15 +3,17 @@
 #include "client/ui/TenFont.hpp"
 #include "util/Log.hpp"
 
+#include <iterator>
+
 namespace perlin::ui {
     namespace {
         constexpr int kMaxAnimationPasses = 8;
 
-        constexpr size_t kRecentTemplates = 128;
-
-        size_t Hash(const std::string& key, const Vars& vars) {
+        size_t Hash(const DeferredFactory& factory, const Vars& vars) {
             const std::hash<std::string_view> hash;
-            size_t sum = hash(key);
+            // A full chat can ask for hundreds of rows in one pass. Keep the path
+            // components separate so a cache hit never needs a temporary string.
+            size_t sum = hash(factory.ns) ^ (hash(factory.parentPath) * 31) ^ (hash(factory.key) * 997);
             for (const auto& [name, value] : vars)
                 if (value.IsString())
                     sum += hash(name) ^ (hash(value.StringOrEmpty()) * 31);
@@ -75,27 +77,32 @@ namespace perlin::ui {
     }
 
     void FactoryTemplates::Clear() {
-        recent.clear();
-        older.clear();
+        entries.clear();
+        index.clear();
         missing.clear();
     }
 
     std::shared_ptr<Node> FactoryTemplates::Find(const DeferredFactory& factory, const Vars& vars) {
-        const auto key = factory.ns + "|" + factory.parentPath + "|" + factory.key;
-        const auto hash = Hash(key, vars);
-        const auto find = [&](Entries& entries) {
-            const auto [first, last] = entries.equal_range(hash);
-            const auto it = std::find_if(first, last, [&](const auto& entry) {
-                return entry.second.key == key && entry.second.vars == vars;
-            });
-            return it == last ? entries.end() : it;
-        };
-        if (const auto it = find(recent); it != recent.end())
-            return it->second.node;
-        if (recent.size() >= kRecentTemplates)
-            older = std::exchange(recent, {});
-        if (const auto it = find(older); it != older.end())
-            return recent.insert(older.extract(it))->second.node;
+        const auto hash = Hash(factory, vars);
+        const auto [first, last] = index.equal_range(hash);
+        for (auto it = first; it != last; ++it) {
+            const auto entry = it->second;
+            if (entry->ns == factory.ns && entry->parentPath == factory.parentPath &&
+                entry->key == factory.key && entry->vars == vars) {
+                entries.splice(entries.begin(), entries, entry);
+                return entry->node;
+            }
+        }
+        if (entries.size() >= kCacheLimit) {
+            const auto oldest = std::prev(entries.end());
+            const auto [begin, end] = index.equal_range(oldest->hash);
+            for (auto it = begin; it != end; ++it)
+                if (it->second == oldest) {
+                    index.erase(it);
+                    break;
+                }
+            entries.erase(oldest);
+        }
         BuildReport report;
         auto node = jsonui::engine::SpecializeFactory(library(), factory, vars, report);
         if (node && prepare)
@@ -103,7 +110,8 @@ namespace perlin::ui {
         for (const auto& name : report.missingControls)
             if (missing.insert(name).second)
                 Log("ui", "missing control {}", name);
-        recent.emplace(hash, Entry{key, vars, node});
+        entries.push_front(Entry{hash, factory.ns, factory.parentPath, factory.key, vars, node});
+        index.emplace(hash, entries.begin());
         return node;
     }
 

@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <memory>
+
 #include <atomic>
 #include <cstdint>
 #include <optional>
@@ -8,6 +10,10 @@
 #include <unordered_set>
 #include "client/systems/blocks/JavaFoliage.hpp"
 #include <vector>
+
+namespace perlin::server::beta {
+    class BetaClimate;
+}
 
 namespace perlin {
 
@@ -32,6 +38,9 @@ namespace perlin {
         friend struct MesherTestAccess;
 
     public:
+        void SetBetaSeed(int64_t seed);
+        bool HasBetaClimate() const { return betaClimate != nullptr; }
+        std::array<float, 3> BetaTint(int x, int z, bool leaves) const;
         bool EnsureLoaded(const std::string& vanillaRpRoot, bool hasServerPacks = false);
         void Reset() {
             ready.store(false, std::memory_order_release);
@@ -95,6 +104,7 @@ namespace perlin {
         int IdForName(const std::string& name) const;
 
     private:
+        std::shared_ptr<const server::beta::BetaClimate> betaClimate;
         std::string resourceRoot;
         const BiomeColorRule* WaterRule(const std::string& biomeName) const;
         std::array<float, 3> SampleMap(const std::vector<uint8_t>& rgb, float temperature,

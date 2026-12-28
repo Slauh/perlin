@@ -278,6 +278,8 @@ namespace perlin {
                                      r.requestId > items.nextStackRequestId;
                 if (!before && (retired || !items.inFlight.empty()))
                     continue;
+                game.Carried().RecordReceipt(r.requestId, -1, r.status == ItemStackResponsesEntryStatus::Ok,
+                                             static_cast<int>(r.status));
                 if (r.status != ItemStackResponsesEntryStatus::Ok) {
                     if (before) {
                         items.RollbackRequests(r.requestId);

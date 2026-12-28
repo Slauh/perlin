@@ -133,6 +133,20 @@ TEST(HandAnim, RestartResetsTheProgress) {
     EXPECT_EQ(swing.Progress(0.5f), 0.5f / 6.0f);
 }
 
+TEST(HandAnim, BetaKeepsEquivalentStacksRaisedAcrossSlots) {
+    auto shown = Stack("minecraft:stone", 1);
+    int slot = 0;
+    float height = 1;
+    hand::TickBetaEquip(shown, slot, height, Stack("minecraft:stone", 9), 2);
+    EXPECT_EQ(height, 1.f);
+    EXPECT_EQ(slot, 2);
+    EXPECT_EQ(shown.count, 9);
+    auto other = shown;
+    other.aux = 1;
+    hand::TickBetaEquip(shown, slot, height, other, 2);
+    EXPECT_FLOAT_EQ(height, .6f);
+}
+
 TEST(HandAnim, EquipLowersTheEmptiedHand) {
     ui::HudItem shown = Stack("minecraft:stone", 64);
     int slot = 0;
@@ -173,4 +187,20 @@ TEST(HandAnim, EquipKeepsAnEmptyHandUp) {
     float height = 1.0f;
     hand::TickEquip(shown, slot, height, ui::HudItem{}, 3, true);
     EXPECT_EQ(height, 1.0f);
+}
+
+TEST(HandAnim, BetaHeldClickWrapsFromFourthPhase) {
+    hand::Swing swing;
+    swing.StartBeta();
+    for (int tick = 0; tick < 5; ++tick) {
+        swing.Tick(8);
+        EXPECT_EQ(swing.anim, tick / 8.0f);
+    }
+    swing.StartBeta();
+    swing.Tick(8);
+    EXPECT_EQ(swing.Progress(0.5f), 0.75f);
+    for (int tick = 1; tick <= 8; ++tick)
+        swing.Tick(8);
+    EXPECT_FALSE(swing.swinging);
+    EXPECT_EQ(swing.Progress(0.5f), 0.9375f);
 }

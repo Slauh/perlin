@@ -31,12 +31,17 @@
 #include <thread>
 
 namespace perlin {
+    int ClientApplication::effectiveFrameLimit() {
+        return gameSignals.Limit(modHost.ModFrameLimit(options.EffectiveFpsCap()));
+    }
+
     int ClientApplication::frameGenMultiplier() {
+        if (gameSignals.Battery())
+            return 1;
         if (options.frameGen == "off" || !renderer || !renderer->CanGenerateFrames())
             return 1;
         const int requested = options.frameGen == "4x" ? 4 : options.frameGen == "3x" ? 3 : 2;
-        return fgPacer.RecommendTotal(requested, frameGenShownCap(),
-                                      std::max(0, modHost.ModFrameLimit(options.EffectiveFpsCap())));
+        return fgPacer.RecommendTotal(requested, frameGenShownCap(), std::max(0, effectiveFrameLimit()));
     }
 
     bool ClientApplication::frameGenScreenSafe() {
@@ -77,7 +82,7 @@ namespace perlin {
         if (submitted && !replayStudio.Exporting()) {
             const auto realEnd = Clock::now();
             const double work = std::chrono::duration<double, std::milli>(realEnd - frameStart).count();
-            const int cap = modHost.ModFrameLimit(options.EffectiveFpsCap());
+            const int cap = effectiveFrameLimit();
             auto idleUntil = realEnd;
             if (cap > 0) {
                 const auto period = std::chrono::microseconds(1000000LL / cap);
@@ -119,7 +124,10 @@ namespace perlin {
         }
 
         auto& profiler = frame::Profiler::Get();
-        if (const double gpuMs = renderer->LastGpuMs(); profiler.Enabled() && gpuMs >= 0)
+        pluginProfiler = &profiler;
+        const double gpuMs = renderer->LastGpuMs();
+        profiler.SetLastGpu(std::isfinite(gpuMs) ? gpuMs : -1);
+        if (profiler.Enabled() && gpuMs >= 0)
             profiler.Add(frame::Profiler::Gpu, gpuMs);
         if (profiler.FinishFrame(frameStart))
             MeshProfilePrint();
@@ -212,8 +220,7 @@ namespace perlin {
                     options.frameGen, fgActive, renderer->CanGenerateFrames(), fgCaptured,
                     debugOverlay.state.renderedFps, static_cast<int>(generated / seconds + 0.5),
                     debugOverlay.state.fps, fgPacer.WorkMs(), fgPacer.PredictedGeneratedMs(), options.vsync,
-                    modHost.ModFrameLimit(options.EffectiveFpsCap()), fgPacer.BusySkips(),
-                    fgPacer.RefusedPresents());
+                    effectiveFrameLimit(), fgPacer.BusySkips(), fgPacer.RefusedPresents());
                 nextFrameGenLog = now + std::chrono::seconds(5);
             }
             titleAt = now;
@@ -295,11 +302,8 @@ namespace perlin {
                         std::min(target, Clock::now() + std::chrono::milliseconds(5)));
             }
         }
-        const int baseCap = options.EffectiveFpsCap();
-        // Unlimited is uncapped on mobile too. Previously, mobile silently
-        // replaced Unlimited with the display rate (or 60 when undetected).
-        // VSync presentation and explicit user caps remain separate.
-        const int fpsCap = modHost.ModFrameLimit(baseCap);
+        // Android Battery mode is temporary and never writes the user's options.
+        const int fpsCap = effectiveFrameLimit();
 #ifdef __ANDROID__
         static thread_local platform::AndroidFramePacer displayPacer;
         if (displayPacer.Wait(wantVsync && !loop->frameStatsAway && f.params.frameGen <= 1, fpsCap)) {

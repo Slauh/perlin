@@ -146,7 +146,7 @@ namespace perlin::server {
         Support support{blocks, blockRules, rules, drops, players};
         Connections connections{blocks, dimensions, blockRules};
         Rails rails{blocks};
-        Fluids fluids{blocks, blockRules, drops, players};
+        Fluids fluids{blocks, blockRules, drops, players, &config};
         Fire fire{blocks, blockRules, rules, weather, actors};
         RandomTicks randomTicks{config, dimensions, players, blocks, blockRules, rules, weather, drops};
 
@@ -180,7 +180,7 @@ namespace perlin::server {
         ChunkArrivals arrivals{{config, dimensions, blocks, containers, connections, redstone, actors, fight,
                                 spawn, saver, content, events}};
         LocateSearch locate;
-        CommandRegistry commands{{players, spawn}, console, plugins, events};
+        CommandRegistry commands{{players, spawn, &config}, console, plugins, events};
 
         // Sessions stop sending chunks for the tick once this passes. Each still sends at least one.
         std::chrono::steady_clock::time_point chunkSendDeadline{};

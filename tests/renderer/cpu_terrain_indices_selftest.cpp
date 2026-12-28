@@ -38,6 +38,54 @@ namespace {
         EXPECT_TRUE(BatchCpuTerrainRuns(2, true, false, 2));
     }
 
+    TEST(CpuTerrainIndices, OrderedBlendKeepsGapsOrderAndVertexLayouts) {
+        std::vector<BlendBatch> batches;
+        const auto stride = [](uint32_t page) {
+            return page < 2 ? 16u : 20u;
+        };
+        const std::array<IndexRun, 5> runs{{{0, 6, 12}, {1, 0, 6}, {0, 12, 12}, {2, 0, 6}, {0, 6, 6}}};
+        const auto plan = [&](uint64_t budget) {
+            return PlanBlendedTerrain(std::span<const IndexRun>(runs), 24, budget, false, stride, batches);
+        };
+        EXPECT_EQ(plan(464), 464u);
+        ASSERT_EQ(batches.size(), 4u);
+        EXPECT_EQ(batches[0].page, 0u);
+        EXPECT_EQ(batches[0].indices, 18u);
+        EXPECT_EQ(batches[0].vertexOffset, 0u);
+        EXPECT_EQ(batches[1].indices, 12u);
+        EXPECT_EQ(batches[1].vertexOffset, 192u);
+        EXPECT_EQ(batches[2].page, 2u);
+        EXPECT_EQ(batches[2].vertexOffset, 320u);
+        EXPECT_EQ(batches[3].page, 0u);
+        EXPECT_EQ(batches[3].vertexOffset, 400u);
+        EXPECT_EQ(plan(463), 0u);
+        EXPECT_TRUE(batches.empty());
+    }
+
+    TEST(CpuTerrainIndices, BlendRequiresSavingsAndCompleteValidQuads) {
+        std::vector<BlendBatch> batches;
+        std::vector<IndexRun> runs(128, {0, 0, 6});
+        const auto stride = [](uint32_t page) {
+            return page < 2 ? 16u : 0u;
+        };
+        const auto plan = [&](uint32_t patternSize) {
+            return PlanBlendedTerrain(std::span<const IndexRun>(runs), patternSize, 8192, true, stride,
+                                      batches);
+        };
+        EXPECT_EQ(plan(768), 0u);
+        for (size_t i = 0; i < runs.size(); ++i)
+            runs[i].page = static_cast<uint32_t>(i % 2);
+        EXPECT_EQ(plan(24), 8192u);
+        EXPECT_EQ(batches.size(), 32u);
+        EXPECT_EQ(plan(18), 0u);
+        for (const auto invalid : {IndexRun{0, 1, 6}, IndexRun{0, 0, 5}, IndexRun{0, 0, 0},
+                                   IndexRun{0, UINT32_MAX - 3, 6}, IndexRun{2, 0, 6}}) {
+            runs.back() = invalid;
+            EXPECT_EQ(plan(UINT32_MAX), 0u);
+            EXPECT_TRUE(batches.empty());
+        }
+    }
+
     TEST(CpuTerrainIndices, LocalRunsMatchTheGlobalIndices) {
         std::mt19937 rng(74);
         for (unsigned i = 0; i < 100000; ++i) {

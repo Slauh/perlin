@@ -23,12 +23,14 @@ namespace perlin::screen {
 #ifndef PERLIN_MOBILE
             m.Toggle(i18n::TrOr("options.fullscreen", "Fullscreen"), options.fullscreen);
 #endif
-            m.Toggle(i18n::TrOr("options.vsync", "VSync"), options.vsync);
+            const auto vsyncLabel = i18n::TrOr("options.vsync", "VSync");
+            m.Toggle(vsyncLabel, options.vsync);
             m.Group(settings::Page::Video, "Display");
             m.Slider(options.frameGen != "off" ? "Max Real Framerate"
                                                : i18n::TrOr("options.framerateLimit", "Max Framerate"),
-                     options.maxFps == 0 ? i18n::TrOr("options.framerateLimit.max", "Unlimited")
-                                         : std::to_string(options.maxFps) + " fps",
+                     options.maxFps > 0 ? std::to_string(options.maxFps) + " fps"
+                     : options.vsync    ? vsyncLabel
+                                        : i18n::TrOr("options.framerateLimit.max", "Unlimited"),
 #ifdef __ANDROID__
                      platform::AndroidFrameCapPosition(options.maxFps), [&options](float f) {
                          options.maxFps = platform::AndroidFrameCap(f);
@@ -128,6 +130,7 @@ namespace perlin::screen {
             if (m.panel && live)
                 m.rows.back().numericInput = false;
             m.Group(settings::Page::Quality, "Terrain");
+            m.Toggle("Reduce distance under memory pressure", options.streamingMemoryGuard);
             m.Toggle(i18n::TrOr("options.graphics.fancy", "Fancy Graphics"), options.fancyGraphics);
             m.Toggle("Better Grass", options.ActiveBetterGrass());
             m.Toggle("Cull Inner Leaves", options.cullInnerLeaves);
@@ -147,6 +150,7 @@ namespace perlin::screen {
             m.Group(settings::Page::Perlin, "Network");
             m.Toggle(i18n::TrOr("perlin.options.joinOlderServers", "Join Older Servers"),
                      options.joinOlderServers);
+            m.Toggle("Use Beta visuals on beta servers", options.useBetaVisuals);
             if (live)
                 live->Connection().joinOlderServers = options.joinOlderServers;
         }
@@ -154,9 +158,10 @@ namespace perlin::screen {
         void AddVideoLighting(OptionsModel& m, Options& options) {
             m.Group(settings::Page::Quality, "Lighting & Shadows");
             m.Header("Lighting & Shadows");
-            m.Choice("Rendering Style", options.renderingStyle, {{"java", "Java"}, {"bedrock", "Bedrock"}});
-            m.Choice("Lighting Style", options.ActiveLightingStyle(),
-                     {{"java", "Java"}, {"bedrock", "Bedrock"}});
+            m.Choice("Rendering Style", options.renderingStyle,
+                     {{"java", "Java"}, {"bedrock", "Bedrock"}, {"beta-1.7.3", "Beta 1.7.3"}});
+            m.Toggle("Beta textures", options.betaTextures);
+            m.Toggle("Use Beta animations with Beta rendering", options.betaStyleAnimations);
             {
                 static const char* const kQuality[5] = {"Off", "Low", "Medium", "High", "Ultra"};
                 m.Slider("Shadow Quality", kQuality[std::clamp(options.shadowQuality, 0, 4)],
@@ -190,7 +195,7 @@ namespace perlin::screen {
         void AddVideoCamera(OptionsModel& m, Options& options) {
             m.Group(settings::Page::Animations, "Camera");
             m.Header("Camera");
-            m.Toggle("Bedrock Animations", options.bedrockAnimations);
+            m.AnimationStyle(options.bedrockAnimations, options.betaAnimations);
             m.Toggle(i18n::TrOr("options.viewBobbing", "View Bobbing"), options.hand.viewBobbing);
             m.Toggle(i18n::TrOr("perlin.options.bobCamera", "Camera Bobbing"), options.hand.bobCamera);
             m.Toggle("Jump Tilt", options.jumpTilt);

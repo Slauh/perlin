@@ -7,6 +7,6 @@ namespace perlin::server {
     struct ItemPackets {
         std::vector<uint8_t> registry, creative;
 
-        static ItemPackets Build();
+        static ItemPackets Build(bool betaWorld = false);
     };
 }

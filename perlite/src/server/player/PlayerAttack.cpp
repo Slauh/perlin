@@ -74,12 +74,33 @@ namespace perlin::server {
         const auto* custom = item ? item->custom.get() : nullptr;
         const std::string_view name = custom ? custom->base : item ? item->name : std::string_view();
         float amount = custom && custom->attack > 0 ? custom->attack : BaseDamage(name);
+        if (!custom && who.Rules().betaTools) {
+            const float tier = std::clamp(TierBonus(name), 0.0f, 3.0f);
+            if (name.ends_with("_sword"))
+                amount = 4 + 2 * tier;
+            else if (name.ends_with("_axe"))
+                amount = 3 + tier;
+            else if (name.ends_with("_pickaxe"))
+                amount = 2 + tier;
+            else if (name.ends_with("_shovel"))
+                amount = 1 + tier;
+            else
+                amount = 1;
+        }
+        if (who.Rules().betaTools)
+            return amount;
+        if (!custom && who.Rules().javaCombat) {
+            if (name.ends_with("_sword") || name.ends_with("_pickaxe"))
+                amount -= 1.0f;
+            else if (name.ends_with("_axe"))
+                amount = name == "minecraft:netherite_axe" ? 10.0f : TierBonus(name) == 0 ? 7.0f : 9.0f;
+        }
         if (name == "minecraft:mace" && Smashes(who))
             amount += gameplay::MaceSmashBonus(who.FallDistance(), weapon.Enchant(enchant::Density));
         amount += 1.25f * static_cast<float>(std::max(0, weapon.Enchant(enchant::Sharpness)));
         amount += 3.0f * static_cast<float>(who.EffectLevel(effect::Strength));
         amount -= 4.0f * static_cast<float>(who.EffectLevel(effect::Weakness));
-        if (who.Dropping() && who.EffectLevel(effect::Blindness) == 0)
+        if (who.Rules().criticalHits && who.Dropping() && who.EffectLevel(effect::Blindness) == 0)
             amount *= 1.5f;
         return std::max(0.0f, amount);
     }
@@ -99,17 +120,25 @@ namespace perlin::server {
 
     void PlayerAttack::Strike(Session& who, uint64_t target) {
         const ItemStack weapon = who.Inventory().Held();
-        who.Get<player::LastWeapon>().item = weapon;
+        auto& last = who.Get<player::LastWeapon>();
+        last.item = weapon;
         float amount = DamageOf(who, weapon);
-        if (const int impaling = weapon.Enchant(enchant::Impaling);
+        if (who.Rules().javaCombat) {
+            const auto tick = who.WorldTick();
+            if (last.lastStrike && tick >= *last.lastStrike)
+                amount *= who.Rules().AttackScale(ItemNameOf(weapon.networkId), tick - *last.lastStrike);
+            last.lastStrike = tick;
+        }
+        const bool beta = who.Rules().betaTools;
+        if (const int impaling = beta ? 0 : weapon.Enchant(enchant::Impaling);
             impaling > 0 && ItemNameOf(weapon.networkId) == "minecraft:trident")
             amount = projectile_rules::TridentDamage(amount, impaling, TargetIsWet(who, target));
         if (events.PlayerAttack(who, target, amount) || !std::isfinite(amount) || amount <= 0)
             return;
-        const bool critical = who.Dropping();
-        const float knockback = (who.Sprinting() ? 0.9f : 0.4f) +
+        const bool critical = who.Rules().criticalHits && who.Dropping();
+        const float knockback = beta ? 0.4f : (who.Sprinting() ? 0.9f : 0.4f) +
                                 0.5f * static_cast<float>(std::max(0, weapon.Enchant(enchant::Knockback)));
-        const int fire = weapon.Enchant(enchant::FireAspect);
+        const int fire = beta ? 0 : weapon.Enchant(enchant::FireAspect);
         Session* victim = players.Find(target);
         if (victim ? !HitPlayer(who, *victim, amount, knockback, fire)
                    : !HitMob(who, target, amount, knockback, fire))
@@ -118,7 +147,8 @@ namespace perlin::server {
             for (Session* s : players.In(who.DimensionId()))
                 s->CritAnimation(target);
         equipment.AfterStriking(who);
-        EndSmash(who, weapon);
+        if (!beta)
+            EndSmash(who, weapon);
         who.SetSprinting(false);
     }
 

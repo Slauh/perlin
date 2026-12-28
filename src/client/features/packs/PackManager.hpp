@@ -142,6 +142,7 @@ namespace perlin::packs {
         std::function<void()> resetLevelScreens;
 
         PackChoices choices;
+        bool betaTextures = false;
         uint64_t unpackedGeneration = 0;
         std::string javaPackPending;
         std::string javaServerPack;

@@ -137,6 +137,7 @@ namespace perlin::server::actor {
             turn<dropLostTarget>,
             turn<chooseTarget>,
             turn<loseSight>,
+            turn<calmSpider>,
             turn<leaveInPeaceful>,
 
             // Mobs: where to go, the first that decides wins
@@ -177,6 +178,7 @@ namespace perlin::server::actor {
             turn<slowInWater>,
             turn<slowInAir>,
             turn<fall>,
+            turn<leapAtPlayer>,
             turn<moveThroughBlocks>,
             turn<jumpOverBlock>,
             turn<climbWalls>,

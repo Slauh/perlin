@@ -315,6 +315,27 @@ namespace perlin {
     void ModHost::PrepareModBones(entity::EntityRenderer::FrameIn& in) {
         const auto now = mods::OverrideNow();
         std::lock_guard lock(modRev2.mutex);
+        modRev2.frameWatches.clear();
+        if (!modRev2.watches.empty()) {
+            std::erase_if(modRev2.watches, [&](const auto& p) {
+                return !modLive || p.second->world != modLive->World().Serial();
+            });
+            for (const auto& [owner, watch] : modRev2.watches)
+                modRev2.frameWatches[watch->actor].push_back(watch);
+        }
+        in.watches = modRev2.frameWatches.empty() ? nullptr : &modRev2.frameWatches;
+        modRev2.frameVariables.clear();
+        if (!modRev2.variables.empty()) {
+            std::erase_if(modRev2.variables, [&](const auto& p) {
+                return !modLive || p.second.world != modLive->World().Serial() || now >= p.second.until;
+            });
+            for (const auto& [key, set] : modRev2.variables) {
+                auto& out = modRev2.frameVariables[key.second];
+                for (const auto& v : set.variables)
+                    out.emplace_back(v.name, v.value);
+            }
+        }
+        in.modVariables = modRev2.frameVariables.empty() ? nullptr : &modRev2.frameVariables;
         modRev2.frameBones.clear();
         std::erase_if(modRev2.bones, [&](const auto& p) {
             return now >= p.second.until;
@@ -372,6 +393,10 @@ namespace perlin {
         std::erase_if(modRev2.bones, [&](const auto& p) {
             return p.first.first == plugin;
         });
+        std::erase_if(modRev2.variables, [&](const auto& p) {
+            return p.first.first == plugin;
+        });
+        modRev2.watches.erase(plugin);
         modRev2.styles.erase(plugin);
     }
 
@@ -601,7 +626,7 @@ namespace perlin {
             out.firstPerson = deps.camera.mode == PerspectiveMode::FirstPerson;
             out.sneaking = deps.player.Sneaking();
             out.sprinting = deps.player.Sprinting();
-            out.style = anim::ClassicFirstPerson(deps.options.bedrockAnimations)
+            out.style = anim::ClassicFirstPerson(deps.options.BedrockAnimations())
                             ? abi::AnimationStyle::Java
                             : abi::AnimationStyle::Bedrock;
             w.write(out);

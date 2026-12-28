@@ -22,6 +22,7 @@ namespace perlin::destroy {
         bool onGround = true;
         bool inWater = false;
         bool creative = false;
+        bool beta = false;
 
         int haste = 0, miningFatigue = 0;
         int efficiency = 0;

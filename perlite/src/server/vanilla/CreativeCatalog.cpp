@@ -1,3 +1,4 @@
+#include "world/level/BetaContent.hpp"
 #include "server/vanilla/CreativeCatalog.hpp"
 #include "server/vanilla/CreativeCatalogData.hpp"
 
@@ -21,7 +22,7 @@ namespace perlin::server {
         }
     }
 
-    CreativeContent BuildCreativeContent(const BlockCatalog& catalog) {
+    CreativeContent BuildCreativeContent(const BlockCatalog& catalog, bool betaWorld) {
         using namespace proto;
         CreativeContent out;
         out.packet.groups.reserve(std::size(creative_data::kGroups));
@@ -32,6 +33,8 @@ namespace perlin::server {
             const size_t first = out.packet.items.size();
             for (size_t i = def.first; i < def.first + def.count; ++i) {
                 const auto& spec = creative_data::kItems[i];
+                if (betaWorld && !beta_content::Item(spec.name, spec.meta))
+                    continue;
                 const CatalogItem* item = catalog.ItemByName(spec.name);
                 if (!item) {
                     out.missing.emplace_back(std::string(spec.name) + ":" + std::to_string(spec.meta));
@@ -49,7 +52,9 @@ namespace perlin::server {
             CreativeContentPacketGroupsEntry group;
             group.category = static_cast<CreativeContentPacketGroupsEntryCategory>(def.category);
             group.name = def.key;
-            if (*def.icon.name) {
+            if (betaWorld && *def.icon.name && !beta_content::Item(def.icon.name, def.icon.meta)) {
+                group.iconItem = out.packet.items[first].item;
+            } else if (*def.icon.name) {
                 if (const CatalogItem* icon = catalog.ItemByName(def.icon.name))
                     group.iconItem = Stack(catalog, *icon, def.icon.meta);
                 else {
@@ -64,6 +69,8 @@ namespace perlin::server {
             out.packet.groups.push_back(std::move(group));
         }
         const auto groupIndex = static_cast<uint32_t>(out.packet.groups.size());
+        if (betaWorld)
+            return out;
         for (const auto& item : catalog.Items()) {
             if (!item.custom)
                 continue;

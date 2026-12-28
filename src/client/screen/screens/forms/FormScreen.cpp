@@ -90,6 +90,8 @@ namespace perlin::screen {
     }
 
     void FormScreen::Leave(GameSession* live) {
+        queuedChoice.reset();
+        saveDraft.reset();
         OverlayScreen::Leave(live);
         if (live && book)
             live->CloseBook(book->document.token);
@@ -116,6 +118,7 @@ namespace perlin::screen {
             return;
         }
         const auto beginClose = [&] {
+            queuedChoice.reset();
             answeredUntil.reset();
             if (closing)
                 return;
@@ -142,6 +145,7 @@ namespace perlin::screen {
             CloseOverlay(host, hud, *this);
         };
         const auto respondAndClose = [&](const std::string* response) {
+            queuedChoice.reset();
             const bool canLead = live && response && !ddui;
             Respond(live, response);
             if (!canLead)
@@ -269,6 +273,8 @@ namespace perlin::screen {
                 ui::NameFormItems(model, [&](int id) {
                     return live->ItemName(id);
                 });
+            ++formToken;
+            queuedChoice.reset();
             opening = true;
             answeredUntil.reset();
             parsedAt = std::chrono::steady_clock::now();
@@ -325,6 +331,7 @@ namespace perlin::screen {
                 return;
             }
             if (before != dduiRevision) {
+                ++formToken;
                 if (!ui::ParseDdui(*ddui, root, model))
                     return respondAndClose(nullptr);
                 if (dragSlider >= 0 && static_cast<size_t>(dragSlider) >= model.elements.size())
@@ -364,6 +371,21 @@ namespace perlin::screen {
         if (cancel && model.showClose)
             return respondAndClose(nullptr);
         const bool acceptsInput = now - openedAt > std::chrono::milliseconds(200);
+        if (acceptsInput && queuedChoice && live && !ddui && !answeredUntil) {
+            const int row = *queuedChoice;
+            queuedChoice.reset();
+            if (row == -2 && model.type == ui::FormModel::Type::Custom) {
+                const auto response = ui::FormCustomResponse(model);
+                return respondAndClose(&response);
+            }
+            if (row == -1 && model.showClose)
+                return respondAndClose(nullptr);
+            if (row >= 0) {
+                std::string response;
+                if (ui::FormClick(model, "fb:" + std::to_string(row), response))
+                    return respondAndClose(&response);
+            }
+        }
         if (engine && acceptsInput && model.focus < 0 && !ui.Editing()) {
             const std::string shortcut = TypedShortcut(typed);
             std::string response;

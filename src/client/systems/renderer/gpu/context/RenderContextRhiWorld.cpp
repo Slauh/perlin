@@ -14,6 +14,7 @@
 #include "client/systems/renderer/CustomSky.hpp"
 
 #include "client/systems/gfx/MaterialDb.hpp"
+#include "client/ui/draw/Premultiply.hpp"
 #include "util/Env.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -72,10 +73,8 @@ namespace perlin {
             std::vector<unsigned char> px(image.pixels.begin(),
                                           image.pixels.begin() +
                                               static_cast<size_t>(image.width) * image.height * 4);
-            for (size_t i = 0; i + 3 < px.size(); i += 4) {
-                for (int c = 0; c < 3; ++c)
-                    px[i + c] = static_cast<unsigned char>((px[i + c] * px[i + 3] + 127) / 255);
-            }
+            ui::draw::PremultiplyPixels(px.data(), px.data(),
+                                        static_cast<size_t>(image.width) * image.height);
             gpu.WriteTexture(crosshair.handle, 0, 0, 0, crosshair.w, crosshair.h, px.data());
             crosshairPx = image.width;
         }
@@ -398,13 +397,18 @@ namespace perlin {
                 views[static_cast<size_t>(view)].draws.push_back(dc);
             }
         }
-        auto localIndices = runs.empty() ? conduit::buffer_handle{} : CpuTerrainLocalIndices();
-        const bool androidGl = platform::kOs == platform::Os::Android && gpu.Api() == conduit::api::gles;
+        const auto api = gpu.Api();
+        const bool androidGl = platform::kOs == platform::Os::Android && api == conduit::api::gles;
         const bool canGather = !multi && runs.size() >= 3;
         const bool stock = !runs.empty() && !javaActive && !packActive && !PackRunning() &&
                            gpu::SafeModeLevel().load() == 0 && builtinPrograms[static_cast<size_t>(program)];
-        if (ordered && stock && CanCacheStockTerrain()) {
-            const auto gatheredBlend = meshes.GatherBlendedTerrain(layer, runs);
+        bool uploadingBlend = false;
+        const bool nativeBlend = api == conduit::api::vulkan || api == conduit::api::d3d12 ||
+                                 api == conduit::api::d3d11 || androidGl;
+        if (ordered && stock && view == View::Late && (nativeBlend || CanCacheStockTerrain())) {
+            const uint64_t byteBudget = (nativeBlend ? (platform::kDesktop ? 8u : 2u) : 24u) << 20;
+            const auto gatheredBlend = meshes.GatherBlendedTerrain(layer, runs, byteBudget);
+            uploadingBlend = nativeBlend && gatheredBlend.uploading;
             if (gatheredBlend.vertices) {
                 for (const auto& batch : gatheredBlend.batches)
                     if (const auto* selected = templateFor(batch.page)) {
@@ -419,8 +423,9 @@ namespace perlin {
                 return;
             }
         }
+        auto localIndices = runs.empty() ? conduit::buffer_handle{} : CpuTerrainLocalIndices();
         gpu::ChunkMeshStore::GatheredTerrain gathered{};
-        if (canGather && stock && view == (ordered ? View::Late : View::World)) {
+        if (canGather && stock && !uploadingBlend && view == (ordered ? View::Late : View::World)) {
             constexpr uint32_t bytesPerLayer = (platform::kDesktop ? 8u : 2u) << 20;
             gathered = meshes.GatherDirectTerrain(layer, runs, bytesPerLayer / sizeof(uint32_t));
         }
@@ -551,8 +556,11 @@ namespace perlin {
 
     void RenderContext_rhi::DrawScreenTint() {
         const float* t = frame.screenTint;
-        if (t[3] <= 0.001f || !screenTri)
+        const bool portal = frame.portalOverlay > 0 && frame.portalTile >= 0 && atlas.used;
+        if ((!portal && t[3] <= 0.001f) || !screenTri)
             return;
+        BindAtlas();
+        uni.Vec4("u_rdMaterial", frame.portalTile, portal ? frame.portalOverlay : 0.0f, 0, 0);
         uni.Vec4("u_modulator", t[0], t[1], t[2], t[3]);
         DrawState state = Base(Program::Screen, false, false, conduit::compare_op::always);
         state.cull = conduit::cull_mode::none;
@@ -1143,7 +1151,8 @@ namespace perlin {
                                        !javaActive && !packActive && !plan.temporal &&
                                        !frame.frameGenRequested && !shadowCasters;
         uint32_t probeWidth = 0, probeHeight = 0;
-        const bool probeTarget = stationaryTerrain && OcclusionTarget(probeWidth, probeHeight);
+        const bool probeTarget =
+            !spectatorCullGrace && stationaryTerrain && OcclusionTarget(probeWidth, probeHeight);
         const bool captureCutout =
             probeTarget && !frame.rgss && !changingCutoutOverflow && meshes.KnowsCutoutTextures();
         if (probeTarget) {
@@ -1173,7 +1182,8 @@ namespace perlin {
             in.cullRadius = chunkCullRadius;
             in.caveCulling = caveCulling;
             uint32_t dw = 0, dh = 0;
-            in.occlusion = features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
+            in.occlusion =
+                !spectatorCullGrace && features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                                     gpu.Caps().adapter.type == conduit::adapter_type::integrated) &&
                                    !PERLIN_ENV("PERLIN_OCCLUSION");

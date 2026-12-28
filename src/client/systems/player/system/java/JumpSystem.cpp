@@ -51,6 +51,8 @@ namespace perlin::movement {
             }
             if (state.inWater || state.inLava) {
                 state.vy += 0.04f;
+            } else if (state.onGround && state.betaMovement) {
+                state.vy = 0.42f;
             } else if (state.onGround && !jumpers.has<JumpCooldown>(actor)) {
                 state.vy = 0.42f;
                 if (const auto* boost = jumpers.find<JumpBoost>(actor)) {

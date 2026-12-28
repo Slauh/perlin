@@ -143,21 +143,34 @@ namespace perlin {
         int backgroundFps = 30;
         bool customSkies = true;
         std::string renderingStyle = "java";
-        std::string lightingStyle = "java";
-        std::string bedrockLightingStyle = "bedrock";
         bool bedrockBetterGrass = false;
-        bool BedrockRendering() const {
-            return renderingStyle == "bedrock";
+        bool useBetaVisuals = true;
+        std::optional<int64_t> betaSeed;
+        bool betaWorld = false; // runtime only
+        bool betaAnimations = false;
+        bool streamingMemoryGuard = true;
+        bool betaTextures = true;
+        bool betaStyleAnimations = true;
+        bool AutoBeta() const {
+            return betaWorld && useBetaVisuals;
         }
-        std::string& ActiveLightingStyle() {
-            return BedrockRendering() ? bedrockLightingStyle : lightingStyle;
+        bool BetaRendering() const {
+            return AutoBeta() || renderingStyle == "beta-1.7.3";
+        }
+        bool BetaLighting() const { return BetaRendering(); }
+        bool BetaAnimations() const {
+            return (BetaRendering() && betaStyleAnimations) || (betaAnimations && !bedrockAnimations);
+        }
+        bool BedrockAnimations() const {
+            return !BetaAnimations() && bedrockAnimations;
+        }
+        bool BedrockRendering() const {
+            return !AutoBeta() && renderingStyle == "bedrock";
         }
         bool& ActiveBetterGrass() {
             return BedrockRendering() ? bedrockBetterGrass : betterGrass;
         }
-        bool BedrockLighting() const {
-            return (BedrockRendering() ? bedrockLightingStyle : lightingStyle) == "bedrock";
-        }
+        bool BedrockLighting() const { return BedrockRendering(); }
         bool bedrockAnimations = false;
         bool fovEffects = true;
         // Join servers on an older Minecraft version with the protocol they speak.
@@ -227,6 +240,10 @@ namespace perlin {
         std::map<std::string, bool> wardrobeAuto{};
         KeyBindings keys = DefaultBindings();
         KeyBindings padKeys = DefaultPadBindings();
+        std::array<std::vector<Binding>, kActionCount> alternateKeys{};
+        bool HasAlternate(Action action, const Binding& key) const {
+            return std::ranges::contains(alternateKeys[static_cast<size_t>(action)], key);
+        }
         float padSensitivity = 1.0f;
         float padDeadzone = 0.15f;
         bool padInvertY = false;

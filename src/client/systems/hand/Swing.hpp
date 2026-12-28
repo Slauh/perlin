@@ -42,6 +42,14 @@ namespace perlin::hand {
         int duration = 6;
         float anim = 0, oAnim = 0;
 
+        // Each Beta click restarts the arm, including a held click at tick five.
+        void StartBeta() {
+            duration = 8;
+            time = -1;
+            swinging = true;
+            offhand = false;
+        }
+
         void Start(bool off = false) {
             const bool before = offhand;
             if (begin(duration, off) && before != off)

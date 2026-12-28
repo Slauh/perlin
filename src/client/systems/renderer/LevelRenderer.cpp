@@ -1,3 +1,4 @@
+#include "client/systems/gfx/CloudMask.hpp"
 #include "client/systems/renderer/chunk/DirtyMeshColumns.hpp"
 #include "world/level/chunk/ViewDistance.hpp"
 #include <cstdio>
@@ -174,19 +175,8 @@ namespace perlin {
             !load("textures/environment/clouds.png", clouds))
             return;
 
-        unsigned char lowest = 255, highest = 0;
-        for (size_t i = 3; i < clouds.pixels.size(); i += 4) {
-            lowest = std::min(lowest, clouds.pixels[i]);
-            highest = std::max(highest, clouds.pixels[i]);
-        }
-        const bool byAlpha = lowest != highest;
-        for (size_t i = 0; i < clouds.pixels.size(); i += 4) {
-            const unsigned char mask = byAlpha ? clouds.pixels[i + 3] : clouds.pixels[i];
-            // Keep both masks for live style switches. Java samples alpha, Bedrock samples red.
-            clouds.pixels[i] = clouds.pixels[i + 3] >= 2 ? 255 : 0;
-            clouds.pixels[i + 1] = clouds.pixels[i + 2] = 255;
-            clouds.pixels[i + 3] = mask >= 10 ? 255 : 0;
-        }
+        // Keep both masks for live style switches. Java samples alpha, Bedrock samples red.
+        ConvertCloudMasks(clouds.pixels);
 
         context.UploadSkyTextures(sun, moon, clouds);
         customSky = sky::Load(serverPacks.Directories());
@@ -242,6 +232,11 @@ namespace perlin {
 
     void LevelRenderer::ReloadAssetsIfNeeded(bool worldRequested) {
         auto& texturePack = TexturePack::Instance();
+        const auto seed = options.BetaRendering() ? options.betaSeed : std::nullopt;
+        if (seed != betaTintSeed) {
+            betaTintSeed = seed;
+            ReloadResources(true);
+        }
         if (deferVanilla) {
             if (!worldRequested)
                 return;
@@ -392,6 +387,8 @@ namespace perlin {
                 stagedBlocks->SetGlassMode(blocks->GlassMode());
                 stagedBlocks->SetBetterGrass(blocks->BetterGrass());
                 stagedTints = std::make_shared<BiomeTints>();
+                if (betaTintSeed)
+                    stagedTints->SetBetaSeed(*betaTintSeed);
                 stagedEpoch = assetEpoch;
                 stagedPacks = serverPacks.Generation();
                 serverBlocks.Requeue();

@@ -9,8 +9,14 @@
 #include <limits>
 
 namespace perlin::entity::motion {
-    std::optional<ProjectileProfile> Profile(std::string_view type, bool javaEdition) {
+    std::optional<ProjectileProfile> Profile(std::string_view type, bool javaEdition, bool betaWorld) {
         using P = ProjectileProfile;
+        if (betaWorld) {
+            if (type == "minecraft:arrow")
+                return P{0.03f, 0.99f, 0.8f, 0.5f, 0.5f};
+            if (type == "minecraft:snowball" || type == "minecraft:egg")
+                return P{0.03f, 0.99f, 0.8f};
+        }
         if (javaEdition) {
             // Java 1.8 uses EntityArrow and EntityThrowable's distinct drag.
             // Fireballs need their own acceleration vector; use existing server corrections for those.

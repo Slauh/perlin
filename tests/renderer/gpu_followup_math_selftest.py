@@ -5,6 +5,16 @@ import re
 from pathlib import Path
 
 rng = random.Random(8675309)
+for grid in (1, 2, 4, 8, 16, 32, 64):
+    inv = 1.0 / grid
+    for tile in range(2048):
+        global_row = math.floor(tile * inv)
+        layer = math.floor(tile * (inv * inv))
+        corner = (tile - global_row * grid, global_row - layer * grid)
+        old_layer, cell = divmod(tile, grid * grid)
+        assert (layer, *corner) == (old_layer, cell % grid, cell // grid)
+print('Packed atlas address decoding matched every tile on seven grid sizes')
+
 taps = [(0.125, 0.375), (-0.125, -0.375), (0.375, -0.125), (-0.375, 0.125)]
 accepted = 0
 for _ in range(50000):

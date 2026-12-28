@@ -23,7 +23,8 @@ namespace perlin::entity::motion {
         return type == "minecraft:arrow" || type == "minecraft:spectral_arrow";
     }
 
-    std::optional<ProjectileProfile> Profile(std::string_view type, bool javaEdition = false);
+    std::optional<ProjectileProfile> Profile(std::string_view type, bool javaEdition = false,
+                                             bool betaWorld = false);
     inline constexpr int kMaxPredictionTicks = 20; // vanilla arrows can omit 7 ticks between updates
     glm::dvec3 AdvanceVelocity(glm::dvec3 velocity, ProjectileProfile profile, bool water, bool javaEdition);
     glm::dvec3 EndVelocity(glm::dvec3 displacement, int ticks, ProjectileProfile profile,

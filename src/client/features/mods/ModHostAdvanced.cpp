@@ -223,8 +223,57 @@ namespace perlin {
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
-            modLive->InjectIncoming(id, body);
+            return modLive->InjectModPacket(id, body) ? Status::Ok : Status::Failed;
+        });
+
+        scope.Register(Op::PacketCapture, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto request = r.read<abi::PacketCaptureRequest>();
+            if (!r.Ok() || r.Remaining() || request.ticks < 0 || request.ticks > 200 ||
+                request.incoming.size() > 1024 || request.outgoing.size() > 1024)
+                return Status::BadArguments;
+            if (!modLive || modLive->Observers().replayMode)
+                return Status::Unavailable;
+            return modLive->Observers().capture.Configure(ctx.plugin, request.incoming, request.outgoing,
+                                                          request.ticks)
+                       ? Status::Ok
+                       : Status::Failed;
+        });
+
+        scope.Register(Op::PacketPeek, [this](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            if (!modLive || modLive->Observers().replayMode)
+                return Status::Unavailable;
+            auto head = modLive->Observers().capture.Peek(ctx.plugin);
+            auto& packet = head.packet;
+            w.write(abi::HeldPacket{packet.token,
+                                    head.ageUs,
+                                    head.pending,
+                                    head.overflow,
+                                    {packet.id, packet.outgoing, std::move(packet.body)}});
             return Status::Ok;
+        });
+
+        scope.Register(Op::PacketResolve, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            auto request = r.read<abi::PacketResolveRequest>();
+            if (!r.Ok() || r.Remaining() || !request.token || request.action > 2 || request.id > 1023 ||
+                request.body.size() > (1u << 20) ||
+                (request.action != 2 && (request.id || !request.body.empty())))
+                return Status::BadArguments;
+            if (!modLive || modLive->Observers().replayMode)
+                return Status::Unavailable;
+            auto packet = modLive->Observers().capture.Take(ctx.plugin, request.token);
+            if (!packet)
+                return Status::Failed;
+            if (request.action == 0)
+                return Status::Ok;
+            if (request.action == 2) {
+                packet->id = request.id;
+                packet->body = std::move(request.body);
+            }
+            const bool ok = packet->outgoing ? modLive->SendRaw(packet->id, packet->body)
+                                             : modLive->InjectModPacket(packet->id, packet->body);
+            return ok ? Status::Ok : Status::Failed;
         });
 
         scope.Register(Op::PacketCounters, [this](CallContext&, abi::Reader&, abi::Writer& w) {

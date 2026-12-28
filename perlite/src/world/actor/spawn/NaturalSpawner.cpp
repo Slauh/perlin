@@ -26,6 +26,11 @@ namespace perlin::server::actor {
     namespace {
         using Rules = bedrock::SpawnRules;
 
+        constexpr int animalRadius = 8;
+        constexpr uint64_t PopulationKey(int x, int z) {
+            return (uint64_t(uint32_t(x)) << 32) | uint32_t(z);
+        }
+
         struct Candidate {
             Rules::Context context;
             std::string ground;
@@ -46,14 +51,14 @@ namespace perlin::server::actor {
                                                                 : Rules::Category::Creature;
         }
 
-        double nearestPlayer(const Level& level, int x, int y, int z) {
+        double nearestPlayerSquared(const Level& level, int x, int y, int z) {
             double nearest = std::numeric_limits<double>::infinity();
-            for (const Session* player : level.players()) {
+            level.eachPlayer([&](const Session* player) {
                 if (!player->Spectator()) {
                     const double dx = player->X() - x - 0.5, dy = player->Y() - y, dz = player->Z() - z - 0.5;
-                    nearest = std::min(nearest, std::sqrt(dx * dx + dy * dy + dz * dz));
+                    nearest = std::min(nearest, dx * dx + dy * dy + dz * dz);
                 }
-            }
+            });
             return nearest;
         }
 
@@ -73,7 +78,7 @@ namespace perlin::server::actor {
                 (!water && (BlockSolid(here) || BlockLiquid(here) || !BlockSolid(below)))) {
                 return std::nullopt;
             }
-            if (!newLand && nearestPlayer(level, x, y, z) < 24) {
+            if (!newLand && nearestPlayerSquared(level, x, y, z) < 24 * 24) {
                 return std::nullopt;
             }
             const bool onSurface = water ? y >= surface - 12 : y >= surface;
@@ -100,9 +105,105 @@ namespace perlin::server::actor {
         return !world->ctx().get<Level>().collides(bodyOf(def, nullptr, false), x, y, z) && !crowded(x, y, z);
     }
 
+    void NaturalSpawner::tickDungeons(SpawnClock& clock) const {
+        const auto& level = world->ctx().get<Level>();
+        auto& random = world->ctx().get<Random>();
+        const auto& blocks = BlockRegistry::Instance();
+        for (auto it = clock.dungeons.begin(); it != clock.dungeons.end();) {
+            auto& [at, room] = *it;
+            if (!level.loaded(at.x, at.z) ||
+                blocks.Name(level.block(at.x, at.y, at.z)) != "minecraft:mob_spawner") {
+                it = clock.dungeons.erase(it);
+                continue;
+            }
+            ++it;
+            if (!level.difficulty() || nearestPlayerSquared(level, at.x, at.y, at.z) > 16 * 16)
+                continue;
+            if (room.delay > 0) {
+                --room.delay;
+                continue;
+            }
+            const auto* def = FindMob(room.mob.c_str());
+            if (!def)
+                continue;
+            int nearby = 0;
+            eachOf(*world, world->ctx().get<Roster>().actors, [&](entt::entity entity) {
+                const auto* type = world->try_get<Definition>(entity);
+                if (!type || type->def != def)
+                    return;
+                const auto& p = world->get<Position>(entity);
+                if (std::abs(p.x - at.x) <= 8 && std::abs(p.z - at.z) <= 8 && std::abs(p.y - at.y) <= 4)
+                    ++nearby;
+            });
+            bool reset = nearby >= 6;
+            for (int i = 0; i < 4 && nearby < 6; ++i) {
+                const double x = at.x + random.between(-2, 2) + random.between(-2, 2);
+                const int y = at.y + random.pick(-1, 1);
+                const double z = at.z + random.between(-2, 2) + random.between(-2, 2);
+                if (!level.loaded(x, z) || !level.dark(int(std::floor(x)), y, int(std::floor(z))) ||
+                    !fits(*def, x, y, z))
+                    continue;
+                if (Spawner(*world).mob(room.mob, x, y, z, false)) {
+                    ++nearby;
+                    reset = true;
+                }
+            }
+            room.delay = reset ? 200 + random.below(600) : 0;
+        }
+    }
+
+    void NaturalSpawner::betaPack(const std::string& category, const Place& at, bool newLand) const {
+        const auto& level = world->ctx().get<Level>();
+        if (level.dimension != kOverworld)
+            return;
+        auto& random = world->ctx().get<Random>();
+        const bool animal = category == "creature", water = category == "water_creature";
+        const char* name;
+        if (animal) {
+            constexpr const char* animals[] = {"minecraft:sheep", "minecraft:pig", "minecraft:chicken",
+                                               "minecraft:cow"};
+            name = animals[random.below(4)];
+            const auto* column = level.blocks().Column(at.x >> 4, at.z >> 4);
+            if (!column)
+                return;
+            const auto biome = column->NetBiome(at.x & 15, at.z & 15);
+            if ((biome == 4 || biome == 5) && random.oneIn(21))
+                name = "minecraft:wolf";
+        } else if (water) {
+            name = "minecraft:squid";
+        } else if (category == "monster") {
+            constexpr const char* monsters[] = {"minecraft:spider", "minecraft:zombie",
+                                                "minecraft:skeleton", "minecraft:creeper"};
+            name = monsters[random.below(4)];
+        } else
+            return;
+        const auto* def = FindMob(name);
+        if (!def)
+            return;
+        for (int n = 0; n < 4; ++n) {
+            const int x = at.x + random.pick(-4, 4), z = at.z + random.pick(-4, 4);
+            if (!level.loaded(x, z))
+                continue;
+            const int y = animal ? level.surfaceY(x, z) : water ? level.surfaceY(x, z) - 2 : at.y;
+            if (y <= 0 || y >= 127)
+                continue;
+            const auto candidate = candidateAt(level, x, y, z, water, newLand);
+            if (!candidate)
+                continue;
+            if (animal && (candidate->context.brightness <= 8 || candidate->ground != "minecraft:grass_block"))
+                continue;
+            if (!animal && !water && candidate->context.brightness > 0)
+                continue;
+            if (fits(*def, x + 0.5, y, z + 0.5))
+                Spawner(*world).mob(name, x + 0.5, y, z + 0.5, false);
+        }
+    }
+
     void NaturalSpawner::pack(const std::string& category, const Place& at, bool newLand) const {
         const auto& level = world->ctx().get<Level>();
         auto& random = world->ctx().get<Random>();
+        if (level.server.config.Beta())
+            return betaPack(category, at, newLand);
         const Rules* rules = level.blocks().Backend().BedrockSpawns();
         if (!rules || rules->Empty()) {
             return;
@@ -193,8 +294,7 @@ namespace perlin::server::actor {
     }
 
     void NaturalSpawner::populate(int chunkX, int chunkZ) const {
-        const uint64_t key =
-            (static_cast<uint64_t>(static_cast<uint32_t>(chunkX)) << 32) | static_cast<uint32_t>(chunkZ);
+        const auto key = PopulationKey(chunkX, chunkZ);
         auto& random = world->ctx().get<Random>();
         if (!world->ctx().get<SpawnClock>().populatedChunks.insert(key).second ||
             !world->ctx().get<Level>().rule("domobspawning") || random.between(0, 1) >= 0.1) {
@@ -202,7 +302,18 @@ namespace perlin::server::actor {
         }
         const int x = chunkX * 16 + random.below(16);
         const int z = chunkZ * 16 + random.below(16);
-        pack("creature", {x, 0, z}, true);
+        // A distant terrain request must not activate thousands of animals.
+        // Keep only the selected spawn sites until a player approaches.
+        bool nearby = false;
+        world->ctx().get<Level>().eachPlayer([&](const Session* player) {
+            const auto at = blockAt(player->X(), 0, player->Z());
+            nearby |= std::abs((at.x >> 4) - chunkX) <= animalRadius &&
+                      std::abs((at.z >> 4) - chunkZ) <= animalRadius;
+        });
+        if (nearby)
+            pack("creature", {x, 0, z}, true);
+        else
+            world->ctx().get<SpawnClock>().pendingAnimals.emplace(key, std::pair{x, z});
     }
 
     NaturalSpawner::Census NaturalSpawner::census() const {
@@ -228,6 +339,28 @@ namespace perlin::server::actor {
         if (!level.rule("domobspawning") || players.empty()) {
             return;
         }
+        auto& pending = world->ctx().get<SpawnClock>().pendingAnimals;
+        for (const Session* player : players) {
+            if (pending.empty())
+                break;
+            const auto at = blockAt(player->X(), 0, player->Z());
+            // Bound work per player after a teleport. Erase before spawning
+            // so overlapping simulation areas cannot duplicate a herd.
+            int remaining = 8;
+            for (int dx = -animalRadius; dx <= animalRadius && remaining; ++dx)
+                for (int dz = -animalRadius; dz <= animalRadius && remaining; ++dz) {
+                    const auto key = PopulationKey((at.x >> 4) + dx, (at.z >> 4) + dz);
+                    const auto found = pending.find(key);
+                    if (found == pending.end())
+                        continue;
+                    const auto [x, z] = found->second;
+                    if (!level.loaded(x, z))
+                        continue;
+                    pending.erase(found);
+                    pack("creature", {x, 0, z}, true);
+                    --remaining;
+                }
+        }
         const auto counted = census();
         for (const Session* player : players) {
             if (!player->Spectator()) {
@@ -240,9 +373,10 @@ namespace perlin::server::actor {
         const auto& level = world->ctx().get<Level>();
         auto& random = world->ctx().get<Random>();
         int y = surface;
+        const int floor = level.server.config.Beta() ? 0 : kMinY;
         if (random.oneIn(3)) {
-            y = kMinY + 8 + random.below(std::max(1, surface - kMinY - 8));
-            while (y > kMinY + 1 && !BlockSolid(level.block(x, y - 1, z))) {
+            y = floor + 8 + random.below(std::max(1, surface - floor - 8));
+            while (y > floor + 1 && !BlockSolid(level.block(x, y - 1, z))) {
                 --y;
             }
             if (BlockSolid(level.block(x, y, z)) || BlockSolid(level.block(x, y + 1, z))) {
@@ -266,7 +400,8 @@ namespace perlin::server::actor {
             return;
         }
         const bool byRules = level.blocks().Backend().BedrockSpawns() != nullptr;
-        const bool monsters = level.difficulty() > 0 && census.monsters < 40 * players;
+        const int monsterLimit = level.server.config.Beta() ? 70 : 40;
+        const bool monsters = level.difficulty() > 0 && census.monsters < monsterLimit * players;
         if (monsters) {
             spawnMonsters(at.x, at.z, surface);
         }
@@ -276,7 +411,7 @@ namespace perlin::server::actor {
         if (byRules && monsters && random.oneIn(8)) {
             pack("water_monster", {at.x, surface - 2, at.z}, false);
         }
-        if (byRules && census.animals < 10 * players && random.oneIn(8)) {
+        if ((byRules || level.server.config.Beta()) && census.animals < 10 * players && random.oneIn(8)) {
             pack("creature", {at.x, surface, at.z}, false);
         }
         if (census.flyers < 8 * players && random.oneIn(8) && (!level.day() || byRules)) {

@@ -33,8 +33,9 @@ namespace perlin::movement {
         }
 
         // Rises as far as the blocks above the body, or above its whole path, allow.
-        Travel climb(Box body, double x, double z, const std::vector<Box>& boxes, bool wholePath) {
-            double up = kStep;
+        Travel climb(Box body, double x, double z, const std::vector<Box>& boxes, bool wholePath,
+                     bool beta = false) {
+            double up = beta ? 0.5 : kStep;
             const Box head = wholePath ? Expand(body, x, 0, z) : body;
             for (const auto& box : boxes) {
                 up = Clip(box, head, up, 1);
@@ -48,7 +49,7 @@ namespace perlin::movement {
                 z = Clip(box, body, z, 2);
             }
             body = Offset(body, 0, 0, z);
-            double down = -up;
+            double down = beta ? -0.5 : -up;
             for (const auto& box : boxes) {
                 down = Clip(box, body, down, 1);
             }
@@ -87,9 +88,13 @@ namespace perlin::movement {
             Travel moved = Slide(body, x, y, z, Collision(world, Expand(body, x, y, z)));
             const bool canStep = state.onGround || (y < 0 && moved.y != y);
             if (canStep && (moved.x != x || moved.z != z)) {
-                const auto boxes = Collision(world, Expand(body, x, kStep, z));
-                const auto over = climb(body, x, z, boxes, true), up = climb(body, x, z, boxes, false);
-                const auto& best = horizontalSquared(over) > horizontalSquared(up) ? over : up;
+                const auto boxes = Collision(world, Expand(body, x, state.betaMovement ? 0.5 : kStep, z));
+                auto best = climb(body, x, z, boxes, false, state.betaMovement);
+                if (!state.betaMovement) {
+                    const auto over = climb(body, x, z, boxes, true);
+                    if (horizontalSquared(over) > horizontalSquared(best))
+                        best = over;
+                }
                 if (horizontalSquared(best) > horizontalSquared(moved)) {
                     moved = best;
                 }

@@ -7,6 +7,9 @@
 #include <cstring>
 #include <map>
 #include <limits>
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace perlin {
     namespace {
@@ -38,15 +41,53 @@ namespace perlin {
                     dst[slot] = static_cast<uint16_t>((packed >> (slot * Bits)) & mask);
                 dst += count;
             };
-            for (unsigned word = 0; word < fullWords; ++word)
-                expand(storage.words[word], perWord);
-            if constexpr (remainder != 0)
-                expand(storage.words[fullWords], remainder);
+            if constexpr (Bits == 16) {
+                // Two 16-bit indices per word: the words already are the cell array.
+                std::memcpy(dst, storage.words.data(), static_cast<size_t>(kCells) * sizeof(uint16_t));
+            } else if constexpr (Bits == 8) {
+                unsigned word = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+                const __m128i zero = _mm_setzero_si128();
+                for (; word + 4 <= fullWords; word += 4) {
+                    // Four words hold sixteen bytes: each byte is one index as a 16-bit lane.
+                    const __m128i packed =
+                        _mm_loadu_si128(reinterpret_cast<const __m128i*>(storage.words.data() + word));
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), _mm_unpacklo_epi8(packed, zero));
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + 8), _mm_unpackhi_epi8(packed, zero));
+                    dst += 16;
+                }
+#endif
+                for (; word < fullWords; ++word)
+                    expand(storage.words[word], perWord);
+                if constexpr (remainder != 0)
+                    expand(storage.words[fullWords], remainder);
+            } else {
+                for (unsigned word = 0; word < fullWords; ++word)
+                    expand(storage.words[word], perWord);
+                if constexpr (remainder != 0)
+                    expand(storage.words[fullWords], remainder);
+            }
             if (storage.palette.size() > mask)
                 return true;
             uint16_t highest = 0;
-            for (const uint16_t index : out)
-                highest = std::max(highest, index);
+            size_t at = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+            {
+                // Flipping the sign bit of 16-bit lanes makes the signed maximum order them as unsigned.
+                const __m128i bias = _mm_set1_epi16(-32768);
+                __m128i most = bias;
+                for (; at + 8 <= kCells; at += 8)
+                    most = _mm_max_epi16(
+                        most, _mm_xor_si128(
+                                  _mm_loadu_si128(reinterpret_cast<const __m128i*>(out.data() + at)), bias));
+                alignas(16) int16_t lanes[8];
+                _mm_store_si128(reinterpret_cast<__m128i*>(lanes), most);
+                for (const int16_t lane : lanes)
+                    highest = std::max(highest, static_cast<uint16_t>(static_cast<uint16_t>(lane) ^ 0x8000u));
+            }
+#endif
+            for (; at < kCells; ++at)
+                highest = std::max(highest, out[at]);
             return highest < storage.palette.size();
         }
 

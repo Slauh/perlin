@@ -231,7 +231,9 @@ namespace perlin::screen {
             return;
         }
         const ui::ServerEntry entry{.name = title.name.empty() ? "Minecraft Server" : title.name,
-                                    .address = java::Target(title.address, title.serverProtocol)};
+                                    .address = java::Target(title.address, title.serverProtocol),
+                                    .betaMechanics = title.serverProtocol == java::TargetProtocol::Bedrock &&
+                                                     title.editBetaMechanics};
         if (title.adding || title.SavedIndex() < 0) {
             title.servers.push_back(entry);
             title.selected = static_cast<int>(title.servers.size()) - 1 + title.savedOffset;
@@ -308,6 +310,7 @@ namespace perlin::screen {
 
     void TitleController::TitleEditServer(bool adding) {
         title.adding = adding;
+        title.editBetaMechanics = false;
         title.page = ui::TitlePage::Edit;
         title.focus = 0;
         title.protocolOpen = false;
@@ -319,6 +322,7 @@ namespace perlin::screen {
         }
         const ui::ServerEntry& s = title.servers[static_cast<size_t>(std::max(0, title.SavedIndex()))];
         title.name = s.name;
+        title.editBetaMechanics = s.betaMechanics;
         title.address = java::Address(s.address);
         title.serverProtocol = java::ProtocolForTarget(s.address);
     }
@@ -586,7 +590,8 @@ namespace perlin::screen {
         if (title::IsServerFieldPage(title.page)) {
             signature +=
                 "|" + title.joinMessage + "|" + title.name + "|" + title.address + "|" + caret +
-                (title.adding ? "a" : "e") + std::to_string(static_cast<uint32_t>(title.serverProtocol)) +
+                (title.adding ? "a" : "e") + (title.editBetaMechanics ? "b" : "n") +
+                std::to_string(static_cast<uint32_t>(title.serverProtocol)) +
                 (title.protocolOpen ? "o" + std::to_string(static_cast<uint32_t>(title.protocolHighlight))
                                     : "c");
         } else if (title.page == ui::TitlePage::Servers) {
@@ -818,6 +823,8 @@ namespace perlin::screen {
             title.focus = 0;
         } else if (hover == ui::kEditAddress) {
             title.focus = 1;
+        } else if (hover == ui::kEditMechanics) {
+            title.editBetaMechanics = !title.editBetaMechanics;
         } else if (hover == ui::kEditDone) {
             TitleCommit();
         } else if (const int go = rowOf(ui::kServerJoinPrefix); go >= 0) {

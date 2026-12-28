@@ -77,6 +77,9 @@ namespace perlin::server {
         virtual const bedrock::SpawnRules* BedrockSpawns() const {
             return nullptr;
         }
+        virtual int DecorationReach() const {
+            return kDecorationReach;
+        }
         virtual bool Decorates() const {
             return false;
         }

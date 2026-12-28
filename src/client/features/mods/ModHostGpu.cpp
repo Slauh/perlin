@@ -338,6 +338,34 @@ namespace perlin {
             return ToStatus(st);
         });
 
+        scope.Register(Op::GpuLayerVisibility, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto q = r.read<abi::GpuLayerVisibilityRequest>();
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            return ToStatus(hub.SetVisibility(ctx.plugin, q.layers, q.visible));
+        });
+        scope.Register(Op::GpuHiddenLayers, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            abi::GpuHiddenLayersResponse out;
+            for (const auto& layer : hub.OwnLayers(ctx.plugin))
+                if (!layer.visible)
+                    out.layers.push_back(layer.name);
+            w.write(out);
+            return Status::Ok;
+        });
+        scope.Register(Op::GpuLayerMove, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto q = r.read<abi::GpuLayerMoveRequest>();
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            return ToStatus(hub.MoveLayer(ctx.plugin, q.layer, static_cast<gpu::ModStage>(B(q.stage)), q.z));
+        });
+        scope.Register(Op::GpuLayerOrder, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto q = r.read<abi::GpuLayerOrderRequest>();
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            return ToStatus(hub.OrderLayers(ctx.plugin, q.layers, q.firstZ));
+        });
         scope.Register(Op::GpuLayerClear, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             const abi::GpuLayerClearRequest q = r.read<abi::GpuLayerClearRequest>();
             if (!r.Ok())

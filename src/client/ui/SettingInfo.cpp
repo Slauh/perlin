@@ -71,11 +71,10 @@ namespace perlin::ui {
              0},
             {"Clouds", "options.renderClouds", "", "Shows or hides the clouds in the sky.", 2},
             {"Cloud Range", "", "", "How far away clouds are drawn. Larger ranges draw more clouds.", 2},
-            {"Lighting Style", "", "", "Choose Java or Bedrock world lighting for any world or server.", 2},
-            {"Bedrock Animations", "", "",
-             "Use built-in Bedrock player animations. Java-style animations are the default. "
-             "Plugins can override first-person and third-person animations separately.",
-             0},
+            {"Rendering Style", "", "", "Choose Java, Bedrock or Beta 1.7.3 world rendering.", 2},
+            {"Animation Style", "", "", "Choose Java, Bedrock or Beta 1.7.3 hand and camera animations.", 0},
+            {"Use Beta visuals on beta servers", "", "",
+             "Temporarily use Beta rendering, lighting and animations in detected Beta worlds.", 0},
             {"Better Grass", "", "",
              "Grass block sides blend with the grass next to them so there are no visible edges between "
              "blocks.",

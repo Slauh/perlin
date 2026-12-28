@@ -18,6 +18,7 @@
 #include "util/ResourcePaths.hpp"
 #include "util/Resources.hpp"
 #include "client/ui/SceneEmit.hpp"
+#include "client/systems/resources/PackRoots.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
@@ -34,6 +35,8 @@
 #include <string_view>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
+#include "util/PackPath.hpp"
+#include "util/Strings.hpp"
 
 namespace fs = std::filesystem;
 
@@ -88,16 +91,54 @@ namespace perlin::ui {
         std::vector<std::string> roots;
         if (!pack.Active())
             return roots;
-        for (const std::string& rel : pack.ListFiles("ui", ".json", true)) {
-            const std::vector<std::string> layers = pack.ReadTextLayers(rel);
-            for (size_t i = 0; i < layers.size(); ++i) {
-                const fs::path layer = root / std::to_string(i);
-                if (i == roots.size())
-                    roots.push_back((layer / "ui").string());
-                const fs::path out = layer / rel;
-                fs::create_directories(out.parent_path(), ec);
-                std::ofstream(out, std::ios::binary | std::ios::trunc) << layers[i];
+        struct UiFile {
+            std::string source;
+            fs::path cached;
+        };
+        std::unordered_set<std::string> seen;
+        std::vector<UiFile> files;
+        for (auto rel : pack.ListFiles("ui", ".json", true)) {
+            if (!packroots::Normalize(rel) || !seen.insert(str::Lower(rel)).second)
+                continue;
+            auto name = paths::PackPath(rel.substr(rel.find('/') + 1));
+            name.replace_extension(".json");
+            files.push_back({std::move(rel), std::move(name)});
+        }
+        // SetRoots scans only .json files. Give other registered paths the same
+        // synthetic name in every layer so that overrides inherit the base namespace.
+        size_t ordinal = 0;
+        for (const auto& text : pack.ReadTextLayers("ui/_ui_defs.json")) {
+            json::Value doc;
+            std::string error;
+            if (!json::Value::Parse(text, doc, error))
+                continue;
+            const json::Value* list = doc.Find("ui_defs");
+            if (!list)
+                continue;
+            for (const auto& item : list->ArrayOrEmpty()) {
+                std::string rel = item.StringOrEmpty();
+                if (rel.contains('\\') || !packroots::Normalize(rel) || !seen.insert(str::Lower(rel)).second)
+                    continue;
+                std::string name;
+                do {
+                    name = "_perlin_def_" + std::to_string(ordinal++) + ".json";
+                } while (seen.contains("ui/" + name));
+                files.push_back({std::move(rel), std::move(name)});
             }
+        }
+        // ReadTextLayers omits absent files. Keep the actual priority even when
+        // only one layer provides a definition.
+        const size_t count = pack.LayerCount();
+        for (size_t i = 0; i < count; ++i) {
+            const auto layer = root / std::to_string(i) / "ui";
+            std::string text;
+            bool wroteUi = false;
+            for (const auto& [source, cached] : files) {
+                if (pack.LayerReadText(i, source, text))
+                    wroteUi |= file::Write(layer / cached, text);
+            }
+            if (wroteUi)
+                roots.push_back(layer.string());
         }
         return roots;
     }
@@ -167,7 +208,8 @@ namespace perlin::ui {
         animCache.clear();
         factoryTemplates.Clear();
         state = HudState{};
-        lastSignature = lastIncomingSignature = 0;
+        lastSignature = 0;
+        lastIncoming = {};
         lastEmitDigest = 0;
         cursorStale = true;
         hudCursor.reset();
@@ -453,11 +495,14 @@ namespace perlin::ui {
     int Hud::Update(const HudState& incoming, int fbW, int fbH, int guiScaleOption) {
         if (!backend.Ready())
             return 1;
-        const uint64_t incomingSignature = HudSignature(incoming);
-        const bool stateChanged = incomingSignature != lastIncomingSignature;
-        lastIncomingSignature = incomingSignature;
-        if (stateChanged)
+        const auto signatures = ComputeHudSignatures(incoming);
+        const bool stateChanged = signatures.scene != lastIncoming.scene;
+        const bool paintOnly = stateChanged && signatures.layout == lastIncoming.layout &&
+                               incoming.recentTitles == state.recentTitles;
+        if (stateChanged) {
             state = incoming;
+            lastIncoming = signatures;
+        }
         if (incoming.itemNameSerial != lastItemNameSerial) {
             lastItemNameSerial = incoming.itemNameSerial;
             for (auto it = animHost.recs.begin(); it != animHost.recs.end();)
@@ -477,7 +522,7 @@ namespace perlin::ui {
         state.guiW = guiW;
         state.guiH = guiH;
         if (resized)
-            lastIncomingSignature = 0;
+            lastIncoming = {};
         lastFbW = fbW;
         lastFbH = fbH;
         backend.Resize(static_cast<int>(guiW), static_cast<int>(guiH), scale);
@@ -528,29 +573,30 @@ namespace perlin::ui {
 
         animHost.now = now;
         const bool animTick = animHost.animating && now - lastAnimEval >= 1.0 / 60.0;
-        // The viewport is checked separately above. Reuse the input fingerprint
-        // instead of traversing chat, hotbar and scoreboard twice on every change.
-        const uint64_t signature = incomingSignature;
+        const uint64_t signature = signatures.scene;
         const uint64_t currentFontVersion = uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
                                             (uint64_t(TextTokenRevision()) << 20);
-        if (!rebuilt && !resized && !animTick && signature == lastSignature &&
-            fontVersion == currentFontVersion && filterVersion == HudFilterVersion()) {
+        const uint64_t currentFilterVersion = HudFilterVersion();
+        const bool refiltered = filterVersion != currentFilterVersion;
+        // Language, fonts and UI assets are read outside HudData.
+        const uint64_t generation = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
+                                    (currentFontVersion << 8);
+        const bool invalidated = rebuilt || resized || refiltered || fontVersion != currentFontVersion ||
+                                 generation != services.contentGeneration;
+        if (!invalidated && !animTick && signature == lastSignature) {
             backend.Update();
             return scale;
         }
         lastSignature = signature;
-        lastAnimEval = now;
         fontVersion = currentFontVersion;
-        // Where mods move or hide the HUD elements matters only when the controls are drawn.
-        const uint64_t currentFilterVersion = HudFilterVersion();
-        const bool refiltered = filterVersion != currentFilterVersion;
         filterVersion = currentFilterVersion;
 
-        // Language, fonts and UI assets are read outside HudData; a change rebuilds every control.
-        services.contentGeneration =
-            (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^ (fontVersion << 8);
-        const LNode* evaluated;
-        {
+        // A native redraw (e.g. fading chat lines) still emits the current HUD.
+        // Only a settled JSONUI tree with unchanged bindings may skip layout.
+        const LNode* evaluated = evalCache.Tree();
+        if (!paintOnly || invalidated || animHost.animating || !evaluated || evaluated->hasArtworkAnimation) {
+            lastAnimEval = now;
+            services.contentGeneration = generation;
             frame::ProfileScope profile(frame::Profiler::HudLayout);
             // With PERLIN_PROFILE, slow HUD passes report which controls had to be
             // rebuilt and why, so a pack's expensive bindings can be found.
@@ -583,8 +629,7 @@ namespace perlin::ui {
             // An animation tick that changed nothing visible (settled tracks, transparent
             // loading bars): keep last frame's scene and its uploaded draw data.
             const uint64_t digest = CachedLayoutDigest(evalCache);
-            if (!rebuilt && !resized && !refiltered && dumped && digest == lastEmitDigest &&
-                signature == lastEmitSignature) {
+            if (!invalidated && dumped && digest == lastEmitDigest && signature == lastEmitSignature) {
                 backend.Update();
                 return scale;
             }

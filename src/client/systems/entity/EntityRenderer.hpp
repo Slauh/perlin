@@ -87,6 +87,7 @@ namespace perlin::entity {
             } hurtTint;
             ThreadPool* frameWorkers = nullptr;
             bool bedrockAnimations = false;
+            bool betaAnimations = false;
             bool damageTint = true;
             const float* HurtColor(float remaining, const float (&layerColor)[4]) const {
                 if (!damageTint || remaining <= 0.0f)
@@ -109,6 +110,7 @@ namespace perlin::entity {
             std::function<glm::vec3(const glm::dvec3&)> light;
             std::function<glm::ivec2(const glm::dvec3&)> lightLevels;
             bool firstPerson = true;
+            bool spectatorView = false;
             float maxDistance = 96.0f;
             float cameraYaw = 0, cameraPitch = 0;
             double worldTicks = 0;
@@ -144,6 +146,16 @@ namespace perlin::entity {
             const std::vector<ModLine>* modLines = nullptr;
             ScriptShapes* scriptShapes = nullptr;
             int dimension = 0;
+            using ModVariables = std::unordered_map<uint64_t, std::vector<std::pair<std::string, double>>>;
+            const ModVariables* modVariables = nullptr;
+            struct VariableWatch {
+                uint64_t actor = 0, world = 0, sequence = 0;
+                std::vector<std::string> names;
+                std::mutex mutex;
+                std::vector<std::pair<std::string, double>> values;
+            };
+            using Watches = std::unordered_map<uint64_t, std::vector<std::shared_ptr<VariableWatch>>>;
+            const Watches* watches = nullptr;
             struct ModBone {
                 std::string bone;
                 bool replace = false;

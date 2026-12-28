@@ -15,7 +15,7 @@ namespace perlin::server::bedrock {
 
     class Carvers {
     public:
-        explicit Carvers(uint32_t levelSeed);
+        explicit Carvers(uint32_t levelSeed, std::optional<int64_t> javaSeed = std::nullopt);
         void Carve(AquiferSampler& aquifer, ProtoChunk& chunk) const;
 
         struct Segment {
@@ -45,6 +45,7 @@ namespace perlin::server::bedrock {
         using PlanTile = std::array<std::unique_ptr<const Plan>, static_cast<size_t>(kTile* kTile)>;
         Plan PlanAt(int x, int z) const;
         PlanTile TileAt(int tileX, int tileZ) const;
+        std::optional<int64_t> javaSeed;
         uint32_t levelSeed;
         std::pair<uint32_t, uint32_t> multipliers;
         std::vector<uint8_t> flags; // what each block id allows

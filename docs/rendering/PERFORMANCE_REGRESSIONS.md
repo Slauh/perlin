@@ -15,6 +15,29 @@ allocations retain their normal protection. ParallelFor publishes helper jobs
 in a single batch. RGSS collapses four taps only when they resolve to the same
 texels at both mip levels. There is no intentional change to graphics settings.
 
+## Depth and attachment checks
+
+The terrain visibility test pads both sides of the projected bounds by one
+pixel. Only corner footprints can select the finest Hi-Z level. The builder
+keeps that level in shared memory and stores just the reachable corners.
+Check the padding and mip selection together if either shader changes.
+The buffer layout and allocation size stay the same.
+
+On Vulkan and Direct3D, compare packs made with
+`PERLIN_BUILD_DEPTH_GATHER=ON` and `OFF` on the same driver. Verify the
+selected pipelines in a capture first. Missing variants and safe mode use
+scalar depth reads. Check geometry edges at native resolution, temporal
+jitter, odd window sizes, resizing and underwater distortion. Compare
+visibility, image differences and GPU timestamps separately. One gather
+returns four values, so fewer shader instructions alone cannot establish
+a bandwidth or frame time improvement.
+
+For Java shader packs on Vulkan and D3D12, capture a clear followed by a
+shadow or depth snapshot. With matching render targets the destination
+inherits the clear value. Verify that sampling it after a draw to the
+source still returns the original value. A populated source or a storage
+image must keep the physical copy.
+
 ## CI
 
 With the usual Perlin test configuration and matching Conduit build:

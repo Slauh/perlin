@@ -196,8 +196,8 @@ namespace perlin {
             sleepStart = -1.0;
         sleepSession = live;
         lastSleepFrame = now;
-        if (!live || !live->Rules().bedrockPoses || !options.bedrockAnimations ||
-            anim::ClassicFirstPerson(options.bedrockAnimations) || !live->Player().Sleeping()) {
+        if (!live || !live->Rules().bedrockPoses || !options.BedrockAnimations() ||
+            anim::ClassicFirstPerson(options.BedrockAnimations()) || !live->Player().Sleeping()) {
             sleepStart = -1.0;
             return;
         }

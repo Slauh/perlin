@@ -164,6 +164,7 @@ namespace perlin::screen {
 
     void HudScreen::FillPreviewHud(ui::HudState& s) {
         s.health = 20.0f;
+        s.showHunger = true;
         s.food = 20;
         s.xpProgress = 0.55f;
         s.xpLevel = 7;
@@ -185,6 +186,8 @@ namespace perlin::screen {
         s.health = vitals.health;
         s.maxHealth = std::max(1.0f, vitals.maxHealth);
         s.absorption = vitals.absorption;
+        s.betaWorld = live.World().betaWorld;
+        s.showHunger = !s.betaWorld;
         s.food = static_cast<int>(std::lround(vitals.hunger));
         s.saturation = vitals.saturation;
         s.xpLevel = vitals.level;
@@ -386,6 +389,7 @@ namespace perlin::screen {
 
     void HudScreen::FillHudState(ui::HudState& s, GameSession* live, bool preview) {
         s.style = live ? live->Rules().hud : ui::HudStyle::Bedrock;
+        s.betaWorld = false;
         s.javaAttackIndicator = -1;
         s.javaHotbarAttack = -1;
         applyModSlotOverlays(s);
@@ -409,7 +413,7 @@ namespace perlin::screen {
         FillHudVitals(s, *live);
         s.aimsAtEntity = aimHit && aimHit->kind == AimHit::Kind::Entity;
         ui::SetTooltipJavaProtocol(s.style == ui::HudStyle::Java ? live->Connection().Protocol() : 0);
-        const bool attackIndicator = live->Rules().attackCooldown;
+        const bool attackIndicator = !s.betaWorld && live->Rules().attackCooldown;
         // GuiIngame.renderHotbar / Gui.renderHotbar: drawn with the hotbar in any perspective
         // while the strength (partial tick 0) is below 1.
         if (attackIndicator && options.attackIndicator == "hotbar" && s.visible &&
@@ -437,11 +441,20 @@ namespace perlin::screen {
         }
         FillHudInventory(s, live);
         FillHudLocator(s, *live);
+        if (s.betaWorld) {
+            s.locatorActive = false;
+            s.inWater = s.air < s.maxAir;
+        }
         FillHudTabList(s, *live);
         FillHudHeldName(s);
         FillHudPickNotice(s, *live);
+        if (s.betaWorld) {
+            s.itemName.clear();
+            s.itemNameAlpha = 0;
+        }
         FillHudTitleText(s, *live);
-        s.paperDoll = options.paperDoll && (PaperDollActive(*live) || options.paperDollAlways);
+        s.paperDoll =
+            !s.betaWorld && options.paperDoll && (PaperDollActive(*live) || options.paperDollAlways);
     }
 
     void HudScreen::TickHud() {
@@ -459,12 +472,17 @@ namespace perlin::screen {
             a.displayHealth = health;
             a.lastHealthTick = tick;
         }
+        if (s.betaWorld && health != a.lastHealth) {
+            a.displayHealth = a.lastHealth;
+            if (health > a.lastHealth)
+                a.blinkUntil = tick + 10;
+        }
         if (health < a.lastHealth) {
             a.lastHurtTick = tick;
             a.lastHealthTick = tick;
             a.blinkUntil = tick + 20;
         }
-        if (tick - a.lastHealthTick > 20) {
+        if (tick - a.lastHealthTick > 20 && (!s.betaWorld || tick >= a.blinkUntil)) {
             a.lastHealth = health;
             a.displayHealth = health;
             a.lastHealthTick = tick;
@@ -595,7 +613,7 @@ namespace perlin::screen {
     entity::EntityRenderer::FrameIn HudScreen::dollFrame(const FrameContext& f,
                                                          const glm::dvec3& camera) const {
         entity::EntityRenderer::FrameIn in;
-        in.bedrockAnimations = options.bedrockAnimations;
+        in.bedrockAnimations = options.BedrockAnimations();
         in.bedrockStyle = options.BedrockRendering();
         in.damageTint = options.entityDamageTint;
         in.time = std::chrono::duration<double>(f.frameStart - loop->startedAt).count();
@@ -604,14 +622,14 @@ namespace perlin::screen {
         in.capePhysics = options.capePhysics == "shoulder" ? 2 : options.capePhysics == "off" ? 0 : 1;
         in.ownLeftHanded = options.hand.leftHanded;
         in.camera = camera;
-        if (!anim::ClassicThirdPerson(options.bedrockAnimations) && describeOwnPlayer)
+        if (!anim::ClassicThirdPerson(options.BedrockAnimations()) && describeOwnPlayer)
             describeOwnPlayer(f, in);
         return in;
     }
 
     float HudScreen::dollLift(const entity::Entity& doll) const {
         const bool lying = doll.Has(entity::flag::Swimming) && !doll.Has(entity::flag::Gliding);
-        return lying && !anim::ClassicThirdPerson(options.bedrockAnimations) ? 20.0f : 0.0f;
+        return lying && !anim::ClassicThirdPerson(options.BedrockAnimations()) ? 20.0f : 0.0f;
     }
 
     void HudScreen::DrawPaperDoll(FrameContext& f, int fbW, int fbH) {
@@ -674,7 +692,10 @@ namespace perlin::screen {
             if (!model.actorId || !f.live)
                 continue;
             entity::Entity actor;
-            if (!f.live->Entities().FindUnique(*model.actorId, actor))
+            // The local player has a separate presentation and is not in the remote actor list.
+            if (dollSelf && *model.actorId != 0 && *model.actorId == f.live->Movement().SelfUid())
+                actor = *dollSelf;
+            else if (!f.live->Entities().FindUnique(*model.actorId, actor))
                 continue;
             const auto clip = clipRect(model);
             if (model.w <= 0 || model.h <= 0 || clip[2] <= 0 || clip[3] <= 0)
@@ -684,9 +705,8 @@ namespace perlin::screen {
             // The server provides the pose, and the facing of a model that does not follow the pointer.
             // Use screen-space placement independently of its position in the world.
             const float unitsPerBlock = std::min(model.w, model.h);
-            const float feetY = !overlay && actor.isPlayer
-                                    ? model.y + model.h * 0.5f + eyesToFeet * unitsPerBlock
-                                    : model.y + model.h;
+            const float feetY =
+                actor.isPlayer ? model.y + model.h * 0.5f + eyesToFeet * unitsPerBlock : model.y + model.h;
             entityRenderer.RenderDoll(actor, din, (model.x + model.w * 0.5f) * scale, feetY * scale,
                                       unitsPerBlock * scale, clip.data(), std::nullopt, target);
         }
@@ -881,7 +901,7 @@ namespace perlin::screen {
             return;
         if (drawActivatedItem &&
             !ui::FlatScreenAnimation(screenAnimation.effect == session::ScreenAnimation::kTotem,
-                                     options.bedrockAnimations)) {
+                                     options.BedrockAnimations())) {
             const auto gui = ui::OverlayViewport(*hud, fbW, fbH);
             drawActivatedItem(activation.item,
                               glm::scale(glm::mat4(1.0f), glm::vec3(static_cast<float>(gui.scale))) *
@@ -989,7 +1009,7 @@ namespace perlin::screen {
             (camera.mode == PerspectiveMode::FirstPerson || options.thirdPersonCrosshair) &&
             hudState.mode != ui::GameMode::Spectator && !inputManager.Raw().TouchInteract() &&
             // A Java pack's 15x15 crosshair keeps its own placement on Bedrock servers too.
-            hud->Cursor(hudState.style == ui::HudStyle::Java ||
+            hud->Cursor(hudState.betaWorld || hudState.style == ui::HudStyle::Java ||
                             (levelRenderer && levelRenderer->JavaCrosshair()),
                         hudState.javaAttackIndicator, cursor))
             renderer->DrawHudCursor(cursor);

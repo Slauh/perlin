@@ -1,3 +1,4 @@
+#include "client/systems/player/system/shared/BetaInteraction.hpp"
 #include "client/features/interaction/JavaInteraction.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
 
@@ -76,6 +77,16 @@ namespace perlin::interaction {
     }
 
     void JavaInteraction::tick(java::GameSession& live) {
+        if (live.World().betaWorld && !live.javaPlayer.BehindTerrainScreen()) {
+            const auto& state = services.player.State();
+            const double eye = state.y + services.player.EyeHeight(live);
+            const glm::ivec3 cell(int(std::floor(state.x)), int(std::floor(eye)), int(std::floor(state.z)));
+            auto actor = services.player.Actor();
+            auto& breath = actor.get_or_emplace<BetaBreath>();
+            breath.submerged = physics::java189::EyeInWater(stateAt(live, cell), eye - cell.y);
+            ecs::system<breatheBeta>(*actor.registry());
+            live.Player().vitals.air = breath.air;
+        }
         runTick(live);
     }
 
@@ -129,6 +140,10 @@ namespace perlin::interaction {
         }
         const bool focused = services.input.Captured() && !services.input.TextMode() &&
                              !services.replayPlaying() && !live.javaPlayer.BehindTerrainScreen();
+        if (live.World().betaWorld &&
+            betaAttackDue(services.player.Actor(), focused && services.inputManager.IsDown(Action::Attack),
+                          presses.attack > 0))
+            ++presses.attack;
         if (!focused) {
             ticksToNextSwing = untilReleased;
             // The keys of the hotbar are read before the ones that open the inventory and the chat.
@@ -211,6 +226,9 @@ namespace perlin::interaction {
         conditions.item = held.Empty() ? std::string_view{} : std::string_view{held.name};
         // A replay does not simulate the player, and most blocks are mined from the ground.
         conditions.onGround = player.State().onGround || services.replayPlaying();
+        conditions.beta = live.World().betaWorld;
+        if (conditions.beta)
+            return conditions;
         for (const auto& [id, level] : held.enchants) {
             if (id == efficiency) {
                 conditions.efficiency = std::max(conditions.efficiency, level);
@@ -325,6 +343,8 @@ namespace perlin::interaction {
             breakCreative(live, at, face);
             return true;
         }
+        if (live.World().betaWorld && !mined.breaking)
+            return true;
         if (!mined.continues(at, live.javaInventory.HeldStack())) {
             return startMining(live, at, face);
         }
@@ -346,7 +366,8 @@ namespace perlin::interaction {
             mined.ticks = 0;
             ticksToNextBlock = blockBreakDelay;
         }
-        const int stage = static_cast<int>(mined.progress * 10.0f) - 1;
+        const int stage = live.World().betaWorld ? (mined.progress > 0 ? int(mined.progress * 10) : -1)
+                                                 : int(mined.progress * 10) - 1;
         hands.localCrack = {
             stage >= 0, at.x, at.y, at.z, std::clamp(stage, 0, 9), std::clamp(mined.progress, 0.0f, 1.0f)};
         return true;
@@ -384,7 +405,8 @@ namespace perlin::interaction {
         if (loaded && id) {
             services.particles.Crack(at.x, at.y, at.z, face, id);
         }
-        swing(live);
+        if (!live.World().betaWorld)
+            swing(live);
     }
 
     void JavaInteraction::leftClick(java::GameSession& live) {
@@ -460,7 +482,7 @@ namespace perlin::interaction {
         if (mined.breaking) {
             return;
         }
-        ticksToNextUse = useDelay;
+        ticksToNextUse = live.World().betaWorld ? 5 : useDelay;
         const AimHit& aim = hands.aimHit;
         const bool bothHands = live.Rules().offhand;
         for (const bool offhand : {false, true}) {

@@ -2,8 +2,11 @@
 #include "client/systems/config/RenderResolution.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/gfx/BedrockLighting.hpp"
+#include "client/systems/hand/HandMotion.hpp"
 #include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
+#include "client/systems/renderer/BetaSky.hpp"
+#include "world/level/lighting/LightRegistry.hpp"
 #include "client/features/worldview/FrameParamsBuilder.hpp"
 #include "client/features/interaction/PlayerInteraction.hpp"
 #include "client/features/worldview/LocalPlayerView.hpp"
@@ -102,6 +105,13 @@ namespace perlin::worldview {
             }
         }
         env = environment.Sample(envIn);
+        if (dimension == Dimension::Overworld && (options.BetaRendering() || options.BetaLighting())) {
+            const auto beta = BetaSky::Sample(worldTicks, rain, thunder);
+            if (options.BetaRendering())
+                beta.Apply(env, rain, thunder, f.eyeClimate ? f.eyeClimate->temperature : 0.5f);
+            if (options.BetaLighting())
+                env.skyLightFactor = beta.skylight;
+        }
         if (options.BedrockRendering() && dimension == Dimension::Overworld) {
             const auto sky = SampleBedrockSky(worldTicks);
             env.sunAngle = env.starAngle = sky.angle;
@@ -112,7 +122,7 @@ namespace perlin::worldview {
 
         glm::mat4 cameraBob(1.0f), handBob(1.0f), jumpMatrix(1.0f);
         const auto& hand = modHost.ModHand();
-        const bool bedrockHands = !anim::ClassicFirstPerson(options.bedrockAnimations);
+        const bool bedrockHands = !anim::ClassicFirstPerson(options.BedrockAnimations());
         const bool firstPersonEffects = live && playerEffects && !f.bedrockSleepTime &&
                                         camera.mode == PerspectiveMode::FirstPerson &&
                                         !modHost.CameraDetachActive();
@@ -126,11 +136,12 @@ namespace perlin::worldview {
                     const float distance = bob.BedrockDistance(alpha);
                     const float amount = std::lerp(bob.bedrockBobO, bob.bedrockBob, alpha) * hand.bobStrength;
                     handBob = entity::bedrock::HandView(distance, amount);
-                    if (options.bedrockAnimations)
+                    if (options.BedrockAnimations())
                         cameraBob = entity::bedrock::CameraBob(distance, amount, camera.pitch);
                 }
             }
-            const float pitch = jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, alpha);
+            const float pitch =
+                jump_tilt::Angle(options.BetaAnimations() || options.jumpTilt, bob.oPitch, bob.pitch, alpha);
             jumpMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1, 0, 0));
         }
         const glm::mat4 hurtMatrix =
@@ -158,6 +169,14 @@ namespace perlin::worldview {
                 camera.viewEffect = glm::rotate(glm::mat4(1.0f), glm::radians(replayStudio.Roll()),
                                                 glm::vec3(0.0f, 0.0f, 1.0f)) *
                                     camera.viewEffect;
+        }
+        if (live && live->World().betaWorld && playerEffects && view.portalTime > 0) {
+            const float t = view.portalTime;
+            const float scale = 5.0f / (t * t + 5.0f) - t * 0.04f;
+            const auto angle = glm::radians(static_cast<float>(std::fmod(f.gameSeconds * 400, 360.0)));
+            const auto rotation = glm::rotate(glm::mat4(1), angle, glm::normalize(glm::vec3(0, 1, 1)));
+            const auto warp = glm::scale(rotation, glm::vec3(1.0f / (scale * scale), 1, 1));
+            camera.viewEffect = warp * glm::transpose(rotation) * camera.viewEffect;
         }
         modHost.ApplyModCamera(camera.fov, camera.viewEffect);
         // Server and mod cameras can supply an absolute FOV. Magnify the
@@ -253,6 +272,20 @@ namespace perlin::worldview {
             }
         }
 
+        if (options.BetaRendering()) {
+            if (underwater && !eyeInLava) {
+                fog.color = glm::vec4(0.02f, 0.02f, 0.2f, 1.0f);
+                fog.environmentalStart = 0.0f;
+                fog.environmentalEnd = fog.skyEnd = fog.cloudEnd = 32.0f;
+            } else if (eyeInLava) {
+                fog.color = glm::vec4(0.6f, 0.1f, 0.0f, 1.0f);
+            } else if (f.dimension == Dimension::Nether) {
+                fog.color = glm::vec4(0.2f, 0.03f, 0.03f, 1.0f);
+                fog.renderDistanceStart = 0.0f;
+            } else if (f.dimension == Dimension::Overworld) {
+                fog.renderDistanceStart = fog.renderDistanceEnd * 0.25f;
+            }
+        }
         modHost.ApplyModFog(fog);
         if (replayCtl.Playing()) {
             const auto& scene = replayStudio.Scene();
@@ -361,7 +394,17 @@ namespace perlin::worldview {
             armor += ui::ArmorPoints(piece.name);
         }
         params.playerArmor = std::min(20, armor);
-        params.playerSpectator = interaction::SessionGameMode(f.live) == ui::GameMode::Spectator;
+        params.playerSpectator = f.live && f.live->Spectator();
+        params.spectatorInsideBlock = false;
+        if (params.playerSpectator) {
+            const auto& eye = f.eye;
+            bool loaded = false;
+            const auto id = f.live->NetLevel().GetBlock(static_cast<int>(std::floor(eye.x)),
+                                                        static_cast<int>(std::floor(eye.y)),
+                                                        static_cast<int>(std::floor(eye.z)), loaded);
+            params.spectatorInsideBlock =
+                !loaded || (id && LightRegistry::Instance().Resolve(id).opacity >= kMaxLight);
+        }
         params.playerBurning = localPlayerBurns(f) && (!f.live || f.live->Camera().PlayerEffectsEnabled());
         params.playerSneaking = player.Sneaking();
         params.playerSprinting = player.Sprinting();
@@ -491,7 +534,8 @@ namespace perlin::worldview {
             params.frameGenRequested = options.frameGen != "off";
         }
         {
-            const glm::mat4 handProjection = HandRenderer::Projection(70.0f, camera.aspect, camera.farPlane);
+            const glm::mat4 handProjection =
+                HandRenderer::Projection(hand::kHandFovDegrees, camera.aspect, camera.farPlane);
             std::copy_n(glm::value_ptr(handProjection), 16, params.handProjection);
             params.cameraNear = camera.nearPlane;
             params.cameraFar = camera.farPlane;
@@ -514,7 +558,7 @@ namespace perlin::worldview {
         params.sky.rainBrightness = 1.0f - rain;
         params.sky.starBrightness = env.starBrightness;
         std::copy_n(glm::value_ptr(env.sunriseColor), 4, params.sky.sunrise);
-        params.sky.moonPhase = env.moonPhase;
+        params.sky.moonPhase = options.BetaRendering() ? 0 : env.moonPhase;
         params.sky.darkDisc =
             eye.y < (f.live && f.live->World().Flat() ? frame::kFlatHorizonHeight : frame::kHorizonHeight);
         params.sky.customCount = 0;
@@ -579,6 +623,11 @@ namespace perlin::worldview {
             params.cloud.color[3] = 0.7f;
         }
         params.cloud.height = env.cloudHeight;
+        if (options.BetaRendering() && f.dimension == Dimension::Overworld) {
+            // Keep both faces off the block grid, including on flat canopies.
+            params.cloud.height = 108.0f + 0.33f;
+            params.cloud.color[3] = 0.8f;
+        }
         params.cloud.gameTicks = params.cloud.bedrock
                                      ? f.gameSeconds * 20.0
                                      : std::chrono::duration<double>(frameStart - startedAt).count() * 20.0;
@@ -603,6 +652,8 @@ namespace perlin::worldview {
         }
         const bool playerEffects = !f.live || f.live->Camera().PlayerEffectsEnabled();
         params.portalOverlay = playerEffects ? view.portalTime : 0.0f;
+        if (f.live && f.live->World().betaWorld)
+            params.portalOverlay = BetaPortal::Opacity(params.portalOverlay);
         const glm::vec4 fade = f.live ? f.live->Camera().Tint() : glm::vec4(0.0f);
         std::copy_n(&fade[0], 4, params.screenTint);
     }
@@ -625,6 +676,8 @@ namespace perlin::worldview {
                         top = app && app->top ? static_cast<float>(app->top) : -1.0f;
                         side = app && app->side ? static_cast<float>(app->side) : -1.0f;
                     };
+                    const auto* portal = blocks.LookByName("minecraft:portal");
+                    portalTile = portal && portal->side ? static_cast<float>(portal->side) : -1.0f;
                     readLiquidTiles("minecraft:water", waterTile, flowTile);
                     readLiquidTiles("minecraft:lava", lavaTile, lavaFlowTile);
                     std::vector<uint8_t> foliage = stage.levelRenderer.Blocks().FoliageFlags();
@@ -634,6 +687,7 @@ namespace perlin::worldview {
                     }
                 }
             }
+            params.portalTile = f.live && f.live->World().betaWorld ? portalTile : -1.0f;
             params.waterTile = waterTile;
             params.waterFlowTile = flowTile;
             params.lavaTile = lavaTile;
@@ -683,6 +737,11 @@ namespace perlin::worldview {
                 else
                     nightVision = std::sin(static_cast<float>(ticks - 1) * 3.1415927f * 0.2f) * 0.3f + 0.7f;
             }
+        }
+        if (options.BetaLighting()) {
+            BuildBetaLightmap(env.skyLightFactor, f.dimension == Dimension::Nether, nightVision,
+                              params.lightmap);
+            return;
         }
         decltype(lightmapParams) wanted;
         if (bedrock) {

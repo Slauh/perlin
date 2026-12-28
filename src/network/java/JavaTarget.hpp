@@ -2,7 +2,8 @@
 #include "util/ServerAddress.hpp"
 #include "network/java/JavaVersions.hpp"
 namespace perlin::java {
-    enum class TargetProtocol : uint32_t { Bedrock = 0, Java189 = 47, Java1122 = 340, Java1201 = 763 };
+    enum class TargetProtocol : uint32_t { Bedrock = 0, Beta173 = 14, Java189 = 47, Java1122 = 340, Java1201 = 763 };
+    inline constexpr std::string_view kSchemeBeta = "beta://";
     inline constexpr std::string_view kScheme = "java://";
     inline constexpr std::string_view kScheme1122 = "java+340://";
     constexpr std::string_view kScheme1201 = "java-1.20.1://";

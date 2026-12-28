@@ -178,7 +178,7 @@ namespace perlin::gpu {
             return std::ranges::find(set.texture, texture) != set.texture.end();
         });
         forgottenTextures.push_back(texture.value);
-        textureStates.erase(texture.value);
+        textureStates.Erase(texture.value);
     }
 
     void Gpu::RetireForgottenGroups() {
@@ -208,7 +208,7 @@ namespace perlin::gpu {
         desc.usage = desc.usage | texture_usage::sampled | texture_usage::copy_dst | texture_usage::copy_src;
         const texture_handle h = device->create_texture(desc);
         if (h) {
-            textureStates[h.value] = state::undefined;
+            textureStates.Track(h.value) = state::undefined;
             driverWork.AddTexture();
         }
         return h;
@@ -352,8 +352,7 @@ namespace perlin::gpu {
     }
 
     state Gpu::StateOf(texture_handle texture) const {
-        const auto it = textureStates.find(texture.value);
-        return it == textureStates.end() ? state::undefined : it->second;
+        return textureStates.Find(texture.value).value_or(state::undefined);
     }
 
     bool Gpu::HasPendingTextureUpload(texture_handle texture) const {
@@ -363,7 +362,7 @@ namespace perlin::gpu {
     }
 
     void Gpu::SetState(texture_handle texture, conduit::state state) {
-        textureStates[texture.value] = state;
+        textureStates.Track(texture.value) = state;
     }
 
     void Gpu::Transition(command_list& list, texture_handle texture, state to) {
@@ -375,35 +374,41 @@ namespace perlin::gpu {
         b.before = from;
         b.after = to;
         list.barrier(b);
-        textureStates[texture.value] = to;
+        textureStates.Track(texture.value) = to;
     }
 
     void Gpu::TransitionBatch(command_list& list, std::span<const TextureTransition> transitions) {
-        std::array<texture_barrier, 64> barriers{};
+        static thread_local std::array<texture_barrier, 64> barriers{};
         size_t count = 0;
+        uint64_t occupied = 0;
         const auto flush = [&] {
             if (count)
                 list.barrier(std::span<const texture_barrier>(barriers.data(), count), {});
             count = 0;
+            occupied = 0;
         };
         for (const auto& t : transitions) {
             if (!t.texture)
                 continue;
-            const auto it = textureStates.try_emplace(t.texture.value, state::undefined).first;
-            const state from = it->second;
+            auto& current = textureStates.Track(t.texture.value);
+            const state from = current;
             if (from == t.to && !t.force)
                 continue;
+            // Test the full handle only when two transitions share a bit.
+            const uint64_t bit = TextureBit(t.texture);
             if (count == barriers.size() ||
-                std::any_of(barriers.begin(), barriers.begin() + count, [&](const texture_barrier& b) {
-                    return b.texture == t.texture;
-                }))
+                ((occupied & bit) &&
+                 std::any_of(barriers.begin(), barriers.begin() + count, [&](const texture_barrier& b) {
+                     return b.texture == t.texture;
+                 })))
                 flush();
+            occupied |= bit;
             texture_barrier b{};
             b.texture = t.texture;
             b.before = from;
             b.after = t.to;
             barriers[count++] = b;
-            it->second = t.to;
+            current = t.to;
         }
         flush();
     }
@@ -414,15 +419,15 @@ namespace perlin::gpu {
         for (const auto& t : transitions) {
             if (!t.texture)
                 continue;
-            auto it = textureStates.try_emplace(t.texture.value, state::undefined).first;
-            if (it->second == t.to && !t.force)
+            auto& current = textureStates.Track(t.texture.value);
+            if (current == t.to && !t.force)
                 continue;
             texture_barrier b{};
             b.texture = t.texture;
-            b.before = it->second;
+            b.before = current;
             b.after = t.to;
             barriers.push_back(b);
-            it->second = t.to;
+            current = t.to;
         }
     }
 

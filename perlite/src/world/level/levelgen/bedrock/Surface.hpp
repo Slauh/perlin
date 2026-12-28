@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace perlin::server::bedrock {
@@ -78,7 +79,7 @@ namespace perlin::server::bedrock {
 
     class SurfacePass {
     public:
-        SurfacePass(int64_t seed, const PositionalFactory& factory);
+        SurfacePass(int64_t seed, const PositionalFactory& factory, bool java = false);
         void Build(const BedrockTerrain& terrain, ProtoChunk& chunk, const BiomeVolume& biomes,
                    const SurfaceWindow& preliminary) const;
 
@@ -89,6 +90,7 @@ namespace perlin::server::bedrock {
         void BuildBadlands(Site& site, MersenneTwister& random) const;
         float TemperatureAt(const BiomeSurface& surface, int x, int z) const;
 
+        std::optional<PositionalFactory> floorRandom;
         SurfacePalette palette;
         std::array<BiomeSurface, 256> biomes; // by network id
         PerlinSimplex depth, swamp, frozenMajor, frozenMinor;

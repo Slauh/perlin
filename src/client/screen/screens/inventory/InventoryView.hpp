@@ -10,7 +10,6 @@
 #include <array>
 #include <cmath>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace perlin::ui {
@@ -100,6 +99,7 @@ namespace perlin::ui {
                          int guiW);
     void BeginSlot(SceneBuilder& builder, SceneTarget target, int x, int y);
     void AddSlotItem(SceneBuilder& builder, const HudItem& item, int countX, int countY);
+    void AddDurabilityBar(SceneBuilder& builder, const HudItem& item, float x, float y, float w, int z);
     void EndSlot(SceneBuilder& builder);
 
     struct InventoryCloseButton {
@@ -113,7 +113,6 @@ namespace perlin::ui {
     SceneDoc WithInventoryClose(SceneDoc doc, int guiW);
     SceneDoc BuildInventoryScreen(const InventoryView& view, glm::vec2 pointer, int guiW, int guiH);
     void AddInventoryCursor(SceneBuilder& builder, const HudItem& stack, glm::vec2 pointer);
-    // `packText` replaces the hovered item's tooltip.
     void AddInventoryTooltip(SceneBuilder& builder, const InventoryView& view, glm::vec2 pointer, int guiW,
-                             int guiH, std::string_view packText = {});
+                             int guiH);
 }

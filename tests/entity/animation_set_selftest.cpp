@@ -141,6 +141,14 @@ namespace {
         set(PlayerModel::Bedrock).For(e).aimProjectile(e, 0.5f, angles);
         EXPECT_EQ(angles, glm::vec2(15, 5)) << "a Bedrock projectile turns between its flight angles";
 
+        e.prevFlightAngles = {179, -1};
+        e.flightAngles = {-179, 1};
+        set(PlayerModel::Bedrock).For(e).aimProjectile(e, 0.5f, angles);
+        ASSERT_TRUE(angles);
+        EXPECT_NEAR(angles->x, 180, 1e-4f)
+            << "a Bedrock projectile wraps across +/-180 degrees instead of flipping through 0";
+        EXPECT_NEAR(angles->y, 0, 1e-4f);
+
         e = {};
         e.javaEdition = true;
         e.vel = {0, 0, 1};

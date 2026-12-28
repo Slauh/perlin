@@ -26,12 +26,21 @@ float3 perlinAtlasPlace(float2 uv, float index)
 #if defined(PERLIN_TERRAIN_SINGLE_PAGE) && !defined(PERLIN_TERRAIN_HARDWARE_LOD_CELLS)
     return float3(uv, index);
 #else
+#ifdef PERLIN_TERRAIN_HARDWARE_LOD_CELLS
+    // The grid side is a power of two. Decode the global row and layer
+    // independently, then remove the complete rows and layers in parallel.
+    float inv = u_atlasGrid.y;
+    float globalRow = floor(index * inv);
+    float layer = floor(index * (inv * inv));
+    float2 corner = float2(index, globalRow) - float2(globalRow, layer) * u_atlasGrid.x;
+#else
     [branch] if (u_atlasGrid.x <= 1.0)
         return float3(uv, index);
     float layer = floor(index / u_atlasGrid.z);
     float cell = index - layer * u_atlasGrid.z;
     float row = floor(cell * u_atlasGrid.y);
     float2 corner = float2(cell - row * u_atlasGrid.x, row);
+#endif
     // Half a texel from the edge is still the same texel in every nearest-filtered mip.
     float margin = 0.5 * u_textureInfo.x;
     return float3((corner + clamp(frac(uv), margin, 1.0 - margin)) * u_atlasGrid.y, layer);
@@ -102,7 +111,8 @@ float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod, int t
 float4 perlinAtlas(float3 uvl)
 {
 #ifdef PERLIN_TERRAIN_HARDWARE_LOD_CELLS
-    float3 local = perlinAtlasPlace(uvl.xy, floor(uvl.z + 0.5));
+    // The flat tile ID was rounded in the terrain vertex shader.
+    float3 local = perlinAtlasPlace(uvl.xy, uvl.z);
     return s_atlas.SampleGrad(s_atlas_s, local, ddx(uvl.xy) * u_atlasGrid.y, ddy(uvl.xy) * u_atlasGrid.y);
 #elif defined(PERLIN_TERRAIN_IMPLICIT_LOD)
     // The terrain vertex shader emits the integer tile ID with flat interpolation.

@@ -5,6 +5,17 @@
 #include <algorithm>
 
 namespace perlin::hand {
+    inline void TickBetaEquip(ui::HudItem& shown, int& shownSlot, float& height, const ui::HudItem& item,
+                              int slot) {
+        const bool same = (shown.Empty() && item.Empty()) ||
+                          (shown.name == item.name && shown.aux == item.aux && !shown.Empty() && !item.Empty());
+        height += std::clamp((same ? 1.0f : 0.0f) - height, -0.4f, 0.4f);
+        if (same || height < 0.1f) {
+            shown = item;
+            shownSlot = slot;
+        }
+    }
+
     inline void TickEquip(ui::HudItem& shown, int& shownSlot, float& height, const ui::HudItem& item,
                           int slot, bool sameItem, float attackStrength = 1.0f) {
         const bool slotChanged = slot != shownSlot;

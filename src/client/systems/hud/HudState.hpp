@@ -115,6 +115,8 @@ namespace perlin::ui {
         float maxHealth = 20.0f;
         float absorption = 0.0f;
         int food = 20;
+        bool showHunger = true;
+        bool betaWorld = false;
         float saturation = 5.0f;
         int armor = 0;
         float xpProgress = 0.0f;

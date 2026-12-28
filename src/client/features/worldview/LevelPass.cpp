@@ -93,9 +93,10 @@ namespace perlin::worldview {
             HandRenderer::FrameIn handFrame;
             handFrame.owner = fpSelf;
             handFrame.resources = &resources;
-            handFrame.bedrockAnimations = options.bedrockAnimations;
-            handFrame.armHurtColor = entity::ArmHurtColor(options.bedrockAnimations, options.entityDamageTint,
-                                                          stage.loop.damage.Active());
+            handFrame.bedrockAnimations = options.BedrockAnimations();
+            handFrame.betaAnimations = options.BetaAnimations();
+            handFrame.armHurtColor = entity::ArmHurtColor(
+                options.BedrockAnimations(), options.entityDamageTint, stage.loop.damage.Active());
             if (live) {
                 handFrame.map = [this, live](int64_t id) -> HandRenderer::FrameIn::MapPaper {
                     auto map = live->ServerUi().Map(id);

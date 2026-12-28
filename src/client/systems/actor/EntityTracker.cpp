@@ -82,6 +82,20 @@ namespace perlin::entity {
         }
     }
 
+    uint32_t EntityTracker::StopServerClip(uint64_t id, uint64_t local, const std::string& animation,
+                                           const std::string& controller) {
+        auto remove = [&](ServerAnimations& clips) {
+            return static_cast<uint32_t>(std::erase_if(clips, [&](const auto& clip) {
+                return clip && clip->animation == animation && clip->controller == controller;
+            }));
+        };
+        if (id == local)
+            return remove(localServerAnimations);
+        if (const auto actor = actors->find(id); actor != entt::null)
+            return remove(actors->world.get<Actor>(actor).serverAnimations);
+        return 0;
+    }
+
     ServerAnimations EntityTracker::LocalServerAnimations() const {
         return localServerAnimations;
     }
@@ -176,7 +190,7 @@ namespace perlin::entity {
 
     void EntityTracker::AddEntity(uint64_t rid, int64_t uid, const std::string& type, glm::dvec3 feetPos,
                                   float pitch, float yaw, float headYaw, uint64_t flags, float scale,
-                                  int variant, int markVariant, int color, bool javaEdition) {
+                                  int variant, int markVariant, int color, bool javaEdition, bool betaWorld) {
         auto& world = actors->world;
         const auto actor = actors->spawn(rid, uid, type);
         Actor& e = world.get<Actor>(actor);
@@ -190,7 +204,7 @@ namespace perlin::entity {
             if (known != std::end(serverVehicles))
                 world.emplace_or_replace<ServerVehicle>(actor, known->vehicle);
         }
-        if (const auto profile = motion::Profile(type, javaEdition)) {
+        if (const auto profile = motion::Profile(type, javaEdition, betaWorld)) {
             // AddActor can resynchronise an existing runtime ID.
             if (!javaEdition) {
                 world.remove<Projectile, ProjectileView, OnGround>(actor);

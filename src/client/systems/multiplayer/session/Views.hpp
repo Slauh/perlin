@@ -377,6 +377,15 @@ namespace perlin::session {
         uint64_t tick = 0;
     };
 
+    struct RecipeChoice {
+        std::string name, tag;
+        int meta, count;
+    };
+    struct RecipeDetail {
+        std::string id, kind;
+        uint32_t width = 0, height = 0;
+        std::vector<std::vector<RecipeChoice>> cells;
+    };
     struct RecipeEntry {
         int index = 0;
         bool craftable = false;

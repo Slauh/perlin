@@ -15,6 +15,19 @@ namespace perlin::session {
         bool TakeWorkbenchOpened();
         bool TakeChestOpened();
 
+        struct Receipt {
+            uint64_t sequence;
+            int transaction, window;
+            bool accepted;
+            int status;
+        };
+        // Wire replies in order for this session. Polling does not consume another plugin's records.
+        std::array<Receipt, 128> receipts{};
+        uint64_t sequence = 0;
+        void RecordReceipt(int transaction, int window, bool accepted, int status) {
+            const auto next = ++sequence;
+            receipts[(next - 1) % receipts.size()] = {next, transaction, window, accepted, status};
+        }
         InventoryView inventory;
         CreativeCatalog creative;
         InventoryWindow window;

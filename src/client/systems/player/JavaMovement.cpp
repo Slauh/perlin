@@ -137,7 +137,7 @@ namespace perlin {
         actors.get<movement::JumpInput>(self).update(jump);
         actors.get<movement::SneakInput>(self).update(sneak);
         actors.get<movement::SprintInput>(self).update(
-            keys && (sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint))
+            keys && !session.World().betaWorld && (sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint))
                                   : input.IsDown(Action::Sprint)));
 
         const movement::StickInput stick{keys ? input.Axis(Action::Forward, Action::Back) : 0.0f,
@@ -146,7 +146,7 @@ namespace perlin {
         // 1.8.9 keeps using the item until runTick releases it, even behind a screen.
         movement::setFlag<movement::SlowedByItem>(
             actors, self,
-            itemSlow && (input.IsDown(Action::Use) || session.Rules().settlesUseInTick) &&
+            !session.World().betaWorld && itemSlow && (input.IsDown(Action::Use) || session.Rules().settlesUseInTick) &&
                 (!itemSlowUntil || tickCounter < itemSlowUntil) && !riding);
         actors.emplace_or_replace<movement::JavaFlySpeed>(self, session.Player().FlySpeed());
 
@@ -339,6 +339,7 @@ namespace perlin {
             ridden != 0 && !session.Entities().FindUnique(ridden, mount.emplace()))
             mount.reset();
 
+        state.betaMovement = session.World().betaWorld;
         ReadJavaInput(session, input, mount);
         ReadJavaPlayer(session);
         // The lids move at the end of the tick.
@@ -346,6 +347,10 @@ namespace perlin {
         const physics::LidWorld lidded(world, lids);
         ReadJavaTerrain(session, lids.empty() ? world : lidded);
         ecs::run(version.systems->tick, actors);
+        if (session.World().betaWorld) {
+            SetSprinting(false);
+            actors.remove<movement::Swimming, movement::Crawling, movement::Gliding>(self);
+        }
         ecs::run(version.systems->travel, actors);
 
         if (auto* passenger = actors.try_get<movement::Passenger>(self))

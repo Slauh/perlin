@@ -109,3 +109,92 @@ TEST_F(HudSignatureTest, TheTimeOfAnEffectIsNotDrawn) {
                      }),
               1);
 }
+
+TEST_F(HudSignatureTest, NativeRedrawsKeepTheServerLayout) {
+    state.rawChat = {{"second", 2}, {"first", 1}};
+    state.chatLines.emplace_back().text = "second";
+    state.armor = 10;
+    auto previous = ComputeHudSignatures(state);
+    const auto repaint = [&] {
+        const auto next = ComputeHudSignatures(state);
+        EXPECT_EQ(next.layout, previous.layout);
+        EXPECT_NE(next.scene, previous.scene);
+        previous = next;
+    };
+    const auto fullHealth = drawn("heart_renderer");
+    state.health = 12;
+    repaint();
+    EXPECT_NE(drawn("heart_renderer"), fullHealth);
+    state.armor = 9;
+    repaint();
+    state.chatLines.front().alpha = 0.5f;
+    repaint();
+    state.fpsCounter = 120;
+    repaint();
+    state.hotbarCooldown[2] = 0.5f;
+    repaint();
+    state.debug = true;
+    state.debugLeft = {"debug"};
+    repaint();
+}
+
+TEST_F(HudSignatureTest, NewBindingsInvalidateTheLayoutEvenDuringNativeRedraws) {
+    auto previous = ComputeHudSignatures(state);
+    const auto relayout = [&] {
+        ++state.fpsCounter;
+        const auto next = ComputeHudSignatures(state);
+        EXPECT_NE(next.layout, previous.layout);
+        EXPECT_NE(next.scene, previous.scene);
+        previous = next;
+    };
+    state.rawChat = {{"same text", 1}};
+    relayout();
+    ++state.rawChat.front().id;
+    relayout();
+    state.rawChat.front().text = "edited";
+    relayout();
+    state.sidebar.push_back({"level", 2});
+    relayout();
+    state.armor = 1;
+    relayout();
+    state.selectedSlot = 2;
+    relayout();
+    state.hotbar[2].count = 3;
+    relayout();
+    state.actionBar = "action";
+    state.actionBarAlpha = 0.5f;
+    relayout();
+    const auto scene = HudSignature(state);
+    state.actionBarAlpha = 0.501f;
+    EXPECT_EQ(HudSignature(state), scene) << "an isolated fade keeps its redraw cadence";
+    relayout();
+    state.rawChat.clear();
+    relayout();
+}
+
+TEST(HudChat, FactoryRowsFollowTheirMessageThroughGapsAndWraparound) {
+    HudState state;
+    constexpr uint64_t wrap = (1u << 30) - 1;
+    state.rawChat = {{"latest", wrap + 1}, {"middle", wrap}, {"oldest", wrap - 1}};
+    const HudData data(state);
+    const auto rows = data.Factory("chat_item_factory");
+    ASSERT_EQ(rows.size(), 3u);
+    const auto read = [&](int index) {
+        perlin::json::Value text;
+        return data.CollectionValue("chat_text_grid", index, "#chat_text", text)
+                   ? std::string(text.StringOrEmpty())
+                   : std::string{};
+    };
+    EXPECT_EQ(read(rows[0].index), "oldest");
+    EXPECT_EQ(read(rows[1].index), "middle");
+    EXPECT_EQ(read(rows[2].index), "latest");
+    state.rawChat.erase(state.rawChat.begin() + 1);
+    state.rawChat.insert(state.rawChat.begin(), HudState::RawChatMessage{"new", wrap + 4});
+    EXPECT_EQ(read(0), "new");
+    EXPECT_EQ(read(rows[2].index), "latest");
+    EXPECT_TRUE(read(rows[1].index).empty());
+    EXPECT_EQ(read(rows[0].index), "oldest");
+    state.rawChat.clear();
+    EXPECT_TRUE(read(rows[0].index).empty());
+    EXPECT_TRUE(read(-1).empty());
+}

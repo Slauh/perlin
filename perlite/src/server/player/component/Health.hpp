@@ -6,5 +6,6 @@ namespace perlin::server::player {
         float absorption = 0.0f;
         int invulnerable = 0;
         float lastHurt = 0.0f;
+        int armorRemainder = 0;
     };
 }

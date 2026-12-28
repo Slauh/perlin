@@ -441,10 +441,12 @@ namespace perlin::gpu {
         return {cache.indices, cache.batches};
     }
 
-    ChunkMeshStore::GatheredBlend ChunkMeshStore::GatherBlendedTerrain(RenderLayer layer,
-                                                                       std::span<const Run> runs) {
-        if (trimFrames || memoryPressure || extBytes || !selections[selected].reused || runs.size() < 128 ||
-            runs.size() > 128 * 1024)
+    ChunkMeshStore::GatheredBlend
+    ChunkMeshStore::GatherBlendedTerrain(RenderLayer layer, std::span<const Run> runs, uint64_t byteBudget) {
+        if (trimFrames || memoryPressure || extBytes || !selections[selected].reused || runs.size() < 128)
+            return {};
+        const bool metal = gpu->Api() == conduit::api::metal;
+        if (metal ? runs.size() > 128 * 1024 : pages.size() < 2 || runs.size() > 8192)
             return {};
         auto& cache = blendCaches[layer == RenderLayer::TranslucentCull ? 1 : 0];
         const uint64_t revision = RunRevision(layer, runs);
@@ -464,50 +466,53 @@ namespace perlin::gpu {
             cache.attempted = false;
             return {};
         }
-        constexpr uint32_t warmup = 8;
+        // Decide before the direct index cache would allocate for the same layer.
+        const uint32_t warmup = metal ? 8u : 7u;
         if (cache.stableFrames < warmup)
             ++cache.stableFrames;
         if (cache.retireFrames || cache.stableFrames < warmup)
             return {};
-        if (cache.buffer && cache.uploaded == cache.copies.size())
-            return {cache.buffer, cache.batches};
+        if (cache.buffer) {
+            if (cache.uploaded == cache.copies.size())
+                return {cache.buffer, cache.batches};
+            return {{}, {}, true};
+        }
         if (cache.attempted)
             return {};
         cache.attempted = true;
-        constexpr uint64_t limit = 24u << 20;
-        uint64_t bytes = 0;
-        uint32_t lastStride = 0;
-        for (const Run& run : runs) {
-            const uint32_t stride = VertexStride(run.page);
-            const uint64_t size = uint64_t{LocalVertexBase(run.count)} * stride;
-            if (run.count > PatternIndices() || !size || bytes + size > limit) {
-                cache.copies.clear();
-                cache.batches.clear();
-                return {};
-            }
-            if (stride != lastStride || cache.batches.empty() ||
-                run.count > PatternIndices() - cache.batches.back().indices) {
-                cache.batches.push_back({run.page, 0, bytes});
-                lastStride = stride;
-            }
-            cache.batches.back().indices += run.count;
-            const uint64_t from = uint64_t{LocalVertexBase(run.first)} * stride;
-            cache.copies.push_back({Vertices(run.page), from, bytes, size});
-            bytes += size;
-        }
+        const auto strideFor = [&](uint32_t page) {
+            return page < pages.size() && Vertices(page) ? VertexStride(page) : 0u;
+        };
+        const uint64_t bytes =
+            PlanBlendedTerrain(runs, PatternIndices(), byteBudget, !metal, strideFor, cache.batches);
+        if (!bytes || bytes > gpu->Caps().limits.max_buffer_size)
+            return {};
         auto& device = gpu->Dev();
         const auto reported = device.query_memory_budget();
-        if (bytes > gpu->Caps().limits.max_buffer_size ||
-            (reported.valid &&
+        if (reported.valid &&
+            (reported.device_usage > UINT64_MAX - bytes ||
              TerrainMemoryPressure(false, true, reported.device_budget, reported.device_usage + bytes)))
             return {};
+        uint64_t offset = 0;
+        cache.copies.reserve(runs.size());
+        for (const Run& run : runs) {
+            const auto& vb = pages[run.page].vb;
+            const uint64_t from = uint64_t{LocalVertexBase(run.first)} * vb.ElementBytes();
+            const uint64_t size = uint64_t{LocalVertexBase(run.count)} * vb.ElementBytes();
+            if (from + size > vb.Bytes() || (!metal && size > BlendCache::kCopyBytesPerFrame)) {
+                cache.copies.clear();
+                return {};
+            }
+            cache.copies.push_back({vb.Buffer(), from, offset, size});
+            offset += size;
+        }
         conduit::buffer_desc desc;
         desc.size = bytes;
         desc.memory = conduit::memory_class::gpu_only;
         desc.usage = conduit::buffer_usage::copy_dst | conduit::buffer_usage::vertex;
         desc.name = "ordered visible blend vertices";
         cache.buffer = device.create_buffer(desc);
-        return {};
+        return {{}, {}, static_cast<bool>(cache.buffer)};
     }
 
     void ChunkMeshStore::BuildRuns(SelectionCache& selection, RenderLayer layer, bool farToNear,

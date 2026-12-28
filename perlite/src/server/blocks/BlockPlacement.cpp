@@ -1,3 +1,4 @@
+#include "world/level/BetaContent.hpp"
 #include "server/blocks/BlockPlacement.hpp"
 
 #include "network/session/Session.hpp"
@@ -55,6 +56,8 @@ namespace perlin::server {
         const CatalogItem* item = held.Empty() ? nullptr : catalog.ItemById(held.networkId);
         if (by.Dead() || by.Visitor() || by.Spectator() || by.GameMode() == 2 || !there || !item)
             return refuse();
+        if (by.Rules().betaTools && !beta_content::Item(item->name, held.meta))
+            return refuse();
         if (itemOnBlock.Use(by, clicked, face, *item))
             return true;
         const uint16_t block = catalog.PlacementBlockForItem(*item, held.meta);
@@ -67,7 +70,7 @@ namespace perlin::server {
             if (const auto whole = DoubledSlab(clicked, block, face == kUp))
                 return PlaceSlabHalf(by, clicked, *whole, *item) || refuse();
         const auto space = blocks.Read(at);
-        if (!space || !by.InReach(at.x, at.y, at.z))
+        if (!by.Rules().CanBuild(at.y) || !space || !by.InReach(at.x, at.y, at.z))
             return refuse();
         if (!table[*space].Is(BlockRules::Replaceable)) {
             const auto whole = DoubledSlab(at, block, face == kDown || (face != kUp && clickY > 0.5));
@@ -151,7 +154,8 @@ namespace perlin::server {
         }
         const bool fits = std::ranges::all_of(planned, [&](const PlannedBlock& plan) {
             const auto there = blocks.Read(plan.at);
-            return there && table[*there].Is(BlockRules::Replaceable) && !Occupied(plan.at, plan.block) &&
+            return by.Rules().CanBuild(plan.at.y) && there &&
+                   table[*there].Is(BlockRules::Replaceable) && !Occupied(plan.at, plan.block) &&
                    support.Holds(plan.at, plan.block, planned);
         });
         if (!fits || events.BlockPlace(by, at, item.name)) {

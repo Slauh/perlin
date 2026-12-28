@@ -540,8 +540,7 @@ namespace perlin {
     bool java::Screens::RequestCompletion(const std::string& text) {
         auto& play = game.javaPlay;
 
-        if (game.gameEdition() == SessionEdition::Bedrock || !game.Loading().Initialized() || text.empty() ||
-            text.size() > 1024)
+        if (!game.Loading().Initialized() || text.empty() || text.size() > 1024)
             return false;
         if (play.completionPending)
             return false;
@@ -577,8 +576,7 @@ namespace perlin {
     }
 
     bool java::Screens::RequestStatistics() {
-        if (game.gameEdition() == SessionEdition::Bedrock || !game.Loading().Initialized() ||
-            !game.javaSession->Rules().requestsStatistics)
+        if (!game.Loading().Initialized() || !game.javaSession->Rules().requestsStatistics)
             return false;
 
         java::Writer request;

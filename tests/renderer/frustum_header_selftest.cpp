@@ -23,5 +23,6 @@ TEST(FrustumHeader, ClassifiesBoxes) {
     EXPECT_FALSE(f.Visible(2, -.5f, .25f, 3, .5f, .75f));
     Frustum unordered = f;
     unordered.planes[0][0] = std::numeric_limits<float>::quiet_NaN();
+    unordered.Refresh();
     EXPECT_EQ(unordered.Test(-.5f, -.5f, .25f, .5f, .5f, .75f), Result::Inside);
 }
