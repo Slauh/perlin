@@ -2,6 +2,7 @@
 #include "OptionsModel.hpp"
 #include "client/ui/Scene.hpp"
 #include "client/ui/Scrollbar.hpp"
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -163,6 +164,20 @@ namespace perlin::screen::settings {
         }
         int PackEnd() const {
             return layout.right - 12;
+        }
+        static constexpr int switchWidth = 34;
+        static int TrackY(const OptRow& row, int middle) {
+            return middle + (row.stackCaption ? 6 : 0);
+        }
+        // Inline descriptions can span several lines. Only the control starts a change.
+        bool HitControl(const OptRow& row, float x, float y, int i) const {
+            const int middle = RowY(i) + Height(i) / 2;
+            if (row.toggle)
+                return x >= PackEnd() - switchWidth - 2 && x < PackEnd() + 2 && std::abs(y - middle) < 10;
+            if (row.fraction >= 0)
+                return x >= ControlX() && x < ControlX() + layout.slider &&
+                       std::abs(y - TrackY(row, middle)) < 10;
+            return true;
         }
         bool StackTools(bool binding = false) const {
             return layout.right - layout.split < (binding ? 390 : 265);

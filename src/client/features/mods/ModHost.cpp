@@ -11,6 +11,7 @@
 #include "client/systems/resources/ShaderPack.hpp"
 #include "network/Transport.hpp"
 #include "util/JsonValue.hpp"
+#include "util/Log.hpp"
 #include "util/Platform.hpp"
 
 #include <algorithm>
@@ -561,7 +562,7 @@ namespace perlin {
             return Status::NotFound;
         });
 
-        scope.Register(Op::OptionSet, [this, optionTable](CallContext&, abi::Reader& r, abi::Writer&) {
+        scope.Register(Op::OptionSet, [this, optionTable](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             const std::string key = r.str();
             const std::string value = r.str();
             if (!r.Ok() || r.Remaining() || key.empty())
@@ -573,7 +574,12 @@ namespace perlin {
                     const std::string before = o.get();
                     if (!o.set(value))
                         return Status::BadArguments;
-                    if (o.get() != before && !saveOptionsAt)
+                    const std::string after = o.get();
+                    if (after == before)
+                        return Status::Ok;
+                    if (key == "vsync" || key == "maxFps" || key == "backgroundFps")
+                        Log("mods", "{} changed {} from {} to {}", ctx.plugin, key, before, after);
+                    if (!saveOptionsAt)
                         saveOptionsAt = Clock::now() + std::chrono::seconds(1);
                     return Status::Ok;
                 }

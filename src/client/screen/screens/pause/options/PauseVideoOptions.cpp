@@ -23,12 +23,14 @@ namespace perlin::screen {
 #ifndef PERLIN_MOBILE
             m.Toggle(i18n::TrOr("options.fullscreen", "Fullscreen"), options.fullscreen);
 #endif
-            m.Toggle(i18n::TrOr("options.vsync", "VSync"), options.vsync);
+            const auto vsyncLabel = i18n::TrOr("options.vsync", "VSync");
+            m.Toggle(vsyncLabel, options.vsync);
             m.Group(settings::Page::Video, "Display");
             m.Slider(options.frameGen != "off" ? "Max Real Framerate"
                                                : i18n::TrOr("options.framerateLimit", "Max Framerate"),
-                     options.maxFps == 0 ? i18n::TrOr("options.framerateLimit.max", "Unlimited")
-                                         : std::to_string(options.maxFps) + " fps",
+                     options.maxFps > 0 ? std::to_string(options.maxFps) + " fps"
+                     : options.vsync    ? vsyncLabel
+                                        : i18n::TrOr("options.framerateLimit.max", "Unlimited"),
 #ifdef __ANDROID__
                      platform::AndroidFrameCapPosition(options.maxFps), [&options](float f) {
                          options.maxFps = platform::AndroidFrameCap(f);

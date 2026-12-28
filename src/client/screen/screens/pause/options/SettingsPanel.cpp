@@ -80,7 +80,7 @@ namespace perlin::screen {
                     int i = static_cast<int>(std::upper_bound(l.row.begin(), l.row.end(), local) -
                                              l.row.begin()) -
                             1;
-                    if (i >= 0 && !m.rows[i].header)
+                    if (i >= 0 && !m.rows[i].header && (edit || v.HitControl(m.rows[i], x, y, i)))
                         v.hover = i;
                 }
             }
@@ -231,8 +231,6 @@ namespace perlin::screen {
                         optionsUi.typingText.clear();
                         optionsUi.typingCommit = false;
                     } else if (click) {
-                        if (r.fraction >= 0 && x > v.ControlX() + l.slider)
-                            return;
                         if (r.fraction >= 0) {
                             optionsUi.drag = v.hover;
                             panel.dragX = x;

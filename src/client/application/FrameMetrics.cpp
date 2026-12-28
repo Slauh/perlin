@@ -1,4 +1,5 @@
 #include "client/application/ClientApplication.hpp"
+#include "client/platform/AppPlatform.hpp"
 #include "client/platform/crash/CrashHandler.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
@@ -65,7 +66,8 @@ namespace perlin {
         const double sampledGpuMs = renderer->TakeLogGpuMs();
         // The other times may be left over from a measurement that ended long ago.
         const double gpuMs = sampledGpuMs >= 0 ? sampledGpuMs : w.gpuFrames ? w.gpuSum / w.gpuFrames : -1.0;
-        const bool limited = options.vsync || options.EffectiveFpsCap() > 0;
+        const int cap = effectiveFrameLimit();
+        const bool limited = options.vsync || cap > 0 || (loop->frameStatsAway && options.backgroundFps > 0);
         const char* bound = limited && frameMs > std::max(cpuMs, gpuMs) * 1.3 ? "fps limit"
                             : gpuMs < 0                                       ? "unknown"
                             : gpuMs >= cpuMs * 0.9                            ? "gpu"
@@ -77,9 +79,13 @@ namespace perlin {
             "fps %.1f frame %.2f ms cpu %.2f ms gpu %.2f ms bound %s low1%% %.1f res %dx%d scale %.0f%%",
             frames / seconds, frameMs, cpuMs, gpuMs, bound, slowest > 0 ? 1000.0 / slowest : 0.0, f.width,
             f.height, static_cast<double>(f.params.renderScale) * 100.0);
-        Log("perf", "{} renderer {}; at {} s; {}; chunks {}, entities {}, memory {} MB", line,
-            renderer->RendererName(), uptime, profiler.Summary().Take(), levelRenderer->MeshedChunks(),
-            loop->frameEntities.size(), sysinfo::ProcessMemory() >> 20);
+        Log("perf",
+            "{} renderer {}; at {} s; {}; chunks {}, entities {}, memory {} MB; "
+            "vsync={} refresh_hz={} max_fps={} effective_cap={} away={} background_fps={}",
+            line, renderer->RendererName(), uptime, profiler.Summary().Take(), levelRenderer->MeshedChunks(),
+            loop->frameEntities.size(), sysinfo::ProcessMemory() >> 20, options.vsync,
+            platform ? platform->DisplayRefreshHz() : 0.0, options.maxFps, cap, loop->frameStatsAway,
+            options.backgroundFps);
 #if defined(__ANDROID__)
         platform::ForgetSurvivedCrash();
 #endif
