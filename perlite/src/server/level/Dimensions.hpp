@@ -35,6 +35,7 @@ namespace perlin::server {
         // The dimension's chunks when it runs, else null.
         ChunkManager* Loaded(int dimension) const;
         bool Valid(int dimension) const;
+        bool Beta() const;
         // Air where nothing is loaded.
         uint16_t BlockAt(const BlockPos& at);
 

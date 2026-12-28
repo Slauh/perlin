@@ -8,6 +8,7 @@ namespace perlin::server::beta {
             int baseX, baseZ;
             Blocks& blocks;
             Random source;
+            bool nether;
 
             bool Cut(double x, double y, double z, double radius, double height) {
                 x -= baseX;
@@ -21,7 +22,7 @@ namespace perlin::server::beta {
                 for (int i = left; i < right; ++i)
                     for (int j = start; j < end; ++j)
                         for (int h = top + 1; h >= bottom - 1; --h) {
-                            if (blocks[Index(i, h, j)] == 9)
+                            if (blocks[Index(i, h, j)] == (nether ? 11 : 9))
                                 return false;
                             if (h > bottom && i > left && i < right - 1 && j > start && j < end - 1)
                                 h = bottom;
@@ -37,6 +38,11 @@ namespace perlin::server::beta {
                             if (dy <= -0.7 || dx * dx + dy * dy + dz * dz >= 1)
                                 continue;
                             auto& block = blocks[Index(i, h, j)];
+                            if (nether) {
+                                if (block == 87 || block == 2 || block == 3)
+                                    block = 0;
+                                continue;
+                            }
                             grass |= block == 2;
                             if (block < 1 || block > 3)
                                 continue;
@@ -51,6 +57,7 @@ namespace perlin::server::beta {
 
             void Tunnel(double x, double y, double z, float width, float yaw, float pitch, int step = 0,
                         int length = 0) {
+                const bool primary = length == 0;
                 Random r(source.NextLong());
                 if (length == 0)
                     length = 112 - r.NextInt(28);
@@ -87,18 +94,18 @@ namespace perlin::server::beta {
                         return;
                     if (std::abs(dx) > 16 + radius * 2 || std::abs(dz) > 16 + radius * 2)
                         continue;
-                    if (Cut(x, y, z, radius, room ? radius / 2 : radius) && room)
+                    if (Cut(x, y, z, radius, (room || (nether && primary)) ? radius / 2 : radius) && room)
                         return;
                 }
             }
 
             void Start(int cx, int cz) {
-                const int count = source.NextInt(source.NextInt(source.NextInt(40) + 1) + 1);
-                if (source.NextInt(15) != 0)
+                const int count = source.NextInt(source.NextInt(source.NextInt(nether ? 10 : 40) + 1) + 1);
+                if (source.NextInt(nether ? 5 : 15) != 0)
                     return;
                 for (int i = 0; i < count; ++i) {
                     const int x = cx * 16 + source.NextInt(16);
-                    const int y = source.NextInt(source.NextInt(120) + 8);
+                    const int y = nether ? source.NextInt(128) : source.NextInt(source.NextInt(120) + 8);
                     const int z = cz * 16 + source.NextInt(16);
                     int tunnels = 1;
                     if (source.NextInt(4) == 0) {
@@ -109,14 +116,14 @@ namespace perlin::server::beta {
                         const float yaw = source.NextFloat() * pi * 2;
                         const float pitch = (source.NextFloat() - 0.5f) / 4;
                         const float wide = source.NextFloat() * 2;
-                        Tunnel(x, y, z, wide + source.NextFloat(), yaw, pitch);
+                        Tunnel(x, y, z, (wide + source.NextFloat()) * (nether ? 2 : 1), yaw, pitch);
                     }
                 }
             }
         };
     }
 
-    void Carve(int64_t seed, int cx, int cz, Blocks& blocks) {
+    void Carve(int64_t seed, int cx, int cz, Blocks& blocks, bool nether) {
         Random r(seed);
         const auto odd = [&] {
             return r.NextLong() / 2 * 2 + 1;
@@ -125,7 +132,7 @@ namespace perlin::server::beta {
         for (int x = cx - 8; x <= cx + 8; ++x)
             for (int z = cz - 8; z <= cz + 8; ++z) {
                 const auto local = bedrock::WrapAdd(bedrock::WrapMul(x, a), bedrock::WrapMul(z, b)) ^ seed;
-                Caves{cx * 16, cz * 16, blocks, Random(local)}.Start(x, z);
+                Caves{cx * 16, cz * 16, blocks, Random(local), nether}.Start(x, z);
             }
     }
 }

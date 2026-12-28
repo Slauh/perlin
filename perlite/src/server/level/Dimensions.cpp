@@ -68,7 +68,13 @@ namespace perlin::server {
         return *worlds[static_cast<size_t>(dimension)];
     }
 
+    bool Dimensions::Beta() const {
+        return config.Beta();
+    }
+
     bool Dimensions::Valid(int dimension) const {
+        if (dimension == kEnd && !config.Rules().endDimension)
+            return false;
         return (dimension >= kOverworld && dimension <= kEnd) || (dimension == kCustom && Loaded(dimension));
     }
 

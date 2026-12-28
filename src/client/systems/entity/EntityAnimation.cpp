@@ -204,6 +204,8 @@ namespace perlin::entity {
         const bool remotePlayer = e.isPlayer && !e.isSelf;
         const bool newSwing = e.swingSerial != v.swingSerial;
         const auto swingTicks = [&](bool offhand) {
+            if (in.betaAnimations)
+                return 8;
             if (!nativeBedrockPlayer)
                 return 6;
             const auto now = SimClock::Now();
@@ -218,7 +220,10 @@ namespace perlin::entity {
                                                   perlin::bedrock::FindSpear(e.offHand));
                 v.remotePlayerSwing.duration = swingTicks(v.remotePlayerSwing.offhand);
             }
-            v.remotePlayerSwing.Start(offhand);
+            if (in.betaAnimations)
+                v.remotePlayerSwing.StartBeta();
+            else
+                v.remotePlayerSwing.Start(offhand);
         }
         {
             if (fresh) {

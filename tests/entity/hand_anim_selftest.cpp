@@ -189,20 +189,18 @@ TEST(HandAnim, EquipKeepsAnEmptyHandUp) {
     EXPECT_EQ(height, 1.0f);
 }
 
-TEST(HandAnim, BetaContinuousMiningCompletesSwing) {
+TEST(HandAnim, BetaHeldClickWrapsFromFourthPhase) {
     hand::Swing swing;
-    for (int tick = 0; tick < 8; ++tick) {
-        swing.StartBeta();
+    swing.StartBeta();
+    for (int tick = 0; tick < 5; ++tick) {
         swing.Tick(8);
         EXPECT_EQ(swing.anim, tick / 8.0f);
     }
     swing.StartBeta();
     swing.Tick(8);
+    EXPECT_EQ(swing.Progress(0.5f), 0.75f);
+    for (int tick = 1; tick <= 8; ++tick)
+        swing.Tick(8);
     EXPECT_FALSE(swing.swinging);
     EXPECT_EQ(swing.Progress(0.5f), 0.9375f);
-    swing.StartBeta();
-    swing.Tick(8);
-    EXPECT_TRUE(swing.swinging);
-    EXPECT_EQ(swing.anim, 0.0f);
 }
-

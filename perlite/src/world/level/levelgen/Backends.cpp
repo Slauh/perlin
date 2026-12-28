@@ -1,3 +1,4 @@
+#include "world/level/levelgen/beta/BetaNether.hpp"
 #include "world/level/levelgen/Generator.hpp"
 #include "world/level/levelgen/bedrock/Overworld.hpp"
 #include "world/level/levelgen/beta/BetaBackend.hpp"
@@ -7,6 +8,8 @@
 namespace perlin::server {
     std::unique_ptr<TerrainBackend> CreateTerrainBackend(const ServerConfig& config, int dimension) {
         if (dimension == kNether) {
+            if (config.Beta())
+                return std::make_unique<beta::BetaNether>(static_cast<int64_t>(config.seed));
             return std::make_unique<nether::NetherBackend>(config);
         }
         if (dimension == kEnd) {

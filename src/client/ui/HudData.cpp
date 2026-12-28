@@ -279,9 +279,9 @@ namespace perlin::ui {
         if (name == "#hotbar_visible"sv)
             return set(B(hud));
         if (name == "#hotbar_with_xp_bar"sv)
-            return set(B(hud && survival && !s.locatorActive));
+            return set(B(hud && survival && !s.betaWorld && !s.locatorActive));
         if (name == "#hotbar_no_xp_bar"sv)
-            return set(B(hud && !survival && !spectator && !s.locatorActive));
+            return set(B(hud && (!survival || s.betaWorld) && !spectator && !s.locatorActive));
         if (name == "#hotbar_with_locator_bar"sv)
             return set(B(hud && !spectator && s.locatorActive));
         if (name == "#show_survival_ui"sv)
@@ -303,7 +303,7 @@ namespace perlin::ui {
         if (name == "#level_number"sv)
             return set(json::Value(std::to_string(s.xpLevel)));
         if (name == "#level_number_visible"sv)
-            return set(B(survival && s.xpLevel > 0));
+            return set(B(survival && !s.betaWorld && s.xpLevel > 0));
         if (name == "#boss_hud_padding"sv || name == "#boss_hud_touch_padding"sv ||
             name == "#on_new_death_screen"sv)
             return set(B(false));

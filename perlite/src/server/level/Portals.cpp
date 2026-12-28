@@ -94,6 +94,8 @@ namespace perlin::server {
                 !Obsidian(blocks, frame.Inside(-1, frame.height)) ||
                 !Obsidian(blocks, frame.Inside(frame.width, frame.height)))
                 return std::nullopt;
+        if (dimensions.Beta() && (frame.width != 2 || frame.height != 3))
+            return std::nullopt;
         if (frame.width < 2 || frame.height < 3)
             return std::nullopt;
         return frame;
@@ -160,8 +162,9 @@ namespace perlin::server {
         const int dimension = nearby.dimension;
         const DimensionRange range = RangeOf(dimension);
         const bool nether = dimension == kNether;
-        const int top = nether ? 122 : range.MaxY() - 6;
-        const int bottom = nether ? 1 : range.minY + 1;
+        const bool classic = dimensions.Beta();
+        const int top = (classic || nether) ? 122 : range.MaxY() - 6;
+        const int bottom = (classic || nether) ? 1 : range.minY + 1;
         ChunkManager& world = dimensions.World(dimension);
         for (int cx = (nearby.x - 16) >> 4; cx <= (nearby.x + 16) >> 4; cx++)
             for (int cz = (nearby.z - 16) >> 4; cz <= (nearby.z + 16) >> 4; cz++)
@@ -192,7 +195,8 @@ namespace perlin::server {
         const uint16_t obsidian = BlockCatalog::Instance().DefaultBlock("obsidian");
         if (!best) {
             best = BlockPos{dimension, nearby.x,
-                            std::clamp(nearby.y, std::max(bottom + 1, nether ? 32 : 70), top - 2), nearby.z};
+                            std::clamp(nearby.y, std::max(bottom + 1, nether && !classic ? 32 : 70), top - 2),
+                            nearby.z};
             for (int w = -1; w <= 2; w++)
                 for (int d = -1; d <= 1; d++)
                     for (int h = -1; h <= 3; h++)
@@ -219,7 +223,8 @@ namespace perlin::server {
         const auto isPortal = [&](uint16_t block) {
             return block != BlockRegistry::kAir && all.IsKind(block, kind);
         };
-        reach = std::min(reach, 48); // farther portals are found through the remembered ones
+        if (!dimensions.Beta())
+            reach = std::min(reach, 48); // farther portals are found through the remembered ones
         std::optional<BlockPos> best;
         for (int cx = (nearby.x - reach) >> 4; cx <= (nearby.x + reach) >> 4; cx++)
             for (int cz = (nearby.z - reach) >> 4; cz <= (nearby.z + reach) >> 4; cz++) {
@@ -303,7 +308,7 @@ namespace perlin::server {
     void Portals::Travel(Session& who) {
         BlockPos nearby = Across(who);
         const DimensionRange range = RangeOf(nearby.dimension);
-        const int reach = nearby.dimension == kNether ? 16 : 128;
+        const int reach = nearby.dimension == kNether && !dimensions.Beta() ? 16 : 128;
         auto target = Known(nearby, reach);
         if (!target && (target = Search(nearby, reach)))
             frames.push_back(*target);
@@ -341,7 +346,8 @@ namespace perlin::server {
                 fight.EnterGateway(who, feet.x, feet.y, feet.z);
             return;
         }
-        const bool nether = in("minecraft:portal"), end = in("minecraft:end_portal");
+        const bool nether = in("minecraft:portal"),
+                   end = who.Rules().endDimension && in("minecraft:end_portal");
         if (!nether && !end) {
             who.portalTicks = 0;
             who.portalCooldown = 0;

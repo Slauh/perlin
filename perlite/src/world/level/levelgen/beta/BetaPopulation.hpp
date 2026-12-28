@@ -2,7 +2,6 @@
 #include "DungeonLoot.hpp"
 #include <memory>
 
-
 namespace perlin::server::beta {
     struct Change {
         uint8_t x, y, z, block, depth = 0;
@@ -42,8 +41,7 @@ namespace perlin::server::beta {
         }
     }
 
-    template <class Read, class Write>
-    void SnowColumn(double temperature, Read&& read, Write&& write) {
+    template <class Read, class Write> void SnowColumn(double temperature, Read&& read, Write&& write) {
         if (temperature >= 0.8)
             return;
         int y = 128;
@@ -70,13 +68,15 @@ namespace perlin::server::beta {
         std::array<bool, 1024> freshCanopy{};
         std::unique_ptr<uint8_t[]> levels;
         std::array<std::array<bool, 4>, 2> directions{};
-        static int Cell(int x, int y, int z) { return (x * 32 + z) * 128 + y; }
+        static int Cell(int x, int y, int z) {
+            return (x * 32 + z) * 128 + y;
+        }
 
         bool Passable(int x, int y, int z, bool lava) {
             if (!Inside(x, y, z))
                 return false;
             const auto id = Get(x, y, z);
-            return !id || Plant(id) || (Liquid(id) && ((id >= 10) != lava || levels[Cell(x,y,z)]));
+            return !id || Plant(id) || (Liquid(id) && ((id >= 10) != lava || levels[Cell(x, y, z)]));
         }
         std::array<bool, 16> missing{};
 
@@ -180,7 +180,9 @@ namespace perlin::server::beta {
                 --y;
             y -= 4;
             std::array<bool, 2048> mask{};
-            const auto at = [](int i, int j, int k) { return (i * 16 + k) * 8 + j; };
+            const auto at = [](int i, int j, int k) {
+                return (i * 16 + k) * 8 + j;
+            };
             const int ellipsoids = 4 + random.NextInt(4);
             for (int n = 0; n < ellipsoids; ++n) {
                 const double a = random.NextDouble() * 6 + 3, b = random.NextDouble() * 4 + 2;
@@ -198,9 +200,9 @@ namespace perlin::server::beta {
             }
             const auto border = [&](int i, int j, int k) {
                 return !mask[at(i, j, k)] &&
-                    ((i > 0 && mask[at(i - 1, j, k)]) || (i < 15 && mask[at(i + 1, j, k)]) ||
-                     (k > 0 && mask[at(i, j, k - 1)]) || (k < 15 && mask[at(i, j, k + 1)]) ||
-                     (j > 0 && mask[at(i, j - 1, k)]) || (j < 7 && mask[at(i, j + 1, k)]));
+                       ((i > 0 && mask[at(i - 1, j, k)]) || (i < 15 && mask[at(i + 1, j, k)]) ||
+                        (k > 0 && mask[at(i, j, k - 1)]) || (k < 15 && mask[at(i, j, k + 1)]) ||
+                        (j > 0 && mask[at(i, j - 1, k)]) || (j < 7 && mask[at(i, j + 1, k)]));
             };
             for (int i = 0; i < 16; ++i)
                 for (int k = 0; k < 16; ++k)
@@ -274,7 +276,8 @@ namespace perlin::server::beta {
                     const auto floor = Get(x + i, y - 1, z + k), roof = Get(x + i, y + 4, z + k);
                     if (!floor || !roof || Liquid(floor) || Liquid(roof))
                         return;
-                    if ((std::abs(i) == a || std::abs(k) == b) && !Get(x + i, y, z + k) && !Get(x + i, y + 1, z + k))
+                    if ((std::abs(i) == a || std::abs(k) == b) && !Get(x + i, y, z + k) &&
+                        !Get(x + i, y + 1, z + k))
                         ++doors;
                 }
             if (doors < 1 || doors > 5)
@@ -312,8 +315,8 @@ namespace perlin::server::beta {
                     }
                 }
             Set(x, y, z, 52);
-            constexpr const char* mobs[] = {"minecraft:skeleton", "minecraft:zombie",
-                                            "minecraft:zombie", "minecraft:spider"};
+            constexpr const char* mobs[] = {"minecraft:skeleton", "minecraft:zombie", "minecraft:zombie",
+                                            "minecraft:spider"};
             room.mob = mobs[random.NextInt(4)];
             changes.rooms.push_back(std::move(room));
         }
@@ -462,8 +465,7 @@ namespace perlin::server::beta {
                 const int r = 1 + (height - h) / 2;
                 for (int i = -r; i <= r; ++i)
                     for (int k = -r; k <= r; ++k) {
-                        if (r && std::abs(i) == r && std::abs(k) == r &&
-                            (!random.NextInt(2) || h == height))
+                        if (r && std::abs(i) == r && std::abs(k) == r && (!random.NextInt(2) || h == height))
                             continue;
                         if (const auto id = Get(x + i, y + h, z + k); !id || Plant(id))
                             Set(x + i, y + h, z + k, birch ? 103 : 18);
@@ -482,12 +484,30 @@ namespace perlin::server::beta {
                     --y;
             for (int n = 0; n < attempts; ++n) {
                 const int i = x + Scatter(8), j = y + Scatter(4), k = z + Scatter(8);
-                if (Get(i, j, k) || j <= 0 || j >= 128)
+                if (Get(i, j, k))
                     continue;
                 // Cactus height is drawn even when the ground fails the placement test.
                 const int height = id == 81 ? 1 + random.NextInt(random.NextInt(3) + 1) : 1;
                 const auto floor = Get(i, j - 1, k);
-                if (id == 81 || id == 32) {
+                if (j <= 0 || j >= 128)
+                    continue;
+                if (id == 81) {
+                    if (floor != 12 && floor != 81)
+                        continue;
+                    for (int h = 0; h < height && j + h < 128; ++h) {
+                        bool clear = true;
+                        for (const auto& [dx, dz] : sides) {
+                            const auto neighbor = Get(i + dx, j + h, k + dz);
+                            if (neighbor && !Liquid(neighbor) && !Plant(neighbor))
+                                clear = false;
+                        }
+                        if (!clear)
+                            break;
+                        Set(i, j + h, k, 81);
+                    }
+                    continue;
+                }
+                if (id == 32) {
                     if (floor != 12)
                         continue;
                 } else if (id == 39 || id == 40) {
@@ -552,11 +572,12 @@ namespace perlin::server::beta {
                 bool lava;
             };
             std::vector<Task> tasks{{Place, x, y, z, depth, 0, lava}};
-            constexpr int neighbors[6][3] = {{-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}};
+            constexpr int neighbors[6][3] = {{-1, 0, 0}, {1, 0, 0},  {0, -1, 0},
+                                             {0, 1, 0},  {0, 0, -1}, {0, 0, 1}};
             while (!tasks.empty()) {
                 auto [action, u, h, v, level, side, hot] = tasks.back();
                 tasks.pop_back();
-                if (!Inside(u,h,v))
+                if (!Inside(u, h, v))
                     continue;
                 if (action == Resume) {
                     notifying = false;
@@ -564,10 +585,10 @@ namespace perlin::server::beta {
                 }
                 if (action == Side) {
                     if (directions[hot][side])
-                        tasks.push_back({Place,u+sides[side][0],h,v+sides[side][1],level,0,hot});
+                        tasks.push_back({Place, u + sides[side][0], h, v + sides[side][1], level, 0, hot});
                     continue;
                 }
-                const auto id = Get(u,h,v);
+                const auto id = Get(u, h, v);
                 const auto notify = [&] {
                     if (!notifying)
                         for (int n = 5; n >= 0; --n)
@@ -578,15 +599,17 @@ namespace perlin::server::beta {
                     continue;
                 if (action == Notify) {
                     hot = id >= 10;
-                    level = levels[Cell(u,h,v)];
+                    level = levels[Cell(u, h, v)];
                 } else if (id && !Plant(id) && !(hot && (id == 8 || id == 9))) {
                     continue;
                 }
                 if (hot && level <= 4) {
-                    const auto water = [](int id) { return id == 8 || id == 9; };
-                    if (water(Get(u-1,h,v)) || water(Get(u+1,h,v)) || water(Get(u,h,v-1)) ||
-                        water(Get(u,h,v+1)) || water(Get(u,h+1,v))) {
-                        Set(u,h,v,level ? 4 : 49);
+                    const auto water = [](int id) {
+                        return id == 8 || id == 9;
+                    };
+                    if (water(Get(u - 1, h, v)) || water(Get(u + 1, h, v)) || water(Get(u, h, v - 1)) ||
+                        water(Get(u, h, v + 1)) || water(Get(u, h + 1, v))) {
+                        Set(u, h, v, level ? 4 : 49);
                         notify();
                         continue;
                     }
@@ -600,44 +623,44 @@ namespace perlin::server::beta {
                 const uint8_t still = hot ? 11 : 9;
                 if (action == Place)
                     notify();
-                if (!u || !v || u == 31 || v == 31 || !Ready(u,v)) {
-                    levels[Cell(u,h,v)] = level;
-                    Set(u,h,v,still-1,level);
+                if (!u || !v || u == 31 || v == 31 || !Ready(u, v)) {
+                    levels[Cell(u, h, v)] = level;
+                    Set(u, h, v, still - 1, level);
                     continue;
                 }
                 if (level && level < 8) {
-                    for (const auto& [dx,dz] : sides) {
-                        const auto neighbor = Get(u+dx,h,v+dz);
-                        if (neighbor == still || neighbor == still-1) {
-                            int adjacent = levels[Cell(u+dx,h,v+dz)];
+                    for (const auto& [dx, dz] : sides) {
+                        const auto neighbor = Get(u + dx, h, v + dz);
+                        if (neighbor == still || neighbor == still - 1) {
+                            int adjacent = levels[Cell(u + dx, h, v + dz)];
                             level = std::min(level, (adjacent >= 8 ? 0 : adjacent) + (hot ? 2 : 1));
                         }
                     }
                 }
-                if (id != still || level != levels[Cell(u,h,v)])
-                    Set(u,h,v,still,level);
-                levels[Cell(u,h,v)] = level;
+                if (id != still || level != levels[Cell(u, h, v)])
+                    Set(u, h, v, still, level);
+                levels[Cell(u, h, v)] = level;
                 if (h == 0)
                     continue;
-                const auto below = Get(u,h-1,v);
+                const auto below = Get(u, h - 1, v);
                 if (!below || Plant(below) || (hot && (below == 8 || below == 9))) {
-                    tasks.push_back({Place,u,h-1,v,level|8,0,hot});
+                    tasks.push_back({Place, u, h - 1, v, level | 8, 0, hot});
                     continue;
                 }
                 if (Liquid(below) && level)
                     continue;
-                std::array<int,4> costs{};
+                std::array<int, 4> costs{};
                 int best = 1000;
-                for (int i=0;i<4;++i) {
-                    const int a=u+sides[i][0], b=v+sides[i][1];
-                    costs[i] = Passable(a,h,b,hot) ? DropCost(a,h,b,0,i^1,hot) : 1000;
-                    best = std::min(best,costs[i]);
+                for (int i = 0; i < 4; ++i) {
+                    const int a = u + sides[i][0], b = v + sides[i][1];
+                    costs[i] = Passable(a, h, b, hot) ? DropCost(a, h, b, 0, i ^ 1, hot) : 1000;
+                    best = std::min(best, costs[i]);
                 }
                 const int next = level >= 8 ? 1 : level + (hot ? 2 : 1);
-                for (int i=3;i>=0;--i) {
+                for (int i = 3; i >= 0; --i) {
                     directions[hot][i] = costs[i] == best;
                     if (next < 8)
-                        tasks.push_back({Side,u,h,v,next,i,hot});
+                        tasks.push_back({Side, u, h, v, next, i, hot});
                 }
             }
         }
@@ -717,7 +740,8 @@ namespace perlin::server::beta {
             return std::move(changes);
         }
 
-        Population Run(Habitat biome, double noise, bool propagate = true, const BetaClimate* climate = nullptr) {
+        Population Run(Habitat biome, double noise, bool propagate = true,
+                       const BetaClimate* climate = nullptr) {
             serverLighting = propagate;
             if (random.NextInt(4) == 0) {
                 const int x = random.NextInt(16), y = random.NextInt(128), z = random.NextInt(16);
@@ -735,10 +759,9 @@ namespace perlin::server::beta {
                 int attempts, height, size;
                 uint8_t id;
             };
-            constexpr Deposit deposits[] = {
-                {10, 128, 32, 82}, {20, 128, 32, 3}, {10, 128, 32, 13}, {20, 128, 16, 16}, {20, 64, 8, 15},
-                {2, 32, 8, 14}, {8, 16, 7, 73}, {1, 16, 7, 56}, {1, 16, 6, 21}
-            };
+            constexpr Deposit deposits[] = {{10, 128, 32, 82}, {20, 128, 32, 3}, {10, 128, 32, 13},
+                                            {20, 128, 16, 16}, {20, 64, 8, 15},  {2, 32, 8, 14},
+                                            {8, 16, 7, 73},    {1, 16, 7, 56},   {1, 16, 6, 21}};
             for (auto [attempts, height, size, id] : deposits)
                 for (int n = 0; n < attempts; ++n) {
                     const int x = random.NextInt(16);
@@ -760,13 +783,15 @@ namespace perlin::server::beta {
             for (int n = 0; n < trees; ++n)
                 Tree(biome);
             const int flowers = biome == Habitat::Forest || biome == Habitat::Taiga ? 2
-                                : biome == Habitat::Seasonal ? 4
-                                : biome == Habitat::Plains ? 3 : 0;
+                                : biome == Habitat::Seasonal                        ? 4
+                                : biome == Habitat::Plains                          ? 3
+                                                                                    : 0;
             for (int n = 0; n < flowers; ++n)
                 Patch(37);
             const int grass = biome == Habitat::Rainforest || biome == Habitat::Plains ? 10
                               : biome == Habitat::Forest || biome == Habitat::Seasonal ? 2
-                              : biome == Habitat::Taiga ? 1 : 0;
+                              : biome == Habitat::Taiga                                ? 1
+                                                                                       : 0;
             for (int n = 0; n < grass; ++n) {
                 const bool fern = biome == Habitat::Rainforest && random.NextInt(3) != 0;
                 Patch(fern ? 104 : 31, 128);
@@ -797,8 +822,14 @@ namespace perlin::server::beta {
                 for (int x = 8; x < 24; ++x)
                     for (int z = 8; z < 24; ++z) {
                         const auto point = climate->ClimateAtPoint(baseX + x, baseZ + z);
-                        SnowColumn(point.temperature, [&](int y) { return Get(x, y, z); },
-                                   [&](int y, uint8_t id) { Set(x, y, z, id); });
+                        SnowColumn(
+                            point.temperature,
+                            [&](int y) {
+                                return Get(x, y, z);
+                            },
+                            [&](int y, uint8_t id) {
+                                Set(x, y, z, id);
+                            });
                     }
             return Finish();
         }

@@ -515,6 +515,8 @@ namespace perlin::interaction {
     }
 
     bool Player::UseInAir(GameSession& live, const ui::HudItem& held, bool starts) {
+        if (live.World().betaWorld)
+            starts = false;
         player.Actor().get<UseClock>().delayAirUse();
         const bool onCooldown = live.HeldItemUseOnCooldown();
         if (!live.Actions().SendUseItemInAir(EyeOf(camera).data(), starts))

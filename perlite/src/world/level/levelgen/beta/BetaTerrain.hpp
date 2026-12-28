@@ -6,7 +6,7 @@
 
 namespace perlin::server::beta {
     using Blocks = std::array<uint8_t, 16 * 16 * 128>;
-    void Carve(int64_t seed, int cx, int cz, Blocks& blocks);
+    void Carve(int64_t seed, int cx, int cz, Blocks& blocks, bool nether = false);
     constexpr int Index(int x, int y, int z) {
         return (x * 16 + z) * 128 + y;
     }
@@ -24,6 +24,7 @@ namespace perlin::server::beta {
     class BetaTerrain : public BetaClimate {
     public:
         explicit BetaTerrain(int64_t seed);
+        Random Nether(int cx, int cz, Blocks& blocks) const;
         double TreeNoise(int x, int z) const;
         void Generate(int cx, int cz, const Climate& climate, Blocks& blocks) const;
         void Surface(int cx, int cz, const Climate& climate, Blocks& blocks) const;

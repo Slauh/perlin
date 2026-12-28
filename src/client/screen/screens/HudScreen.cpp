@@ -438,11 +438,20 @@ namespace perlin::screen {
         }
         FillHudInventory(s, live);
         FillHudLocator(s, *live);
+        if (s.betaWorld) {
+            s.locatorActive = false;
+            s.inWater = s.air < s.maxAir;
+        }
         FillHudTabList(s, *live);
         FillHudHeldName(s);
         FillHudPickNotice(s, *live);
+        if (s.betaWorld) {
+            s.itemName.clear();
+            s.itemNameAlpha = 0;
+        }
         FillHudTitleText(s, *live);
-        s.paperDoll = options.paperDoll && (PaperDollActive(*live) || options.paperDollAlways);
+        s.paperDoll =
+            !s.betaWorld && options.paperDoll && (PaperDollActive(*live) || options.paperDollAlways);
     }
 
     void HudScreen::TickHud() {

@@ -13,6 +13,27 @@ namespace perlin::server::beta {
             }
         }
 
+        void Expand(const Grid& density, auto material, Blocks& blocks) {
+            for (int ix = 0; ix < 16; ++ix)
+                for (int iz = 0; iz < 16; ++iz) {
+                    const int base = (ix / 4 * 5 + iz / 4) * 17;
+                    const double u = (ix % 4) * 0.25, v = (iz % 4) * 0.25;
+                    const auto sample = [&](int k) {
+                        const auto row = [&](int j) {
+                            return density[j] + u * (density[j + 85] - density[j]);
+                        };
+                        const double west = row(k);
+                        return west + v * (row(k + 17) - west);
+                    };
+                    double d = sample(base);
+                    for (int j = 0; j < 16; ++j) {
+                        const double next = sample(base + j + 1), delta = (next - d) * 0.125;
+                        for (int y = j * 8; y < j * 8 + 8; ++y, d += delta)
+                            blocks[Index(ix, y, iz)] = material(ix, y, iz, d);
+                        d = next;
+                    }
+                }
+        }
     }
     BetaTerrain::BetaTerrain(int64_t seed) : BetaClimate(seed) {
         Random random(seed);
@@ -77,28 +98,16 @@ namespace perlin::server::beta {
                 density[k] = d;
             }
         }
-        for (int ix = 0; ix < 16; ++ix)
-            for (int iz = 0; iz < 16; ++iz) {
-                const int base = (ix / 4 * 5 + iz / 4) * 17;
-                const double u = (ix % 4) * 0.25, v = (iz % 4) * 0.25;
-                const auto sample = [&](int k) {
-                    const auto row = [&](int j) {
-                        return density[j] + u * (density[j + 85] - density[j]);
-                    };
-                    const double west = row(k);
-                    return west + v * (row(k + 17) - west);
-                };
-                double d = sample(base);
-                for (int j = 0; j < 16; ++j) {
-                    const double next = sample(base + j + 1), delta = (next - d) * 0.125;
-                    for (int y = j * 8; y < j * 8 + 8; ++y, d += delta)
-                        blocks[Index(ix, y, iz)] = d > 0                                                ? 1
-                                                   : y >= 64                                            ? 0
-                                                   : y == 63 && climate.temperature[ix * 16 + iz] < 0.5 ? 79
-                                                                                                        : 9;
-                    d = next;
-                }
-            }
+        Expand(
+            density,
+            [&](int ix, int y, int iz, double d) {
+                if (d > 0)
+                    return 1;
+                if (y >= 64)
+                    return 0;
+                return y == 63 && climate.temperature[ix * 16 + iz] < 0.5 ? 79 : 9;
+            },
+            blocks);
     }
     void BetaTerrain::Surface(int cx, int cz, const Climate& climate, Blocks& blocks) const {
         Plane sand{}, gravel{}, cap{};
@@ -145,5 +154,68 @@ namespace perlin::server::beta {
                     }
                 }
             }
+    }
+
+    Random BetaTerrain::Nether(int cx, int cz, Blocks& blocks) const {
+        Grid a{}, b{}, density{};
+        constexpr double horizontal = 684.412, vertical = 2053.236;
+        Sample(low, a, cx * 4, cz * 4, 5, 17, horizontal, vertical);
+        Sample(high, b, cx * 4, cz * 4, 5, 17, horizontal, vertical);
+        Sample(blend, density, cx * 4, cz * 4, 5, 17, horizontal / 80, vertical / 60);
+        for (int y = 0; y <= 16; ++y) {
+            const double edge = std::max(0, 4 - std::min(y, 16 - y));
+            const double bias = 2 * std::cos(y * std::numbers::pi * 6 / 17) - 10 * edge * edge * edge;
+            const double fade = std::max(0, y - 13) / 3.0f;
+            for (size_t k = y; k < density.size(); k += 17) {
+                const double alpha = std::clamp((density[k] / 10 + 1) / 2, 0.0, 1.0);
+                const double value = (a[k] + alpha * (b[k] - a[k])) / 512 - bias;
+                density[k] = value * (1 - fade) - 10 * fade;
+            }
+        }
+        Expand(
+            density,
+            [](int, int y, int, double d) {
+                return d > 0 ? 87 : y < 32 ? 11 : 0;
+            },
+            blocks);
+        Plane soul{}, gravel{}, depthMap{};
+        Sample(beaches, soul, cx * 16, cz * 16, 16, 16, 1. / 32, 1. / 32, true);
+        Sample(beaches, gravel, cx * 16, cz * 16, 16, 1, 1. / 32);
+        Sample(soil, depthMap, cx * 16, cz * 16, 16, 16, 1. / 16, 1. / 16, true);
+        Random random(
+            bedrock::WrapAdd(bedrock::WrapMul(cx, 341873128712LL), bedrock::WrapMul(cz, 132897987541LL)));
+        for (int z = 0; z < 16; ++z)
+            for (int x = 0; x < 16; ++x) {
+                const int i = x * 16 + z;
+                const bool sand = soul[i] + random.NextDouble() * 0.2 > 0;
+                const bool stones = gravel[i] + random.NextDouble() * 0.2 > 0;
+                const int thickness = int(depthMap[i] / 3 + 3 + random.NextDouble() * 0.25);
+                int remaining = -1;
+                uint8_t top = 87, fill = 87;
+                for (int y = 127; y >= 0; --y) {
+                    auto& block = blocks[Index(x, y, z)];
+                    if (y >= 127 - random.NextInt(5) || y <= random.NextInt(5)) {
+                        block = 7;
+                    } else if (!block) {
+                        remaining = -1;
+                    } else if (block == 87) {
+                        if (remaining == -1) {
+                            if (thickness <= 0) {
+                                top = y < 64 ? 11 : 0;
+                                fill = 87;
+                            } else if (y >= 60 && y <= 65) {
+                                top = sand ? 88 : stones ? 13 : 87;
+                                fill = sand ? 88 : 87;
+                            }
+                            remaining = thickness;
+                            block = y >= 63 ? top : fill;
+                        } else if (remaining > 0) {
+                            --remaining;
+                            block = fill;
+                        }
+                    }
+                }
+            }
+        return random;
     }
 }

@@ -225,7 +225,7 @@ namespace perlin::interaction {
         const int hunger = vitals.known ? static_cast<int>(vitals.hunger) : fullHunger;
         const bool starts = rules.StartsUsing(held.id, held.damage, hunger, live.javaPlayer.Invulnerable(),
                                               creative, hasArrow);
-        if (starts) {
+        if (starts && !live.World().betaWorld) {
             beginUse(live, offhand, kUseUntilReleased);
         }
         if (rules.ThrowsOnClient(held.id, held.damage, creative)) {

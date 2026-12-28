@@ -42,10 +42,9 @@ namespace perlin::hand {
         int duration = 6;
         float anim = 0, oAnim = 0;
 
-        // Repeated mining requests must not reset the eight-tick animation.
+        // Each Beta click restarts the arm, including a held click at tick five.
         void StartBeta() {
-            if (swinging)
-                return;
+            duration = 8;
             time = -1;
             swinging = true;
             offhand = false;

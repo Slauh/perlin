@@ -124,6 +124,7 @@ namespace perlin::worldview {
         }
         ein.frameWorkers = f.frameWorkers;
         ein.bedrockAnimations = options.BedrockAnimations();
+        ein.betaAnimations = options.BetaAnimations();
         ein.bedrockStyle = options.BedrockRendering();
         ein.damageTint = options.entityDamageTint;
         ein.time = f.gameSeconds;

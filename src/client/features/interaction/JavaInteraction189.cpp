@@ -23,7 +23,7 @@ namespace perlin::interaction {
             void tick(java::GameSession& live) override {
                 services.player.ReadEquipment(live);
                 aim(live);
-                runTick(live);
+                JavaInteraction::tick(live);
                 endReplacedUse(live);
             }
 
@@ -142,9 +142,9 @@ namespace perlin::interaction {
                     player.JavaAttackKnockback(live);
                 }
                 const auto& state = player.State();
-                const bool critical = target.isPlayer && state.fallDistance > 0 && !state.onGround &&
-                                      !state.onClimbable && !state.inWater && !combat::blinded(live) &&
-                                      live.Movement().RidingUid() == 0;
+                const bool critical = !live.World().betaWorld && target.isPlayer && state.fallDistance > 0 &&
+                                      !state.onGround && !state.onClimbable && !state.inWater &&
+                                      !combat::blinded(live) && live.Movement().RidingUid() == 0;
                 const auto showHit = [&](bool magic) {
                     services.particles.AddJavaCrit(target.runtimeId, target.pos, target.boxWidth,
                                                    target.boxHeight, magic);

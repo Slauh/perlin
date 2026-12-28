@@ -48,6 +48,8 @@ namespace perlin::destroy {
             used /= 5.0f;
         const bool canHarvest = block.harvestLevel == 0 || (heldTool == ToolKind::Pickaxe &&
                                                             items::toolTier(material) >= block.harvestLevel);
+        if (c.beta && !canHarvest)
+            return 1.0f / block.hardness / 100.0f;
         return used / block.hardness / (canHarvest ? 30.0f : 100.0f);
     }
 }

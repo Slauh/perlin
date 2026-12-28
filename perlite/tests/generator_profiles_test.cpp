@@ -9,6 +9,11 @@ using namespace perlin;
 using namespace perlin::server;
 using namespace perlin::worldgen;
 
+static_assert(!FindGenerator("beta-1.7.3")->rules.endDimension);
+static_assert(FindGenerator("java")->rules.endDimension && FindGenerator("bedrock")->rules.endDimension);
+static_assert(BetaHealing("custom:apple", 7) == 7);
+static_assert(BetaHealing("minecraft:cooked_cod", 0) == 5);
+static_assert(JavaAttackSpeed("iron_pickaxe") == 1.2f);
 static_assert(kGenerators.size() == 3);
 static_assert(FindGenerator("flat") == FindGenerator("bedrock"));
 static_assert(FindGenerator("unknown") == nullptr);
@@ -41,7 +46,8 @@ namespace {
             return area[x / 16 + 2 * (z / 16)][beta::Index(x & 15, y, z & 15)];
         };
         beta::Decorator pass(sample, seed, 0, 0);
-        const auto result = pass.Run(terrain.ClimateAtPoint(16, 16).Vegetation(), terrain.TreeNoise(0, 0), false);
+        const auto result =
+            pass.Run(terrain.ClimateAtPoint(16, 16).Vegetation(), terrain.TreeNoise(0, 0), false);
         for (int q = 0; q < 4; ++q)
             for (auto [x, y, z, id, depth] : result[q]) {
                 if (id == 104)
@@ -88,26 +94,21 @@ static_assert(FindGenerator("java")->rules.Healing("cookie", 2) == 2);
 int main() {
     // Java Arrays.hashCode from the Beta client after carving, x then z.
     constexpr std::array<int32_t, 100> raw42{
-        27430403, 203303586, 842823133, 1158006674, -1677141713,
-        619980181, -2051874151, 2009840265, 830136485, -1715717445,
-        139191791, 778774402, 520814832, 1051960061, -437816656,
-        -1684950816, 1173303103, 1135432810, -468010204, -1083404179,
-        1989852550, 313012896, -1101363857, 1129389005, 4821453,
-        -2114687201, -425687499, 1632600845, -801632909, -1518310963,
-        1322804825, -68623620, 262436537, -1992013519, -1884570583,
-        1502364721, 23447050, 993808013, 480263104, 1584702026,
-        -1111224929, 1103605933, -2129471563, -2038177062, 1901840847,
-        410629677, 403202453, -1914663025, 1124085901, 1380727893,
-        890646012, 1036586710, 1257812872, 190582894, -1203317128,
-        -1920799877, 1224772720, -1799799136, 934602593, -869780512,
-        1532883971, -824019559, 919903836, 848111835, 546215738,
-        -42644607, -1036405026, -1614311205, 2063765932, -1279229454,
-        1599090640, 551560085, 785740252, -165628744, 421478049,
-        -577598125, -446340282, 404504575, 282299374, -548869717,
-        1848323628, -335054511, 1034142108, 1044162886, -635860852,
-        216970316, 182365573, -29538455, 942398078, -848305044,
-        557535068, -1589113716, 1198783799, -2109410691, 1184836617,
-        544165735, 1359084532, -2048578237, -1138384850, -5878675,
+        27430403,    203303586,   842823133,   1158006674,  -1677141713, 619980181,   -2051874151,
+        2009840265,  830136485,   -1715717445, 139191791,   778774402,   520814832,   1051960061,
+        -437816656,  -1684950816, 1173303103,  1135432810,  -468010204,  -1083404179, 1989852550,
+        313012896,   -1101363857, 1129389005,  4821453,     -2114687201, -425687499,  1632600845,
+        -801632909,  -1518310963, 1322804825,  -68623620,   262436537,   -1992013519, -1884570583,
+        1502364721,  23447050,    993808013,   480263104,   1584702026,  -1111224929, 1103605933,
+        -2129471563, -2038177062, 1901840847,  410629677,   403202453,   -1914663025, 1124085901,
+        1380727893,  890646012,   1036586710,  1257812872,  190582894,   -1203317128, -1920799877,
+        1224772720,  -1799799136, 934602593,   -869780512,  1532883971,  -824019559,  919903836,
+        848111835,   546215738,   -42644607,   -1036405026, -1614311205, 2063765932,  -1279229454,
+        1599090640,  551560085,   785740252,   -165628744,  421478049,   -577598125,  -446340282,
+        404504575,   282299374,   -548869717,  1848323628,  -335054511,  1034142108,  1044162886,
+        -635860852,  216970316,   182365573,   -29538455,   942398078,   -848305044,  557535068,
+        -1589113716, 1198783799,  -2109410691, 1184836617,  544165735,   1359084532,  -2048578237,
+        -1138384850, -5878675,
     };
     beta::BetaRegion region(42);
     for (int x = -5; x < 5; ++x)
@@ -117,7 +118,11 @@ int main() {
                 return 12;
             }
     // Isolated ore pass on a solid stone volume, compared with the supplied client.
-    beta::Decorator pass([](int, int, int) { return uint8_t(1); }, 342, 0, 0);
+    beta::Decorator pass(
+        [](int, int, int) {
+            return uint8_t(1);
+        },
+        342, 0, 0);
     pass.Vein(4, 56, 10, 32, 14);
     const auto changes = pass.Finish();
     std::array<uint8_t, 32 * 32 * 128> volume{};
@@ -131,9 +136,8 @@ int main() {
         return 9;
 
     constexpr std::pair<int, int32_t> population[] = {
-        {0, 1095074013}, {1, 1504065292}, {2, 1272038270}, {3, 376056364},
-        {4, 1547847928}, {5, -1732262751},
-        {6, -138685317}, {7, -1745482473}, {8, -60126365}, {9, 2081690146},
+        {0, 1095074013},  {1, 1504065292}, {2, 1272038270},  {3, 376056364}, {4, 1547847928},
+        {5, -1732262751}, {6, -138685317}, {7, -1745482473}, {8, -60126365}, {9, 2081690146},
     };
     for (auto [seed, expected] : population)
         if (PopulationHash(seed) != expected) {
@@ -144,7 +148,13 @@ int main() {
     static_assert(FindGenerator("beta-1.7.3")->rules.CanBuild(127));
     static_assert(!FindGenerator("beta-1.7.3")->rules.CanBuild(128));
     std::array<uint8_t, 128> stack{7, 9, 0, 13, 12, 0, 1, 12};
-    beta::SettleColumn([&](int y) { return stack[y]; }, [&](int y, int id) { stack[y] = id; });
+    beta::SettleColumn(
+        [&](int y) {
+            return stack[y];
+        },
+        [&](int y, int id) {
+            stack[y] = id;
+        });
     if (stack != std::array<uint8_t, 128>{7, 13, 12, 0, 0, 0, 1, 12})
         return 12;
     // Reference hash includes overwritten slots and every empty roll.
