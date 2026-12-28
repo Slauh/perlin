@@ -299,7 +299,12 @@ namespace perlin {
                   !offhandItem.name.contains("carpet")) ||
                  (game.Carried().inventory.furnaceKind >= 0 && addr == kFurnaceOutput)))
                 return false;
-            if (!mover.Swap(addr, inventory::kOffhand))
+            // The server refuses a swap with an empty slot.
+            const int count = slotItem.Empty() ? offhandItem.count : slotItem.count;
+            const bool moved = slotItem.Empty()      ? mover.Move(inventory::kOffhand, addr, count)
+                               : offhandItem.Empty() ? mover.Move(addr, inventory::kOffhand, count)
+                                                     : mover.Swap(addr, inventory::kOffhand);
+            if (!moved)
                 return false;
             if (inventory::IsCraftAddr(addr))
                 RecomputeOutput();
