@@ -847,10 +847,16 @@ namespace perlin {
             animatedGlint = input;
             const auto millis = static_cast<uint64_t>(std::max(0.0, static_cast<double>(frame.timeSeconds)) *
                                                       frame.glintSpeed * 1000.0);
-            const auto glint = ui::MakeGlintTransform(millis);
+            auto glint = ui::MakeGlintTransform(millis);
+            if (frame.glintScale != 1.0f) {
+                for (float& m : glint.matrix)
+                    m *= frame.glintScale;
+            }
             std::copy_n(glint.matrix, 4, animatedGlint->glintMatrix);
             std::copy_n(glint.offset, 2, animatedGlint->glintOffset);
             animatedGlint->glintStrength *= frame.glintStrength;
+            if (frame.glintColor[3] > 0.0f)
+                std::copy_n(frame.glintColor, 4, animatedGlint->overlay);
         }
         const UiDraw& draw = animatedGlint ? *animatedGlint : input;
         UiMeshGpu* found = LookupUiMesh(draw.mesh);

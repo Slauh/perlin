@@ -211,6 +211,9 @@ namespace perlin {
         std::optional<abi::ItemPhysicsData> ActiveItemPhysics() const;
         std::optional<abi::HurtColorData> ActiveHurtColor() const;
         std::optional<abi::HotbarSelectionData> ActiveHotbarSelection() const;
+#if PERLIN_API_REVISION >= 24
+        std::optional<abi::GlintOverrideData> ActiveGlintOverride() const;
+#endif
 
         bool ModClientTime(double& worldTicks);
         bool ModClientWeather(float& rain, float& thunder);
@@ -326,6 +329,10 @@ namespace perlin {
             std::pair<TimePoint, abi::HurtColorData> hurtColor;
             std::map<std::string, std::map<abi::HudElement, abi::HudTransform>> hudTransforms;
             std::pair<TimePoint, abi::HotbarSelectionData> hotbarSelection;
+#if PERLIN_API_REVISION >= 24
+            std::pair<TimePoint, abi::GlintOverrideData> glintOverride;
+            std::string glintOwner;
+#endif
 #if PERLIN_API_REVISION >= 15
             std::pair<TimePoint, abi::DiscordPresenceData> discordPresence;
             std::optional<Deps::DiscordPresence> discordLast;

@@ -91,6 +91,16 @@ namespace perlin {
         return d;
     }
 
+#if PERLIN_API_REVISION >= 24
+    std::optional<abi::GlintOverrideData> ModHost::ActiveGlintOverride() const {
+        std::lock_guard lock(modHooks.mutex);
+        const auto& [until, d] = modHooks.glintOverride;
+        if (mods::OverrideNow() >= until || !d.enabled)
+            return std::nullopt;
+        return d;
+    }
+#endif
+
     void ModHost::ApplyModFog(FogState& fog) {
         std::lock_guard lock(modHooks.mutex);
         const auto& [until, f] = modHooks.fog;

@@ -363,6 +363,21 @@ namespace perlin::worldview {
         params.bloom = options.bloom;
         params.glintSpeed = options.glintSpeed;
         params.glintStrength = options.glintStrength;
+#if PERLIN_API_REVISION >= 24
+        if (const auto go = modHost.ActiveGlintOverride()) {
+            params.glintSpeed *= go->speed;
+            params.glintStrength *= go->opacity;
+            params.glintScale = go->scale;
+            params.glintApplyItems = go->applyItems;
+            params.glintApplyArmor = go->applyArmor;
+            if (go->color != 0) {
+                params.glintColor[0] = ((go->color >> 16) & 0xFF) / 255.0f;
+                params.glintColor[1] = ((go->color >> 8) & 0xFF) / 255.0f;
+                params.glintColor[2] = (go->color & 0xFF) / 255.0f;
+                params.glintColor[3] = ((go->color >> 24) & 0xFF) / 255.0f;
+            }
+        }
+#endif
         params.shadowQuality = options.shadowQuality;
         params.shadowDistance = options.shadowDistance;
         params.shadowEntities = options.ProjectedEntityShadows();
