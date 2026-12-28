@@ -434,6 +434,7 @@ namespace perlin {
             drawAs("minecraft:crossbow_pulling_" + std::to_string(frame));
         } else if (look.kind == ItemKind::Bow && bowUseTicks >= 0.0f) {
             const int frame = java189                ? Java189BowFrame(bowUseTicks)
+                              : nativePose           ? entity::bedrock::BowFrame(bowUseTicks) - 1
                               : bowUseTicks >= 18.0f ? 2
                               : bowUseTicks >= 13.0f ? 1
                                                      : 0;
@@ -1096,13 +1097,21 @@ namespace perlin {
 
     bool HandRenderer::PlayerAttachable(attachable::ItemState& state,
                                         std::shared_ptr<attachable::Attachables::Instance>& instance,
-                                        attachable::Frame& out, bool packPose) {
+                                        attachable::Frame& out, bool packPose, bool bedrockFrames,
+                                        const CrossbowState* crossbow) {
         const ItemKind kind = itemLook(state.identifier, 0).kind;
         attachables.Configure(uiAssets.VanillaRoot());
         const bool ownPose = packPose && attachables.HasMounted(state.identifier);
         if ((kind == ItemKind::Shield && !ownPose) || attachables.IsWorn(state.identifier))
             return false;
-        if (state.using_ && kind == ItemKind::Bow) {
+        if (bedrockFrames) {
+            const float drawnTicks = state.using_ ? state.usedTicks : -1.0f;
+            if (kind == ItemKind::Bow)
+                state.animationFrame = entity::bedrock::BowFrame(drawnTicks);
+            else if (kind == ItemKind::Crossbow)
+                state.animationFrame = std::max(
+                    0, entity::bedrock::CrossbowFrame(crossbow ? *crossbow : CrossbowState{}, drawnTicks));
+        } else if (state.using_ && kind == ItemKind::Bow) {
             const float pull = state.usedTicks / 20.0f;
             state.animationFrame = pull >= 0.9f ? 3 : pull >= 0.65f ? 2 : 1;
         } else if (state.using_ && kind == ItemKind::Crossbow) {
@@ -1245,7 +1254,8 @@ namespace perlin {
 
         const Style style = in.betaAnimations ? Style::Java189 : chooseStyle(*rules, in.bedrockAnimations);
         Pass pass{in, s, steps[static_cast<size_t>(style)], in.viewEffect, in.viewEffect};
-        if (s.viewBobbing && s.bobHand && !in.betaAnimations && !anim::ClassicFirstPerson(in.bedrockAnimations))
+        if (s.viewBobbing && s.bobHand && !in.betaAnimations &&
+            !anim::ClassicFirstPerson(in.bedrockAnimations))
             pass.armView = glm::translate(
                 pass.view,
                 entity::bedrock::ArmWalk(in.walkDistance, stepStrength.value() * s.bobStrength, in.Slim()));

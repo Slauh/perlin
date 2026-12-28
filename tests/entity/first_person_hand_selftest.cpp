@@ -764,6 +764,42 @@ namespace {
         EXPECT_LT(renderer.ConsumeTicks(0.5f), 0);
     }
 
+    TEST(FirstPersonHand, PlayerAttachableUsesBedrockBowAndCrossbowFrames) {
+        HandRenderer renderer;
+        std::shared_ptr<attachable::Attachables::Instance> instance;
+        attachable::Frame out;
+
+        attachable::ItemState bow;
+        bow.identifier = "minecraft:bow";
+        bow.using_ = true;
+        bow.usedTicks = 9.0f;
+        renderer.PlayerAttachable(bow, instance, out, false, true);
+        EXPECT_EQ(bow.animationFrame, 2) << "Bedrock bow reaches frame 2 at tick 9";
+        renderer.PlayerAttachable(bow, instance, out, false, false);
+        EXPECT_EQ(bow.animationFrame, 1) << "Java bow stays on frame 1 at tick 9";
+
+        bow.usedTicks = 15.0f;
+        renderer.PlayerAttachable(bow, instance, out, false, true);
+        EXPECT_EQ(bow.animationFrame, 3) << "Bedrock bow reaches frame 3 at tick 15";
+        renderer.PlayerAttachable(bow, instance, out, false, false);
+        EXPECT_EQ(bow.animationFrame, 2) << "Java bow stays on frame 2 at tick 15";
+
+        attachable::ItemState crossbow;
+        crossbow.identifier = "minecraft:crossbow";
+        crossbow.using_ = false;
+        CrossbowState loadedArrow{.projectile = CrossbowState::Projectile::Arrow};
+        renderer.PlayerAttachable(crossbow, instance, out, false, true, &loadedArrow);
+        EXPECT_EQ(crossbow.animationFrame, 4) << "Bedrock loaded arrow crossbow selects frame 4";
+
+        CrossbowState quickCharge{.quickCharge = 3};
+        crossbow.using_ = true;
+        crossbow.usedTicks = 9.0f;
+        renderer.PlayerAttachable(crossbow, instance, out, false, true, &quickCharge);
+        EXPECT_EQ(crossbow.animationFrame, 4) << "Bedrock Quick Charge III speeds up draw frames";
+        renderer.PlayerAttachable(crossbow, instance, out, false, false, &quickCharge);
+        EXPECT_EQ(crossbow.animationFrame, 1) << "Java crossbow path ignores Quick Charge";
+    }
+
     TEST(FirstPersonHand, StepsStayEvenOnALongWalk) {
         WalkBob bob;
         float last = 0, moved = 0;

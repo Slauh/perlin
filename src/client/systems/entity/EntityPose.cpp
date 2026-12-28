@@ -1093,8 +1093,10 @@ namespace perlin::entity {
                 item.mainHandItem = e.mainHand;
                 item.offHandItem = e.offHand;
                 {
+                    const CrossbowState& crossbow = item.mainHand ? e.mainHandCrossbow : e.offHandCrossbow;
                     std::lock_guard lock(itemMutex);
-                    if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame, packPlayer))
+                    if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame, packPlayer,
+                                                        bedrockActor, &crossbow))
                         return;
                 }
                 const glm::mat4 boneWorld = bedrockActor && item.mainHand && name == "minecraft:heavy_core"

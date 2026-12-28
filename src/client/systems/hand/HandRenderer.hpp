@@ -185,7 +185,8 @@ namespace perlin {
         }
         bool PlayerAttachable(attachable::ItemState& state,
                               std::shared_ptr<attachable::Attachables::Instance>& instance,
-                              attachable::Frame& out, bool packPose = false);
+                              attachable::Frame& out, bool packPose = false, bool bedrockFrames = false,
+                              const CrossbowState* crossbow = nullptr);
 
         struct RigState {
             float attackTime = 0, armHeight = 1, offArmHeight = 1;
