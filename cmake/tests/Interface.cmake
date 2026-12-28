@@ -2,6 +2,7 @@ perlin_test_program(perlin_interface_tests SOURCES
     tests/interface/ui_label_selftest.cpp
     tests/interface/ui_library_selftest.cpp
     tests/interface/ui_bounds_selftest.cpp
+    tests/interface/ui_factory_cache_selftest.cpp
     tests/interface/ui_mesh_lifetime_selftest.cpp
     tests/interface/ui_fractional_text_selftest.cpp
     tests/interface/chat_mention_selftest.cpp
