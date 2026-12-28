@@ -31,6 +31,7 @@
 #if defined(_WIN32)
 #include <windows.h>
 #if !defined(PERLIN_UWP)
+#include <msi.h>
 #include <shellapi.h>
 #endif
 #elif !defined(__EMSCRIPTEN__)
@@ -466,6 +467,18 @@ namespace perlin::update {
             }
 
             fs::path payload = archive;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+            if (package == Package::Msi) {
+                payload = InstallerPath(archive);
+                const UINT result =
+                    payload.empty() ? ERROR_INVALID_PARAMETER : MsiVerifyPackageW(payload.c_str());
+                if (result != ERROR_SUCCESS) {
+                    Log("update", "Windows Installer could not open build {} (error {})", sequence, result);
+                    Set(State::Available, "Download MSI manually");
+                    return;
+                }
+            }
+#endif
             if (package == Package::Archive) {
                 payload = dir / "files";
                 fs::remove_all(payload, ec);
@@ -928,7 +941,9 @@ namespace perlin::update {
                     if (length && length < MAX_PATH) {
                         const auto installer = fs::path(system) / "msiexec.exe";
                         const auto parameters = L"/i \"" + executable + L"\" /norestart";
-                        if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"runas", installer.c_str(),
+                        // Open the user's download in the same account. Windows Installer
+                        // requests elevation when it applies the per-machine upgrade.
+                        if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", installer.c_str(),
                                                                     parameters.c_str(), nullptr,
                                                                     SW_SHOWNORMAL)) > 32)
                             return true;

@@ -9,6 +9,7 @@ namespace perlin::update {
 
     std::string PackageAsset(Package package, std::string_view platformAsset);
     bool UsesInstaller(Package package);
+    std::filesystem::path InstallerPath(const std::filesystem::path& staged);
     std::string LocalFileUrl(const std::filesystem::path& path);
     bool IsReleaseCommit(std::string_view commit);
     bool IsReleaseTag(std::string_view tag);

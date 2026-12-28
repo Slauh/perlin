@@ -52,6 +52,19 @@ namespace perlin::update {
                package == Package::Flatpak || package == Package::Apk;
     }
 
+    std::filesystem::path InstallerPath(const std::filesystem::path& staged) {
+        if (staged.empty())
+            return {};
+        std::error_code ec;
+        auto path = std::filesystem::absolute(staged, ec);
+        if (ec)
+            return {};
+        // DataDir uses generic separators. msiexec can reject '/' even when
+        // the same path opens successfully for checksum verification.
+        path.make_preferred();
+        return path;
+    }
+
     std::string LocalFileUrl(const std::filesystem::path& path) {
         if (!path.is_absolute())
             return {};
