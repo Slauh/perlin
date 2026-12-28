@@ -321,6 +321,7 @@ TEST_F(ParticleTest, BurstMovesAndExpires) {
     perlin::Frustum outside{};
     outside.planes[0][0] = 1;
     outside.planes[0][3] = -10000;
+    outside.Refresh();
     view.frustum = &outside;
     std::vector<perlin::particle::CustomQuad> clipped;
     system.Collect(view, world, clipped);
@@ -352,6 +353,7 @@ TEST_F(ParticleTest, ConstantsMatchExpressions) {
     perlin::particle::CameraView view;
     perlin::Frustum outside{};
     outside.planes[0][0] = 1;
+    outside.Refresh();
     // Identical effects, one using literals, one reading a zero-valued
     // expression. Exercise the constant fast paths and owner-index remapping.
     const std::string constant = R"({
@@ -392,6 +394,7 @@ TEST_F(ParticleTest, ConstantsMatchExpressions) {
         std::vector<perlin::particle::CustomQuad> a, b;
         // Sweep the same clip plane across fixed and expression-sized particles.
         outside.planes[0][3] = 6.0f - static_cast<float>(frame);
+        outside.Refresh();
         view.frustum = frame % 2 ? &outside : nullptr;
         fast.Collect(view, world, a);
         reference.Collect(view, world, b);

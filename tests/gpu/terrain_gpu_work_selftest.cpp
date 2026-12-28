@@ -126,6 +126,7 @@ TEST(TerrainGpuWork, CompactPagesDrawEveryQuad) {
     in.faceCull = false;
     for (auto& plane : in.frustum.planes)
         plane[3] = 1.f;
+    in.frustum.Refresh();
     const auto record = [&](bool reused) {
         if (!terrain.Prepare(in))
             return false;

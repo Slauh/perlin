@@ -8,6 +8,7 @@ if(UNIX)
 endif()
 perlin_test_program(perlin_core_tests SOURCES
     tests/core/strings_selftest.cpp
+    tests/core/simd_selftest.cpp
     tests/core/file_io_selftest.cpp
     tests/core/util_selftest.cpp
     tests/core/utc_time_selftest.cpp

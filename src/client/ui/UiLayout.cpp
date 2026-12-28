@@ -3,11 +3,11 @@
 #include "client/ui/TenFont.hpp"
 #include "util/Log.hpp"
 
+#include <iterator>
+
 namespace perlin::ui {
     namespace {
         constexpr int kMaxAnimationPasses = 8;
-
-        constexpr size_t kRecentTemplates = 128;
 
         size_t Hash(const std::string& key, const Vars& vars) {
             const std::hash<std::string_view> hash;
@@ -75,27 +75,32 @@ namespace perlin::ui {
     }
 
     void FactoryTemplates::Clear() {
-        recent.clear();
-        older.clear();
+        entries.clear();
+        index.clear();
         missing.clear();
     }
 
     std::shared_ptr<Node> FactoryTemplates::Find(const DeferredFactory& factory, const Vars& vars) {
         const auto key = factory.ns + "|" + factory.parentPath + "|" + factory.key;
         const auto hash = Hash(key, vars);
-        const auto find = [&](Entries& entries) {
-            const auto [first, last] = entries.equal_range(hash);
-            const auto it = std::find_if(first, last, [&](const auto& entry) {
-                return entry.second.key == key && entry.second.vars == vars;
-            });
-            return it == last ? entries.end() : it;
-        };
-        if (const auto it = find(recent); it != recent.end())
-            return it->second.node;
-        if (recent.size() >= kRecentTemplates)
-            older = std::exchange(recent, {});
-        if (const auto it = find(older); it != older.end())
-            return recent.insert(older.extract(it))->second.node;
+        const auto [first, last] = index.equal_range(hash);
+        for (auto it = first; it != last; ++it) {
+            const auto entry = it->second;
+            if (entry->key == key && entry->vars == vars) {
+                entries.splice(entries.begin(), entries, entry);
+                return entry->node;
+            }
+        }
+        if (entries.size() >= kCacheLimit) {
+            const auto oldest = std::prev(entries.end());
+            const auto [begin, end] = index.equal_range(oldest->hash);
+            for (auto it = begin; it != end; ++it)
+                if (it->second == oldest) {
+                    index.erase(it);
+                    break;
+                }
+            entries.erase(oldest);
+        }
         BuildReport report;
         auto node = jsonui::engine::SpecializeFactory(library(), factory, vars, report);
         if (node && prepare)
@@ -103,7 +108,8 @@ namespace perlin::ui {
         for (const auto& name : report.missingControls)
             if (missing.insert(name).second)
                 Log("ui", "missing control {}", name);
-        recent.emplace(hash, Entry{key, vars, node});
+        entries.push_front(Entry{hash, key, vars, node});
+        index.emplace(hash, entries.begin());
         return node;
     }
 

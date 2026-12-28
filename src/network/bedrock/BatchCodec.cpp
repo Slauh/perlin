@@ -6,10 +6,49 @@
 #include <array>
 #include <cstring>
 #include <memory>
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+#endif
 
 namespace perlin::batchcodec {
     namespace {
         constexpr size_t kMaxBatch = 64u << 20;
+
+        // Length of the common run of two buffers, at most `limit` bytes, sixteen at a time.
+        size_t CommonPrefix(const uint8_t* a, const uint8_t* b, size_t limit) {
+#if defined(__SSE2__) || defined(_M_X64)
+            size_t i = 0;
+            for (; i + 16 <= limit; i += 16) {
+                const __m128i x = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + i));
+                const __m128i y = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + i));
+                const unsigned different =
+                    static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(x, y))) ^ 0xFFFFu;
+                if (different) {
+#if defined(_MSC_VER)
+                    unsigned long first = 0;
+                    _BitScanForward(&first, different);
+                    return i + first;
+#else
+                    return i + static_cast<size_t>(__builtin_ctz(different));
+#endif
+                }
+            }
+            while (i < limit && a[i] == b[i])
+                ++i;
+            return i;
+#else
+            const uint8_t* first = a;
+            while (limit && *a == *b) {
+                ++a;
+                ++b;
+                --limit;
+            }
+            return static_cast<size_t>(a - first);
+#endif
+        }
     }
 
     void SnappyCompress(std::span<const uint8_t> in, std::vector<uint8_t>& out) {
@@ -63,9 +102,9 @@ namespace perlin::batchcodec {
                 const int32_t cand = table[h];
                 table[h] = static_cast<int32_t>(pos);
                 if (cand >= static_cast<int32_t>(base) && load(static_cast<size_t>(cand)) == load(pos)) {
-                    size_t len = 4;
-                    while (pos + len < end && in[cand + len] == in[pos + len])
-                        len++;
+                    const size_t len =
+                        4 + CommonPrefix(in.data() + pos + 4, in.data() + static_cast<size_t>(cand) + 4,
+                                         end - pos - 4);
                     literal(lit, pos);
                     copy(pos - static_cast<size_t>(cand), len);
                     pos += len;

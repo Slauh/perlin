@@ -17,7 +17,8 @@ namespace perlin::weather_visuals {
 
     // Three rows amortize plane tests without making the bounds too wide at radius five.
     inline constexpr int RowsPerGroup = 3;
-    inline unsigned RowGroupMask(const float (&planes)[6][4], int cx, int cy, int cz, int radius, int dz) {
+    template <class Planes>
+    inline unsigned RowGroupMask(const Planes& planes, int cx, int cy, int cz, int radius, int dz) {
         const int lastZ = cz + std::min(radius, dz + RowsPerGroup - 1);
         return FrustumPlaneMask(planes, cx - radius - .25f, static_cast<float>(cy - radius), cz + dz - .25f,
                                 cx + radius + 1.25f, static_cast<float>(cy + radius), lastZ + 1.25f);
