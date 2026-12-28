@@ -522,11 +522,14 @@ namespace perlin::ui {
     namespace {
         // Ordinary slots also bind drop_all to a keyboard shortcut. Only an explicit menu
         // press on a container item should route a pointer click through that action.
-        bool ChestDropPress(const LNode& n, const json::Value& mapping) {
+        bool ChestDropPress(const LNode& n, const json::Value& mapping, std::optional<SlotRef> slot) {
+            // A nested button cannot redirect a press to a different stack.
+            if (slot && *slot != SlotRef{SlotPart::Container, n.index})
+                return false;
             const auto* from = mapping.Find("from_button_id");
             const auto* mode = mapping.Find("mapping_type");
-            return n.collection == "container_items" && n.index >= 0 && from && mode &&
-                   mode->StringOrEmpty() == "pressed" &&
+            return (n.collection == "container_items" || n.collection == "virtual_container_items") &&
+                   n.index >= 0 && from && mode && mode->StringOrEmpty() == "pressed" &&
                    (from->StringOrEmpty() == "button.menu_select" ||
                     from->StringOrEmpty() == "button.menu_ok" ||
                     from->StringOrEmpty() == "button.menu_secondary_select");
@@ -579,7 +582,7 @@ namespace perlin::ui {
                 if (!to || !to->IsString() || n.index < 0)
                     continue;
                 const bool autoPlace = to->StringOrEmpty() == "button.container_auto_place_one";
-                if (to->StringOrEmpty() == "button.drop_all" && ChestDropPress(n, m))
+                if (to->StringOrEmpty() == "button.drop_all" && ChestDropPress(n, m, slot))
                     return {{}, SlotRef{SlotPart::Container, n.index}};
                 if (!autoPlace && to->StringOrEmpty() != "button.container_take_all_place_all")
                     continue;
@@ -620,14 +623,15 @@ namespace perlin::ui {
                    mode->StringOrEmpty() == "global";
         }
 
-        bool HasHoverText(const LNode& n) {
+        const LNode* HoverText(const LNode& n) {
             if (!n.visible)
-                return false;
+                return nullptr;
             if (n.type == "custom" && n.Str("renderer") == "hover_text_renderer")
-                return true;
-            return std::ranges::any_of(n.kids, [](const auto& kid) {
-                return HasHoverText(*kid);
-            });
+                return &n;
+            for (const auto& kid : n.kids)
+                if (const auto* found = HoverText(*kid))
+                    return found;
+            return nullptr;
         }
 
         const LNode* FindKid(const LNode& n, const std::string& name) {
@@ -813,6 +817,36 @@ namespace perlin::ui {
         }
     }
 
+    void SceneEmitter::ReadSlotTooltip(const SceneHit& hit, const LNode& slot) {
+        const auto* label = HoverText(slot);
+        if (!label) {
+            slotTooltips[hit].clear();
+            return;
+        }
+        // An ordinary collection binding still needs the item's enchantments, attributes and contents.
+        // A view binding can instead compute a completely different label, including an empty one.
+        const bool computed =
+            label->src && std::ranges::any_of(label->src->bindings, [](const auto& binding) {
+                const auto* target = binding.Find("target_property_name");
+                return target && target->StringOrEmpty() == "#hover_text";
+            });
+        if (computed) {
+            const auto* value = label->bag.Find("#hover_text");
+            slotTooltips[hit] = value ? value->StringOrEmpty() : std::string{};
+        } else {
+            slotTooltips.erase(hit);
+        }
+    }
+
+    bool SceneEmitter::AllowsSlotTransfer(const SceneHit& hit) const {
+        const auto it = pointerActions.find(hit);
+        if (it == pointerActions.end())
+            return true;
+        const auto& actions = it->second;
+        return !actions.hoverOnly && actions.primary != "button.drop_all" &&
+               actions.secondary != "button.drop_all";
+    }
+
     std::string_view SceneEmitter::FirePointerAction(AnimHost* host, const SceneHit& hit,
                                                      bool secondary) const {
         const auto it = pointerActions.find(hit);
@@ -829,10 +863,11 @@ namespace perlin::ui {
         const SceneHit command = enabled ? ButtonCommand(n, currentSlot) : SceneHit{};
         // A pack can build a slot from a plain panel, which leaves its button to stand for the slot.
         if (slotFinder && !currentSlot && !command.Empty())
-            slotHoverText[command] = HasHoverText(n);
+            ReadSlotTooltip(command, n);
         if (const auto* mappings = n.Get("button_mappings");
             emitLayout == EmitLayout::Chest && !command.Empty() && mappings) {
             auto& actions = pointerActions[command];
+            bool hover = false, other = false;
             for (const auto& mapping : mappings->ArrayOrEmpty()) {
                 if (!PointerButtonMapping(mapping))
                     continue;
@@ -843,8 +878,13 @@ namespace perlin::ui {
                 const auto* from = mapping.Find("from_button_id");
                 if (!to || to->StringOrEmpty().empty() || to->StringOrEmpty().starts_with('$'))
                     continue;
-                if (to->StringOrEmpty() == "button.drop_all" && !ChestDropPress(n, mapping))
+                if (to->StringOrEmpty() == "button.container_slot_hovered") {
+                    hover = true;
                     continue;
+                }
+                if (to->StringOrEmpty() == "button.drop_all" && !ChestDropPress(n, mapping, currentSlot))
+                    continue;
+                other = true;
                 const std::string_view source = from ? from->StringOrEmpty() : std::string_view{};
                 if (source == "button.menu_secondary_select" && actions.secondary.empty())
                     actions.secondary = to->StringOrEmpty();
@@ -852,6 +892,7 @@ namespace perlin::ui {
                          actions.primary.empty())
                     actions.primary = to->StringOrEmpty();
             }
+            actions.hoverOnly = hover && !other;
         }
         const std::string defName = n.Str("default_control"), hoverName = n.Str("hover_control"),
                           pressedName = n.Str("pressed_control"), lockedName = n.Str("locked_control");
@@ -1383,7 +1424,7 @@ namespace perlin::ui {
                 Visit(n, out);
                 currentSlot.reset();
                 out.EndBox();
-                slotHoverText[{{}, *slot}] = HasHoverText(n);
+                ReadSlotTooltip({{}, *slot}, n);
                 return;
             }
         }
@@ -1563,7 +1604,7 @@ namespace perlin::ui {
         SceneWriter writer;
         writer.Nodes().reserve(lastNodes);
         unknown.clear();
-        slotHoverText.clear();
+        slotTooltips.clear();
         viewportName.clear();
         scrollClip = nullptr;
         scrollSpeed = 16;

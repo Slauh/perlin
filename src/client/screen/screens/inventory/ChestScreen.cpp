@@ -18,6 +18,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "util/Env.hpp"
 #include "util/Paths.hpp"
+#include "util/Platform.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -402,7 +403,14 @@ namespace perlin::ui {
         } else {
             BuildReport report;
             const std::string reference = screen.contains('.') ? screen : "chest." + screen;
-            contextualTree = BuildTree(library, reference, ChestTitleVariables(title), report, true);
+            auto vars = ChestTitleVariables(title);
+            if (platform::kMobile && reference.starts_with("virtual_container.")) {
+                vars["$desktop_screen"] = json::Value(false);
+                vars["$pocket_screen"] = json::Value(true);
+                vars["$touch"] = json::Value(true);
+                vars["$touch_supported"] = json::Value(true);
+            }
+            contextualTree = BuildTree(library, reference, vars, report, true);
             if (contextualTree)
                 KeepModelSizes(library, animations.definitions, *contextualTree);
         }
@@ -529,8 +537,13 @@ namespace perlin::ui {
         SceneBuilder cursor(doc.scene.lists["cursor"]);
         AddInventoryCursor(cursor, view.cursor, pointer);
         SceneBuilder tooltip(doc.scene.lists["tooltip"]);
-        if (emitter.SlotShowsHoverText(view.hovered))
+        if (const auto* text = emitter.SlotTooltipOverride(view.hovered)) {
+            if (view.cursor.Empty() && !text->empty())
+                AddTooltip(tooltip, {{*text}}, static_cast<int>(pointer.x), static_cast<int>(pointer.y), guiW,
+                           guiH);
+        } else {
             AddInventoryTooltip(tooltip, view, pointer, guiW, guiH);
+        }
         ui::kit::TopLayer(doc.scene.nodes, static_cast<float>(guiW), static_cast<float>(guiH), "1000",
                           doc.scene.lists["cursor"], doc.scene.lists["tooltip"]);
 

@@ -4,6 +4,7 @@
 
 #include "client/ui/HudFeed.hpp"
 #include "client/systems/i18n/Lang.hpp"
+#include "client/systems/text/ChatFormat.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/systems/text/WrapFormattedText.hpp"
@@ -18,7 +19,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <ranges>
+#include <utility>
 
 namespace perlin::ui {
     std::string PrettyItemName(const std::string& id) {
@@ -407,12 +410,13 @@ namespace perlin::ui {
         };
         lines.push_back({title, kRarityColor[ItemRarity(item)], custom && !explicitStyle(title)});
 
-        AddContents(lines, item.contents, javaEdition ? TooltipProtocol() : 0);
-
+        // A Java preview can have no negotiated protocol yet. Its lore is already formatted.
+        const auto javaProtocol = javaEdition ? std::optional{TooltipProtocol()} : std::nullopt;
+        AddContents(lines, item.contents, javaProtocol.value_or(0));
+        // Sweeping Edge is exclusive to the Java tooltip list.
+        const int count = static_cast<int>(std::size(kEnchants)) - (javaProtocol ? 0 : 1);
         for (const auto& [id, level] : item.enchants) {
-            const int displayId = javaEdition ? JavaDisplayIndex(id) : id;
-            // Sweeping Edge is exclusive to the Java tooltip list.
-            const int count = static_cast<int>(std::size(kEnchants)) - (javaEdition ? 0 : 1);
+            const int displayId = javaProtocol ? JavaDisplayIndex(id) : id;
             if (displayId < 0 || displayId >= count)
                 continue;
             const Enchant& e = kEnchants[displayId];
@@ -421,18 +425,21 @@ namespace perlin::ui {
                 text += " " + Roman(level);
             lines.push_back({text, e.curse ? 0xFF5555u : 0xAAAAAAu, false});
         }
-        for (const std::string& l : item.lore)
-            lines.push_back({l, 0xAA00AA, !explicitStyle(l)});
+        for (const auto& line : item.lore) {
+            auto text = javaProtocol ? line : FormatLoreLine(line);
+            const bool italic = !explicitStyle(text);
+            lines.push_back({std::move(text), 0xAA00AA, italic});
+        }
 
         Attr attr{};
-        if (javaEdition && AddJavaAttributeLines(lines, item, shortName, TooltipProtocol())) {
+        if (javaProtocol && AddJavaAttributeLines(lines, item, shortName, *javaProtocol)) {
             // Version-specific Java layout already added.
         } else if (Attributes(shortName, attr)) {
             lines.push_back({"", 0xFFFFFF, false});
             lines.push_back({SlotLabel(attr.slot), 0xAAAAAA, false});
             if (attr.damage > 0)
                 lines.push_back({Num(attr.damage) + " " + std::string("Attack Damage"), 0x00AA00, false});
-            if (attr.speed > 0 && !javaEdition)
+            if (attr.speed > 0 && !javaProtocol)
                 lines.push_back({Num(attr.speed) + " " + std::string("Attack Speed"), 0x00AA00, false});
             if (attr.armor > 0)
                 lines.push_back({"+" + Num(attr.armor) + " " + std::string("Armor"), 0x5555FF, false});

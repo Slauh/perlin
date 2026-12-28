@@ -291,7 +291,7 @@ namespace perlin::screen {
 
     void InventoryScreen::HandleSlotKey(const InputManager::Typed& typed, GameSession& live) {
         const auto slot = pointer.Slot();
-        if (!slot)
+        if (!slot || (jsonPanel && !chestUi.AllowsSlotTransfer(pointer.hover)))
             return;
         const int address = ui::SlotAddress(*slot).value();
         if (MatchesBinding(typed, Action::Drop)) {
@@ -452,6 +452,8 @@ namespace perlin::screen {
                                        const std::vector<InputEvent>& events, bool scrolling) {
         auto& drag = pointer.drag;
         const auto visit = [&](const ui::SceneHit& hit) {
+            if (jsonPanel && !chestUi.AllowsSlotTransfer(hit))
+                return;
             if (const auto slot = ui::SlotOf(hit.target); slot && TakesClicks(*slot, view))
                 drag.Visit(*slot);
         };
@@ -519,6 +521,8 @@ namespace perlin::screen {
             return;
         }
         if (slot) {
+            if (jsonPanel && !chestUi.AllowsSlotTransfer(hit))
+                return;
             // A held stack can start to be spread, which is decided on release.
             if (!frame.live->Carried().inventory.cursor.Empty() && !event.shift)
                 pointer.drag.Start(secondary, *slot);

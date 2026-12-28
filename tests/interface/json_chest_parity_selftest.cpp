@@ -411,11 +411,14 @@ TEST(JsonChestParity, HoverTextNeedsAVisibleLabel) {
     SceneEmitter emitter;
     emitter.SetSlotFinder(PanelSlot);
     const SceneDoc doc = emitter.Emit(*layout, 60, 20, EmitLayout::Chest);
-    EXPECT_TRUE(emitter.SlotShowsHoverText(Slot(0)));
-    EXPECT_FALSE(emitter.SlotShowsHoverText(Slot(1)));
-    EXPECT_TRUE(emitter.SlotShowsHoverText(Slot(2)));
-    EXPECT_FALSE(emitter.SlotShowsHoverText(Slot(3)));
-    EXPECT_TRUE(emitter.SlotShowsHoverText({"close", {}}));
+    EXPECT_EQ(emitter.SlotTooltipOverride(Slot(0)), nullptr);
+    EXPECT_EQ(emitter.SlotTooltipOverride(Slot(2)), nullptr);
+    for (const int index : {1, 3}) {
+        const auto* label = emitter.SlotTooltipOverride(Slot(index));
+        ASSERT_NE(label, nullptr);
+        EXPECT_TRUE(label->empty());
+    }
+    EXPECT_EQ(emitter.SlotTooltipOverride({"close", {}}), nullptr);
     EXPECT_TRUE(HasClassAnywhere(doc.scene.nodes, "hv"));
     EXPECT_FALSE(HasClassAnywhere(doc.scene.nodes, "hl"));
 }
@@ -455,7 +458,8 @@ TEST(JsonChestParity, MenusReadTheirPageFromAMarker) {
     EXPECT_FALSE(SceneHasTarget(doc, Slot(46).target));
     EXPECT_TRUE(SceneHasTarget(doc, Slot(1).target));
     EXPECT_TRUE(SceneHasTarget(doc, Slot(0).target));
-    EXPECT_FALSE(emitter.SlotShowsHoverText(Slot(1)));
+    ASSERT_NE(emitter.SlotTooltipOverride(Slot(1)), nullptr);
+    EXPECT_TRUE(emitter.SlotTooltipOverride(Slot(1))->empty());
     AnimHost anim;
     EXPECT_EQ(emitter.FirePointerAction(&anim, Slot(1), false), "button.drop_all");
     EXPECT_TRUE(anim.events.contains("button.drop_all"));

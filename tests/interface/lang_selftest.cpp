@@ -2,6 +2,7 @@
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/text/ChatFormat.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
+#include "client/ui/ItemTooltip.hpp"
 #include "util/FileIo.hpp"
 #include "../support/TempDirectory.hpp"
 #include "../support/TestData.hpp"
@@ -55,6 +56,22 @@ TEST(Lang, InventoryLayout) {
     EXPECT_EQ(InventoryLayoutFlag("#is_recipe_book_layout", InventoryLayout::RecipeBook), true);
     EXPECT_EQ(InventoryLayoutFlag("#is_creative_layout", InventoryLayout::RecipeBook), false);
     EXPECT_FALSE(InventoryLayoutFlag("#unknown", InventoryLayout::Survival).has_value());
+}
+
+TEST(Lang, BedrockTooltipsTranslateRawLoreWithoutChangingJavaText) {
+    Lang::Get().LoadFromText("menu.add=§eAjouter des pièces\n");
+    perlin::ui::HudItem item{.name = "minecraft:paper", .count = 1, .customName = "Menu"};
+    item.lore = {R"({"rawtext":[{"text":"§r"},{"translate":"menu.add","with":[]}]})", R"({"text":"literal"})",
+                 "{unfinished"};
+    const auto lines = perlin::ui::BuildItemTooltip(item, false);
+    ASSERT_GE(lines.size(), 4u);
+    EXPECT_EQ(lines[1].text, "§r§eAjouter des pièces");
+    EXPECT_FALSE(lines[1].italic);
+    EXPECT_EQ(lines[2].text, item.lore[1]);
+    EXPECT_EQ(lines[3].text, item.lore[2]);
+    const auto java = perlin::ui::BuildItemTooltip(item, false, {}, true);
+    ASSERT_GE(java.size(), 4u);
+    EXPECT_EQ(java[1].text, item.lore[0]);
 }
 
 TEST(Lang, InventoryHoverText) {

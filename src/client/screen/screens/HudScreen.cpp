@@ -689,7 +689,10 @@ namespace perlin::screen {
             if (!model.actorId || !f.live)
                 continue;
             entity::Entity actor;
-            if (!f.live->Entities().FindUnique(*model.actorId, actor))
+            // The local player has a separate presentation and is not in the remote actor list.
+            if (dollSelf && *model.actorId != 0 && *model.actorId == f.live->Movement().SelfUid())
+                actor = *dollSelf;
+            else if (!f.live->Entities().FindUnique(*model.actorId, actor))
                 continue;
             const auto clip = clipRect(model);
             if (model.w <= 0 || model.h <= 0 || clip[2] <= 0 || clip[3] <= 0)
@@ -699,9 +702,8 @@ namespace perlin::screen {
             // The server provides the pose, and the facing of a model that does not follow the pointer.
             // Use screen-space placement independently of its position in the world.
             const float unitsPerBlock = std::min(model.w, model.h);
-            const float feetY = !overlay && actor.isPlayer
-                                    ? model.y + model.h * 0.5f + eyesToFeet * unitsPerBlock
-                                    : model.y + model.h;
+            const float feetY =
+                actor.isPlayer ? model.y + model.h * 0.5f + eyesToFeet * unitsPerBlock : model.y + model.h;
             entityRenderer.RenderDoll(actor, din, (model.x + model.w * 0.5f) * scale, feetY * scale,
                                       unitsPerBlock * scale, clip.data(), std::nullopt, target);
         }

@@ -55,6 +55,9 @@ namespace perlin::ui {
             return state.load() == 2;
         }
         std::string_view PointerAction(const SceneHit& hit, bool secondary);
+        bool AllowsSlotTransfer(const SceneHit& hit) const {
+            return emitter.AllowsSlotTransfer(hit);
+        }
         bool NeedsAnimationFrame(float x, float y) const {
             return emitter.PointerMoved(x, y) || animations.NeedsFrame();
         }

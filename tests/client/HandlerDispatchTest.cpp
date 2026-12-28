@@ -2077,6 +2077,27 @@ namespace perlin::test {
         EXPECT_EQ(rig.requests[0].actions[0].destination.slotType.containerId, C::Cursor);
     }
 
+    TEST(HandlerDispatch, VirtualMenuButtonDropsOnlyItsOwnStack) {
+        using C = proto::ContainerSlotType;
+        InventoryRig rig;
+        proto::VirtualContainerOpenPacket packet;
+        packet.windowId = static_cast<decltype(packet.windowId)>(2);
+        packet.sessionId = 42;
+        packet.content.resize(52);
+        Inject(rig.session, packet);
+        rig.Store(2, C::VirtualContainer, 33, 3, 88);
+        rig.Store(0, C::HotbarAndInventory, 33, 9, 89);
+        rig.session.Inventory().DropSlot(inventory::kChest0 + 33, true);
+        ASSERT_EQ(rig.requests.size(), 1);
+        ASSERT_EQ(rig.requests.front().actions.size(), 1);
+        const auto& action = rig.requests.front().actions.front();
+        EXPECT_EQ(action.typeId, proto::ItemStackRequestActionsEntryTypeId::Drop);
+        EXPECT_EQ(action.source.slotType.containerId, C::VirtualContainer);
+        EXPECT_EQ(action.source.slot, 33);
+        EXPECT_EQ(action.source.stackId, 88);
+        EXPECT_EQ(action.count, 3);
+    }
+
     TEST(HandlerDispatch, LargeVirtualMenu) {
         using C = proto::ContainerSlotType;
         InventoryRig rig;

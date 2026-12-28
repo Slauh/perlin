@@ -283,6 +283,96 @@ namespace {
 }
 
 namespace perlin::test {
+    TEST(ContainerScreen, VirtualMenuHonorsSlotBindingsAndPlayerIds) {
+        TempDataDir data;
+        const auto pack = data.Path() / "menu";
+        std::filesystem::create_directories(pack / "ui");
+        std::ofstream(pack / "ui" / "virtual_container_screen.json") << R"json({
+            "namespace":"virtual_container",
+            "portrait":{"type":"custom","renderer":"live_horse_renderer","size":[16,16],
+                "property_bag":{"#title":"$container_title"},
+                "bindings":[{"binding_type":"view","source_property_name":"$id","target_property_name":"#entity_id"}]},
+            "virtual_container_screen":{"type":"panel","collection_name":"virtual_container_items","controls":[
+                {"first@virtual_container.portrait":{"$id":"(('%.24s' * #title) - '_' - 'p')"}},
+                {"second@virtual_container.portrait":{"$id":"(('%.48s' * #title) - ('%.24s' * #title) - '_' - 'q')"}},
+                {"action":{"type":"input_panel","collection_index":32,"controls":[
+                    {"button":{"type":"button","hover_control":"hover","button_mappings":[
+                        {"from_button_id":"button.menu_select","to_button_id":"button.drop_all","mapping_type":"pressed"},
+                        {"from_button_id":"button.menu_secondary_select","to_button_id":"button.drop_all","mapping_type":"pressed"},
+                        {"to_button_id":"button.container_slot_hovered","mapping_type":"pressed"}
+                    ],"controls":[
+                        {"hover":{"type":"custom","renderer":"hover_text_renderer","bindings":[
+                            {"binding_type":"collection","binding_collection_name":"virtual_container_items",
+                                "binding_name":"#hover_text","binding_name_override":"#raw"},
+                            {"binding_type":"view","source_property_name":"(#raw - ('%.28s' * #raw))",
+                                "target_property_name":"#hover_text"}]}}
+                    ]}}
+                ]}},
+                {"display":{"type":"input_panel","collection_index":16,"controls":[
+                    {"button":{"type":"button","button_mappings":[
+                        {"to_button_id":"button.container_slot_hovered","mapping_type":"pressed"}]}}
+                ]}},
+                {"player":{"type":"input_panel","collection_name":"hotbar_items","collection_index":1,"controls":[
+                    {"button":{"type":"button","collection_name":"virtual_container_items","collection_index":33,
+                        "button_mappings":[
+                        {"from_button_id":"button.menu_select","to_button_id":"button.drop_all","mapping_type":"pressed"}]}}
+                ]}},
+                {"offer":{"type":"input_panel","collection_index":0,"controls":[
+                    {"button":{"type":"button","button_mappings":[
+                        {"from_button_id":"button.menu_select","to_button_id":"button.container_take_all_place_all",
+                            "mapping_type":"pressed"},{"to_button_id":"button.container_slot_hovered","mapping_type":"pressed"}]}}
+                ]}}
+            ]}
+        })json";
+        Rig r(pack);
+        r.view.window = &ui::chestWindow;
+        r.view.virtualContainer = true;
+        r.view.advancedTooltips = true;
+        r.view.chestRows = 6;
+        r.view.chestItems.resize(52);
+        r.view.title = R"(p"-5000000000")";
+        r.view.title.resize(24, '_');
+        r.view.title += R"(q"9007199254740993")";
+        r.view.title.resize(48, '_');
+        r.view.title += "§rFirst player";
+        const auto slot = [](int index) {
+            return ui::SceneHit{{}, ui::SlotRef{ui::SlotPart::Container, index}};
+        };
+        auto& button = r.view.chestItems[32];
+        button = {.name = "minecraft:paper", .count = 1, .customName = "§a§b§c§d§e§f"};
+        button.lore = {R"({"rawtext":[{"text":"§r"},{"text":"§eAdd coins"}]})"};
+        r.view.hovered = slot(32);
+        constexpr auto screen = "virtual_container.virtual_container_screen";
+        ASSERT_TRUE(r.Build(screen)) << r.chest.Problem();
+        EXPECT_TRUE(ui::SceneHasText(r.scene, "Add coins"));
+        EXPECT_FALSE(ui::SceneHasText(r.scene, "rawtext"));
+        EXPECT_FALSE(ui::SceneHasText(r.scene, "minecraft:paper"));
+        for (const auto* id : {"-5000000000", "9007199254740993"})
+            EXPECT_NE(Find(r.scene.scene.nodes,
+                           [id](const auto& node) {
+                               return node.cls == "actor-preview" && node.key == id;
+                           }),
+                      nullptr);
+        EXPECT_EQ(r.chest.PointerAction(slot(32), false), "button.drop_all");
+        EXPECT_EQ(r.chest.PointerAction(slot(32), true), "button.drop_all");
+        EXPECT_FALSE(r.chest.AllowsSlotTransfer(slot(32)));
+        EXPECT_TRUE(ui::SceneHasTarget(r.scene, slot(16).target));
+        EXPECT_TRUE(r.chest.PointerAction(slot(16), false).empty());
+        EXPECT_FALSE(r.chest.AllowsSlotTransfer(slot(16)));
+        EXPECT_FALSE(ui::SceneHasTarget(r.scene, slot(33).target));
+        EXPECT_TRUE(r.chest.PointerAction({{}, ui::SlotRef{ui::SlotPart::Inventory, 1}}, false).empty());
+        EXPECT_TRUE(r.chest.AllowsSlotTransfer(slot(0)));
+        EXPECT_EQ(r.chest.PointerAction(slot(0), false), "button.container_take_all_place_all");
+
+        r.view.cursor = button;
+        ASSERT_TRUE(r.Build(screen));
+        EXPECT_FALSE(ui::SceneHasId(r.scene, "tip"));
+        r.view.cursor = {};
+        button.lore.clear();
+        ASSERT_TRUE(r.Build(screen));
+        EXPECT_FALSE(ui::SceneHasId(r.scene, "tip")) << "an empty computed caption hides the tooltip";
+    }
+
     TEST(ContainerScreen, PackInventoryBuilds) {
         TempDataDir data;
         const auto pack = data.Path() / "container_pack";
