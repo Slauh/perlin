@@ -559,6 +559,7 @@ namespace perlin::entity {
             return false;
         };
         const bool classicRig = ClassicRig(e, bindGeometry);
+        v.isolatedRightArm = v.fp && classicRig && e.mainHand.empty() && e.offHand.empty();
         const bool nativePlayer =
             builtinPlayer || (e.isPlayer && classicRig && look == PlayerLook::BedrockPosesOnly);
         const bool nativeElytra = bedrockActor && e.armor[1] == "minecraft:elytra";
@@ -903,11 +904,6 @@ namespace perlin::entity {
             const auto shown = [&](const std::string& bone) {
                 if (e.spectator && e.isPlayer && !v.fp)
                     return bone == "head" || bone == "hat" || bone == "headwear";
-                if (v.fp && !packPlayer && bone != "rightarm" && bone != "rightsleeve" &&
-                    bone != "rightarmclothing" &&
-                    (e.mainHand.empty() ||
-                     (bone != "leftarm" && bone != "leftsleeve" && bone != "leftarmclothing")))
-                    return false;
                 if (maskSkin &&
                     policy::ArmorCoversSkinLayer(bone, worn(0), worn(1) && e.armor[1] != "minecraft:elytra",
                                                  worn(2), worn(3)))
@@ -916,6 +912,14 @@ namespace perlin::entity {
                 for (const auto& [pattern, on] : rules)
                     if (policy::BoneMatches(pattern, bone))
                         visible = on;
+                if (v.fp && visible && bone != "rightarm" && bone != "rightsleeve" &&
+                    bone != "rightarmclothing") {
+                    if (!packPlayer && (e.mainHand.empty() || (bone != "leftarm" && bone != "leftsleeve" &&
+                                                               bone != "leftarmclothing")))
+                        return false;
+                    // A pack can show a full rig or other artwork alongside the hand.
+                    v.isolatedRightArm = false;
+                }
                 return visible;
             };
             auto& materialRules = scratch.materialRules;

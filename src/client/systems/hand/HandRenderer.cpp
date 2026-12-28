@@ -599,17 +599,17 @@ namespace perlin {
         attachable::Geometry source;
         source.textureWidth = 64.0f;
         source.textureHeight = 64.0f;
-        const float w = in.Slim() ? 3.0f : 4.0f;
         for (int side = 0; side < 2; side++) {
             const bool right = side == 0;
+            const auto box = ArmBox::For(right, in.Slim());
             attachable::Bone bone;
             bone.name = right ? "rightsleeve" : "leftsleeve";
-            bone.inflate = 0.25f;
+            bone.inflate = ArmBox::kSleeve;
             attachable::Cube cube;
-            cube.size = {w, 12.0f, 4.0f};
-            cube.origin = {right ? (in.Slim() ? -7.0f : -8.0f) : 4.0f, 0.0f, -2.0f};
+            cube.size = box.hi - box.lo;
+            cube.origin = {box.lo.x + (right ? -5.0f : 5.0f), 0.0f, box.lo.z};
             cube.uv = right ? glm::vec2(40.0f, 32.0f) : glm::vec2(48.0f, 48.0f);
-            cube.inflate = 0.25f;
+            cube.inflate = ArmBox::kSleeve;
             cube.boxUv = true;
             cube.mirror = false;
             bone.cubes.push_back(cube);
@@ -1176,9 +1176,10 @@ namespace perlin {
                 (this->*pass.steps.item)(pass, held);
             }
         } else if (held.main && !(pass.in.packHands && pass.in.mainRigRendered)) {
-            DrawArm(in, held.motion.right,
-                    pass.steps.arm(pass.ArmSpace(held.motion.right), held.motion, in.Slim(),
-                                   pass.settings.scale));
+            const bool right = held.motion.right;
+            auto arm = pass.steps.arm(pass.ArmSpace(right), held.motion, in.Slim(), pass.settings.scale);
+            arm[3].y -= ArmBox::For(right, in.Slim()).ShoulderDrop(arm);
+            DrawArm(in, right, arm);
         }
     }
 

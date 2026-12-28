@@ -2,6 +2,7 @@
 #include "client/systems/config/RenderResolution.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/gfx/BedrockLighting.hpp"
+#include "client/systems/hand/HandMotion.hpp"
 #include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
 #include "client/systems/renderer/BetaSky.hpp"
@@ -533,7 +534,8 @@ namespace perlin::worldview {
             params.frameGenRequested = options.frameGen != "off";
         }
         {
-            const glm::mat4 handProjection = HandRenderer::Projection(70.0f, camera.aspect, camera.farPlane);
+            const glm::mat4 handProjection =
+                HandRenderer::Projection(hand::kHandFovDegrees, camera.aspect, camera.farPlane);
             std::copy_n(glm::value_ptr(handProjection), 16, params.handProjection);
             params.cameraNear = camera.nearPlane;
             params.cameraFar = camera.farPlane;

@@ -3,6 +3,7 @@
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/hand/HandMotion.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
+#include "client/systems/hand/JavaHandPose.hpp"
 #include "../support/TestData.hpp"
 #include "util/FileIo.hpp"
 #include "world/item/Items.hpp"
@@ -583,6 +584,45 @@ namespace {
                     glm::length(pointOf(hand * hands::OffhandSpriteGrip(true), x, y) - pixelOf(tool, x, y)),
                     0.0005f)
                     << x << " " << y;
+            }
+        }
+    }
+
+    TEST(FirstPersonHand, EmptyArmKeepsTheShoulderBelowTheView) {
+        const auto projection = HandRenderer::Projection(hand::kHandFovDegrees, 2940.0f / 1846.0f, 256);
+        for (const bool slim : {false, true}) {
+            for (const bool right : {false, true}) {
+                const auto box = hand::ArmBox::For(right, slim);
+                for (const float pitch : {0.0f, 10.0f, 45.0f}) {
+                    const auto view = turn(pitch, X);
+                    for (int step = 0; step <= 100; ++step) {
+                        const float swing = step / 100.0f;
+                        const hand::Motion motion{.swing = swing, .right = right};
+                        for (const auto& pose : {view * hands::ArmTransform(swing, 0, !right, slim),
+                                                 hand::javaArm(view, motion, slim, 1)}) {
+                            const float drop = box.ShoulderDrop(pose);
+                            if (pitch == 0 && step == 0)
+                                EXPECT_EQ(drop, 0.0f);
+                            if (pitch == 45 && step == 0)
+                                EXPECT_GT(drop, 0.0f);
+                            const auto clip = projection * move({0, -drop, 0}) * pose;
+                            float highest = -INFINITY;
+                            for (const float g : {0.0f, hand::ArmBox::kSleeve})
+                                for (const float x : {box.lo.x - g, box.hi.x + g})
+                                    for (const float z : {box.lo.z - g, box.hi.z + g}) {
+                                        const auto p = clip * glm::vec4(x, box.lo.y - g, z, 1);
+                                        highest = std::max(highest, p.y + p.w);
+                                    }
+                            ASSERT_LE(highest, 1e-5f) << pitch << " " << swing;
+                            if (drop > 0)
+                                ASSERT_NEAR(highest, 0.0f, 1e-5f) << "move only as far as the screen edge";
+                            if (step == 0) {
+                                const auto fist = clip * glm::vec4(0, box.hi.y, 0, 1);
+                                EXPECT_GT(fist.y, -fist.w);
+                            }
+                        }
+                    }
+                }
             }
         }
     }

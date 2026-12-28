@@ -5,6 +5,33 @@
 #include <cmath>
 
 namespace perlin::hand {
+    inline constexpr float kHandFovDegrees = 70.0f;
+
+    // Skin pixels relative to the shoulder pivot, with Y pointing towards the hand.
+    struct ArmBox {
+        glm::vec3 lo, hi;
+        static constexpr float kSleeve = 0.25f;
+
+        static ArmBox For(bool right, bool slim) {
+            const float width = slim ? 3.0f : 4.0f;
+            const float x = right ? 1.0f - width : -1.0f;
+            return {{x, -2.0f, -2.0f}, {x + width, 10.0f, 2.0f}};
+        }
+
+        // The empty arm ends at the shoulder. Keep that cut below the bottom of the view
+        // after swing, camera sway and user offsets. A single translation keeps the skin rigid.
+        float ShoulderDrop(const glm::mat4& arm) const {
+            const float slope = std::tan(glm::radians(kHandFovDegrees * 0.5f));
+            // In view space the bottom plane is y - z * slope = 0. Project its normal
+            // into model space to find the highest corner of each cap without dividing by depth.
+            const glm::vec4 bottom = glm::vec4(0, 1, -slope, 0) * arm;
+            const float cap = bottom.w + bottom.y * lo.y + std::max(bottom.x * lo.x, bottom.x * hi.x) +
+                              std::abs(bottom.z) * hi.z;
+            const float sleeve = cap + kSleeve * (std::abs(bottom.x) + std::abs(bottom.z) - bottom.y);
+            return std::max({0.0f, cap, sleeve});
+        }
+    };
+
     // The Bedrock hand trails the turning camera on a damped spring.
     class TurnSway {
     public:

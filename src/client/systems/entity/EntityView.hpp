@@ -93,7 +93,7 @@ namespace perlin::entity {
         bool prebuiltOk = false;
         float prebuiltScale = 1.0f;
         glm::mat4 armR{1.0f}, armL{1.0f};
-        bool hasArmR = false, hasArmL = false;
+        bool hasArmR = false, hasArmL = false, isolatedRightArm = false;
         java::PlayerBodyClock body;
         double bodyTickAt = -1.0;
         CapeChain cape;

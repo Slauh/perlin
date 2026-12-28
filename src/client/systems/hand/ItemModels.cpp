@@ -213,7 +213,8 @@ namespace perlin {
                                                                        std::max(0.1f, s.swingSpeed)));
         };
         betaSwing = in.betaAnimations;
-        const int swingTicks = scaleTicks(betaSwing ? 8 : SwingTicks(6, in.hasteAmplifier, in.fatigueAmplifier));
+        const int swingTicks =
+            scaleTicks(betaSwing ? 8 : SwingTicks(6, in.hasteAmplifier, in.fatigueAmplifier));
         armSwing.Tick(swingTicks);
         spearJabSwing.Tick(spearJabDuration);
         offSwing.Tick(swingTicks);
@@ -341,15 +342,13 @@ namespace perlin {
             const bool right = side == 0;
             ArmModel& m = slim ? armSlim[side] : armClassic[side];
             m = {};
-            const float w = slim ? 3.0f : 4.0f;
-            const float minX = right ? (slim ? -2.0f : -3.0f) : -1.0f;
-            const glm::vec3 mn(minX, -2.0f, -2.0f), mx(minX + w, 10.0f, 2.0f);
+            const auto [mn, mx] = ArmBox::For(right, slim);
+            const auto size = mx - mn;
             const float u0 = right ? 40.0f : 32.0f, v0 = right ? 16.0f : 48.0f;
             const float su = right ? 40.0f : 48.0f, sv = right ? 32.0f : 48.0f;
-            AddBox(m.base.quads, mn, mx, u0, v0, w, 12.0f, 4.0f, 64.0f, 64.0f);
-            const float g = 0.25f;
-            AddBox(m.sleeve.quads, mn - glm::vec3(g), mx + glm::vec3(g), su, sv, w, 12.0f, 4.0f, 64.0f,
-                   64.0f);
+            AddBox(m.base.quads, mn, mx, u0, v0, size.x, size.y, size.z, 64.0f, 64.0f);
+            const glm::vec3 padding(ArmBox::kSleeve);
+            AddBox(m.sleeve.quads, mn - padding, mx + padding, su, sv, size.x, size.y, size.z, 64.0f, 64.0f);
         }
     }
 

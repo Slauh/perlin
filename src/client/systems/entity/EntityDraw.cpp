@@ -23,6 +23,7 @@
 #include "client/systems/entity/EntityQuery.hpp"
 #include "client/systems/actor/EntityScale.hpp"
 #include "client/systems/entity/JavaAnimation.hpp"
+#include "client/systems/hand/HandMotion.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/sprites/Glint.hpp"
@@ -263,7 +264,8 @@ namespace perlin::entity {
             });
         }
         const bool ghost = in.spectatorView && e.isPlayer && !v.fp && (e.spectator || e.Has(flag::Invisible));
-        const bool hideBody = !ghost && e.Has(flag::Invisible) && !e.spectator && !v.fp && (!dollModel || paperDoll);
+        const bool hideBody =
+            !ghost && e.Has(flag::Invisible) && !e.spectator && !v.fp && (!dollModel || paperDoll);
         for (size_t layerIndex = 0; layerIndex < layers.size(); ++layerIndex) {
             const Layer& layer = ordered.empty() ? layers[layerIndex] : *ordered[layerIndex];
             if (hideBody && layer.body && layer.material.emissive != 3)
@@ -732,6 +734,11 @@ namespace perlin::entity {
             const glm::mat4 rig = flip * glm::scale(glm::mat4(1.0f), glm::vec3(scale / 16.0f)) *
                                   glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -eyePx, 0.0f));
             glm::mat4 m = state.viewEffect * rig;
+            if (v.isolatedRightArm) {
+                // armR accepts blocks relative to the shoulder. The hand mesh uses skin pixels.
+                const glm::mat4 arm = glm::scale(m * v.armR, glm::vec3(1.0f / 16.0f));
+                m[3].y -= hand::ArmBox::For(true, e.skin && e.skin->slim).ShoulderDrop(arm);
+            }
             if (packPlayer) {
                 const auto armPixels = glm::scale(glm::mat4(1), glm::vec3(1, -1, 1) / 16.0f);
                 packHands = attachable::RigHands{
