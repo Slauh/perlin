@@ -3,11 +3,12 @@
 namespace perlin::ui {
     const char kProtocolJava1201[] = "protocol_java_1201";
 
-    const std::array<ProtocolChoice, 4> kServerProtocols{{
+    const std::array<ProtocolChoice, 5> kServerProtocols{{
         {java::TargetProtocol::Bedrock, "Bedrock", kProtocolBedrock},
         {java::TargetProtocol::Java189, "Java 1.8.9 (47)", kProtocolJava189},
         {java::TargetProtocol::Java1122, "Java 1.12.2 (340)", kProtocolJava1122},
         {java::TargetProtocol::Java1201, "Java 1.20.1 (763)", kProtocolJava1201},
+        {java::TargetProtocol::Beta173, "Beta 1.7.3 (14)", "protocol_beta_173"},
     }};
 
     int ProtocolIndex(java::TargetProtocol protocol) {

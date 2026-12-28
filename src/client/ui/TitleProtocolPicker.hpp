@@ -11,7 +11,7 @@ namespace perlin::ui {
         const char* button;
     };
 
-    extern const std::array<ProtocolChoice, 4> kServerProtocols;
+    extern const std::array<ProtocolChoice, 5> kServerProtocols;
     inline constexpr int kProtocolPopupHeight = 2 + 18 * static_cast<int>(kServerProtocols.size());
     int ProtocolIndex(java::TargetProtocol protocol);
     void MoveProtocolHighlight(TitleModel& m, int direction);

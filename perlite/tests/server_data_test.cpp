@@ -49,6 +49,17 @@ static void TestShippedProperties(const std::string& root) {
     std::erase(shipped, '\r');
     // The file in the repository is exactly what a first start writes.
     CHECK(shipped == ServerConfig::FirstRun().PropertiesText());
+    for (const auto& profile : perlin::worldgen::kGenerators) {
+        auto config = ServerConfig::FirstRun();
+        CHECK(config.SetProperty("perlite-generator", profile.id));
+        CHECK(config.generator == profile.id);
+        CHECK(config.SetProperty("perlite-superflat", "true"));
+        CHECK(config.Flat() && config.generator == profile.id);
+        CHECK(config.PropertiesText().contains("perlite-superflat=true\n"));
+        CHECK(config.SetProperty("perlite-superflat", "false"));
+        CHECK(!config.Flat());
+        CHECK(config.PropertiesText().contains("perlite-generator=" + config.generator + "\n"));
+    }
     std::istringstream lines(shipped);
     std::string line, previous;
     int settings = 0;

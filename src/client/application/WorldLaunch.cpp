@@ -45,7 +45,8 @@ namespace perlin {
             if (world.flat && !world.flatLayers.empty())
                 extra += ",\"flat_layers\":" + json::Quote(world.flatLayers);
             extra += std::string(",\"generate_structures\":") + (world.structures ? "true" : "false");
-            extra += std::string(",\"generator\":") + (world.flat ? "\"flat\"" : "\"vanilla\"");
+            extra += std::string(",\"generator\":") + json::Quote(world.generatorId);
+            extra += std::string(",\"superflat\":") + (world.flat ? "true" : "false");
             if (!world.seedText.empty()) {
                 extra += ",\"seed_text\":" + json::Quote(world.seedText);
             } else {

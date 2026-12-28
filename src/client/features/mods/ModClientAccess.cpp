@@ -505,7 +505,7 @@ namespace perlin {
         scope.Register(Op::ClientAnimationGet, [this](CallContext&, abi::Reader& r, abi::Writer& w) {
             if (!r.Ok() || r.Remaining())
                 return Status::BadArguments;
-            const bool bedrock = deps.options.bedrockAnimations;
+            const bool bedrock = deps.options.BedrockAnimations();
             w.write(abi::ClientAnimationGetResponse{bedrock, anim::ClassicFirstPerson(bedrock),
                                                     anim::ClassicThirdPerson(bedrock)});
             return Status::Ok;

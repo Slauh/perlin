@@ -1,3 +1,4 @@
+#include "network/java/JavaTarget.hpp"
 #include "client/application/ClientApplication.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
@@ -69,6 +70,15 @@ namespace perlin {
         session->Loading().SetChunkRadius(options.renderDistance);
         session->Loading().maxViewDistance = std::max(32, options.renderDistance);
         session->Connection().joinOlderServers = options.joinOlderServers;
+        session->Connection().allowBetaWorld =
+            target.route == ConnectionTarget::Route::Singleplayer || options.betaMultiplayer;
+        if (target.route == ConnectionTarget::Route::Server && !target.javaVersion) {
+            session->Connection().forceBetaWorld = std::ranges::any_of(title.servers, [&](const auto& entry) {
+                return entry.betaMechanics && entry.address == options.server;
+            });
+        }
+        session->Connection().beta173 =
+            target.javaVersion && java::ProtocolForTarget(options.server) == java::TargetProtocol::Beta173;
         session->Connection().inputDevice = input.ActiveDevice();
         ServerPacks::Instance().SetRoot(paths::DataDir() + "/server_packs_extracted");
     }

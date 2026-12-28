@@ -73,14 +73,14 @@ namespace perlin::worldview {
                                           }),
                            entities.end());
         }
-        entityRenderer.ResolveSeats(entities, options.bedrockAnimations);
+        entityRenderer.ResolveSeats(entities, options.BedrockAnimations());
         for (entity::Entity& e : entities)
             entity::motion::PlaceVehicleModel(e);
         entityRenderer.ResolveTargets(entities, f.partial);
         if (live)
             for (entity::Entity& e : entities)
                 if (e.sleeping && e.isPlayer)
-                    layInBed(blockPalette.Registry(), live->NetLevel(), e, options.bedrockAnimations);
+                    layInBed(blockPalette.Registry(), live->NetLevel(), e, options.BedrockAnimations());
         return entities;
     }
 
@@ -123,7 +123,7 @@ namespace perlin::worldview {
             }
         }
         ein.frameWorkers = f.frameWorkers;
-        ein.bedrockAnimations = options.bedrockAnimations;
+        ein.bedrockAnimations = options.BedrockAnimations();
         ein.bedrockStyle = options.BedrockRendering();
         ein.damageTint = options.entityDamageTint;
         ein.time = f.gameSeconds;
@@ -245,7 +245,7 @@ namespace perlin::worldview {
         ein.playerModel = f.live ? f.live->Rules().playerModel : PlayerModel::Bedrock;
         ein.bedrockOffhandParity = f.live && f.live->Carried().offhandParity;
         ein.ownParts = options.skinParts;
-        if (options.bedrockAnimations && !anim::ClassicThirdPerson(options.bedrockAnimations)) {
+        if (options.BedrockAnimations() && !anim::ClassicThirdPerson(options.BedrockAnimations())) {
             const auto swing = handRenderer.BedrockSwing(f.handPartial);
             // Native first- and third-person poses share the active hand's modified
             // swing clock. The separate spear jab timer ignores Bedrock effects.
@@ -490,10 +490,10 @@ namespace perlin::worldview {
         dataWorld.solid = pw.solid;
         dataWorld.light = pw.light;
         dataWorld.lightLevels = pw.lightLevels;
-        if (bedrockParticles != options.BedrockRendering() || bedrockTotem != options.bedrockAnimations ||
+        if (bedrockParticles != options.BedrockRendering() || bedrockTotem != options.BedrockAnimations() ||
             std::chrono::steady_clock::now() - dataParticleCheck > std::chrono::seconds(2)) {
             bedrockParticles = options.BedrockRendering();
-            bedrockTotem = options.bedrockAnimations;
+            bedrockTotem = options.BedrockAnimations();
             dataParticleCheck = std::chrono::steady_clock::now();
             auto dirs = serverPacks.Overlays();
             if (bedrockParticles && !uiAssets.VanillaRoot().empty())
@@ -520,7 +520,7 @@ namespace perlin::worldview {
                         continue;
                     // The effect's own offsets of -0.9 to -0.5 fit an origin at the eyes.
                     const glm::dvec3 eyes = body->feet + glm::dvec3(0, body->height * 0.9, 0);
-                    if (!options.bedrockAnimations || !options.packParticles ||
+                    if (!options.BedrockAnimations() || !options.packParticles ||
                         !dataParticles.Spawn("minecraft:totem_particle", eyes))
                         particles.AddTotem(pe.totemTarget, body->feet, body->width, body->height);
                     continue;

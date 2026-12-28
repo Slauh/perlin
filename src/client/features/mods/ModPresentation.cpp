@@ -324,6 +324,11 @@ namespace perlin {
 
     HandSettings ModHost::ModHand() {
         HandSettings hand = deps.options.hand;
+        if (deps.options.BetaAnimations()) {
+            // The Beta player swing lasts eight ticks instead of six.
+            hand.swingSpeed *= 6.0f / 8.0f;
+            hand.bedrockRig = false;
+        }
         std::lock_guard lock(modHooks.mutex);
         if (mods::OverrideNow() >= modHooks.viewModel.first)
             return hand;
@@ -471,10 +476,9 @@ namespace perlin {
                         send = true;
                     }
                 } else {
-                    Deps::DiscordPresence p{d.appId,        d.details,     d.state,
-                                            d.largeImage,   d.largeText,   d.smallImage,
-                                            d.smallText,    d.button1Label, d.button1Url,
-                                            d.button2Label, d.button2Url};
+                    Deps::DiscordPresence p{d.appId,      d.details,      d.state,     d.largeImage,
+                                            d.largeText,  d.smallImage,   d.smallText, d.button1Label,
+                                            d.button1Url, d.button2Label, d.button2Url};
                     if (!modHooks.discordLast || *modHooks.discordLast != p) {
                         modHooks.discordLast = p;
                         next = std::move(p);

@@ -9,10 +9,10 @@ namespace perlin::java::session {
     }
 
     bool Session::Open(const std::string& host, uint16_t port, const std::string& username,
-                       const Connection::Authorize& authorize, const std::string& profile) {
+                       const Connection::Authorize& authorize, const std::string& profile, bool beta173) {
         connection = std::make_unique<Connection>();
         ResetMovement();
-        return connection->Open(host, port, username, authorize, false, Protocol(), profile);
+        return connection->Open(host, port, username, authorize, false, Protocol(), profile, beta173);
     }
     void Session::OpenReplay(const std::string& username, const std::string& uuid, Connection::Sink sink) {
         connection = std::make_unique<Connection>();

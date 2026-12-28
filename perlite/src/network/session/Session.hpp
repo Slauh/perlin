@@ -1,4 +1,5 @@
 #pragma once
+#include "world/level/GeneratorProfile.hpp"
 #include "network/session/ClientView.hpp"
 #include "server/player/DamageCause.hpp"
 #include "server/player/PlayerBody.hpp"
@@ -27,6 +28,8 @@ namespace perlin::server {
         static constexpr double kEyeHeight = 1.62;
 
         using DamageCause = server::DamageCause;
+        const worldgen::Mechanics& Rules() const;
+        uint64_t WorldTick() const;
 
         Session(Server& server, std::shared_ptr<Connection> connection, uint64_t runtimeId);
         ~Session() override;

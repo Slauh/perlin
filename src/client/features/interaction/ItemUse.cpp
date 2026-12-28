@@ -573,7 +573,9 @@ namespace perlin::interaction {
         const auto mode = SessionGameMode(live);
         const bool may =
             mode == ui::GameMode::Creative ? name == "minecraft:potion" : mode != ui::GameMode::Spectator;
-        return may && ui::CanEatNow(name, static_cast<int>(std::lround(live.Player().vitals.hunger)));
+        return may && ui::CanEatNow(name, live.World().betaWorld
+                                              ? 0
+                                              : static_cast<int>(std::lround(live.Player().vitals.hunger)));
     }
 
     bool Player::AimTakesUse(GameSession& live, const std::string& name) const {

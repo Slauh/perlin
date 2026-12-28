@@ -1243,7 +1243,7 @@ namespace perlin {
         if (!s.show || firstTick || use.scoping)
             return;
 
-        const Style style = chooseStyle(*rules, in.bedrockAnimations);
+        const Style style = in.betaAnimations ? Style::Java189 : chooseStyle(*rules, in.bedrockAnimations);
         Pass pass{in, s, steps[static_cast<size_t>(style)], in.viewEffect, in.viewEffect};
         if (s.viewBobbing && s.bobHand && !anim::ClassicFirstPerson(in.bedrockAnimations))
             pass.armView = glm::translate(

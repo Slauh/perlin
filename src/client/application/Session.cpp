@@ -78,6 +78,7 @@ namespace perlin {
         if (GameSession* owned = OwnedSession())
             owned->StartRequestedTransfer();
         live = OwnedSession();
+        options.betaWorld = live && live->World().betaWorld;
         if (live) {
             const physics::State& viewerState = player.State();
             live->Entities().SetViewer(live->Movement().RuntimeId(),
@@ -159,7 +160,7 @@ namespace perlin {
         bool lockView = false;
         if (rideUid != 0 && live.Entities().FindUnique(rideUid, seatVehicle)) {
             glm::dvec3 seat;
-            if (options.bedrockAnimations && live.Rules().bedrockPoses) {
+            if (options.BedrockAnimations() && live.Rules().bedrockPoses) {
                 if (const auto offset = live.Movement().ownSeatOffset) {
                     seat = entity::motion::BedrockPlayerSeat(seatVehicle.pos, seatVehicle.yaw, *offset);
                 } else {

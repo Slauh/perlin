@@ -40,7 +40,7 @@ namespace perlin::worldview {
             self.scale = f.live->Player().Scale();
             self.dying = !self.spectator && f.live->Player().DeathPending();
             if (self.sleeping) {
-                layInBed(deps.blockRegistry, f.live->NetLevel(), self, deps.options.bedrockAnimations);
+                layInBed(deps.blockRegistry, f.live->NetLevel(), self, deps.options.BedrockAnimations());
             }
         }
         f.self = &self;
@@ -122,7 +122,7 @@ namespace perlin::worldview {
             self.armorEnchanted[i] = piece.enchanted;
             self.armorColor[i] = piece.hasColor ? static_cast<uint32_t>(piece.color) & 0xFFFFFFu : -1ll;
         }
-        if (!live || !deps.options.bedrockAnimations) {
+        if (!live || !deps.options.BedrockAnimations()) {
             return;
         }
         if (bedrock::FindSpear(self.mainHand)) {
@@ -171,7 +171,7 @@ namespace perlin::worldview {
             return;
         }
         self.vehicleType = vehicle.type;
-        if (entity::bedrock::UsePlayerPose(false, false, deps.options.bedrockAnimations)) {
+        if (entity::bedrock::UsePlayerPose(false, false, deps.options.BedrockAnimations())) {
             self.riderRootYOffset = entity::bedrock::RiderRootYOffset(vehicle.type);
         }
         const float mountYaw =

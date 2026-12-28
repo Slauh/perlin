@@ -1,5 +1,6 @@
 #include "client/systems/bindings/KeyMapping.hpp"
 #include "client/systems/gfx/Lightmap.hpp"
+#include "client/systems/config/Options.hpp"
 #include "client/systems/renderer/Environment.hpp"
 #include "client/systems/renderer/Fog.hpp"
 
@@ -51,6 +52,39 @@ namespace {
         for (Action a : {Action::Forward, Action::Back, Action::Left, Action::Right, Action::Jump,
                          Action::Sneak, Action::Attack, Action::Use, Action::Pause})
             EXPECT_EQ(pad[static_cast<size_t>(a)].device, Binding::Device::Gamepad);
+    }
+
+    TEST(Input, BetaVisualsAreScopedToWorld) {
+        Options options;
+        EXPECT_TRUE(options.useBetaVisuals);
+        EXPECT_TRUE(options.betaMultiplayer);
+        options.renderingStyle = "bedrock";
+        options.bedrockAnimations = true;
+        options.betaWorld = true;
+        EXPECT_TRUE(options.BetaRendering() && options.BetaLighting() && options.BetaAnimations());
+        EXPECT_FALSE(options.BedrockRendering() || options.BedrockLighting() || options.BedrockAnimations());
+        options.useBetaVisuals = false;
+        EXPECT_TRUE(options.BedrockRendering() && options.BedrockLighting() && options.BedrockAnimations());
+        options.betaWorld = false;
+        options.useBetaVisuals = true;
+        EXPECT_FALSE(options.BetaRendering() || options.BetaLighting() || options.BetaAnimations());
+        options.bedrockLightingStyle = "beta-1.7.3";
+        EXPECT_TRUE(options.BetaLighting() && options.BedrockRendering());
+    }
+
+    TEST(Input, BetaLightmap) {
+        uint8_t map[kLightmapBytes];
+        BuildBetaLightmap(1.0f, false, 0.0f, map);
+        EXPECT_EQ(map[0], 13);
+        EXPECT_EQ(map[15 * 4], 255);
+        for (int i = 0; i < kLightmapBytes; i += 4) {
+            EXPECT_EQ(map[i], map[i + 1]);
+            EXPECT_EQ(map[i], map[i + 2]);
+            EXPECT_EQ(map[i + 3], 255);
+        }
+        BuildBetaLightmap(0.0f, false, 0.0f, map);
+        EXPECT_LT(map[15 * 16 * 4], 255);
+        EXPECT_EQ(map[15 * 4], 255);
     }
 
     TEST(Input, Lightmap) {

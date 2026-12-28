@@ -233,7 +233,7 @@ namespace perlin::screen {
         doll.skin = self.skin;
         doll.moveSerial = 1;
         entity::EntityRenderer::FrameIn in;
-        in.bedrockAnimations = host.options.bedrockAnimations;
+        in.bedrockAnimations = host.options.BedrockAnimations();
         in.bedrockStyle = host.options.BedrockRendering();
         in.firstPerson = false;
         in.time = time;

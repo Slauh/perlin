@@ -38,9 +38,11 @@ namespace perlin::server::bedrock {
     }
 
     OverworldBackend::OverworldBackend(const ServerConfig& config)
-        : seed(static_cast<int64_t>(config.seed)), random(WorldFactory(seed)), terrain(random),
-          cornerNoises(random), aquiferNoises(random), fill(random, GenBlocks::Get()), surface(seed, random),
-          carvers(static_cast<uint32_t>(LevelSeed32(seed))), features(seed) {
+        : java(config.generator == "java"), seed(static_cast<int64_t>(config.seed)),
+          random(WorldFactory(seed)), terrain(random), cornerNoises(random), aquiferNoises(random),
+          fill(random, GenBlocks::Get()), surface(seed, random, java),
+          carvers(static_cast<uint32_t>(LevelSeed32(seed)), java ? std::optional{seed} : std::nullopt),
+          features(seed, java) {
         BiomeTree::Overworld();
         if (!config.generateStructures) {
             return;

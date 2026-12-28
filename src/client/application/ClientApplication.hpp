@@ -389,6 +389,7 @@ namespace perlin {
         } serverLayer;
         ui::Notifications notifications;
         uint64_t notificationGeneration = 0;
+        uint64_t betaNoticeWorld = 0;
         struct Toast {
             std::string text, title, message;
             TimePoint at;

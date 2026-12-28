@@ -19,7 +19,7 @@ namespace perlin::server::bedrock {
         explicit OverworldBackend(const ServerConfig& config);
 
         const char* Name() const override {
-            return "bedrock/overworld";
+            return java ? "java/overworld" : "bedrock/overworld";
         }
         void Generate(std::span<const ChunkPos> positions, std::span<ChunkColumn> out) override;
         bool ThreadSafe() const override {
@@ -59,6 +59,7 @@ namespace perlin::server::bedrock {
         int BiomeAt(int x, int y, int z) const;
         int GroundAt(int x, int z) const;
 
+        bool java;
         int64_t seed;
         PositionalFactory random;
         BedrockTerrain terrain;

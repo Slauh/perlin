@@ -25,7 +25,8 @@ namespace perlin::java {
         Connection(const Connection&) = delete;
         Connection& operator=(const Connection&) = delete;
         bool Open(std::string host, uint16_t port, std::string username, Authorize authorize,
-                  bool status = false, Version version = Version::Release189, std::string profile = {});
+                  bool status = false, Version version = Version::Release189, std::string profile = {},
+                  bool beta173 = false);
         // Stands in for the server of a recorded session: nothing arrives, and what is sent goes to
         // the sink, or is dropped without one.
         void OpenReplay(Version version, std::string username, std::string uuid, Sink sink = {});
@@ -91,6 +92,11 @@ namespace perlin::java {
         bool inBundle = false;
         size_t bundleBytes = 0;
         std::vector<std::pair<uint32_t, Bytes>> bundle;
+        bool beta173 = false;
+        uint32_t betaPlayer = 0;
+        int betaDimension = 0;
+        bool SendBeta(Bytes bytes);
+        void PollBeta(const Receive& receive);
         Bytes pending;
         size_t offset = 0;
         std::atomic<uint64_t> txBytes{0}, rxBytes{0}, txPackets{0}, rxPackets{0};

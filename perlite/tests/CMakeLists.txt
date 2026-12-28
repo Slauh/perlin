@@ -47,6 +47,7 @@ if(TARGET perlite_zlib)
     perlite_test(zlib_link_test LIBS perlite_zlib)
 endif()
 
+perlite_test(generator_profiles_test)
 perlite_test(server_actor_api_test)
 perlite_test(actor_systems_test)
 if(PERLITE_WASM_CLANG)

@@ -96,6 +96,13 @@ namespace perlin {
         if (!toast.text.empty() && now - toast.at > std::chrono::seconds(4))
             toast.text.clear();
         ui::ServerLayerData data;
+        if (live->World().betaWorld && betaNoticeWorld != live->World().Serial() && !notifications.Full()) {
+            betaNoticeWorld = live->World().Serial();
+            notifications.Push("Beta 1.7.3 world",
+                               options.useBetaVisuals ? "Beta visuals enabled for this world."
+                                                      : "Try Beta visuals in Network settings.",
+                               ui::NoticeKind::Info);
+        }
         session::ServerToast t;
         if (!notifications.Full() && live->ServerUi().TakeToast(t) &&
             !modHost.DispatchModToast(t.title, t.message))

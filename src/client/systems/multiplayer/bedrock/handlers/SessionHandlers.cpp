@@ -1,3 +1,4 @@
+#include "world/level/GeneratorProfile.hpp"
 #include "client/systems/multiplayer/BlobCache.hpp"
 #include "util/Log.hpp"
 #include "client/systems/multiplayer/OffhandParity.hpp"
@@ -353,6 +354,12 @@ namespace perlin {
             game.ClearLectern();
             game.ServerUi().DropForms();
             palette.UseProtocol(game.Connection().Protocol());
+            world.betaWorld =
+                game.Connection().forceBetaWorld || p.scenarioIdentifier == worldgen::kBetaServer;
+            if (world.betaWorld && !game.Connection().allowBetaWorld) {
+                game.Connection().Fail("Enable Join Beta Perlite worlds in Network settings.");
+                return;
+            }
             world.name = p.worldName;
             ParsePropertySchema(p.propertyData.bytes);
             std::map<int, std::string> blockItems;

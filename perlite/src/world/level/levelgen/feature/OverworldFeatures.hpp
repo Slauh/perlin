@@ -15,7 +15,7 @@ namespace perlin::server::bedrock {
     // Ores, trees and plants of the Overworld, placed by rules in a fixed order.
     class OverworldFeatures {
     public:
-        explicit OverworldFeatures(int64_t seed);
+        explicit OverworldFeatures(int64_t seed, bool java = false);
         // `region` holds the undecorated chunks around (see Generator.hpp).
         void Decorate(ChunkPos pos, const ChunkColumn* const region[], ChunkColumn& out) const;
 
@@ -36,6 +36,7 @@ namespace perlin::server::bedrock {
         SourceBlocks BlocksOf(ChunkPos source, ChunkPos center, const ChunkColumn* const region[],
                               RawSurface& surface) const;
 
+        std::optional<int64_t> javaSeed;
         uint32_t seed;
         std::pair<uint32_t, uint32_t> multipliers;
         std::vector<Rule> rules;

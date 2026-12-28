@@ -147,6 +147,8 @@ namespace perlin::screen {
             m.Group(settings::Page::Perlin, "Network");
             m.Toggle(i18n::TrOr("perlin.options.joinOlderServers", "Join Older Servers"),
                      options.joinOlderServers);
+            m.Toggle("Join Beta Perlite worlds", options.betaMultiplayer);
+            m.Toggle("Use Beta visuals on beta servers", options.useBetaVisuals);
             if (live)
                 live->Connection().joinOlderServers = options.joinOlderServers;
         }
@@ -154,9 +156,10 @@ namespace perlin::screen {
         void AddVideoLighting(OptionsModel& m, Options& options) {
             m.Group(settings::Page::Quality, "Lighting & Shadows");
             m.Header("Lighting & Shadows");
-            m.Choice("Rendering Style", options.renderingStyle, {{"java", "Java"}, {"bedrock", "Bedrock"}});
+            m.Choice("Rendering Style", options.renderingStyle,
+                     {{"java", "Java"}, {"bedrock", "Bedrock"}, {"beta-1.7.3", "Beta 1.7.3"}});
             m.Choice("Lighting Style", options.ActiveLightingStyle(),
-                     {{"java", "Java"}, {"bedrock", "Bedrock"}});
+                     {{"java", "Java"}, {"bedrock", "Bedrock"}, {"beta-1.7.3", "Beta 1.7.3"}});
             {
                 static const char* const kQuality[5] = {"Off", "Low", "Medium", "High", "Ultra"};
                 m.Slider("Shadow Quality", kQuality[std::clamp(options.shadowQuality, 0, 4)],
@@ -190,7 +193,7 @@ namespace perlin::screen {
         void AddVideoCamera(OptionsModel& m, Options& options) {
             m.Group(settings::Page::Animations, "Camera");
             m.Header("Camera");
-            m.Toggle("Bedrock Animations", options.bedrockAnimations);
+            m.AnimationStyle(options.bedrockAnimations, options.betaAnimations);
             m.Toggle(i18n::TrOr("options.viewBobbing", "View Bobbing"), options.hand.viewBobbing);
             m.Toggle(i18n::TrOr("perlin.options.bobCamera", "Camera Bobbing"), options.hand.bobCamera);
             m.Toggle("Jump Tilt", options.jumpTilt);

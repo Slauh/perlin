@@ -15,6 +15,7 @@
 #include <resolv.h>
 #endif
 #include "network/java/JavaConnection.hpp"
+#include "network/java/BetaProtocol.hpp"
 #include "network/java/JavaSrv.hpp"
 #include "network/java/JavaWire.hpp"
 #include <charconv>
@@ -132,7 +133,7 @@ namespace perlin::java {
         Close();
     }
     bool Connection::Open(std::string h, uint16_t p, std::string name, Authorize auth, bool status,
-                          Version requestedVersion, std::string profileId) {
+                          Version requestedVersion, std::string profileId, bool legacy) {
         if (state != State::Closed || !FindVersion(requestedVersion) || h.empty() || !p ||
             (!status && !ValidUsername(name)))
             return false;
@@ -141,6 +142,9 @@ namespace perlin::java {
         bundleBytes = 0;
         bundle.clear();
         profile = std::move(profileId);
+        beta173 = legacy;
+        betaDimension = 0;
+        betaPlayer = 0;
         error.clear();
         version = requestedVersion;
         cipher.reset();
@@ -250,6 +254,10 @@ namespace perlin::java {
             return true;
         if (sink)
             return sink(id, body);
+        if (beta173) {
+            auto bytes = beta::Encode(id, body, betaPlayer);
+            return bytes.empty() || SendBeta(std::move(bytes));
+        }
         Bytes frame = Frame(id, body, compression);
         if (frame.empty())
             return false;
@@ -280,7 +288,64 @@ namespace perlin::java {
         std::lock_guard lock(sendMutex);
         return SendFrame(id, body);
     }
+    bool Connection::SendBeta(Bytes bytes) {
+        const auto size = bytes.size();
+        if (socket.Send(1, true, std::move(bytes)) != util::SocketResult::Ok)
+            return false;
+        txBytes += size;
+        ++txPackets;
+        return true;
+    }
+
+    void Connection::PollBeta(const Receive& receive) {
+        while (offset < pending.size() && (state == State::Login || state == State::Play)) {
+            Reader input{std::span<const uint8_t>(pending).subspan(offset)};
+            auto packet = beta::Read(input, betaDimension);
+            if (!packet.error.empty()) {
+                Fail(std::move(packet.error));
+                return;
+            }
+            if (!input.ok)
+                return;
+            offset += input.at;
+            ++rxPackets;
+            if (packet.handshake) {
+                if (state != State::Login || !SendBeta(beta::Login(username)))
+                    Fail("Beta login failed");
+                continue;
+            }
+            if (packet.join) {
+                if (state != State::Login) {
+                    Fail("Unexpected Beta login");
+                    return;
+                }
+                state = State::Play;
+                uuid = profile;
+                betaPlayer = packet.player;
+            }
+            if (packet.id < 0)
+                continue;
+            if (packet.join || packet.id == 7)
+                betaDimension = packet.dimension;
+            const auto deliver = [&](int id, const Writer& data) {
+                Reader body{data.bytes};
+                return receive(id, body) && body.ok && !body.Remaining();
+            };
+            if (state != State::Play || !receive ||
+                (!packet.playerInfo.bytes.empty() && !deliver(0x38, packet.playerInfo)) ||
+                !deliver(packet.id, packet.out) ||
+                (!packet.itemMetadata.bytes.empty() && !deliver(0x1c, packet.itemMetadata))) {
+                Fail("Invalid Beta play packet " + std::to_string(packet.id));
+                return;
+            }
+        }
+    }
+
     bool Connection::Handshake() {
+        if (beta173) {
+            state = State::Login;
+            return SendBeta(beta::Handshake(username));
+        }
         Writer h;
         h.Var(static_cast<uint32_t>(version));
         h.String(host);
@@ -507,6 +572,10 @@ namespace perlin::java {
                 break;
             }
             pending.insert(pending.end(), e.data.begin(), e.data.end());
+            if (beta173) {
+                PollBeta(receive);
+                continue;
+            }
             Bytes packet;
             for (;;) {
                 auto result = Extract(pending, offset, packet, compression);

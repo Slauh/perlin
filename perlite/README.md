@@ -59,7 +59,8 @@ Perlite ships with a commented `server.properties` and reads it as it is: there 
 | `enable-packet-rate-limiter` | `true` | Drops clients that flood the server with packets. |
 | `perlite-world-storage` | `leveldb` | `leveldb` saves the world in `worlds/<level-name>`; `none` keeps it in memory. |
 | `perlite-autosave-seconds` | `300` | How often the world is saved; 0 saves only on stop and `/save`. |
-| `perlite-generator` | `bedrock` | `bedrock` or `flat`. `vanilla` in an old file means `bedrock`. |
+| `perlite-generator` | `bedrock` | [Generator profiles](docs/generators.md) include `bedrock`, `java` and `beta-1.7.3`. Legacy `vanilla` maps to `bedrock`. |
+| `perlite-superflat` | `false` | Use flat layers with the selected edition. Legacy `perlite-generator=flat` uses Bedrock rules. |
 | `perlite-plugin-dir`, `perlite-block-data-dir`, `perlite-flat-layers`, `perlite-ice-servers`, `perlite-ice-bind-address`, `perlite-auth-root-keys` | | See the comments in `server.properties`. |
 
 ### Ports and joining

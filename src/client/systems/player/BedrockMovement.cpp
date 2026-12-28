@@ -319,6 +319,10 @@ namespace perlin {
         ecs::run(version.systems->immerse, actors);
         ecs::run(version.systems->sense, actors);
         ecs::run(version.systems->tick, actors);
+        if (session.World().betaWorld) {
+            actors.remove<movement::Sprinting>(self);
+            actors.remove<movement::SprintRequest>(self);
+        }
         ecs::run(version.systems->prepare, actors);
 
         const auto& look = actors.get<movement::Look>(self);

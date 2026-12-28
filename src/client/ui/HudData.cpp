@@ -693,6 +693,7 @@ namespace perlin::ui {
         mix((s.poison ? 1u : 0u) | (s.wither ? 2u : 0u) | (s.freezing ? 4u : 0u) |
             (s.hungerEffect ? 8u : 0u) | (s.inWater ? 16u : 0u) | (s.regeneration ? 32u : 0u));
         mix(static_cast<uint64_t>(s.food));
+        mix(s.showHunger);
         const BubbleRow bubbles = BubblesOf(s);
         mix(static_cast<uint64_t>(bubbles.full));
         mix(static_cast<uint64_t>(bubbles.popping));

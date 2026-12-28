@@ -148,10 +148,14 @@ namespace perlin {
         }
         connection.gameVersion = std::string(profile->name);
         PrepareProtocol(javaVersion);
+        game.World().betaWorld = connection.beta173;
+        if (connection.beta173)
+            connection.gameVersion = "Beta 1.7.3";
         game.Connection().stage = perlin::session::ConnectionStage::Connecting;
         Log("java", "connecting to {} (protocol {})", connection.serverAddress,
-            static_cast<int>(javaVersion));
-        if (!game.javaSession->Open(host, port, game.Connection().playerName, authorize, profileId)) {
+            connection.beta173 ? 14 : static_cast<int>(javaVersion));
+        if (!game.javaSession->Open(host, port, game.Connection().playerName, authorize, profileId,
+                                    connection.beta173)) {
             game.Connection().Fail(Transport()->Error().empty() ? "Invalid Java address or username"
                                                                 : Transport()->Error());
             return false;

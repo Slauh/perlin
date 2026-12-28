@@ -95,9 +95,11 @@ namespace perlin::server::handler {
         const auto pushes = [](const auto& stick) {
             return std::abs(stick.x) > 0.001f || std::abs(stick.z) > 0.001f;
         };
-        const bool wantsSprint = gameplay::SprintIntent(
-            who.Sprinting(), has(packet, Input::StartSprinting), has(packet, Input::StopSprinting),
-            has(packet, Input::Sprinting), pushes(packet.moveVector) || pushes(packet.analogueMoveVector));
+        const bool wantsSprint =
+            who.Rules().sprint &&
+            gameplay::SprintIntent(who.Sprinting(), has(packet, Input::StartSprinting),
+                                   has(packet, Input::StopSprinting), has(packet, Input::Sprinting),
+                                   pushes(packet.moveVector) || pushes(packet.analogueMoveVector));
         const bool swims = toggle<player::Swimming>(packet, who, Input::StartSwimming, Input::StopSwimming);
         const bool glides = toggle<player::Gliding>(packet, who, Input::StartGliding, Input::StopGliding);
         const bool crawls = toggle<player::Crawling>(packet, who, Input::StartCrawling, Input::StopCrawling);

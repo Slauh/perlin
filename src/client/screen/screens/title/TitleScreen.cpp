@@ -332,8 +332,16 @@ namespace perlin::ui {
             Field(b, kEditAddress, l.x, l.addressLabel + 12, l.width, m.address,
                   m.focus == 1 && !m.protocolOpen, m.caret);
             Text(b, l.x, l.protocolLabel, l.width, "Protocol", "dim");
-            Btn(b, kEditDone, l.x, l.action, l.width, "Done");
-            Btn(b, kEditCancel, l.x, l.cancel, l.width, "Cancel");
+            if (m.serverProtocol == java::TargetProtocol::Bedrock) {
+                Btn(b, kEditMechanics, l.x, l.action, l.width,
+                    m.editBetaMechanics ? "Mechanics: Beta 1.7.3" : "Mechanics: Automatic");
+                const int half = (l.width - 4) / 2;
+                Btn(b, kEditDone, l.x, l.cancel, half, "Done");
+                Btn(b, kEditCancel, l.x + half + 4, l.cancel, half, "Cancel");
+            } else {
+                Btn(b, kEditDone, l.x, l.action, l.width, "Done");
+                Btn(b, kEditCancel, l.x, l.cancel, l.width, "Cancel");
+            }
             BuildProtocolPicker(b, m, l);
         }
 
@@ -563,10 +571,9 @@ namespace perlin::ui {
             } else if (m.createTab == creation::kWorldTab) {
                 const int contentH = 20 + 8 + 13 + 20 + 8 + 2 * 24;
                 const int y = top + 2 + (area - contentH) / 6;
-                Cycle(b, kCreateType, cx - 155, y, 150, "World Type",
-                      m.createType == creation::kSuperflat ? "Superflat" : "Default");
-                Btn(b, m.createType == creation::kSuperflat ? kCreateCustomize : "", cx + 5, y, 150,
-                    "Customize", m.createType != creation::kSuperflat);
+                Cycle(b, kCreateType, cx - 155, y, 150, "Generator",
+                      worldgen::kGenerators[m.createType].label);
+                Btn(b, kCreateFlat, cx + 5, y, 150, m.createFlat ? "Superflat: ON" : "Superflat: OFF");
                 Plain(b, cx - 154, y + 28, 308, "Seed for the world generator", "");
                 HintField(b, kCreateSeed, cx - 154, y + 41, 308, m.createSeed,
                           m.createFocus == creation::kSeedField, m.caret, "Leave blank for a random seed");
@@ -577,7 +584,10 @@ namespace perlin::ui {
                     (void)info;
                     Btn(b, id, cx + 111, ry, 44, on ? "ON" : "OFF");
                 };
-                toggle(0, kCreateStructures, "Generate Structures", m.createStructures,
+                if (m.createFlat)
+                    Btn(b, kCreateCustomize, cx - 155, y + 69, 310, "Customize Superflat Layers");
+                else
+                    toggle(0, kCreateStructures, "Generate Structures", m.createStructures,
                        "Villages, Shipwrecks, etc.");
                 toggle(1, kCreateBonus, "Bonus Chest", m.createBonus, "");
             } else {

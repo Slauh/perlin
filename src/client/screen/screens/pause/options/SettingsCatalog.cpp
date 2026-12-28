@@ -621,8 +621,9 @@ namespace perlin::screen {
                 row.keywords += " aa msaa antialiasing";
             if (row.label == "Jump Tilt")
                 row.description = "Tilt the camera when jumping and landing.";
-            if (row.label == "Bedrock Animations")
-                row.description = "Use Bedrock movement and item animations.";
+            if (opts.AutoBeta() && (row.label == "Rendering Style" || row.label == "Lighting Style" ||
+                                    row.label == "Animation Style"))
+                row.note = "Beta visuals are active for this world. Change this in Network settings.";
             if (row.label == "Internal Render Scale")
                 row.keywords = "resolution";
             const auto index = static_cast<size_t>(page);
@@ -729,6 +730,7 @@ namespace perlin::screen {
             o.glintSpeed = saved.glintSpeed;
             o.glintStrength = saved.glintStrength;
             o.bedrockAnimations = saved.bedrockAnimations;
+            o.betaAnimations = saved.betaAnimations;
             o.hand.viewBobbing = saved.hand.viewBobbing;
             o.hand.bobCamera = saved.hand.bobCamera;
             o.zoom = saved.zoom;
@@ -859,6 +861,8 @@ namespace perlin::screen {
             break;
         case Page::Perlin:
             o.joinOlderServers = saved.joinOlderServers;
+            o.betaMultiplayer = saved.betaMultiplayer;
+            o.useBetaVisuals = saved.useBetaVisuals;
             o.versionMismatchNoAsk = saved.versionMismatchNoAsk;
             o.discordPresence = saved.discordPresence;
             o.discordShowServer = saved.discordShowServer;

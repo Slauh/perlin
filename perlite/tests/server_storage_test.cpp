@@ -382,6 +382,26 @@ int main() {
         CHECK(!server.config.allowCheats);
         server.Stop();
     }
+    for (const auto& profile : perlin::worldgen::kGenerators) {
+        ServerConfig made = Config(dir);
+        made.generator = profile.id;
+        made.superflat = true;
+        made.worldFolder = "Flat-" + made.generator;
+        std::string error;
+        {
+            Server server(made);
+            CHECK(server.Start(error));
+            server.Stop();
+        }
+        made.generator = "bedrock";
+        made.superflat = false;
+        Server reopened(made);
+        CHECK(reopened.Start(error));
+        CHECK(reopened.config.Flat());
+        CHECK(reopened.config.generator == profile.id);
+        CHECK(reopened.config.Rules().buildCeiling == profile.rules.buildCeiling);
+        reopened.Stop();
+    }
     {
         // A world folder apart from its name, with the settings of a creation screen and a bonus chest.
         ServerConfig made = Config(dir);

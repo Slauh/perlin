@@ -207,6 +207,9 @@ namespace perlin {
             bool packParticles = true;
             display::FullscreenMode fullscreenMode{};
             bool bedrockAnimations = false;
+            bool betaAnimations = false;
+            bool useBetaVisuals = true;
+            bool betaMultiplayer = true;
             std::string attackIndicator = "crosshair";
             std::vector<std::string> emoteSlots{"wave"};
             std::map<std::string, std::map<std::string, double>> inactiveShaderSettings{};
@@ -620,11 +623,20 @@ namespace perlin {
         o.nametagBackground = stored.nametagBackground;
         o.nametagShadow = stored.nametagShadow;
         o.customSkies = stored.customSkies;
-        o.renderingStyle = stored.renderingStyle == "bedrock" ? "bedrock" : "java";
-        o.lightingStyle = stored.lightingStyle == "bedrock" ? "bedrock" : "java";
-        o.bedrockLightingStyle = stored.bedrockLightingStyle == "java" ? "java" : "bedrock";
+        o.renderingStyle = stored.renderingStyle == "beta-1.7.3" ? "beta-1.7.3"
+                           : stored.renderingStyle == "bedrock"  ? "bedrock"
+                                                                 : "java";
+        o.lightingStyle = stored.lightingStyle == "beta-1.7.3" ? "beta-1.7.3"
+                          : stored.lightingStyle == "bedrock"  ? "bedrock"
+                                                               : "java";
+        o.bedrockLightingStyle = stored.bedrockLightingStyle == "beta-1.7.3" ? "beta-1.7.3"
+                                 : stored.bedrockLightingStyle == "java"     ? "java"
+                                                                             : "bedrock";
         o.bedrockBetterGrass = stored.bedrockBetterGrass;
         o.bedrockAnimations = stored.bedrockAnimations;
+        o.betaAnimations = stored.betaAnimations;
+        o.useBetaVisuals = stored.useBetaVisuals;
+        o.betaMultiplayer = stored.betaMultiplayer;
         o.attackIndicator = stored.attackIndicator == "off" || stored.attackIndicator == "hotbar"
                                 ? stored.attackIndicator
                                 : std::string("crosshair");
@@ -754,6 +766,9 @@ namespace perlin {
         stored.bedrockLightingStyle = bedrockLightingStyle;
         stored.bedrockBetterGrass = bedrockBetterGrass;
         stored.bedrockAnimations = bedrockAnimations;
+        stored.betaAnimations = betaAnimations;
+        stored.useBetaVisuals = useBetaVisuals;
+        stored.betaMultiplayer = betaMultiplayer;
         stored.attackIndicator = attackIndicator;
         stored.clouds = clouds;
         stored.perlinBadges = perlinBadges;

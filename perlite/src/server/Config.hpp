@@ -1,4 +1,5 @@
 #pragma once
+#include "world/level/GeneratorProfile.hpp"
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -57,6 +58,17 @@ namespace perlin::server {
         std::string iceBindAddress;
 
         std::string generator = "bedrock";
+        bool superflat = false;
+        bool Flat() const {
+            return superflat || generator == "flat";
+        }
+        int FlatBase() const {
+            return generator == "beta-1.7.3" ? 0 : -64;
+        }
+        const worldgen::Mechanics& Rules() const {
+            const auto* profile = worldgen::FindGenerator(generator);
+            return profile ? profile->rules : worldgen::kGenerators.front().rules;
+        }
         std::vector<FlatLayer> flatLayers = {
             {"minecraft:bedrock", 1}, {"minecraft:dirt", 2}, {"minecraft:grass_block", 1}};
 

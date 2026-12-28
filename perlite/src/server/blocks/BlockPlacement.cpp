@@ -67,7 +67,7 @@ namespace perlin::server {
             if (const auto whole = DoubledSlab(clicked, block, face == kUp))
                 return PlaceSlabHalf(by, clicked, *whole, *item) || refuse();
         const auto space = blocks.Read(at);
-        if (!space || !by.InReach(at.x, at.y, at.z))
+        if (at.y >= by.Rules().buildCeiling || !space || !by.InReach(at.x, at.y, at.z))
             return refuse();
         if (!table[*space].Is(BlockRules::Replaceable)) {
             const auto whole = DoubledSlab(at, block, face == kDown || (face != kUp && clickY > 0.5));
@@ -151,7 +151,8 @@ namespace perlin::server {
         }
         const bool fits = std::ranges::all_of(planned, [&](const PlannedBlock& plan) {
             const auto there = blocks.Read(plan.at);
-            return there && table[*there].Is(BlockRules::Replaceable) && !Occupied(plan.at, plan.block) &&
+            return plan.at.y < by.Rules().buildCeiling && there &&
+                   table[*there].Is(BlockRules::Replaceable) && !Occupied(plan.at, plan.block) &&
                    support.Holds(plan.at, plan.block, planned);
         });
         if (!fits || events.BlockPlace(by, at, item.name)) {

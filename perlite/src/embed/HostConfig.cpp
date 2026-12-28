@@ -56,6 +56,8 @@ namespace perlin::server {
                 }
                 if (over["plugin_dir"].isString())
                     config.pluginDir = over["plugin_dir"].str();
+                if (over["superflat"].isBool())
+                    config.superflat = over["superflat"].boolean();
                 if (over["generator"].isString())
                     config.generator = over["generator"].str();
                 if (over["block_data_dir"].isString())

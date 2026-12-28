@@ -231,6 +231,12 @@ namespace perlin::servers {
                     return;
                 ui::ServerEntry r;
                 const auto start = Clock::now();
+                if (java::ProtocolForTarget(address) == java::TargetProtocol::Beta173) {
+                    // Protocol 14 predates the server-list status query.
+                    r.motd = "Beta 1.7.3";
+                    finish(std::move(r));
+                    return;
+                }
                 if (java::IsTarget(address)) {
                     std::string host;
                     uint16_t port = 0;

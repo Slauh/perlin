@@ -273,6 +273,14 @@ namespace perlin::server {
         Flush();
     }
 
+    uint64_t Session::WorldTick() const {
+        return server.clock.tick;
+    }
+
+    const worldgen::Mechanics& Session::Rules() const {
+        return server.config.Rules();
+    }
+
     void Session::SendStartGame() {
         {
             proto::JigsawStructureDataPacket jigsaw;
@@ -291,7 +299,7 @@ namespace perlin::server {
         g.biomeType = 0;
         g.biomeName = "plains";
         g.dimension = static_cast<proto::StartGamePacketDimension>(dimension);
-        g.generator = cfg.generator == "flat" ? 2 : 1;
+        g.generator = cfg.Flat() ? 2 : 1;
         g.worldGamemode = static_cast<proto::GameMode>(cfg.gameMode);
         g.difficulty = cfg.difficulty;
         g.hardcore = cfg.hardcore;
@@ -336,6 +344,8 @@ namespace perlin::server {
             g.blockProperties.push_back(std::move(entry));
         }
         g.serverIdentifier = cfg.name;
+        if (cfg.generator == "beta-1.7.3")
+            g.scenarioIdentifier = worldgen::kBetaServer;
         Send(g);
     }
 

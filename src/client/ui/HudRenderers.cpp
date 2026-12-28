@@ -180,6 +180,8 @@ namespace perlin::ui {
         }
 
         void Hunger(const HudState& s, const LNode& n, SceneWriter& w) {
+            if (!s.showHunger)
+                return;
             JavaRandom random(static_cast<int64_t>(s.tick) * 312871);
             const bool effect = s.hungerEffect;
             const bool shaking = HungerShakes(s);

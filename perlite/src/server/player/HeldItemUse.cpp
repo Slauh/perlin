@@ -48,13 +48,20 @@ namespace perlin::server {
         if (RangedUse::Drawn(held)) {
             if (!ranged.CanDraw(who))
                 return;
+            if (who.Rules().instantBow && ItemNameOf(held.networkId) == "minecraft:bow") {
+                ranged.Release(who, player::ItemUse(held, who.Inventory().selected, who.Inventory().offActive));
+                return;
+            }
         } else {
             const auto food = FoodOf(ItemNameOf(held.networkId));
-            if (!food || (!food->always && who.Food() >= player::Food::kFull && !who.Creative()))
+            if (!food || (!who.Rules().instantFood && !food->always && who.Food() >= player::Food::kFull &&
+                          !who.Creative()))
                 return;
         }
         who.Put(player::ItemUse(held, who.Inventory().selected, who.Inventory().offActive));
         who.Put<player::LookChanged>();
+        if (who.Rules().instantFood && !RangedUse::Drawn(held))
+            Finish(who);
     }
 
     void HeldItemUse::Tick(Session& who) {
@@ -112,13 +119,17 @@ namespace perlin::server {
             who.SendAttributes();
             return;
         }
-        if (!who.Creative()) {
+        if (who.Rules().instantFood) {
+            const int healing = who.Rules().Healing(name, food->nutrition);
+            who.SetHealth(std::min(who.MaxHealth(), who.Health() + static_cast<float>(healing)));
+        } else if (!who.Creative()) {
             auto& stomach = who.Get<player::Food>();
             stomach.level = std::min(player::Food::kFull, stomach.level + food->nutrition);
             stomach.saturation =
                 std::min(static_cast<float>(stomach.level), stomach.saturation + food->saturation);
         }
-        Digest(who, name.substr(name.find(':') + 1), use.meta);
+        if (!who.Rules().instantFood)
+            Digest(who, name.substr(name.find(':') + 1), use.meta);
         if (!who.Creative()) {
             inventory.TakeHeld(1);
             if (food->leftover)

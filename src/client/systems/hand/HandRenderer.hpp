@@ -102,6 +102,7 @@ namespace perlin {
             // Set when a pack of the server moves the hands.
             const attachable::RigHands* packHands = nullptr;
             bool bedrockAnimations = false;
+            bool betaAnimations = false;
             const float* armHurtColor = nullptr;
             bool spinAttack = false;
             bool mainRigRendered = false;

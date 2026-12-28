@@ -34,5 +34,6 @@ namespace perlin {
         std::mt19937 random{std::random_device{}()};
     };
 
+    void BuildBetaLightmap(float daylight, bool nether, float nightVision, uint8_t out[kLightmapBytes]);
     void BuildLightmap(const LightmapParams& params, uint8_t out[kLightmapBytes]);
 }

@@ -126,8 +126,11 @@ namespace perlin::screen::title {
         for (const json::Value& entry : list->ArrayOrEmpty()) {
             const json::Value* name = entry.Find("name");
             const json::Value* ip = entry.Find("ip");
+            const auto* mechanics = entry.Find("mechanics");
             if (ip && ip->IsString() && !ip->StringOrEmpty().empty())
-                out.push_back({.name = name ? name->StringOr("") : std::string(), .address = ip->StringOrEmpty()});
+                out.push_back({.name = name ? name->StringOr("") : std::string(),
+                               .address = ip->StringOrEmpty(),
+                               .betaMechanics = mechanics && mechanics->StringOr("") == "beta-1.7.3"});
         }
     }
     void LoadServers(std::vector<ui::ServerEntry>& out, const std::string& fallback) {
@@ -139,6 +142,8 @@ namespace perlin::screen::title {
             json::Value entry = json::Value::MakeObject();
             entry.Set("name", json::Value(s.name));
             entry.Set("ip", json::Value(s.address));
+            if (s.betaMechanics)
+                entry.Set("mechanics", json::Value(std::string("beta-1.7.3")));
             list.Push(std::move(entry));
         }
         json::Value root = json::Value::MakeObject();

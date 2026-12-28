@@ -346,6 +346,8 @@ namespace perlin {
         const physics::LidWorld lidded(world, lids);
         ReadJavaTerrain(session, lids.empty() ? world : lidded);
         ecs::run(version.systems->tick, actors);
+        if (session.World().betaWorld)
+            SetSprinting(false);
         ecs::run(version.systems->travel, actors);
 
         if (auto* passenger = actors.try_get<movement::Passenger>(self))

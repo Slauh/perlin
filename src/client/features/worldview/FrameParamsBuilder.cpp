@@ -112,7 +112,7 @@ namespace perlin::worldview {
 
         glm::mat4 cameraBob(1.0f), handBob(1.0f), jumpMatrix(1.0f);
         const auto& hand = modHost.ModHand();
-        const bool bedrockHands = !anim::ClassicFirstPerson(options.bedrockAnimations);
+        const bool bedrockHands = !anim::ClassicFirstPerson(options.BedrockAnimations());
         const bool firstPersonEffects = live && playerEffects && !f.bedrockSleepTime &&
                                         camera.mode == PerspectiveMode::FirstPerson &&
                                         !modHost.CameraDetachActive();
@@ -126,11 +126,12 @@ namespace perlin::worldview {
                     const float distance = bob.BedrockDistance(alpha);
                     const float amount = std::lerp(bob.bedrockBobO, bob.bedrockBob, alpha) * hand.bobStrength;
                     handBob = entity::bedrock::HandView(distance, amount);
-                    if (options.bedrockAnimations)
+                    if (options.BedrockAnimations())
                         cameraBob = entity::bedrock::CameraBob(distance, amount, camera.pitch);
                 }
             }
-            const float pitch = jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, alpha);
+            const float pitch =
+                jump_tilt::Angle(options.BetaAnimations() || options.jumpTilt, bob.oPitch, bob.pitch, alpha);
             jumpMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1, 0, 0));
         }
         const glm::mat4 hurtMatrix =
@@ -417,7 +418,9 @@ namespace perlin::worldview {
         std::copy_n(glm::value_ptr(fog.color), 4, params.fogColor);
         params.environmentalFogStart = fog.environmentalStart;
         params.environmentalFogEnd = fog.environmentalEnd;
-        params.renderDistanceFogStart = fog.renderDistanceStart;
+        params.renderDistanceFogStart = options.BetaRendering() && f.fogType == FogType::Air
+                                            ? fog.renderDistanceEnd * 0.25f
+                                            : fog.renderDistanceStart;
         params.renderDistanceFogEnd = fog.renderDistanceEnd;
         params.skyFogEnd = fog.skyEnd;
         params.cloudFogEnd = fog.cloudEnd;
@@ -514,7 +517,7 @@ namespace perlin::worldview {
         params.sky.rainBrightness = 1.0f - rain;
         params.sky.starBrightness = env.starBrightness;
         std::copy_n(glm::value_ptr(env.sunriseColor), 4, params.sky.sunrise);
-        params.sky.moonPhase = env.moonPhase;
+        params.sky.moonPhase = options.BetaRendering() ? 0 : env.moonPhase;
         params.sky.darkDisc =
             eye.y < (f.live && f.live->World().Flat() ? frame::kFlatHorizonHeight : frame::kHorizonHeight);
         params.sky.customCount = 0;
@@ -578,7 +581,8 @@ namespace perlin::worldview {
             std::copy_n(glm::value_ptr(env.cloudColor), 3, params.cloud.color);
             params.cloud.color[3] = 0.7f;
         }
-        params.cloud.height = env.cloudHeight;
+        params.cloud.height =
+            options.BetaRendering() && f.dimension == Dimension::Overworld ? 108.0f : env.cloudHeight;
         params.cloud.gameTicks = params.cloud.bedrock
                                      ? f.gameSeconds * 20.0
                                      : std::chrono::duration<double>(frameStart - startedAt).count() * 20.0;
@@ -683,6 +687,11 @@ namespace perlin::worldview {
                 else
                     nightVision = std::sin(static_cast<float>(ticks - 1) * 3.1415927f * 0.2f) * 0.3f + 0.7f;
             }
+        }
+        if (options.BetaLighting()) {
+            BuildBetaLightmap(env.skyLightFactor, f.dimension == Dimension::Nether, nightVision,
+                              params.lightmap);
+            return;
         }
         decltype(lightmapParams) wanted;
         if (bedrock) {

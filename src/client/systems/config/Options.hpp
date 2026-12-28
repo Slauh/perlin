@@ -146,8 +146,27 @@ namespace perlin {
         std::string lightingStyle = "java";
         std::string bedrockLightingStyle = "bedrock";
         bool bedrockBetterGrass = false;
+        bool useBetaVisuals = true;
+        bool betaWorld = false; // runtime only
+        bool betaMultiplayer = true;
+        bool betaAnimations = false;
+        bool AutoBeta() const {
+            return betaWorld && useBetaVisuals;
+        }
+        bool BetaRendering() const {
+            return AutoBeta() || renderingStyle == "beta-1.7.3";
+        }
+        bool BetaLighting() const {
+            return AutoBeta() || (BedrockRendering() ? bedrockLightingStyle : lightingStyle) == "beta-1.7.3";
+        }
+        bool BetaAnimations() const {
+            return AutoBeta() || (betaAnimations && !bedrockAnimations);
+        }
+        bool BedrockAnimations() const {
+            return !AutoBeta() && bedrockAnimations;
+        }
         bool BedrockRendering() const {
-            return renderingStyle == "bedrock";
+            return !AutoBeta() && renderingStyle == "bedrock";
         }
         std::string& ActiveLightingStyle() {
             return BedrockRendering() ? bedrockLightingStyle : lightingStyle;
@@ -156,7 +175,7 @@ namespace perlin {
             return BedrockRendering() ? bedrockBetterGrass : betterGrass;
         }
         bool BedrockLighting() const {
-            return (BedrockRendering() ? bedrockLightingStyle : lightingStyle) == "bedrock";
+            return !AutoBeta() && (BedrockRendering() ? bedrockLightingStyle : lightingStyle) == "bedrock";
         }
         bool bedrockAnimations = false;
         bool fovEffects = true;

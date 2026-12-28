@@ -69,12 +69,15 @@ namespace perlin::session {
         std::shared_ptr<::evp_pkey_st> swapKey;
         std::string playerUuid;
         std::string serverAddress;
+        bool beta173 = false;
         std::string gameVersion;
         // The device the player uses now. The next login reports it.
         InputDevice inputDevice = InputDevice::Mouse;
         int protocolOverride = 0;
         // Whether to join a server on an older Minecraft version, with a warning, or refuse it.
         bool joinOlderServers = true;
+        bool allowBetaWorld = true;
+        bool forceBetaWorld = false;
         std::string versionOverride;
 
         // The owner of the session writes it. The chunk worker reads it to encode its replies.

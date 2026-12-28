@@ -224,8 +224,8 @@ namespace perlin::server {
         };
         if (config.generator == "vanilla")
             config.generator = "bedrock"; // legacy embedded hosts and configuration
-        if (config.generator != "flat" && config.generator != "bedrock") {
-            error = "unknown generator '" + config.generator + "' (\"flat\" or \"bedrock\")";
+        if (!worldgen::FindGenerator(config.generator)) {
+            error = "unknown generator '" + config.generator + "' (bedrock, java, beta-1.7.3 or flat)";
             return false;
         }
 
@@ -280,7 +280,7 @@ namespace perlin::server {
                 x = spawn.x;
                 y = spawn.y;
                 z = spawn.z;
-            } else if (config.generator != "flat" && terrain->FindSpawn(x, y, z))
+            } else if (!config.Flat() && terrain->FindSpawn(x, y, z))
                 Log("perlite", "World spawn at {}, {}, {} ({} ms)", x, y, z,
                     static_cast<int>(std::chrono::duration<double, std::milli>(
                                          std::chrono::steady_clock::now() - spawnStart)

@@ -100,7 +100,8 @@ namespace perlin::server {
     }
 
     void RangedUse::ReleaseBow(Session& who, int ticks) {
-        const float drawn = static_cast<float>(ticks) / 20.0f;
+        const bool instant = who.Rules().instantBow;
+        const float drawn = instant ? 1.0f : static_cast<float>(ticks) / 20.0f;
         const float charge = std::min((drawn * drawn + drawn * 2.0f) / 3.0f, 1.0f);
         if (charge < 0.1f)
             return;
@@ -116,7 +117,7 @@ namespace perlin::server {
         // Aimed off a little, as every arrow of a player is.
         std::normal_distribution<double> off(0.0, 0.0075);
         const double x = aim.x + off(rng), y = aim.y + off(rng), z = aim.z + off(rng);
-        const double speed = 3.0 * charge / std::max(1e-6, std::sqrt(x * x + y * y + z * z));
+        const double speed = (instant ? 1.5 : 3.0) * charge / std::max(1e-6, std::sqrt(x * x + y * y + z * z));
         const auto arrow =
             actors.In(who.DimensionId())
                 .Spawn()
@@ -124,7 +125,7 @@ namespace perlin::server {
                             who.Z() + aim.z * 0.5, x * speed, y * speed, z * speed, who.Id(), pickup, ammo);
         if (!arrow)
             return who.SendInventory();
-        if (charge >= 1.0f)
+        if (!instant && charge >= 1.0f)
             arrow.emplace<actor::Critical>();
         if (const int power = bow.Enchant(enchant::Power); power > 0)
             arrow.get<actor::ImpactDamage>().perSpeed += 0.5f * static_cast<float>(power) + 0.5f;
@@ -140,7 +141,8 @@ namespace perlin::server {
             else
                 who.SendSlot(static_cast<int>(ammo - inventory.main.data()));
         }
-        equipment.DamageHeld(who, 1);
+        if (!instant)
+            equipment.DamageHeld(who, 1);
         for (Session* s : players.In(who.DimensionId()))
             s->PlaySound("Bow", who.X(), who.Y(), who.Z());
     }

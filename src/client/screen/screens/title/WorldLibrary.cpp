@@ -235,6 +235,7 @@ namespace perlin::screen {
                 w.lastPlayed = tag.Int("LastPlayed", 0);
                 w.gameType = static_cast<int>(tag.Int("GameType", 0));
                 w.difficulty = static_cast<int>(tag.Int("Difficulty", 2));
+                w.generatorId = tag.String("PerliteGenerator");
                 w.generator = static_cast<int>(tag.Int("Generator", 1));
                 if (w.generator == kFlatGenerator)
                     w.flatWorldLayers = tag.String("FlatWorldLayers");
@@ -366,9 +367,13 @@ namespace perlin::screen {
         t.createDifficulty =
             from ? std::clamp(from->difficulty, creation::kPeaceful, creation::kHard) : creation::kNormal;
         t.createCheats = from && from->cheats;
-        t.createType = from && from->generator == kFlatGenerator ? creation::kSuperflat : creation::kDefault;
-        t.createFlatLayers =
-            t.createType == creation::kSuperflat ? SavedLayers(from->flatWorldLayers) : std::string();
+        t.createType = creation::kDefault;
+        t.createFlat = from && from->generator == kFlatGenerator;
+        if (from) {
+            if (const auto* profile = worldgen::FindGenerator(from->generatorId))
+                t.createType = static_cast<int>(profile - worldgen::kGenerators.data());
+        }
+        t.createFlatLayers = t.createFlat ? SavedLayers(from->flatWorldLayers) : std::string();
         if (t.createFlatLayers.empty())
             t.createFlatLayers = kFlatPresets[0].layers;
         t.createStructures = from ? from->structures : true;
@@ -388,7 +393,8 @@ namespace perlin::screen {
         w.gameMode = w.hardcore ? creation::kSurvival : t.createMode;
         w.difficulty = w.hardcore ? creation::kHard : t.createDifficulty;
         w.cheats = !w.hardcore && t.createCheats;
-        w.flat = t.createType == creation::kSuperflat;
+        w.generatorId = worldgen::kGenerators[t.createType].id;
+        w.flat = t.createFlat;
         w.structures = t.createStructures;
         w.bonusChest = t.createBonus;
         if (w.flat) {
@@ -581,8 +587,10 @@ namespace perlin::screen {
             } else if (hover == ui::kCreateCheats && m.createMode != creation::kHardcore) {
                 m.createCheats = !m.createCheats;
             } else if (hover == ui::kCreateType) {
-                m.createType = (m.createType + 1) % (creation::kSuperflat + 1);
-            } else if (hover == ui::kCreateCustomize && m.createType == creation::kSuperflat) {
+                m.createType = (m.createType + 1) % static_cast<int>(worldgen::kGenerators.size());
+            } else if (hover == ui::kCreateFlat) {
+                m.createFlat = !m.createFlat;
+            } else if (hover == ui::kCreateCustomize && m.createFlat) {
                 m.flatEdit = m.createFlatLayers;
                 m.page = ui::TitlePage::SuperflatWorld;
             } else if (hover == ui::kCreateStructures) {
@@ -669,7 +677,7 @@ namespace perlin::screen {
         for (const ui::WorldEntry& w : m.worlds)
             s << '|' << w.folder << w.name << w.line2 << w.line3 << w.icon;
         s << "|c" << m.createTab << m.createFocus << m.createName << '|' << m.createSeed << '|'
-          << m.createFolder << '|' << m.createMode << m.createDifficulty << m.createCheats << m.createType
+          << m.createFolder << '|' << m.createMode << m.createDifficulty << m.createCheats << m.createType << m.createFlat
           << m.createStructures << m.createBonus;
         if (m.page == ui::TitlePage::SuperflatWorld)
             s << "|flat" << m.flatEdit;
