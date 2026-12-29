@@ -703,6 +703,9 @@ namespace perlin {
         if (n.starts_with("minecraft:"))
             n.erase(0, 10);
 
+        // The crosshair passes through fire of any state, also of states that the table does not know.
+        if (n == "fire" || n == "soul_fire")
+            info.selectionDefined = true;
         if (n == "bamboo") {
             AddComputedShape(n, id, s);
             // The selection registry contains a position-specific sample, not local bounds.
