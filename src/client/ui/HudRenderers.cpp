@@ -598,7 +598,7 @@ namespace perlin::ui {
             const float sc = s.chatScale;
             const float width = static_cast<float>(s.chatWrapWidth);
             const float lineH = static_cast<float>(s.chatLineHeight);
-            constexpr float kBottom = 180.0f;
+            constexpr float kBottom = 180.0f, kArrivalSlide = 4.0f;
             const float textAlpha = s.chatTextAlpha * 0.9f + 0.1f;
             // Top chat: the same lines in the same order, but hanging from the top of the area
             // (the oldest shown at the top, the newest under it) instead of standing on its bottom.
@@ -609,19 +609,25 @@ namespace perlin::ui {
                         topRows = std::max(topRows, l.row + 1);
             w.BeginSection();
             for (const HudState::ChatLine& l : s.chatLines) {
-                const float a = l.alpha * textAlpha;
+                const float a = l.alpha * textAlpha * l.arrived;
                 if (a * 255.0f <= 3.0f)
                     continue;
+                // A new line slides in from the lower left.
+                const float away = (1.0f - l.arrived) * sc;
+                const float slideX = -kArrivalSlide * away, slideY = lineH * away;
+                w.Translate(slideX, slideY);
                 const float top = s.chatAtTop ? static_cast<float>(topRows - 1 - l.row) * lineH * sc
                                               : kBottom - (static_cast<float>(l.row) + 1.0f) * lineH * sc;
                 const float textTop = top + ((lineH - 9.0f) * 0.5f + 1.0f) * sc;
                 if (s.chatBackgroundAlpha > 0.0f)
-                    w.Rect(0, top, (width + 8) * sc, lineH * sc, 1, 0, 0, 0, s.chatBackgroundAlpha * l.alpha);
+                    w.Rect(0, top, (width + 8) * sc, lineH * sc, 1, 0, 0, 0,
+                           s.chatBackgroundAlpha * l.alpha * l.arrived);
                 if (!l.image.texture.empty()) {
                     ImageStyle style;
                     style.alpha = a * l.image.alpha;
                     w.Image((4 + l.image.x) * sc, top + ((lineH - 9) * 0.5f + l.image.y) * sc,
                             l.image.width * sc, l.image.height * sc, 2, l.image.texture, style);
+                    w.Translate(-slideX, -slideY);
                     continue;
                 }
                 for (const HudState::ChatLine::Click& c : l.clicks) {
@@ -638,6 +644,7 @@ namespace perlin::ui {
                 st.scale = sc;
                 w.Text((4 + l.textOffset) * sc, textTop, (width - l.textOffset) * sc, 9 * sc, 2, {l.text},
                        st);
+                w.Translate(-slideX, -slideY);
             }
             w.EndSection("chat_lines");
             w.BeginSection();

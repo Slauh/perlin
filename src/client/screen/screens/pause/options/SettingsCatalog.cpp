@@ -621,8 +621,7 @@ namespace perlin::screen {
                 row.keywords += " aa msaa antialiasing";
             if (row.label == "Jump Tilt")
                 row.description = "Tilt the camera when jumping and landing.";
-            if (opts.AutoBeta() && (row.label == "Rendering Style" ||
-                                    row.label == "Animation Style"))
+            if (opts.AutoBeta() && (row.label == "Rendering Style" || row.label == "Animation Style"))
                 row.note = "Beta visuals are active for this world. Change this in Network settings.";
             if (row.label == "Internal Render Scale")
                 row.keywords = "resolution";
@@ -758,6 +757,7 @@ namespace perlin::screen {
             o.nametagBackground = saved.nametagBackground;
             o.nametagShadow = saved.nametagShadow;
             o.actionBarBackground = saved.actionBarBackground;
+            o.betterUiAnimations = saved.betterUiAnimations;
             o.perlinBadges = saved.perlinBadges;
             o.showPerlinBadge = saved.showPerlinBadge;
             o.paperDoll = saved.paperDoll;

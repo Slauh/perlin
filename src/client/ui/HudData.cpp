@@ -770,6 +770,7 @@ namespace perlin::ui {
         for (const auto& l : s.chatLines) {
             mixs(l.text);
             mixq(l.alpha);
+            mixf(l.arrived);
             mixf(l.textOffset);
             if (!l.image.texture.empty()) {
                 mixs(l.image.texture);

@@ -139,6 +139,7 @@ namespace perlin {
         bool nametagBackground = true;
         bool nametagShadow = false;
         bool actionBarBackground = false;
+        bool betterUiAnimations = true;
         bool perlinBadges = true;
         bool showPerlinBadge = true;
         int backgroundFps = 30;
@@ -158,7 +159,9 @@ namespace perlin {
         bool BetaRendering() const {
             return AutoBeta() || renderingStyle == "beta-1.7.3";
         }
-        bool BetaLighting() const { return BetaRendering(); }
+        bool BetaLighting() const {
+            return BetaRendering();
+        }
         bool BetaAnimations() const {
             return (BetaRendering() && betaStyleAnimations) || (betaAnimations && !bedrockAnimations);
         }
@@ -171,7 +174,9 @@ namespace perlin {
         bool& ActiveBetterGrass() {
             return BedrockRendering() ? bedrockBetterGrass : betterGrass;
         }
-        bool BedrockLighting() const { return BedrockRendering(); }
+        bool BedrockLighting() const {
+            return BedrockRendering();
+        }
         bool bedrockAnimations = false;
         bool fovEffects = true;
         // Join servers on an older Minecraft version with the protocol they speak.

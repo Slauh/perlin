@@ -893,6 +893,20 @@ namespace perlin::ui {
         }
     }
 
+    float ChatLog::Arrival(const Line& line, double ageTicks, uint64_t nowMs) const {
+        constexpr double newTicks = 3.0;
+        constexpr float seconds = 0.25f, steps = 30.0f;
+        if (!line.shownMs) {
+            // Wrapping the text again makes new lines out of old messages.
+            const bool isNew = ageTicks <= newTicks;
+            line.shownMs = isNew ? std::max<uint64_t>(nowMs, 1) : 1;
+        }
+        const float age = static_cast<float>(nowMs - std::min(nowMs, line.shownMs)) / 1000.0f;
+        // Whole steps, because each other value draws the HUD again.
+        const float t = std::min(1.0f, std::floor(age / seconds * steps) / steps);
+        return t >= 1.0f ? 1.0f : 1.0f - std::exp2(-10.0f * t);
+    }
+
     void ChatLog::Fill(HudState& hud, uint64_t tick, uint64_t nowMs, bool preview) const {
         constexpr double visibleTicks = 200.0;
         constexpr double fadeRate = 10.0; // Fade over the last tenth of the visible time.
@@ -924,6 +938,7 @@ namespace perlin::ui {
             visible.image = line.image;
             visible.textOffset = TextOffset(line);
             visible.alpha = alpha;
+            visible.arrived = hud.animateChat && !preview ? Arrival(line, ageTicks, nowMs) : 1.0f;
             visible.row = row;
             if (line.fontVersion != ClickMetricsVersion(font))
                 RebuildClickTargets(line);

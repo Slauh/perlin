@@ -235,6 +235,9 @@ namespace perlin {
             return staticUiMeshes;
         }
         void UiSubmit(UiLayer layer, const UiDraw& draw) override;
+        void SetDollOpacity(float opacity) override {
+            dollOpacity = opacity;
+        }
         bool UiSubmitParticleQuads(UiLayer, const UiDraw&, std::span<const ParticleQuadInstance>) override;
         void FramebufferSize(int& w, int& h) const override {
             w = width;
@@ -249,7 +252,9 @@ namespace perlin {
         void SetChunkCullRadius(int chunks) override {
             chunkCullRadius = chunks;
         }
-        bool TerrainUnderPressure() const override { return meshes.UnderMemoryPressure(); }
+        bool TerrainUnderPressure() const override {
+            return meshes.UnderMemoryPressure();
+        }
         void TrimChunkCaches() override;
         uint64_t MeshFormatEpoch() const override {
             return meshes.FormatEpoch();
@@ -324,6 +329,7 @@ namespace perlin {
         std::vector<TerrainRun> terrainRuns;
         void GroupOpaqueDraws(View view);
         void BatchUiDraws(View view, bool cull);
+        float dollOpacity = 1.0f;
         void CoalesceUiInstances(View view, bool preserveCull = false);
         void RecordUiCull(conduit::command_list& list);
         bool EnsureUiCull();

@@ -95,6 +95,18 @@ namespace perlin::ui {
             }
         }
         ExitVisualLifetime exitLifetime;
+        bool screenFades = false;
+        // The layer on its way out is a closed screen, not a form with its own closing animation.
+        bool exitFades = false;
+        ScreenFade fade;
+        bool Fading(int slot) const {
+            const auto& doc = slots[slot].current;
+            return screenFades && doc && ScreenFades(doc->document.scene.theme) &&
+                   (slot == kSlotOverlay || (slot == kSlotExit && exitFades));
+        }
+        float Opacity(int slot) const {
+            return Fading(slot) ? fade.Opacity(std::chrono::steady_clock::now()) : 1.0f;
+        }
         std::unordered_map<std::string, draw::TexInfo> textures;
         // Only the visible gallery tiles own decoded pixels and GPU textures.
         std::unordered_set<std::string> galleryKeys;
@@ -698,14 +710,18 @@ namespace perlin::ui {
                 sd.scene = scene;
                 Log("ui", "scene slot {}\n{}", slotIndex, DumpScene(sd));
             }
-            if (!slot.current)
+            const bool opens = !slot.current;
+            if (opens)
                 slot.current = std::make_unique<Doc>();
             // Hit and hover entries point into Scene; invalidate before replacing it.
             Doc& current = *slot.current;
             Invalidate(current);
             current.document.scene = std::forward<S>(scene);
-            if (slotIndex == kSlotOverlay)
+            if (slotIndex == kSlotOverlay) {
                 SyncGallery(&current.document.scene);
+                if (opens && Fading(kSlotOverlay))
+                    fade.Open(std::chrono::steady_clock::now());
+            }
             if (widgetRules && (slotIndex == kSlotDocument || slotIndex == kSlotOverlay)) {
                 current.unmodified = std::make_unique<Scene>(current.document.scene);
                 ApplyWidgetOverrides(current.document.scene, *widgetRules);
@@ -714,7 +730,7 @@ namespace perlin::ui {
             return true;
         }
 
-        void Submit(Doc& d) {
+        void Submit(Doc& d, float opacity = 1.0f) {
             const double seconds =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - d.start).count();
             const float s = static_cast<float>(scale);
@@ -751,6 +767,7 @@ namespace perlin::ui {
                 for (int i = 0; i < 4; i++)
                     draw.scissorRect[i] = b.rect[i];
                 draw.premultiplied = true;
+                draw.opacity = opacity;
                 if (b.glint) {
                     if (glintTexture == 0)
                         glintTexture = CreateGlintTexture(*renderer);
@@ -1037,8 +1054,21 @@ namespace perlin::ui {
     }
 
     void UiBackend::ClearOverlay() {
+        if (!impl)
+            return;
+        if (impl->Fading(kSlotOverlay)) {
+            const auto now = std::chrono::steady_clock::now();
+            if (DetachOverlay(now + ScreenFade::kDuration)) {
+                impl->exitFades = true;
+                impl->fade.Close(now);
+                return;
+            }
+        }
+        impl->Clear(kSlotOverlay);
+    }
+    void UiBackend::SetScreenFades(bool enabled) {
         if (impl)
-            impl->Clear(kSlotOverlay);
+            impl->screenFades = enabled;
     }
     bool UiBackend::DetachOverlay(std::chrono::steady_clock::time_point deadline) {
         if (!HasOverlay())
@@ -1047,6 +1077,8 @@ namespace perlin::ui {
         if (!DetachOverlaySlot(impl->slots[kSlotOverlay], impl->slots[kSlotExit]))
             return false;
         impl->exitLifetime.deadline = deadline;
+        impl->exitFades = false;
+        impl->settled = false;
         return true;
     }
     bool UiBackend::SetExitOverlay(const SceneDoc& doc, std::string& error) {
@@ -1216,7 +1248,8 @@ namespace perlin::ui {
         impl->UpdateAll();
         for (const int s : kUiDrawSlots)
             if (impl->slots[s].current && impl->Visible(s))
-                impl->Submit(*impl->slots[s].current);
+                impl->Submit(*impl->slots[s].current, impl->Opacity(s));
+        impl->renderer->SetDollOpacity(impl->Opacity(kSlotOverlay));
         impl->RenderPackTooltip();
     }
 

@@ -181,6 +181,7 @@ namespace perlin {
             bool nametagBackground = true;
             bool nametagShadow = false;
             bool actionBarBackground = false;
+            bool betterUiAnimations = true;
             bool customSkies = true;
             std::string renderingStyle = "java";
             bool bedrockBetterGrass = false;
@@ -624,6 +625,7 @@ namespace perlin {
         o.nametagBackground = stored.nametagBackground;
         o.nametagShadow = stored.nametagShadow;
         o.actionBarBackground = stored.actionBarBackground;
+        o.betterUiAnimations = stored.betterUiAnimations;
         o.customSkies = stored.customSkies;
         o.renderingStyle = stored.renderingStyle == "beta-1.7.3" ? "beta-1.7.3"
                            : stored.renderingStyle == "bedrock"  ? "bedrock"
@@ -759,6 +761,7 @@ namespace perlin {
         stored.nametagBackground = nametagBackground;
         stored.nametagShadow = nametagShadow;
         stored.actionBarBackground = actionBarBackground;
+        stored.betterUiAnimations = betterUiAnimations;
         stored.customSkies = customSkies;
         stored.renderingStyle = renderingStyle;
         stored.bedrockBetterGrass = bedrockBetterGrass;

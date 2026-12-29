@@ -44,6 +44,8 @@ namespace perlin::ui {
         }
         bool SetOverlay(SceneDoc&& doc, std::string& error);
         void ClearOverlay();
+        // Fades the screens of ScreenFades in and out.
+        void SetScreenFades(bool enabled);
         std::string AddGalleryImage(Texture texture);
         // Detached outgoing forms render without participating in hover or input.
         bool DetachOverlay(std::chrono::steady_clock::time_point deadline);

@@ -101,6 +101,7 @@ namespace perlin::ui {
         int fpsCounter = 0, hudOpacity = 100, hudTextBackground = 0;
         bool hudContrast = false;
         bool actionBarBackground = false;
+        bool animateChat = false;
         std::vector<HudSlotOverlay> slotOverlays;
         std::vector<HudBossBar> bossBars;
 
@@ -175,6 +176,8 @@ namespace perlin::ui {
         struct ChatLine {
             std::string text;
             float alpha = 1.0f;
+            // From 0, when the line appears, to 1, when it rests in its place.
+            float arrived = 1.0f;
             int row = 0;
             struct Click {
                 float x = 0, w = 0;
