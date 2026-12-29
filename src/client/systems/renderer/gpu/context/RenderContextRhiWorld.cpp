@@ -922,10 +922,15 @@ namespace perlin {
         }
         const auto color = gpu.Caps().format_support(world.colorFormat);
         const auto depth = gpu.Caps().format_support(world.depthFormat);
+        // The copy shader reads the R32_FLOAT view with Texture2D.Load.
+        // D3D12 requires that operation even on translation layers which
+        // advertise SHADER_LOAD but omit SHADER_SAMPLE for this view.
+        const bool depthLoad =
+            gpu.Api() == conduit::api::d3d12 && world.depthFormat == conduit::format::d32_float;
         if (!conduit::has(color, conduit::format_use::color_target) ||
             !conduit::has(color, conduit::format_use::sampled) ||
             !conduit::has(depth, conduit::format_use::depth_target) ||
-            !conduit::has(depth, conduit::format_use::sampled) ||
+            (!depthLoad && !conduit::has(depth, conduit::format_use::sampled)) ||
             !CanAllocateTerrainImages(gpu, uint64_t{world.w} * world.h * 8))
             return false;
         conduit::texture_desc image;
