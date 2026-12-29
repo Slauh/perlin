@@ -63,6 +63,9 @@ namespace perlin::session {
         std::vector<BodySizeUpdate> TakeBodySizeUpdates();
         bool TakeChargedItemUseReset();
         bool TakeServerStoppedUsingItem();
+        void PredictItemUseStart();
+        void PredictItemUseEnd();
+        void ObserveServerItemUse(bool usingItem);
 
         void Reset();
         void ResetEffects();
@@ -96,6 +99,7 @@ namespace perlin::session {
         bool chargedItemUseReset = false;
         bool serverUsingItem = false;
         bool serverStoppedUsingItem = false;
+        bool awaitingServerItemUseStart = false;
         int gameType = 0;
         bool isFlying = false;
         uint32_t abilitiesSeq = 0;

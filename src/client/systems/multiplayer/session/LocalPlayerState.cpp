@@ -196,6 +196,7 @@ namespace perlin::session {
         chargedItemUseReset = false;
         serverUsingItem = false;
         serverStoppedUsingItem = false;
+        awaitingServerItemUseStart = false;
     }
 
     Vitals LocalPlayerState::VitalsAt(uint64_t tick) const {
@@ -287,6 +288,29 @@ namespace perlin::session {
 
     bool LocalPlayerState::TakeServerStoppedUsingItem() {
         return std::exchange(serverStoppedUsingItem, false);
+    }
+
+    void LocalPlayerState::PredictItemUseStart() {
+        awaitingServerItemUseStart = true;
+        serverStoppedUsingItem = false;
+    }
+
+    void LocalPlayerState::PredictItemUseEnd() {
+        awaitingServerItemUseStart = false;
+        serverStoppedUsingItem = false;
+    }
+
+    void LocalPlayerState::ObserveServerItemUse(bool usingItem) {
+        const bool wasUsingItem = std::exchange(serverUsingItem, usingItem);
+        if (awaitingServerItemUseStart) {
+            if (!usingItem)
+                return;
+            awaitingServerItemUseStart = false;
+        }
+        // Flag snapshots also arrive for unrelated actor updates. Ignore an old stop
+        // until the server has acknowledged the use that started locally.
+        if (usingItem || wasUsingItem)
+            serverStoppedUsingItem = !usingItem;
     }
 
     void LocalPlayerState::ApplyGameTypeAbilities(int worldGameType) {

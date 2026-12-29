@@ -207,10 +207,7 @@ namespace perlin {
                     if (motion.runtimeId != 0) {
                         player.immobile = (value & (1 << 16)) != 0;
                         const bool usingItem = (value & (1 << 4)) != 0;
-                        const bool wasUsingItem = std::exchange(player.serverUsingItem, usingItem);
-                        // Flag snapshots also arrive for unrelated actor updates.
-                        if (usingItem || wasUsingItem)
-                            player.serverStoppedUsingItem = !usingItem;
+                        player.ObserveServerItemUse(usingItem);
                     }
                 } else if (e.key == MetadataDictionaryEntryKey::Air && IntegerOf(e, value))
                     player.vitals.air = value;
