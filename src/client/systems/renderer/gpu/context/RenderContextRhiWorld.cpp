@@ -1426,13 +1426,13 @@ namespace perlin {
             Log("profile", "terrain replay choice={} target={} capture={} reuse={}",
                 tuner.Value(gpu::Tunable::TerrainReplay), static_cast<bool>(surfaceCache.target.color),
                 capture, reuse);
-        // Let the normal CPU fallback below select all layers on a stalled
-        // capture. Replay frames still only need the translucent selection.
-        const bool cpuCapture = capture && wantGpu && !forceGpu && !features.TimingAvailable() &&
-                                terrainReplay.PreferCpuCapture();
-        if (cpuCapture)
+        // A short burst of edits can invalidate consecutive captures. Use the
+        // same selector for each redraw until the view is reusable again.
+        const bool cpuRefresh = !reuse && wantGpu && !forceGpu && gpu.Api() == conduit::api::d3d12 &&
+                                !features.TimingAvailable() && terrainReplay.PreferCpuRefresh();
+        if (cpuRefresh)
             terrain.SkipSelection();
-        if (wantGpu && !reuse && !cpuCapture) {
+        if (wantGpu && !reuse && !cpuRefresh) {
             gpu::GpuTerrain::FrameInput in;
             in.frustum = frustum;
             in.clipFromWorld = ReverseDepth(glm::make_mat4(frame.viewProjection));
@@ -1466,7 +1466,7 @@ namespace perlin {
                 gpuCullFrame = terrain.Prepare(in);
             }
         }
-        if (!reuse && !gpuCullFrame && !cpuCapture && wantFixed) {
+        if (!reuse && !gpuCullFrame && !cpuRefresh && wantFixed) {
             fixedCullFrame = fixedCull.Prepare(meshes, frustum, camX, camZ, chunkCullRadius, caveCulling);
         }
         if (!reuse && trialEligible && !cpuTerrain && !(wantGpu ? gpuCullFrame : fixedCullFrame)) {

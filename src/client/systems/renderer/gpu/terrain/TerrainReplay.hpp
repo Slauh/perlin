@@ -117,15 +117,21 @@ namespace perlin::gpu {
             if (!WaitingForCapture())
                 return;
             --slotsRemaining_;
-            if (acquireMs >= stallMs || submitMs >= stallMs)
+            // Both waits are on the same thread. Even a single missed 240 Hz
+            // frame is costly here, since this frame draws only the cached view.
+            if (acquireMs + submitMs >= 1000.0 / 240.0)
                 slowRetirements_ |= 1;
         }
-        bool PreferCpuCapture() const {
-            // Frequent refreshes can cost more on the CPU. Only attribute
-            // delayed waits to isolated updates of an otherwise stable image.
+        bool PreferCpuRefresh() const {
+            if (stable_ < warmup || ready_ || pending_)
+                return false;
+            // Atlas, light and geometry revisions can arrive on adjacent frames.
+            // Keep the measured path through the short redraws before recapture,
+            // but stop as soon as the view moves or reuse becomes infrequent.
             const bool isolated = std::popcount(recentReplays_) >= 56;
-            return CanCapture() &&
-                   (std::popcount(slowSubmits_) >= 3 || (isolated && std::popcount(slowRetirements_) >= 3));
+            const bool blocked = std::popcount(slowSubmits_) >= 3;
+            return (blocked && CanCapture()) ||
+                   (isolated && (blocked || std::popcount(slowRetirements_) >= 3));
         }
         void EndFrame(bool submitted) {
             recentReplays_ = (recentReplays_ << 1) | static_cast<uint64_t>(ready_);
