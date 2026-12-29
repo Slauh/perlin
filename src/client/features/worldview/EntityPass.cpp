@@ -502,17 +502,22 @@ namespace perlin::worldview {
                 dirs.insert(dirs.begin(), uiAssets.VanillaRoot());
             else if (bedrockTotem && !uiAssets.VanillaRoot().empty())
                 dirs.insert(dirs.begin(), uiAssets.VanillaRoot() + "/particles/totem.json");
-            dataParticles.Configure(dirs);
+            // Effects that a server calls by name are the game's own unless a pack replaces them.
+            dataParticles.Configure(dirs, uiAssets.VanillaRoot());
         }
         dataParticles.PollConfiguration();
         if (live) {
             size_t javaBudget = 4096;
             for (const session::ParticleEvent& pe : live->Events().TakeParticles()) {
-                if (pe.javaCriticalTarget) {
-                    const auto id = *pe.javaCriticalTarget;
-                    if (const auto body = bodyOf(id))
-                        particles.AddJavaCrit(id, body->feet, body->width, body->height, pe.data == 5);
-
+                // The offsets of -0.9 to -0.5 in these effects fit an origin at the eyes.
+                const auto eyesOf = [](const Body& body) {
+                    return body.feet + glm::dvec3(0, body.height * 0.9, 0);
+                };
+                if (pe.criticalTarget) {
+                    const auto body = bodyOf(*pe.criticalTarget);
+                    if (body && (!options.packParticles || !dataParticles.Spawn(pe.name, eyesOf(*body))))
+                        particles.AddJavaCrit(*pe.criticalTarget, body->feet, body->width, body->height,
+                                              pe.data == session::kMagicCriticalHit);
                     continue;
                 }
 
@@ -520,10 +525,8 @@ namespace perlin::worldview {
                     const auto body = bodyOf(*pe.totemTarget);
                     if (!body || (hidden & (1u << static_cast<unsigned>(particle::Kind::Totem))))
                         continue;
-                    // The effect's own offsets of -0.9 to -0.5 fit an origin at the eyes.
-                    const glm::dvec3 eyes = body->feet + glm::dvec3(0, body->height * 0.9, 0);
                     if (!options.BedrockAnimations() || !options.packParticles ||
-                        !dataParticles.Spawn("minecraft:totem_particle", eyes))
+                        !dataParticles.Spawn("minecraft:totem_particle", eyesOf(*body)))
                         particles.AddTotem(pe.totemTarget, body->feet, body->width, body->height);
                     continue;
                 }
@@ -543,7 +546,8 @@ namespace perlin::worldview {
                 if (pe.event == 0) {
                     if (player.Gliding() && pe.name.contains("firework"))
                         continue;
-                    if (!dataParticles.Spawn(pe.name, at, pe.molang))
+                    if (!(options.packParticles ? dataParticles.SpawnNamed(pe.name, at, pe.molang)
+                                                : dataParticles.Spawn(pe.name, at, pe.molang)))
                         particles.SpawnNamed(pe.name, at);
                 } else if (options.packParticles && dataParticles.SpawnBedrockEvent(pe.event, at, pe.data)) {
                     continue;

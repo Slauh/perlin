@@ -102,7 +102,7 @@ namespace perlin::particle {
         bool SpawnLevelEvent(int event, const glm::dvec3& at, int data);
         void SpawnBlockExplosion(const BlockExplosion& explosion);
 
-        void AddJavaCrit(uint32_t entity, const glm::dvec3& feet, float width, float height, bool enchanted);
+        void AddJavaCrit(uint64_t entity, const glm::dvec3& feet, float width, float height, bool enchanted);
         // Particles leave the body of the entity for 30 ticks and follow it. Without an entity they stay.
         void AddTotem(std::optional<uint64_t> entity, const glm::dvec3& feet, float width, float height);
         void UpdateDebris(float dt, const WorldAccess& world);
@@ -161,7 +161,7 @@ namespace perlin::particle {
         void EmitTotem(TotemEmitter& emitter);
 
         struct CriticalEmitter {
-            uint32_t entity;
+            uint64_t entity;
             glm::dvec3 feet;
             double width;
             double height;

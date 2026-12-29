@@ -124,10 +124,12 @@ namespace perlin::worldview {
                 }
                 if (!f.replayTicks)
                     TickHand(live);
-                if (live)
+                if (live) {
+                    const int darkness = live->gameEdition() == SessionEdition::Bedrock ? 30 : 33;
                     for (const auto& fx : live->Player().EffectsAt(live->Movement().LastAuthTick()))
-                        if (fx.id == 30)
+                        if (fx.id == darkness)
                             darknessTicks = fx.ticks;
+                }
             }
             loop.darkness.Tick(darknessTicks);
             waterVisionTime =

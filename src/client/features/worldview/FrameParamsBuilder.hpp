@@ -63,6 +63,7 @@ namespace perlin::worldview {
 
     private:
         FogState ComputeFrameFog(FrameContext& f, const Stage& stage);
+        EffectFog SightEffects(const FrameContext& f, const Stage& stage) const;
         void CollectDynamicLights(FrameContext& f, const Stage& stage);
         void FillSettingsParams(FrameContext& f, const Stage& stage, const ScreenState& screen);
         void FillPackAndLightParams(FrameContext& f);

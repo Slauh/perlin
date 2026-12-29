@@ -122,7 +122,7 @@ namespace perlin::worldview {
 
         glm::mat4 cameraBob(1.0f), handBob(1.0f), jumpMatrix(1.0f);
         const auto& hand = modHost.ModHand();
-        const bool bedrockHands = f.packMovesHands || !anim::ClassicFirstPerson(options.BedrockAnimations());
+        const bool bedrockHands = !anim::ClassicFirstPerson(options.BedrockAnimations());
         const bool firstPersonEffects = live && playerEffects && !f.bedrockSleepTime &&
                                         camera.mode == PerspectiveMode::FirstPerson &&
                                         !modHost.CameraDetachActive();
@@ -191,6 +191,20 @@ namespace perlin::worldview {
         frustum = Frustum::FromViewProjection(viewProjection);
         eye = camera.EyePosition();
         graphics = GraphicsSettings::From(options);
+    }
+
+    EffectFog FrameParamsBuilder::SightEffects(const FrameContext& f, const Stage& stage) const {
+        constexpr int kBlindness = 15;
+        EffectFog effects;
+        if (!f.live || !f.live->Camera().PlayerEffectsEnabled())
+            return effects;
+        const auto tick = f.live->Movement().LastAuthTick();
+        for (const auto& effect : f.live->Player().EffectsAt(tick))
+            if (effect.id == kBlindness)
+                effects.blindnessTicks = effect.ticks;
+        effects.darkness = stage.loop.darkness.At(f.partial);
+        effects.darknessPulse = DarknessPulse(effects.darkness, static_cast<double>(tick) + f.partial);
+        return effects;
     }
 
     FogState FrameParamsBuilder::ComputeFrameFog(FrameContext& f, const Stage& stage) {
@@ -286,6 +300,9 @@ namespace perlin::worldview {
                 fog.renderDistanceStart = fog.renderDistanceEnd * 0.25f;
             }
         }
+        if (!eyeInLava && f.fogType != FogType::PowderSnow)
+            ApplyEffectFog(fog, SightEffects(f, stage),
+                           static_cast<float>(fogInput.renderDistanceChunks * 16));
         modHost.ApplyModFog(fog);
         if (replayCtl.Playing()) {
             const auto& scene = replayStudio.Scene();
@@ -550,7 +567,13 @@ namespace perlin::worldview {
         auto& env = f.env;
         auto& eye = f.eye;
         auto& params = f.params;
-        params.sky.enabled = dimension == Dimension::Overworld;
+        const EffectFog effects = SightEffects(f, stage);
+        params.blindness = effects.Blindness();
+        params.darkness = effects.darkness;
+        params.darknessPulse = effects.darknessPulse;
+        // Nothing of the sky is left, only the colour of the fog.
+        const bool sightless = effects.Active();
+        params.sky.enabled = dimension == Dimension::Overworld && !sightless;
         std::copy_n(glm::value_ptr(env.skyColor), 3, params.sky.skyColor);
         params.sky.sunAngle = env.sunAngle;
         params.sky.moonAngle = env.moonAngle;
@@ -567,7 +590,7 @@ namespace perlin::worldview {
                                        : !params.sky.enabled && dimension != Dimension::End
                                            ? "loaded, vanilla sky disabled here"
                                            : "loaded";
-        params.sky.endSky = dimension == Dimension::End;
+        params.sky.endSky = dimension == Dimension::End && !sightless;
         params.sky.sunTexture = params.sky.moonTexture = -1;
         if (options.customSkies && (params.sky.enabled || params.sky.endSky) &&
             !stage.levelRenderer.CustomSky().Empty()) {
@@ -770,7 +793,8 @@ namespace perlin::worldview {
             java.blockLightTint = env.blockLightTint;
             java.nightVisionColor = env.nightVisionColor;
             java.nightVisionFactor = nightVision;
-            java.brightness = options.gamma;
+            java.brightness = std::max(0.0f, options.gamma - params.darkness);
+            java.darknessScale = params.darknessPulse;
             wanted = java;
         }
         if (wanted != lightmapParams) {

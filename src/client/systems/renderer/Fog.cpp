@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace perlin {
     namespace {
@@ -82,5 +83,35 @@ namespace perlin {
         fog.renderDistanceStart = renderDistance - span;
         fog.renderDistanceEnd = renderDistance;
         return fog;
+    }
+
+    float EffectFog::Blindness() const {
+        if (!blindnessTicks)
+            return 0.0f;
+        return *blindnessTicks < 0 ? 1.0f : std::min(1.0f, static_cast<float>(*blindnessTicks) / 20.0f);
+    }
+
+    float DarknessPulse(float darkness, double tick) {
+        const auto wave = static_cast<float>(std::cos(tick * std::numbers::pi * 0.025));
+        return std::max(0.0f, wave * 0.45f * darkness);
+    }
+
+    void ApplyEffectFog(FogState& fog, const EffectFog& effects, float renderDistance) {
+        if (!effects.Active())
+            return;
+        const float blindness = effects.Blindness();
+        const float light = 1.0f - std::max(blindness, effects.darkness);
+        fog.color = glm::vec4(glm::vec3(fog.color) * light * light, fog.color.w);
+        // Blindness hides more, so it alone decides how far the player sees.
+        if (effects.blindnessTicks) {
+            const float sight = std::lerp(renderDistance, 5.0f, blindness);
+            fog.environmentalStart = sight * 0.25f;
+            fog.environmentalEnd = sight;
+            fog.skyEnd = fog.cloudEnd = sight * 0.8f;
+        } else {
+            const float sight = std::lerp(renderDistance, 15.0f, effects.darkness);
+            fog.environmentalStart = sight * 0.75f;
+            fog.environmentalEnd = fog.skyEnd = fog.cloudEnd = sight;
+        }
     }
 }
