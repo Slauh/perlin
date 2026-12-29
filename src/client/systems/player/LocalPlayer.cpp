@@ -85,6 +85,7 @@ namespace perlin {
         history.ticks.clear();
         upcoming = {};
         SteerVehicle(nullptr, {});
+        drawnLook.reset();
         accumulator = 0.0;
         tickTravelDistance = 0.0;
         correctionOffset = {};
@@ -197,6 +198,7 @@ namespace perlin {
             CheckPlacement(session.NetLevel(), world);
         }
         PlaceCamera(rules, camera);
+        drawnLook = {camera.yaw, camera.pitch};
     }
 
     void LocalPlayer::Look(Camera& camera, LookDelta turn, float step) {

@@ -11,6 +11,7 @@
 #include "client/systems/player/component/shared/Flying.hpp"
 #include "client/systems/player/component/bedrock/GlideBoostRequest.hpp"
 #include "client/systems/player/component/shared/Gliding.hpp"
+#include "client/systems/player/component/bedrock/Look.hpp"
 #include "client/systems/player/component/bedrock/MovingPlayer.hpp"
 #include "client/systems/player/component/bedrock/RiptideRequest.hpp"
 #include "client/systems/player/component/bedrock/ScaffoldingContact.hpp"
@@ -386,6 +387,7 @@ namespace perlin {
         std::optional<float> forcedPitch;
         bool resetControlPitch = false;
         std::optional<std::array<float, 3>> cameraView;
+        std::optional<movement::Look> drawnLook;
         bool sprintToggle = false, sneakToggle = false, sprintLatch = false, sneakLatch = false;
         bool itemSlow = false;
         float itemSlowModifier = 0.35f;
