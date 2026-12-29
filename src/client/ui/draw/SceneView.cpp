@@ -154,7 +154,9 @@ namespace perlin::ui::draw {
                 : scene(scene), hover(hover), tex(tex), canvas(tex, out.batches, &out.spare), out(out),
                   device(std::max(1, tex.Device())) {}
 
-            void Run() {
+            void Run(int guiW, int guiH) {
+                viewportW = static_cast<float>(guiW);
+                viewportH = static_cast<float>(guiH);
                 out.batches.clear();
                 out.batches.reserve(out.spare.size());
                 out.hits.clear();
@@ -209,6 +211,7 @@ namespace perlin::ui::draw {
             Canvas canvas;
             Rendered& out;
             int device;
+            float viewportW = 0, viewportH = 0;
             Style rootStyle;
             std::vector<Ctx> arena;
 
@@ -419,6 +422,21 @@ namespace perlin::ui::draw {
                 clipStack.pop_back();
                 canvas.PopClip();
             }
+            bool PackBackdrop(const Ctx& c) const {
+                // Pack image and gradient names are lost during emission. Use the
+                // evaluated screen bounds, including overscan and ancestor clipping.
+                const auto kind = c.n->kind;
+                if (!scene.packOverlay || viewportW <= 0 || viewportH <= 0 ||
+                    (kind != SceneNode::Image && kind != SceneNode::Gradient && kind != SceneNode::Rect))
+                    return false;
+                constexpr float tolerance = .5f;
+                const auto covers = [&](float x, float y, float right, float bottom) {
+                    return x <= tolerance && y <= tolerance &&
+                           right >= viewportW - tolerance && bottom >= viewportH - tolerance;
+                };
+                return covers(c.ax, c.ay, c.ax + c.w, c.ay + c.h) &&
+                       (!clipDepth || covers(clipRect[0], clipRect[1], clipRect[2], clipRect[3]));
+            }
             void PaintEntry(int idx) {
                 Ctx& c = arena[static_cast<size_t>(idx)];
                 const SceneNode& n = *c.n;
@@ -463,8 +481,12 @@ namespace perlin::ui::draw {
                     followsPointer = true;
                 }
                 RecordHit(idx);
+                const int contentShift = canvas.Shift();
+                if (!followsPointer && PackBackdrop(c))
+                    canvas.SetShift(kFixedBackdrop);
                 PaintBox(c);
                 PaintContent(c);
+                canvas.SetShift(contentShift);
                 if (!n.children.empty() && CreatesContext(c)) {
                     const bool clip = c.style.clip && !followsPointer;
                     const float ax = c.ax, ay = c.ay, cw = c.w, ch = c.h;
@@ -935,10 +957,10 @@ namespace perlin::ui::draw {
         return static_cast<float>(Flow(runs, style, std::max(1.0f, width)).size()) * style.line;
     }
 
-    void RenderScene(const Scene& scene, const HoverSet& hover, TextureSource& textures, int, int,
+    void RenderScene(const Scene& scene, const HoverSet& hover, TextureSource& textures, int guiW, int guiH,
                      Rendered& out) {
         Drawer drawer(scene, hover, textures, out);
-        drawer.Run();
+        drawer.Run(guiW, guiH);
         if (scene.opacityPercent < 100) {
             const unsigned opacity = std::clamp(scene.opacityPercent, 0, 100);
             for (auto& batch : out.batches)

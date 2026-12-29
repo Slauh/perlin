@@ -660,3 +660,56 @@ TEST(JsonChestParity, FormActionsKeepTheRowOfTheirOuterCollection) {
     EXPECT_EQ(scene.find("id=fb:0 ", first + 1), std::string::npos);
     EXPECT_NE(scene.find("id=fb:1 "), std::string::npos);
 }
+
+TEST(JsonChestParity, FullScreenBackdropDoesNotSharePanelMotion) {
+    struct Textures final : draw::TextureSource {
+        draw::TexInfo Get(const std::string&) override { return {7, 16, 16}; }
+        int Device() const override { return 2; }
+    } textures;
+    Scene scene;
+    scene.theme = Theme::Chest;
+    scene.packOverlay = true;
+    SceneNode background;
+    background.kind = SceneNode::Image;
+    background.src = "textures/test";
+    background.w = 400;
+    background.h = 240;
+    SceneNode panel = background;
+    panel.x = 112;
+    panel.y = 10;
+    panel.w = 176;
+    panel.h = 220;
+    scene.nodes = {background, panel};
+    draw::Rendered result;
+    draw::RenderScene(scene, {}, textures, 400, 240, result);
+    ASSERT_EQ(result.batches.size(), 2u);
+    EXPECT_EQ(result.batches[0].shift, draw::kFixedBackdrop);
+    EXPECT_EQ(result.batches[1].shift, -1);
+
+    // An oversized gradient covers the viewport, except inside a smaller scroll clip.
+    background.kind = SceneNode::Gradient;
+    background.decorator = "vertical-gradient(#000000ca #330036ca)";
+    background.x = -200;
+    background.y = -120;
+    background.w = 800;
+    background.h = 480;
+    scene.nodes = {background};
+    draw::RenderScene(scene, {}, textures, 400, 240, result);
+    ASSERT_EQ(result.batches.size(), 1u);
+    EXPECT_EQ(result.batches[0].shift, draw::kFixedBackdrop);
+    SceneNode list;
+    list.cls = "clip";
+    list.w = 160;
+    list.h = 80;
+    list.children = {background};
+    scene.nodes = {list};
+    draw::RenderScene(scene, {}, textures, 400, 240, result);
+    ASSERT_EQ(result.batches.size(), 1u);
+    EXPECT_EQ(result.batches[0].shift, -1);
+
+    scene.packOverlay = false;
+    scene.nodes = {background};
+    draw::RenderScene(scene, {}, textures, 400, 240, result);
+    ASSERT_EQ(result.batches.size(), 1u);
+    EXPECT_EQ(result.batches[0].shift, -1);
+}

@@ -15,6 +15,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/ui/Hud.hpp"
 #include "client/ui/HudAnimation.hpp"
+#include "client/ui/Motion.hpp"
 
 namespace perlin {
     struct AimHit;
@@ -80,6 +81,8 @@ namespace perlin::screen {
         void FillHudTitleText(ui::HudState& s, GameSession& live);
         void FillHudState(ui::HudState& s, GameSession* live, bool preview);
 
+        motion::Selection selection;
+        motion::TextSlide itemSlide, actionSlide;
         ui::UiAssets& uiAssets;
         const bool& headUnderwater;
         ui::HudAnimation& hudAnim;

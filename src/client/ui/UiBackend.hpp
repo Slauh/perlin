@@ -47,17 +47,19 @@ namespace perlin::ui {
         void ClearOverlay();
         // Transitions only affect the interactive panel and its retained exit visual.
         void SetScreenFades(bool enabled);
-        void SetPanelMotion(const std::array<motion::Panel, 4>& panels);
+        void SetPanelMotion(const motion::Panels& panels);
         motion::Pose PanelPose() const;
         void MapPanelPointer(float& x, float& y) const;
         // A closed screen is still fading out.
         bool ScreenFadesOut() const;
+        bool ExitingEmoteWheel() const;
         std::string AddGalleryImage(Texture texture);
         // Detached outgoing forms render without participating in hover or input.
         bool DetachOverlay(std::chrono::steady_clock::time_point deadline);
         bool SetExitOverlay(const SceneDoc& doc, std::string& error);
         void ClearExitOverlay();
         bool HasExitOverlay() const;
+        bool ExitOverlayVisible() const;
         bool SetPluginLayer(const Scene& scene, std::string& error);
         bool SetPluginLayer(const SceneDoc& doc, std::string& error) {
             return SetPluginLayer(doc.scene, error);

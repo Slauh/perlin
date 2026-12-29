@@ -367,7 +367,8 @@ TEST(ScreenFade, ScreensFadeInAndOut) {
     using namespace perlin::ui;
     EXPECT_TRUE(ScreenFades(Theme::Chest));
     EXPECT_TRUE(ScreenFades(Theme::Hud)) << "the forms of a server";
-    EXPECT_FALSE(ScreenFades(Theme::Pause));
+    EXPECT_TRUE(ScreenFades(Theme::Pause));
+    EXPECT_TRUE(ScreenFades(Theme::EmoteWheel));
     EXPECT_FALSE(ScreenFades(Theme::Title));
     ScreenFade fade;
     const auto start = ScreenFade::Clock::now();
@@ -436,11 +437,49 @@ TEST(UiMotion, PresetsSettleAndExpire) {
     EXPECT_GT(Message(settings.chat, 50, false, 0).push, .5f);
     EXPECT_LT(Message(settings.chat, 9850, false, 0).x, 0.f);
     EXPECT_LT(Message(settings.chat, 9850, false, 0).y, 0.f);
-    settings.profiles[2].values[Lifetime] = -100;
+    settings.chat.values[Lifetime] = -100;
     settings.panels[1].values[OpenTime] = 0;
-    settings.slot = 99;
+    settings.chat.values[Left] = 2;
     settings.Validate();
-    EXPECT_EQ(settings.slot, 2);
-    EXPECT_EQ(settings.profiles[2].values[Lifetime], 2);
+    EXPECT_EQ(settings.chat.values[Left], 0);
+    EXPECT_EQ(settings.chat.values[Lifetime], 2);
     EXPECT_EQ(settings.panels[1].values[OpenTime], 120);
+}
+
+TEST(UiMotion, RetargetFromVisibleSlotAndSnapWhenDisabled) {
+    using namespace perlin::motion;
+    Selection indicator;
+    HudEffects h;
+    EXPECT_EQ(indicator.Sample(1, 0, h, true), 1.f);
+    EXPECT_EQ(indicator.Sample(7, 10, h, true), 1.f);
+    const auto mid = indicator.Sample(7, 55, h, true);
+    EXPECT_GT(mid, 1.f);
+    EXPECT_LT(mid, 7.f);
+    EXPECT_EQ(indicator.Sample(2, 55, h, true), mid);
+    EXPECT_EQ(indicator.Sample(2, 55 + h.travel, h, true), 2.f);
+    EXPECT_EQ(indicator.Sample(8, 200, h, false), 8.f);
+    EXPECT_EQ(indicator.Sample(0, 210, h, true), 0.f);
+}
+
+TEST(UiMotion, TextSlidesRestartAndSettle) {
+    using namespace perlin::motion;
+    TextSlide slide;
+    HudEffects h;
+    EXPECT_EQ(slide.Sample(1, 0, 1, h, true), float(h.distance));
+    EXPECT_EQ(slide.Sample(1, h.duration, 1, h, true), 0.f);
+    EXPECT_LT(slide.Sample(1, 1000, .4f, h, true), 0.f);
+    EXPECT_EQ(slide.Sample(2, 1200, 1, h, true), float(h.distance));
+    EXPECT_EQ(slide.Sample(2, 1210, 1, h, false), 0.f);
+}
+
+TEST(UiMotion, MenuPanelsAndChatMargins) {
+    using namespace perlin::motion;
+    Settings s;
+    for (const auto& preset : presets)
+        EXPECT_EQ(preset[Left], 0);
+    s.pause.enabled = false;
+    s.wheel.values[OpenTime] = 1000;
+    s.Validate();
+    EXPECT_FALSE(s.AllPanels()[4].enabled);
+    EXPECT_EQ(s.AllPanels()[5].values[OpenTime], 600);
 }

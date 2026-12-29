@@ -285,6 +285,7 @@ namespace perlin::ui {
         float pointerX = 0, pointerY = 0, shiftX = 0, shiftY = 0;
         bool followsPointer = false;
         const LNode* parent = nullptr;
+        bool slidingText = false;
         struct PointerActions {
             std::string primary, secondary;
             bool hoverOnly = false;

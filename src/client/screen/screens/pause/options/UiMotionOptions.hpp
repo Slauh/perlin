@@ -9,7 +9,7 @@ namespace perlin::screen {
         auto& chat = config.chat;
         m.Group(settings::Page::Hud, "UI Animations");
         m.Toggle("Enable UI Animations", options.betterUiAnimations);
-        m.rows.back().description = "Turn off all chat and screen transitions without losing your settings.";
+        m.rows.back().description = "Animate screens, chat and HUD elements. Your settings are kept when disabled.";
 
         const auto choice = [&](const std::string& name, int selected, std::vector<std::string> items,
                                 std::function<void(int)> select) {
@@ -39,7 +39,8 @@ namespace perlin::screen {
                 value = low + int(std::lround(std::clamp(t, 0.f, 1.f) * span));
             });
         };
-        choice("Customize screen", panel.motionScreen, {"Chat", "Inventory", "Creative", "Chest", "Server form"},
+        choice("Customize screen", panel.motionScreen, {"Chat", "Inventory", "Creative", "Chest", "Server form",
+                                                        "Pause menu", "Emote wheel", "HUD effects"},
                [&panel](int i) { panel.motionScreen = i; });
         m.rows.back().action = true;
         if (panel.motionScreen == 0 || searching) {
@@ -59,6 +60,8 @@ namespace perlin::screen {
                 };
             }
             for (int i = 0; i < motion::FieldCount; ++i) {
+                if (i == motion::Left)
+                    continue;
                 const auto& def = motion::fields[i];
                 if (!searching && def.group != panel.motionGroup)
                     continue;
@@ -83,23 +86,25 @@ namespace perlin::screen {
                 if (panel.motionGroup == 1)
                     chat.push = chat.style < 7;
             });
-            choice("Chat profile", config.slot, {"Profile 1", "Profile 2", "Profile 3"},
-                   [&config](int i) { config.slot = i; });
-            action("Save chat profile", config.saved[config.slot] ? "Overwrite" : "Save", [&config] {
-                config.profiles[config.slot] = config.chat;
-                config.saved[config.slot] = true;
-            });
-            action("Load chat profile", "Load", [&config] {
-                if (config.saved[config.slot])
-                    config.chat = config.profiles[config.slot];
-            });
-            m.rows.back().locked = !config.saved[config.slot];
             action("Reset chat animations", "Reset", [&chat] { chat = {}; });
         }
-        for (int i = 0; i < 4; ++i) {
+        if (panel.motionScreen == 7 || searching) {
+            auto& h = config.hud;
+            m.Toggle("Smooth hotbar selection", h.hotbar);
+            slider("Hotbar travel time", {"", 40, 450, " ms", 0}, h.travel);
+            choice("Hotbar easing", h.curve, {std::begin(motion::curves), std::end(motion::curves)},
+                   [&h](int i) { h.curve = i; });
+            m.Toggle("Slide held item names", h.item);
+            m.Toggle("Slide action bar messages", h.action);
+            slider("Text slide time", {"", 60, 500, " ms", 0}, h.duration);
+            slider("Text rise", {"", 0, 24, " px", 0}, h.distance);
+            slider("Text exit lift", {"", 0, 18, " px", 0}, h.exitDistance);
+            action("Reset HUD effects", "Reset", [&h] { h = {}; });
+        }
+        for (int i = 0; i < int(std::size(motion::panelNames)); ++i) {
             if (!searching && panel.motionScreen != i + 1)
                 continue;
-            auto& screen = config.panels[i];
+            auto& screen = config.Screen(i);
             const std::string name = motion::panelNames[i];
             m.Toggle("Animate " + name, screen.enabled);
             choice(name + " preset", screen.style, {std::begin(motion::styles), std::end(motion::styles)},

@@ -98,19 +98,23 @@ namespace perlin::ui {
         bool screenFades = false;
         // The layer on its way out is a closed screen, not a form with its own closing animation.
         bool exitFades = false;
-        std::array<motion::Panel, 4> panels{motion::DefaultPanel(0), motion::DefaultPanel(1),
-                                             motion::DefaultPanel(2), motion::DefaultPanel(3)};
+        motion::Panels panels = motion::Settings{}.AllPanels();
         motion::Transition transition;
         motion::Pose displayed{}, pixels{};
         static int PanelIndex(Theme theme) {
+            if (theme == Theme::Pause || theme == Theme::EmoteWheel)
+                return theme == Theme::Pause ? 4 : 5;
             return theme == Theme::Inventory ? 0 : theme == Theme::Creative ? 1 : theme == Theme::Chest ? 2 : 3;
         }
+        static Theme MotionTheme(const Scene& scene) {
+            return scene.motionTheme == Theme::None ? scene.theme : scene.motionTheme;
+        }
         static int PanelIndex(const Scene& scene) {
-            return PanelIndex(scene.motionTheme == Theme::None ? scene.theme : scene.motionTheme);
+            return PanelIndex(MotionTheme(scene));
         }
         bool Fading(int slot) const {
             const auto& doc = slots[slot].current;
-            return screenFades && doc && ScreenFades(doc->document.scene.theme) &&
+            return screenFades && doc && ScreenFades(MotionTheme(doc->document.scene)) &&
                    panels[PanelIndex(doc->document.scene)].enabled &&
                    (slot == kSlotOverlay || (slot == kSlotExit && exitFades));
         }
@@ -801,7 +805,7 @@ namespace perlin::ui {
                 if (animated && backdrop) {
                     const float base = d.document.scene.theme == Theme::Form ? 59.f : 78.f;
                     draw.opacity = std::min(1.f, pose.dim * transition.config.values[motion::Dim] / base);
-                } else if (animated) {
+                } else if (animated && b.shift != draw::kFixedBackdrop) {
                     draw.opacity = pose.alpha;
                     pose.Transform(draw.model[12], draw.model[13], draw.model[0], draw.scissorRect);
                     draw.model[5] = draw.model[0];
@@ -1108,6 +1112,9 @@ namespace perlin::ui {
     bool UiBackend::ScreenFadesOut() const {
         return HasExitOverlay() && impl->Fading(kSlotExit);
     }
+    bool UiBackend::ExitingEmoteWheel() const {
+        return ScreenFadesOut() && impl->slots[kSlotExit].current->document.scene.motionTheme == Theme::EmoteWheel;
+    }
     void UiBackend::SetScreenFades(bool enabled) {
         if (!impl)
             return;
@@ -1118,7 +1125,7 @@ namespace perlin::ui {
                 ClearExitOverlay();
         }
     }
-    void UiBackend::SetPanelMotion(const std::array<motion::Panel, 4>& panels) {
+    void UiBackend::SetPanelMotion(const motion::Panels& panels) {
         if (impl)
             impl->panels = panels;
     }
@@ -1149,6 +1156,11 @@ namespace perlin::ui {
     void UiBackend::ClearExitOverlay() {
         if (impl)
             impl->Clear(kSlotExit);
+    }
+    bool UiBackend::ExitOverlayVisible() const {
+        // UpdateAll retires expired visuals before submission. Use the same slot as Render
+        // so a deadline crossed during this frame cannot reveal the crosshair early.
+        return impl && impl->slots[kSlotExit].current && impl->Visible(kSlotExit);
     }
     bool UiBackend::HasExitOverlay() const {
         return impl && impl->slots[kSlotExit].current &&

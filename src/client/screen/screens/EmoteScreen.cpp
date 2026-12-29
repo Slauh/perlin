@@ -137,8 +137,15 @@ namespace perlin::screen {
                 }
             }
         }
+        const auto pointer = [&](float x, float y) {
+            x = gui.ToGui(x);
+            y = gui.ToGui(y);
+            hud.Overlay().MapPanelPointer(x, y);
+            return std::pair{x, y};
+        };
         const auto hit = [&](float x, float y) {
-            return wheel.Hit(gui.ToGui(x), gui.ToGui(y), menu, pages[menu.page]);
+            const auto [px, py] = pointer(x, y);
+            return wheel.Hit(px, py, menu, pages[menu.page]);
         };
         for (const auto& event : host.inputManager.TakeGuiButtons()) {
             if (event.key != Mouse::Left)
@@ -147,14 +154,14 @@ namespace perlin::screen {
                 pressed = hit(event.x, event.y);
                 if (pressed.part == Part::Scrollbar) {
                     const auto thumb = wheel.Thumb(menu);
-                    const float y = gui.ToGui(event.y);
-                    grab = thumb.Contains(gui.ToGui(event.x), y) ? y - thumb.y : thumb.h * .5f;
+                    const auto [x, y] = pointer(event.x, event.y);
+                    grab = thumb.Contains(x, y) ? y - thumb.y : thumb.h * .5f;
                     menu.searching = false;
                 } else if (pressed.part == Part::None)
                     menu.searching = false;
             } else if (event.type == InputEvent::MouseUp) {
                 if (grab >= 0) {
-                    menu.scroll = wheel.DragScroll(menu, gui.ToGui(event.y), grab);
+                    menu.scroll = wheel.DragScroll(menu, pointer(event.x, event.y).second, grab);
                     grab = -1;
                 } else if (action.part == Part::None && pressed == hit(event.x, event.y))
                     action = pressed;
@@ -170,7 +177,7 @@ namespace perlin::screen {
         }
         if (menu.browsing) {
             if (grab >= 0)
-                menu.scroll = wheel.DragScroll(menu, gui.ToGui(host.input.MouseY()), grab);
+                menu.scroll = wheel.DragScroll(menu, pointer(host.input.MouseX(), host.input.MouseY()).second, grab);
             else if (const float steps = host.inputManager.Scroll(); steps != 0.f) {
                 scrollRemainder += steps;
                 const int rows = static_cast<int>(scrollRemainder);
@@ -214,13 +221,16 @@ namespace perlin::screen {
         }
         // The pointer drives the native buttons' hover look (Browse, arrows, Clear slot, Done); the
         // overlay only redraws when the hovered control changes.
-        hud.Overlay().MouseMove(gui.ToGui(host.input.MouseX()), gui.ToGui(host.input.MouseY()));
+        const auto [mx, my] = pointer(host.input.MouseX(), host.input.MouseY());
+        hud.Overlay().MouseMove(mx, my);
         hud.UpdateOverlay(frame.fbW, frame.fbH, host.options.guiScale);
         return Claim::Frame;
     }
 
     void EmoteScreen::DrawPreview(entity::EntityRenderer& renderer, const entity::Entity& self, double time,
-                                  float dt) const {
+                                  float dt, const motion::Pose& pose) const {
+        if (pose.alpha < .5f)
+            return;
         const auto& slots = pages[menu.page];
         const auto now = SimClock::Now();
         const int first = menu.browsing ? menu.scroll : 0;
@@ -247,13 +257,14 @@ namespace perlin::screen {
             if (preview.w <= 0)
                 continue; // scrolled out of the list
             const int size = preview.w * scale;
-            const int clip[4] = {preview.x * scale, preview.y * scale, size, size};
+            int clip[4] = {preview.x * scale, preview.y * scale, size, size};
+            float cx = clip[0] + size * .5f, feet = clip[1] + size * .96f, units = size * .37f;
+            pose.Transform(cx, feet, units, clip);
             // Renderer views belong to visible cells, not to the hundreds of possible clips.
             doll.runtimeId = 0xFFFFFFFFFFFF0005ull + static_cast<uint64_t>(i - first);
             const auto cycle = std::chrono::milliseconds(animation->ticks * 50 + 200);
             doll.emote = {animation->id, now - ((now - openedAt) % cycle)};
-            renderer.RenderDoll(doll, in, clip[0] + size * .5f, clip[1] + size * .96f, size * .37f, clip,
-                                0.f);
+            renderer.RenderDoll(doll, in, cx, feet, units, clip, 0.f);
         }
     }
 }

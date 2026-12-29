@@ -185,7 +185,7 @@ namespace perlin {
             bool nametagBackground = true;
             bool nametagShadow = false;
             bool actionBarBackground = false;
-            bool betterUiAnimations = true;
+            bool betterUiAnimations = false;
             bool customSkies = true;
             std::string renderingStyle = "java";
             bool bedrockBetterGrass = false;

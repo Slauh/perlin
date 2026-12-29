@@ -70,8 +70,10 @@ namespace perlin {
                 hudState.hudContrast = prefs.highContrast;
                 hudState.actionBarBackground = options.actionBarBackground;
                 hudState.animateChat = options.betterUiAnimations;
-                hud->Overlay().SetScreenFades(options.betterUiAnimations);
-                hud->Overlay().SetPanelMotion(options.uiMotion.panels);
+                const bool animateMenus = options.betterUiAnimations && !prefs.reduceMotion;
+                hud->Overlay().SetScreenFades(animateMenus);
+                if (animateMenus)
+                    hud->Overlay().SetPanelMotion(options.uiMotion.AllPanels());
             }
             hud->Update(hudState, fbW, fbH, replayStudio.GuiScaleOption(fbW, fbH));
             if (pause.optionsUi.touchEditing) {
@@ -188,10 +190,10 @@ namespace perlin {
                     card, !scope.Hud(), pointerUi ? input.MouseX() : -1.f, pointerUi ? input.MouseY() : -1.f,
                     titleUp && title.page == ui::TitlePage::Main);
             }
-            if (emoteScreen.IsOpen() && dollSelf)
+            if (dollSelf && (emoteScreen.IsOpen() || hud->Overlay().ExitingEmoteWheel()))
                 emoteScreen.DrawPreview(entityRenderer, *dollSelf,
                                         std::chrono::duration<double>(f.frameStart - loop->startedAt).count(),
-                                        f.dt);
+                                        f.dt, hud->Overlay().PanelPose());
         }
         if (!replayCtl.Playing() && !replayStudio.EditorVisible() && !replayStudio.Exporting()) {
             const bool gameplay = live && !worldCovered() && !screens.AnyCoveringOpen() && !chat.IsOpen() &&

@@ -25,6 +25,49 @@ namespace perlin::motion {
         }
     }
 
+    // Animate only the highlight. Gameplay always uses the actual selected slot.
+    struct Selection {
+        int target = -1;
+        float from = 0;
+        double start = 0;
+        float Sample(int selected, double nowMs, const HudEffects& settings, bool active) {
+            if (!active || target < 0) {
+                target = active ? selected : -1;
+                from = float(selected);
+                start = nowMs;
+                return from;
+            }
+            const float t = Unit(float(nowMs - start) / settings.travel);
+            const float shown = std::lerp(from, float(target), Ease(t, settings.curve));
+            if (selected != target) {
+                from = shown;
+                target = selected;
+                start = nowMs;
+            }
+            return shown;
+        }
+    };
+
+    struct TextSlide {
+        unsigned int serial = 0;
+        bool visible = false;
+        double start = 0;
+        float Sample(unsigned int id, double nowMs, float alpha, const HudEffects& settings, bool active) {
+            if (!active || alpha <= 0) {
+                visible = false;
+                return 0;
+            }
+            if (!visible || id != serial) {
+                visible = true;
+                serial = id;
+                start = nowMs;
+            }
+            const float t = Unit(float(nowMs - start) / settings.duration);
+            const float tail = 1 - Unit(alpha);
+            return settings.distance * (1 - Ease(t, 2)) - settings.exitDistance * tail * tail;
+        }
+    };
+
     struct ChatPose {
         float x = 0, y = 0, scale = 1, alpha = 1, reveal = 1, push = 1;
     };

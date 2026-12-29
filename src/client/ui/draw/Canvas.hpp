@@ -34,6 +34,9 @@ namespace perlin::ui::draw {
         float left, top, right, bottom;
     };
 
+    // A separate batch even when the panel and backdrop share a texture atlas.
+    inline constexpr int kFixedBackdrop = -2;
+
     struct Batch {
         uint32_t texture = 0;
         bool glint = false;

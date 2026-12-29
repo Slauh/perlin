@@ -68,31 +68,31 @@ namespace perlin::motion {
     inline constexpr Values presets[] = {
         // Smooth lift
         {275, 240, -13, 86, 50, 10, 340, 100, 3, 100, -28, -4, 2, 98, 1, 18, 2, 48, 155, 10, 6, 96,
-         28, 35, 0, 2, 60, 0, 100, 100, 1, 1, 20, 0, -1, 45, 0, 0, 4, 45},
+         28, 35, 0, 0, 60, 0, 100, 100, 1, 1, 20, 0, -1, 45, 0, 0, 4, 45},
         // Quick chat
         {145, 124, -7, 55, 50, 10, 175, 100, 3, 100, -15, -2, 0, 100, 0, 0, 2, 24, 155, 10, 6, 100,
-         28, 0, 0, 2, 60, 0, 100, 100, 1, 1, 20, 0, 0, 45, 0, 0, 4, 45},
+         28, 0, 0, 0, 60, 0, 100, 100, 1, 1, 20, 0, 0, 45, 0, 0, 4, 45},
         // Soft float
         {430, 370, 0, 180, 50, 10, 470, 100, 4, 100, 0, -10, 6, 100, 0, 18, 1, 48, 155, 10, 1, 100,
-         28, 0, 0, 2, 60, 0, 100, 100, 1, 1, 20, 0, 0, 45, 0, 0, 4, 45},
+         28, 0, 0, 0, 60, 0, 100, 100, 1, 1, 20, 0, 0, 45, 0, 0, 4, 45},
         // Spring
         {360, 245, 18, 90, 50, 10, 255, 100, 3, 100, 24, -4, 5, 86, 4, 18, 2, 48, 155, 10, 6, 85, 28,
-         0, 0, 2, 60, 0, 100, 100, 1, 1, 20, 0, -4, 45, 0, 0, 4, 45},
+         0, 0, 0, 60, 0, 100, 100, 1, 1, 20, 0, -4, 45, 0, 0, 4, 45},
         // Side swipe
         {300, 200, -38, 110, 50, 10, 310, 100, 3, 100, -74, 0, 0, 100, 0, 18, 2, 48, 155, 10, 5, 100,
-         28, 85, 0, 2, 60, 0, 100, 100, 1, 1, 20, 0, 0, 100, 0, 0, 4, 45},
+         28, 85, 0, 0, 60, 0, 100, 100, 1, 1, 20, 0, 0, 100, 0, 0, 4, 45},
         // Curtain
         {420, 255, 0, 40, 50, 10, 420, 100, 2, 100, 0, 0, 0, 100, 0, 18, 2, 48, 155, 10, 1, 100, 80,
-         100, 0, 2, 60, 0, 100, 100, 1, 1, 20, 100, 0, 45, 0, 0, 4, 45},
+         100, 0, 0, 60, 0, 100, 100, 1, 1, 20, 100, 0, 45, 0, 0, 4, 45},
         // Subtle
         {185, 165, -4, 100, 50, 10, 240, 100, 3, 100, -6, -2, 0, 100, 0, 18, 2, 48, 155, 10, 6, 100,
-         28, 0, 0, 2, 60, 0, 100, 100, 1, 1, 20, 0, 0, 0, 0, 0, 4, 45},
+         28, 0, 0, 0, 60, 0, 100, 100, 1, 1, 20, 0, 0, 0, 0, 0, 4, 45},
         // Fade only
         {180, 0, 0, 180, 50, 10, 350, 100, 3, 100, 0, 0, 0, 100, 0, 0, 2, 0, 155, 10, 6, 100, 0, 0,
-         0, 2, 60, 0, 100, 100, 1, 1, 20, 0, 0, 45, 0, 0, 4, 45},
+         0, 0, 60, 0, 100, 100, 1, 1, 20, 0, 0, 45, 0, 0, 4, 45},
         // Instant
         {0, 0, 0, 0, 50, 10, 0, 100, 3, 100, -28, -4, 0, 98, 0, 0, 2, 0, 155, 10, 6, 96, 28, 35, 0,
-         2, 60, 0, 100, 100, 1, 1, 20, 0, -1, 45, 0, 0, 4, 45},
+         0, 60, 0, 100, 100, 1, 1, 20, 0, -1, 45, 0, 0, 4, 45},
     };
     struct Chat {
         bool enabled = true, push = true;
@@ -111,7 +111,7 @@ namespace perlin::motion {
         bool operator==(const Chat&) const = default;
     };
 
-    inline constexpr const char* panelNames[] = {"Inventory", "Creative", "Chest", "Server form"};
+    inline constexpr const char* panelNames[] = {"Inventory", "Creative", "Chest", "Server form", "Pause menu", "Emote wheel"};
     inline constexpr const char* styles[] = {"Spring pop", "Soft glide", "Quick snap", "Linear fade"};
     enum PanelField { OpenTime, CloseTime, StartScale, Overshoot, OffsetX, OffsetY, Dim, EndScale, OpenEase, CloseEase };
     // Overshoot is in half-percent steps to preserve the softer inventory preset.
@@ -151,21 +151,42 @@ namespace perlin::motion {
     inline Panel DefaultPanel(int screen) {
         Panel p;
         p.Select(0, screen);
+        if (screen == 4)
+            p.values = {245, 155, 88, 3, 0, 14, 64, 92, 245, 180};
+        if (screen == 5)
+            p.values = {215, 140, 72, 6, 0, 0, 72, 78, 260, 180};
         return p;
     }
+    struct HudEffects {
+        bool hotbar = true, item = true, action = true;
+        int travel = 135, curve = 2, duration = 210, distance = 9, exitDistance = 5;
+        bool operator==(const HudEffects&) const = default;
+    };
+    using Panels = std::array<Panel, 6>;
     struct Settings {
         Chat chat{};
         std::array<Panel, 4> panels{DefaultPanel(0), DefaultPanel(1), DefaultPanel(2), DefaultPanel(3)};
-        std::array<Chat, 3> profiles{};
-        std::array<bool, 3> saved{};
-        int slot = 0;
+        // Keep the original four-element array readable in existing settings files.
+        Panel pause = DefaultPanel(4), wheel = DefaultPanel(5);
+        HudEffects hud{};
+        Panel& Screen(int i) {
+            return i == 4 ? pause : i == 5 ? wheel : panels.at(i);
+        }
+        Panels AllPanels() const {
+            return {panels[0], panels[1], panels[2], panels[3], pause, wheel};
+        }
         void Validate() {
             chat.Validate();
-            slot = std::clamp(slot, 0, 2);
+            chat.values[Left] = 0; // Reserved index in older presets.
             for (auto& p : panels)
                 p.Validate();
-            for (auto& p : profiles)
-                p.Validate();
+            pause.Validate();
+            wheel.Validate();
+            hud.travel = std::clamp(hud.travel, 40, 450);
+            hud.curve = std::clamp(hud.curve, 0, 8);
+            hud.duration = std::clamp(hud.duration, 60, 500);
+            hud.distance = std::clamp(hud.distance, 0, 24);
+            hud.exitDistance = std::clamp(hud.exitDistance, 0, 18);
         }
         bool operator==(const Settings&) const = default;
     };

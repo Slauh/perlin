@@ -163,7 +163,7 @@ namespace perlin::screen {
             const float gutter = chat.IsOpen() ? ui::kChatGutter : 0.f;
             layout.width =
                 std::min(layout.width, std::max(1, static_cast<int>(lastGuiW - gutter -
-                    (animated ? settings[motion::Left] + 2 * settings[motion::Inset] * layout.scale
+                    (animated ? 2 * settings[motion::Inset] * layout.scale
                               : 8 * layout.scale))));
         }
         if (hud)
@@ -576,6 +576,16 @@ namespace perlin::screen {
             }
         }
         applyModHud(hudState);
+        const auto& effects = options.uiMotion.hud;
+        const bool active = options.betterUiAnimations && hudState.visible && live && !preview;
+        const double nowMs = std::chrono::duration<double, std::milli>(f.frameStart.time_since_epoch()).count();
+        const bool smooth = active && effects.hotbar && !hudState.hotbarSelection.enabled;
+        const float slot = selection.Sample(hudState.selectedSlot, nowMs, effects, smooth);
+        hudState.selectionOffset = slot - hudState.selectedSlot;
+        hudState.itemSlideY = itemSlide.Sample(hudState.itemNameSerial, nowMs, hudState.itemNameAlpha,
+                                              effects, active && effects.item && !hudState.itemName.empty());
+        hudState.actionSlideY = actionSlide.Sample(hudState.actionBarSerial, nowMs, hudState.actionBarAlpha,
+                                                  effects, active && effects.action && !hudState.actionBar.empty());
     }
 
     void HudScreen::EnsureUi(FrameContext& f) {
@@ -1056,7 +1066,8 @@ namespace perlin::screen {
         // A replay only aims through the eyes of the player who recorded it.
         const bool aims =
             !replayCtl.Playing() || (replayCtl.cameraMode == replay::CameraMode::Follow && !replayHidesHud());
-        if (options.showHud && aims && !screens.AnyCoveringOpen() && !worldCovered() &&
+        if (options.showHud && aims && !screens.AnyCoveringOpen() && !hud->Overlay().ExitOverlayVisible() &&
+            !worldCovered() &&
             (camera.mode == PerspectiveMode::FirstPerson || options.thirdPersonCrosshair) &&
             hudState.mode != ui::GameMode::Spectator && !inputManager.Raw().TouchInteract() &&
             // A Java pack's 15x15 crosshair keeps its own placement on Bedrock servers too.

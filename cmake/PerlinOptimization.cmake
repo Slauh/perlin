@@ -157,6 +157,9 @@ foreach(PERLIN_PHYSICS_SOURCE IN ITEMS
 endforeach()
 
 if(MSVC)
+    # MSVC emits more COFF sections than a regular object can hold for the mod dispatch table.
+    set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/mods/ModInvoke.cpp"
+                 APPEND PROPERTY COMPILE_OPTIONS /bigobj)
     target_compile_options(Perlin PRIVATE /W4 /permissive- /EHsc /Zc:__cplusplus)
     if(PERLIN_CLANG_CL_BUILD)
         target_compile_options(Perlin PRIVATE -Wno-unused-parameter -Wno-microsoft-cast -Wno-microsoft-enum-value

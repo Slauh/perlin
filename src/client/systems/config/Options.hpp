@@ -152,7 +152,7 @@ namespace perlin {
         bool nametagBackground = true;
         bool nametagShadow = false;
         bool actionBarBackground = false;
-        bool betterUiAnimations = true;
+        bool betterUiAnimations = false;
         bool perlinBadges = true;
         bool showPerlinBadge = true;
         int backgroundFps = 30;

@@ -36,10 +36,11 @@ namespace perlin::ui {
         }
     };
 
-    // The screens of a world that fade in and out: containers and the forms of a server.
+    // The screens of a world that fade in and out: containers, server forms and in-game menus.
     constexpr bool ScreenFades(Theme theme) {
         return theme == Theme::Inventory || theme == Theme::Creative || theme == Theme::Chest ||
-               theme == Theme::Form || theme == Theme::Hud;
+               theme == Theme::Form || theme == Theme::Hud || theme == Theme::Pause ||
+               theme == Theme::EmoteWheel;
     }
 
     // How visible the screen is. A screen that replaces another one goes on from where that one was.

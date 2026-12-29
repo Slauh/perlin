@@ -528,7 +528,9 @@ namespace perlin::screen {
             std::string error;
             hud.Overlay().SetOverlay(ui::BuildPauseScreen(t, guiW, guiH), error);
         }
-        hud.Overlay().MouseMove(mx / static_cast<float>(scale), my / static_cast<float>(scale));
+        float menuX = mx / static_cast<float>(scale), menuY = my / static_cast<float>(scale);
+        hud.Overlay().MapPanelPointer(menuX, menuY);
+        hud.Overlay().MouseMove(menuX, menuY);
         hud.UpdateOverlay(fbW, fbH, services.options.guiScale);
         if (!down && this->leftDown && clickReady) {
             const std::string hover = hud.Overlay().OverlayHover();

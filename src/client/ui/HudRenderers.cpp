@@ -599,7 +599,7 @@ namespace perlin::ui {
             const auto& v = s.chatMotion.values;
             const float sc = s.chatScale, rowH = s.chatLineHeight * sc;
             const float inset = v[motion::Inset] * sc;
-            const float left = float(v[motion::Left]);
+            constexpr float left = 0.f;
             const float width = s.chatWrapWidth * sc;
             const float area = rowH * s.chatPageLines;
             float y = bottom - (v[motion::Bottom] - 60);
@@ -642,7 +642,7 @@ namespace perlin::ui {
                     w.BeginBox(0, clipY, pose.reveal < 1 ? left + box * pose.reveal : left + box + std::abs(x),
                                low - clipY, 1, "", "", true);
                 if (s.chatBackgroundAlpha > 0)
-                    w.Rect(bg, y, box * pose.reveal, low - y, 1, 0, 0, 0, s.chatBackgroundAlpha * pose.alpha);
+                    w.Rect(std::min(bg, 0.f), y, box * pose.reveal + std::max(0.f, bg), low - y, 1, 0, 0, 0, s.chatBackgroundAlpha * pose.alpha);
                 for (size_t k = begin; k < i; ++k) {
                     const auto& line = lines[k];
                     const float row = float(i - k - 1);

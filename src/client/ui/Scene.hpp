@@ -29,7 +29,8 @@ namespace perlin::ui {
         Hud,
         Replay,
         Plugin,
-        Server
+        Server,
+        EmoteWheel // Motion only. The wheel keeps its existing visual theme.
     };
 
     struct SceneRun {
@@ -115,6 +116,7 @@ namespace perlin::ui {
         bool contrast = false;
         // A resource pack can use a chest layout for the player inventory.
         Theme motionTheme = Theme::None;
+        bool packOverlay = false;
         bool operator==(const Scene&) const = default;
     };
 

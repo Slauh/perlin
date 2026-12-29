@@ -7,7 +7,8 @@ namespace perlin::ui {
     static_assert(mods::kSceneThemes.size() == static_cast<size_t>(ui::Theme::Server) + 1);
 
     inline void ApplyWidgetOverrides(Scene& scene, const mods::WidgetOverrides& overrides) {
-        auto theme = mods::kSceneThemes[static_cast<size_t>(scene.theme)];
+        const auto index = static_cast<size_t>(scene.theme);
+        const auto theme = mods::kSceneThemes[index < mods::kSceneThemes.size() ? index : 0];
         auto apply = [&](auto& self, std::vector<ui::SceneNode>& nodes) -> void {
             std::erase_if(nodes, [&](ui::SceneNode& node) {
                 if (!node.id.empty()) {

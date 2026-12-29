@@ -3,6 +3,7 @@
 #include "client/screen/OverlayScreen.hpp"
 #include "client/screen/ScreenHost.hpp"
 #include "client/screen/screens/EmoteWheel.hpp"
+#include "client/ui/Motion.hpp"
 
 #include <functional>
 #include <utility>
@@ -22,7 +23,7 @@ namespace perlin::screen {
             return IsOpen() && menu.searching;
         }
         void DrawPreview(entity::EntityRenderer& renderer, const entity::Entity& self, double time,
-                         float dt) const;
+                         float dt, const motion::Pose& pose) const;
 
     private:
         const Host& host;

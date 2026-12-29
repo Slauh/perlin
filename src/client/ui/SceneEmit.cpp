@@ -437,6 +437,8 @@ namespace perlin::ui {
             float hdx = 0.0f, hdy = 0.0f, hscale = 1.0f, halpha = 1.0f;
             if (!FilterHudElement("hotbar_selection_renderer", hdx, hdy, hscale, halpha) || halpha <= 0.0f)
                 return;
+            if (hudState && !hudState->hotbarSelection.enabled)
+                hdx += hudState->selectionOffset * (hudState->betaWorld ? 20.f : n.w * (20.f / 24.f));
             if (hudState && hudState->hotbarSelection.enabled) {
                 const auto& hs = hudState->hotbarSelection;
                 const auto hotbarRect = HudElementRect("hotbar_slots_renderer");
@@ -1369,7 +1371,22 @@ namespace perlin::ui {
                             savedSpace.scale == 1.f && n.type == "custom" && n.ay > hudState->guiH * .5f &&
                             (n.id == "heart_rend" || n.id == "armor_rend" || n.id == "hunger_rend" ||
                              n.id.starts_with("bubbles_rend") || n.id.starts_with("horse_heart_rend"));
-        const float lift = vitals ? 31.f * (HotbarScale(hudState->guiW, hudState->hotbarScale) - 1.f) : 0.f;
+        float lift = vitals ? 31.f * (HotbarScale(hudState->guiW, hudState->hotbarScale) - 1.f) : 0.f;
+        // Translate the text subtree once, including pack backgrounds and clipping.
+        const bool wasSliding = slidingText;
+        if (!slidingText && emitLayout == EmitLayout::Hud && hudState &&
+            (hudState->itemSlideY || hudState->actionSlideY)) {
+            const auto matches = [&](std::string_view token) {
+                return n.id.contains(token) || n.instanceKey.contains(token);
+            };
+            if (matches("item_name") || matches("item_text")) {
+                lift -= hudState->itemSlideY;
+                slidingText = true;
+            } else if (matches("actionbar") || matches("action_bar")) {
+                lift -= hudState->actionSlideY;
+                slidingText = true;
+            }
+        }
         if (lift)
             out.TranslateY(-lift);
         parent = &n;
@@ -1397,6 +1414,7 @@ namespace perlin::ui {
                 out.EndBox();
                 if (lift)
                     out.TranslateY(lift);
+                slidingText = wasSliding;
                 out.hudSpace = savedSpace;
                 parent = outer;
                 return;
@@ -1422,6 +1440,7 @@ namespace perlin::ui {
         }
         if (lift)
             out.TranslateY(lift);
+        slidingText = wasSliding;
         out.hudSpace = savedSpace;
         parent = outer;
     }
@@ -1693,6 +1712,7 @@ namespace perlin::ui {
 
         SceneDoc result;
         result.scene.theme = layout == EmitLayout::Chest ? Theme::Chest : Theme::Hud;
+        result.scene.packOverlay = layout == EmitLayout::Chest || layout == EmitLayout::Screen;
         auto& sec = writer.Sections();
         std::vector<SceneNode> chat;
         if (sec.contains("chat_lines")) {

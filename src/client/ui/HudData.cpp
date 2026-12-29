@@ -745,6 +745,9 @@ namespace perlin::ui {
         }
         mix(static_cast<uint64_t>(s.armor));
         mixf(s.hotbarScale);
+        mixf(s.selectionOffset);
+        mixf(s.itemSlideY);
+        mixf(s.actionSlideY);
         mix(s.hotbarSelection.enabled);
         if (s.hotbarSelection.enabled) {
             mixf(s.hotbarSelection.slotPos);

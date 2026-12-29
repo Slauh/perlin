@@ -249,6 +249,7 @@ namespace perlin::ui {
     SceneDoc EmoteWheel::Build(const EmoteMenu& menu, const emotes::Slots& assigned,
                                EmoteTarget hover) const {
         SceneDoc doc;
+        doc.scene.motionTheme = Theme::EmoteWheel;
         doc.scene.nodes.reserve(menu.browsing ? 90 + visibleRows * 8 : 56);
         SceneBuilder b(doc.scene.nodes);
         const auto hot = [&](Part part, int i = 0) {

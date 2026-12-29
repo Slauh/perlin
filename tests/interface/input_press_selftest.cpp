@@ -152,12 +152,16 @@ namespace {
         options.androidThermalFps = 75;
         options.uiMotion.chat.Select(2);
         options.uiMotion.panels[0].enabled = false;
-        options.uiMotion.profiles[1] = options.uiMotion.chat;
-        options.uiMotion.saved[1] = true;
+        EXPECT_FALSE(options.betterUiAnimations);
+        options.betterUiAnimations = true;
+        options.uiMotion.pause.enabled = false;
+        options.uiMotion.wheel.values[motion::OpenTime] = 360;
+        options.uiMotion.hud.travel = 165;
         options.Save();
         const auto styled = Options::Load();
         EXPECT_EQ(styled.androidThermalThreshold, 2);
         EXPECT_EQ(styled.androidThermalFps, 75);
+        EXPECT_TRUE(styled.betterUiAnimations);
         EXPECT_EQ(styled.uiMotion, options.uiMotion);
         EXPECT_TRUE(styled.BedrockRendering());
         EXPECT_TRUE(styled.BedrockLighting());

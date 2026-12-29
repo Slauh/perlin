@@ -139,6 +139,7 @@ namespace perlin::ui {
         bool hardcore = false;
 
         int selectedSlot = 0;
+        float selectionOffset = 0, itemSlideY = 0, actionSlideY = 0;
         struct HotbarSelectionOverride {
             bool enabled = false;
             float slotPos = -1.0f;
