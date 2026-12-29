@@ -4,6 +4,7 @@
 #include "world/level/block/BlockDefinition.hpp"
 #include "world/level/block/Blocks.hpp"
 
+#include <array>
 #include <algorithm>
 #include <initializer_list>
 
@@ -187,6 +188,26 @@ namespace perlin::blockuse {
                 return false;
         }
         return TakesUse(fullName, registry.StateInt(block, "respawn_anchor_charge", 0), heldName);
+    }
+
+    namespace {
+        struct EntityItem {
+            std::string_view item;
+            std::array<std::string_view, 2> blocks;
+        };
+        constexpr EntityItem kEntityItems[] = {
+            {"minecraft:end_crystal", {"minecraft:obsidian", "minecraft:bedrock"}},
+        };
+    }
+
+    bool SpawnsEntity(std::string_view heldName) {
+        return std::ranges::contains(kEntityItems, heldName, &EntityItem::item);
+    }
+
+    bool SpawnsEntityOn(std::string_view heldName, std::string_view blockName) {
+        return std::ranges::any_of(kEntityItems, [&](const EntityItem& entry) {
+            return entry.item == heldName && std::ranges::contains(entry.blocks, blockName);
+        });
     }
 
     Result Classify(const std::string& clickedName, bool clickedTakesUse, const std::string& neighbourName,

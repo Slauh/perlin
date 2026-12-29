@@ -302,6 +302,11 @@ namespace perlin::interaction {
             const uint16_t id = level.GetBlock(cell.x, cell.y, cell.z, loaded);
             return loaded ? registry.Name(id) : std::string();
         };
+        const auto airAt = [&](glm::ivec3 at) {
+            bool loaded = false;
+            const uint16_t id = level.GetBlock(at.x, at.y, at.z, loaded);
+            return loaded && id == BlockRegistry::kAir;
+        };
         static constexpr glm::ivec3 kBeside[6] = {{0, -1, 0}, {0, 1, 0},  {0, 0, -1},
                                                   {0, 0, 1},  {-1, 0, 0}, {1, 0, 0}};
         int clicked[3] = {click.aim.bx, click.aim.by, click.aim.bz};
@@ -320,10 +325,9 @@ namespace perlin::interaction {
                                live && held.name == "minecraft:brush" && !live->HeldItemUseOnCooldown());
         click.target.use = result.use;
         click.target.cell = {result.dest[0], result.dest[1], result.dest[2]};
-        click.target.placesEntity =
-            result.use == blockuse::Use::Nothing && held.name == "minecraft:end_crystal" &&
-            (clickedName == "minecraft:obsidian" || clickedName == "minecraft:bedrock") &&
-            nameAt(cell + glm::ivec3{0, 1, 0}) == "minecraft:air";
+        click.target.placesEntity = result.use == blockuse::Use::Nothing &&
+                                    blockuse::SpawnsEntityOn(held.name, clickedName) &&
+                                    airAt(cell + glm::ivec3{0, 1, 0});
         if (holdsBlock && result.use == blockuse::Use::Interact)
             click.target.buildDue = buildDue;
         if (!holdsBlock || result.use != blockuse::Use::Nothing || (again && !heldBuild.MayBuild()) ||

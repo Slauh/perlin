@@ -29,6 +29,10 @@ namespace perlin::blockuse {
     bool TakesUse(const BlockRegistry& registry, uint16_t block, const std::string& heldName, bool holdsBlock,
                   float yaw);
 
+    // Whether the item puts an entity on blocks of some kind, and whether this block is one of them.
+    bool SpawnsEntity(std::string_view heldName);
+    bool SpawnsEntityOn(std::string_view heldName, std::string_view blockName);
+
     struct Result {
         Use use = Use::Nothing;
         int dest[3] = {0, 0, 0};
