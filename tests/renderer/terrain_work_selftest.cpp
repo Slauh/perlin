@@ -17,6 +17,44 @@ TEST(TerrainWork, MetalReplayOnlyTrialsSmallerViewsWithGpuTiming) {
     EXPECT_FALSE(TerrainReplay::CanTimeMetal(200, pixels, true));
     EXPECT_FALSE(TerrainReplay::CanTimeMetal(TerrainReplay::metalProbeChunks, pixels, true));
 }
+TEST(TerrainWork, OnlyRepeatedSlowCaptureSubmitsChangeSelectionForThisView) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay replay;
+    TerrainReplay::Scene scene;
+    TerrainReplay::Lighting light;
+    for (int i = 0; i < 32 && !replay.CanCapture(); ++i)
+        replay.Select(scene, light);
+    auto refresh = [&](double ms) {
+        ASSERT_TRUE(replay.CanCapture());
+        replay.Captured();
+        ASSERT_TRUE(replay.CapturePending());
+        replay.ObserveGpuSubmit(ms);
+        replay.EndFrame(true);
+        ASSERT_FALSE(replay.CapturePending());
+        ASSERT_EQ(replay.Select(scene, light), Action::Replay);
+        replay.ObserveGpuSubmit(20.0); // Unrelated submit while drawing the cached image.
+        ++light.atlas;
+        for (int i = 0; i < 8 && !replay.CanCapture(); ++i)
+            replay.Select(scene, light);
+        ASSERT_TRUE(replay.CanCapture());
+    };
+    refresh(7);
+    refresh(8);
+    for (int i = 0; i < 64; ++i)
+        refresh(0.1);
+    refresh(6);
+    refresh(5.9);
+    refresh(10);
+    EXPECT_FALSE(replay.PreferCpuCapture());
+    refresh(12);
+    EXPECT_TRUE(replay.PreferCpuCapture());
+    scene.camera[0] += 1;
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    for (int i = 0; i < 32 && !replay.CanCapture(); ++i)
+        replay.Select(scene, light);
+    EXPECT_TRUE(replay.CanCapture());
+    EXPECT_FALSE(replay.PreferCpuCapture());
+}
 TEST(TerrainWork, ReplayNeedsSubmittedMatchingColorAndDepth) {
     using Action = TerrainReplay::Action;
     TerrainReplay::Scene scene;
