@@ -31,8 +31,8 @@ namespace perlin::entity {
             {"minecraft:guardian", {.watchesTarget = true}},
             {"minecraft:elder_guardian", {.watchesTarget = true}},
 
-            {"minecraft:arrow", {.lodges = true}},
-            {"minecraft:spectral_arrow", {.lodges = true}},
+            {"minecraft:arrow", {.lodges = true, .blobShadow = false}},
+            {"minecraft:spectral_arrow", {.lodges = true, .blobShadow = false}},
             {"minecraft:thrown_trident", {.lodges = true}},
             {"minecraft:fishing_hook", {.facesCamera = true, .fishingLine = true}},
             {"minecraft:snowball", {.facesCamera = true}},

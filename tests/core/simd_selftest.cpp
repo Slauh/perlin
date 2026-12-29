@@ -5,7 +5,7 @@
 #include "client/systems/resources/AnimationFrame.hpp"
 #include "client/systems/gfx/FrustumPlanes.hpp"
 #include "client/systems/renderer/gpu/passes/UiBounds.hpp"
-#include "client/ui/draw/Premultiply.hpp"
+#include "util/Rgba.hpp"
 #include "network/bedrock/BatchCodec.hpp"
 #include "world/level/chunk/ChunkCodec.hpp"
 #include "world/level/chunk/ChunkSection.hpp"
@@ -228,10 +228,10 @@ TEST(Simd, PremultiplyPixelsMatchesScalar) {
         }
         std::vector<uint8_t> expected = source, actual = source;
         ScalarPremultiply(expected.data(), pixels);
-        ui::draw::PremultiplyPixels(actual.data(), actual.data(), pixels);
+        rgba::PremultiplyPixels(actual.data(), actual.data(), pixels);
         EXPECT_EQ(actual, expected) << pixels << " pixels in place";
         std::vector<uint8_t> separate(pixels * 4 + 3, 0xAB);
-        ui::draw::PremultiplyPixels(separate.data() + 1, source.data(), pixels);
+        rgba::PremultiplyPixels(separate.data() + 1, source.data(), pixels);
         EXPECT_EQ(std::memcmp(separate.data() + 1, expected.data(), pixels * 4), 0) << pixels << " pixels";
         EXPECT_EQ(separate.front(), 0xAB);
         EXPECT_EQ(separate.back(), 0xAB);
@@ -247,10 +247,10 @@ TEST(Simd, PremultiplyRgbaSkipsBlankBlocks) {
             source[i * 4 + c] = static_cast<uint8_t>(rng());
     std::vector<uint8_t> expected = source, actual = source;
     ReferencePremultiplyRgba(expected.data(), expected.data(), pixels);
-    ui::draw::PremultiplyRgba(actual.data(), actual.data(), pixels);
+    rgba::PremultiplyRgba(actual.data(), actual.data(), pixels);
     EXPECT_EQ(actual, expected);
     std::vector<uint8_t> dst(pixels * 4 + 8, 0x55);
-    ui::draw::PremultiplyRgba(dst.data() + 3, source.data(), pixels);
+    rgba::PremultiplyRgba(dst.data() + 3, source.data(), pixels);
     EXPECT_EQ(std::memcmp(dst.data() + 3, expected.data(), pixels * 4), 0);
     EXPECT_EQ(dst[2], 0x55);
     EXPECT_EQ(dst[3 + pixels * 4], 0x55);
@@ -269,7 +269,7 @@ TEST(Simd, GrayscaleRgbaMatchesScalar) {
             const uint8_t v = static_cast<uint8_t>((54u * px[0] + 183u * px[1] + 19u * px[2] + 128u) / 256u);
             px[0] = px[1] = px[2] = v;
         }
-        ui::draw::GrayscaleRgba(actual.data(), pixels);
+        rgba::GrayscaleRgba(actual.data(), pixels);
         EXPECT_EQ(actual, source) << pixels << " pixels";
     }
 }

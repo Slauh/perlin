@@ -37,6 +37,7 @@ namespace {
                         {"name":"age","type":"int","values":[{"value":0}]},
                         {"name":"minecraft:connection_north","type":"bool","values":[{"value":true}]}],
                     "data_items":[
+                    {"name":"minecraft:test_rotating"},{"name":"minecraft:test_top"},{"name":"minecraft:test_fixed"},
                     {"name":"minecraft:test_wall","properties":[{"name":"wall_connection_type_east"},
                     {"name":"wall_connection_type_north"},{"name":"wall_connection_type_south"},
                     {"name":"wall_connection_type_west"},{"name":"wall_post_bit"}]},
@@ -45,6 +46,9 @@ namespace {
                     {"name":"minecraft:fire","properties":[{"name":"age"},{"name":"minecraft:connection_north"}]},
                     {"name":"minecraft:soul_fire","properties":[{"name":"age"}]}]})");
         Write(pack / "blocks.json", R"({
+                    "test_rotating":{"textures":"ground","isotropic":true},
+                    "test_top":{"textures":"ground","isotropic":{"up":true}},
+                    "test_fixed":{"textures":"ground","isotropic":false},
                     "test_wall":{"textures":"ground"},
                     "end_gateway":{"textures":"soul_fire_0"},
                     "end_portal":{"textures":"end_portal"},
@@ -169,6 +173,65 @@ namespace {
         if (found != expected.size())
             return testing::AssertionFailure() << "found " << found << " strips";
         return testing::AssertionSuccess();
+    }
+}
+
+TEST(BlockTextures, QuarterTurnsRespectThePackAndSurviveRemeshing) {
+    const perlin::test::TempDirectory temporary;
+    const auto& root = temporary.Path();
+    WritePack(root);
+    BlockLibrary blocks;
+    ASSERT_TRUE(blocks.EnsureLoaded((root / "perlin").string(), (root / "resource_pack").string()));
+    const std::array ids{BlockId("minecraft:test_rotating"), BlockId("minecraft:test_top"),
+                         BlockId("minecraft:test_fixed")};
+    Level level;
+    level.EnsureChunk(-1, 0);
+    for (int row = 0; row < 3; ++row)
+        for (int x = -15; x < 0; ++x)
+            level.SetBlock(x, 1, 2 + 4 * row, ids[row]);
+
+    const auto sample = [&] {
+        const bool capture = Tessellator::CaptureQuadInfo();
+        Tessellator::SetCaptureQuadInfo(true);
+        Tessellator mesh;
+        mesh.Begin();
+        BuildChunkMesh(level, {-1, 0}, mesh, &blocks, nullptr);
+        mesh.End();
+        Tessellator::SetCaptureQuadInfo(capture);
+        std::array<std::array<unsigned, 15>, 6> corners{};
+        for (size_t i = 0; i < mesh.Quads().size(); ++i) {
+            const auto& quad = mesh.Quads()[i];
+            const auto row = std::ranges::find(ids, quad.block);
+            if (row == ids.end())
+                continue;
+            const Vertex* v = &mesh.Vertices()[i * 4];
+            const bool top = std::all_of(v, v + 4, [](const Vertex& a) {
+                return a.y == 2;
+            });
+            const bool south = std::all_of(v, v + 4, [&](const Vertex& a) {
+                return a.z == quad.bz + 1;
+            });
+            if (!top && !south)
+                continue;
+            // Read the same physical corner regardless of the AO diagonal.
+            for (int j = 0; j < 4; ++j)
+                if (v[j].x == quad.bx && v[j].y == 2 && v[j].z == quad.bz + int(south)) {
+                    const unsigned uv = (v[j].u > 0.5f ? 1u : 0u) | (v[j].v > 0.5f ? 2u : 0u);
+                    corners[2 * (row - ids.begin()) + int(south)].at(static_cast<size_t>(quad.bx + 15)) =
+                        1u << uv;
+                }
+        }
+        return corners;
+    };
+    const auto corners = sample();
+    EXPECT_EQ(corners, sample());
+    for (size_t face = 0; face < corners.size(); ++face) {
+        unsigned seen = 0;
+        for (const unsigned corner : corners[face]) {
+            EXPECT_NE(corner, 0u);
+            seen |= corner;
+        }
+        EXPECT_EQ(seen, face < 3 ? 0xfu : 1u) << face;
     }
 }
 

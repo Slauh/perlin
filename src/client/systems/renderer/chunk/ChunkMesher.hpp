@@ -3,6 +3,7 @@
 #include "world/level/lighting/LightRegistry.hpp"
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace perlin {
@@ -39,7 +40,6 @@ namespace perlin {
 
     void MeshProfilePrint();
     void MesherInvalidateCaches();
-    void MesherSetCullInnerLeaves(bool on);
     struct BlockMaterial {
         float opacity = 1.0f;
         bool fullbright = false;
@@ -64,7 +64,15 @@ namespace perlin {
         int rebuilt = 0, copied = 0;
     };
 
+    // Scheduled builds may keep the resident mesh when all inputs match. A missing
+    // key means the column disappeared before the worker acquired its snapshot.
+    struct MeshUploadInfo {
+        std::optional<uint64_t> snapshotKey;
+        bool unchanged = false;
+    };
+
     void BuildChunkMesh(Level& level, const ChunkPos& pos, Tessellator& tess, BlockLibrary* library,
                         BiomeTints* tints, MeshReuse* reuse = nullptr,
-                        TerrainLighting terrainLighting = TerrainLighting::Java);
+                        TerrainLighting terrainLighting = TerrainLighting::Java,
+                        MeshUploadInfo* upload = nullptr, bool cullInnerLeaves = false);
 }

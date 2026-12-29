@@ -33,6 +33,66 @@ namespace {
     }
 }
 
+TEST(NearStreamPlan, IndirectBoundsTrackCameraAndKeepBorderlineColumns) {
+    using namespace perlin::gpu;
+    std::vector<Rec> records;
+    for (int i = -32; i < 32; ++i) {
+        const auto x = float(i * 16);
+        records.push_back({x, 0, 0, x + 16, 16, 16, 0});
+    }
+    const auto span = std::span<const Rec>(records);
+    const auto blocks = Blocks(span);
+    const auto perColumn = blocks.front().second.runs[0].commands;
+    const auto full = 64u * perColumn;
+    NearStreamPlan plan;
+    plan.Rebuild(blocks, span.size(), 3, 3, 0);
+    float planes[6][4] = {{1, 0, 0, -0.0001f}};
+    const float camera[3]{};
+    plan.Update(span, camera, true, planes, true);
+    // The column touching x=0 must be retained for rounding uncertainty.
+    EXPECT_EQ(plan.VisibleLimit(0, full), 33u * perColumn);
+    EXPECT_EQ(plan.VisibleLimit(0, perColumn), perColumn);
+    EXPECT_EQ(plan.VisibleLimit(1, full), full);
+    planes[0][3] = -511;
+    plan.Update(span, camera, true, planes, true);
+    EXPECT_EQ(plan.VisibleLimit(0, full), perColumn);
+    plan.Update(span, camera, true, planes, false);
+    EXPECT_EQ(plan.VisibleLimit(0, full), full);
+    plan.Update(span, camera, true, planes, true);
+    plan.BuildUncached(span, blocks, camera, 3, 3, 0, true);
+    EXPECT_EQ(plan.VisibleLimit(0, full), full);
+}
+
+TEST(NearStreamPlan, CountedDrawsCoverSpanningAndChangingCells) {
+    using namespace perlin::gpu;
+    std::vector<Rec> records{{-256, 0, 0, -240, 16, 16, 0},
+                             {0, 0, 0, 16, 16, 16, 0},
+                             {16, 0, 0, 32, 16, 16, 1},
+                             {-300, 0, 0, -20, 16, 16, 2}};
+    auto blocks = Blocks(records);
+    NearStreamGrid<RecordBlock> grid;
+    for (auto& entry : blocks)
+        grid.Add(entry.second);
+    const auto commands = blocks.front().second.runs.front().commands;
+    NearStreamPlan plan;
+    float planes[6][4]{{1, 0, 0, -32}};
+    plan.LimitByCells(grid, planes, 3);
+    // Both occupants of the boundary cell are retained, plus the spanning LOD.
+    for (uint32_t bucket = 0; bucket < 3; ++bucket)
+        EXPECT_EQ(plan.VisibleLimit(bucket, 100), commands);
+    grid.Remove(blocks[2].second);
+    plan.LimitByCells(grid, planes, 3);
+    EXPECT_FALSE(plan.MayDraw(1));
+    grid.Add(blocks[2].second);
+    planes[0][3] = 300;
+    plan.LimitByCells(grid, planes, 3);
+    EXPECT_EQ(plan.VisibleLimit(0, 100), 2 * commands);
+    EXPECT_EQ(plan.VisibleLimit(1, 100), commands);
+    EXPECT_EQ(plan.VisibleLimit(0, 1), 1u);
+    plan.Invalidate();
+    EXPECT_EQ(plan.VisibleLimit(0, 100), 100u);
+}
+
 TEST(NearStreamPlan, NeverSkipsAVisibleRecord) {
     std::mt19937 rng(11);
     std::uniform_real_distribution<float> pos(-200.0f, 200.0f);
@@ -258,6 +318,15 @@ TEST(NearStreamPlan, SpatialBoundsSurviveSwapRemovalCompactionAndReset) {
             ASSERT_EQ(actual.MayDrawInPlanes(b, planes), expected.MayDrawInPlanes(b, planes));
             ASSERT_EQ(actual.Far(b), expected.Far(b));
             ASSERT_EQ(actual.Near(b), expected.Near(b));
+        }
+        actual.LimitByCells(grid, planes, 60);
+        std::array<uint32_t, 60> needed{};
+        for (const auto& r : records)
+            if (perlin::FrustumVisible(planes, r.minX, r.minY, r.minZ, r.maxX, r.maxY, r.maxZ))
+                needed[r.bucket] += TerrainRecordCommandBound(r.flags, r.faces);
+        for (uint32_t b = 0; b < needed.size(); ++b) {
+            EXPECT_GE(actual.VisibleLimit(b, UINT32_MAX), needed[b]);
+            EXPECT_TRUE(!needed[b] || actual.MayDraw(b));
         }
     }
 }

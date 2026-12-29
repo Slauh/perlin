@@ -98,12 +98,11 @@ namespace perlin {
         ui::ServerLayerData data;
         if (live->World().betaWorld && betaNoticeWorld != live->World().Serial() && !notifications.Full()) {
             betaNoticeWorld = live->World().Serial();
-            notifications.Push(
-                "Beta 1.7.3 World",
-                options.useBetaVisuals
-                    ? "Beta visuals are on. Disable them in Settings > Perlin > Network."
-                    : "Enable automatic Beta visuals in Settings > Perlin > Network.",
-                ui::NoticeKind::Info);
+            notifications.Push("Beta 1.7.3 World",
+                               options.useBetaVisuals
+                                   ? "Beta visuals are on. Disable them in Settings > Perlin > Network."
+                                   : "Enable automatic Beta visuals in Settings > Perlin > Network.",
+                               ui::NoticeKind::Info);
         }
         session::ServerToast t;
         if (!notifications.Full() && live->ServerUi().TakeToast(t) &&
@@ -158,21 +157,33 @@ namespace perlin {
 
     void ClientApplication::updateChatClicks(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         if (!chat.IsOpen() || (!live && !PERLIN_ENV("PERLIN_PREVIEW_MOUSE"))) {
-            chatLeftDown = false;
             chat.CancelHistoryDrag();
             return;
         }
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
-        const glm::vec2 pointer = screen::PointerOrPreview(input);
+        glm::vec2 pointer = screen::PointerOrPreview(input);
+        bool pressed = false, shift = false;
+        // A complete click can occur between two frames. Use the press position,
+        // even when the pointer has already moved away by the time we render.
+        for (const auto& event : inputManager.TakeGuiButtons()) {
+            if (event.type == InputEvent::MouseDown && event.key == Mouse::Left) {
+                pointer = {event.x, event.y};
+                pressed = true;
+                shift = event.shift;
+                break;
+            }
+        }
         hud.Overlay().MouseMove(gui.ToGui(pointer.x), gui.ToGui(pointer.y));
         hud.UpdateOverlay(fbW, fbH, options.guiScale);
         const bool down = input.IsMouseDown(0);
         const bool scrollConsumed = chat.DragHistory(static_cast<float>(gui.h), gui.ToGui(pointer.x),
-                                                     gui.ToGui(pointer.y), down && !chatLeftDown, down);
-        const auto* hovered = input.IsKeyDown(Key::Shift) ? chat.HoveredAction() : nullptr;
-        if (!scrollConsumed && down && !chatLeftDown && hovered && !hovered->insertion.empty()) {
+                                                     gui.ToGui(pointer.y), pressed, down);
+        if (scrollConsumed || !pressed)
+            return;
+        const auto* hovered = shift ? chat.HoveredAction() : nullptr;
+        if (hovered && !hovered->insertion.empty()) {
             chat.Insert(hovered->insertion);
-        } else if (!scrollConsumed && down && !chatLeftDown) {
+        } else {
             const std::string link = hud.Overlay().HoverLink();
             if (link.starts_with("link:suggest:") && link.size() == 14 && link.back() >= '0' &&
                 link.back() <= '9') {
@@ -187,7 +198,8 @@ namespace perlin {
                 chat.Open(link.substr(18), detail::MsNow());
             } else if (link.starts_with("link:java:copy:") && platform) {
                 platform->SetClipboard(link.substr(15));
-            } else if (link.starts_with("link:java:run:") && live) {
+            } else if (link.starts_with("link:java:run:") && live &&
+                       live->gameEdition() == SessionEdition::Java) {
                 // GuiChat stays open after a RUN_COMMAND click.
                 java::Of(*live).javaScreens.RunChatCommand(link.substr(14));
             } else if (link.size() > 6 && link[5] == '/' && live) {
@@ -196,6 +208,5 @@ namespace perlin {
                 input.SetTextMode(false);
             }
         }
-        chatLeftDown = down;
     }
 }

@@ -23,11 +23,14 @@ namespace perlin::server::actor {
     // the blasts fill it together.
     class BrickTable {
     public:
+        enum class State : int8_t { Unknown, Empty, Occupied };
+        using Cell = std::atomic<State>;
+
         void reset(const std::vector<Blast>& blasts);
         void clear() {
             sx = sy = sz = 0;
         }
-        std::atomic<int8_t>* at(int bx, int by, int bz) const {
+        Cell* at(int bx, int by, int bz) const {
             const int ix = bx - ox, iy = by - oy, iz = bz - oz;
             if (ix < 0 || iy < 0 || iz < 0 || ix >= sx || iy >= sy || iz >= sz)
                 return nullptr;
@@ -38,7 +41,7 @@ namespace perlin::server::actor {
 
     private:
         int ox = 0, oy = 0, oz = 0, sx = 0, sy = 0, sz = 0;
-        std::unique_ptr<std::atomic<int8_t>[]> states;
+        std::unique_ptr<Cell[]> states;
         size_t capacity = 0;
     };
 

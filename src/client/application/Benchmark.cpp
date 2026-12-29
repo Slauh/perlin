@@ -36,10 +36,10 @@ namespace perlin {
             leaveToServerList(*hud);
         singleplayerServer.Stop();
         bench::Driver::Environment environment;
+        sceneStarted = std::chrono::steady_clock::now();
         if (settings.scene != bench::Scene::None) {
             options.savedSceneDistance = options.renderDistance;
             options.renderDistance = std::min(settings.requestedDistance, platform::RenderDistanceLimit(128));
-            sceneStarted = std::chrono::steady_clock::now();
             sceneActors.clear();
             Log("benchmark", "scene {} requesting {} chunks and {} actors", bench::SceneName(settings.scene),
                 options.renderDistance, settings.sceneActors);
@@ -91,10 +91,17 @@ namespace perlin {
         const auto& config = benchmark->Current().Config();
         const bool scene = config.scene != bench::Scene::None;
         bench::Driver::Action action;
-        if (scene && !benchmark->Current().HasSpawn() &&
+        // An initialized session can still be drawing only the loading screen.
+        // Keep the camera at spawn until terrain and the gameplay HUD can draw.
+        const bool gameplayRun = !scene && !benchmark->WorldOnlyRequested();
+        if (gameplayRun && !benchmark->Current().HasSpawn()) {
+            seen.worldReady = seen.worldReady && !worldCovered() && levelRenderer &&
+                              levelRenderer->UploadedChunks() > 0 && (!options.showHud || hudState.visible);
+        }
+        if ((scene || gameplayRun) && !benchmark->Current().HasSpawn() &&
             f.frameStart - sceneStarted > std::chrono::seconds(180)) {
             action.ended = true;
-            action.log = "Scene timed out while joining the generated world";
+            action.log = "Benchmark timed out waiting for the generated world";
         } else
             action = benchmark->Step(seen);
         if (action.join)

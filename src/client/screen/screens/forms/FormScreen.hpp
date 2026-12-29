@@ -42,7 +42,8 @@ namespace perlin::ui {
             StepSlider,
             Dropdown,
             Button,
-            Spacer
+            Spacer,
+            MultiSelect
         };
         Kind kind = Kind::Label;
         std::string text, placeholder, value, wirePath, description;
@@ -53,6 +54,7 @@ namespace perlin::ui {
         double number = 0, min = 0, max = 1, step = 1;
         int index = 0;
         std::vector<std::string> options;
+        std::vector<uint8_t> selected;
         std::vector<double> optionValues;
         mutable float trackX = 0, trackW = 0;
     };

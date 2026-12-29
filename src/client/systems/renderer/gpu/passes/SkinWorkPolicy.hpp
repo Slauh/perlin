@@ -11,6 +11,7 @@
 
 #include "client/systems/gfx/QuadIndices.hpp"
 #include "client/systems/gfx/SkinVertex.hpp"
+#include "client/systems/renderer/RangeAllocator.hpp"
 #include "client/systems/renderer/gpu/passes/KeyGroups.hpp"
 
 namespace perlin::gpu {
@@ -72,8 +73,58 @@ namespace perlin::gpu {
         return lanes / 64 + (lanes % 64 != 0);
     }
 
+    // A single bounded input buffer can hold 204 typical 288-vertex player meshes.
+    // Each range must also be bindable on its own by the ordinary uniform shader.
+    class SkinVertexRanges {
+    public:
+        static constexpr uint32_t capacity = 65536;
+        static constexpr uint32_t blockVertices = 64;
+        static constexpr uint64_t blockBytes = blockVertices * sizeof(SkinVertex);
+        static constexpr bool Supports(uint64_t storageAlignment, uint64_t copyAlignment) noexcept {
+            return (!storageAlignment || blockBytes % storageAlignment == 0) &&
+                   (!copyAlignment || blockBytes % copyAlignment == 0);
+        }
+        bool Allocate(uint32_t count, uint32_t& firstVertex) {
+            if (!count || count > capacity || count % kVerticesPerQuad)
+                return false;
+            if (!blocks.Capacity())
+                blocks.Reset(capacity / blockVertices);
+            uint32_t first;
+            if (!blocks.Alloc(BlockCount(count), first))
+                return false;
+            firstVertex = first * blockVertices;
+            return true;
+        }
+        // A destroyed token can still have pending uploads and dispatches. Only
+        // recycle after their submission, never on a skipped frame or slot reuse.
+        void Retire(uint32_t firstVertex, uint32_t count) {
+            retired.emplace_back(firstVertex / blockVertices, BlockCount(count));
+        }
+        void AfterSubmit() {
+            for (const auto& [first, count] : retired)
+                blocks.Free(first, count);
+            retired.clear();
+        }
+        bool Unused() const {
+            return blocks.Unused();
+        }
+
+    private:
+        static constexpr uint32_t BlockCount(uint32_t count) noexcept {
+            return (count + blockVertices - 1) / blockVertices;
+        }
+        RangeAllocator blocks;
+        std::vector<std::pair<uint32_t, uint32_t>> retired;
+    };
+
+    // In the pooled shader only, the low bit remains the flat-shading flag.
+    // Aligned vertex offsets leave this bit free. Keep cached draw params unchanged.
+    constexpr uint32_t PooledSkinFlags(uint32_t firstVertex, uint32_t flat) noexcept {
+        return firstVertex | flat;
+    }
+
     struct SkinBatchInput {
-        uint32_t skin, bones, count;
+        uint32_t skin, bones, count; // Buffer handles and X workgroups per mesh.
         uint64_t offset, bytes;
     };
     // Reordering compute jobs is legal: the output slices are disjoint and

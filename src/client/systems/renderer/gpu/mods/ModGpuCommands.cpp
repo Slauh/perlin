@@ -95,6 +95,8 @@ namespace perlin::gpu {
                 Err("malformed SetPipeline");
                 return;
             }
+            if (pipeline && pipelineId == p.pipeline)
+                return;
             const auto it = res.pipelines.find(p.pipeline);
             if (it == res.pipelines.end() || !it->second.handle) {
                 Err("SetPipeline: pipeline " + std::to_string(p.pipeline) +
@@ -157,8 +159,10 @@ namespace perlin::gpu {
                 return;
             }
             const Vb next{v.buffer, stream::join(v.offsetLo, v.offsetHi)};
-            if (vbs[v.slot] != next)
+            if (vbs[v.slot].buffer != next.buffer) {
+                vertexBuffers[v.slot] = nullptr;
                 gatherDirty = true;
+            }
             vbs[v.slot] = next;
             return;
         }
@@ -169,8 +173,10 @@ namespace perlin::gpu {
                 return;
             }
             const Vb next{v.buffer, stream::join(v.offsetLo, v.offsetHi)};
-            if (ib != next)
+            if (ib.buffer != next.buffer) {
+                indexBuffer = nullptr;
                 gatherDirty = true;
+            }
             ib = next;
             ibWide = v.wide != 0;
             return;
@@ -199,8 +205,10 @@ namespace perlin::gpu {
                 return;
             }
             const Slot next{b.texture, b.sampler, b.layer};
+            if (slots[b.slot].texture != next.texture)
+                gatherDirty = true;
             if (slots[b.slot] != next)
-                gatherDirty = texturesDirty = true;
+                texturesDirty = true;
             slots[b.slot] = next;
             return;
         }

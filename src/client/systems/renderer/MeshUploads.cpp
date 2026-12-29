@@ -64,15 +64,35 @@ namespace perlin {
                 continue;
             }
             const auto key = meshKey.find(r.pos);
-            if (!r.mesh || key == meshKey.end() || key->second != r.key ||
+            if (!r.upload.snapshotKey || key == meshKey.end() || key->second != r.key ||
+                (r.upload.unchanged ? !shown.contains(r.pos) : !r.mesh) ||
                 !demandView.Retain(r.pos.x, r.pos.z)) {
                 inFlight.erase(r.pos);
                 if (key != meshKey.end() && key->second == r.key)
                     meshKey.erase(key);
                 DropReuse(&r.pos);
                 Recompute(r.pos);
-                if (localBreaks.contains(r.pos))
+                if (wantKey.contains(r.pos))
                     queueForce = true;
+                pendingUploads.pop_front();
+                continue;
+            }
+            const auto finish = [&] {
+                inFlight.erase(r.pos);
+                // The worker can see newer data than the job was submitted
+                // with. Compare its actual snapshot with the latest demand,
+                // including a neighbour that arrived and left during the job.
+                if (key->second != *r.upload.snapshotKey) {
+                    key->second = *r.upload.snapshotKey;
+                    Recompute(r.pos);
+                }
+                if (wantKey.contains(r.pos))
+                    queueForce = true;
+                else
+                    localBreaks.erase(r.pos);
+            };
+            if (r.upload.unchanged) {
+                finish();
                 pendingUploads.pop_front();
                 continue;
             }
@@ -94,11 +114,7 @@ namespace perlin {
                 OnMeshUploadFailure(std::chrono::steady_clock::now());
                 break;
             }
-            inFlight.erase(r.pos);
-            if (wantKey.contains(r.pos))
-                queueForce = true;
-            else
-                localBreaks.erase(r.pos);
+            finish();
             shown.insert(r.pos);
             const double elapsed =
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - u0).count();

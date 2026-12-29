@@ -570,9 +570,9 @@ namespace perlin {
             if (modWasConnected) {
                 modWasConnected = false;
                 modChannelSession = nullptr;
-                modEntitySeeded = false;
+                modEntityOrder.reset();
+                modEntityIds.clear();
                 modContent.clear();
-                modEntities.clear();
                 modQueryEntities.clear();
             }
             remoteApiRevision = 0;
@@ -594,7 +594,8 @@ namespace perlin {
             abi::Writer w;
             w.write(e);
             mm.Dispatch(connected ? abi::Event::Connected : abi::Event::Disconnected, w);
-            modEntitySeeded = false;
+            modEntityOrder.reset();
+            modEntityIds.clear();
             modQueryEntities.clear();
             modContent.clear();
             // Tells a Perlin server that this client has mods: it answers with its content list
@@ -723,42 +724,46 @@ namespace perlin {
             }
         }
 
-        if (mm.WantsEvent(abi::Event::EntityAdded) || mm.WantsEvent(abi::Event::EntityRemoved)) {
-            const std::vector<entity::Entity>& list = modEntities;
-            (live ? live->Entities() : deps.previewEntities).Snapshot(modEntities);
-            if (!modEntitySeeded ||
-                !std::ranges::equal(list, modEntityOrder, {}, &entity::Entity::runtimeId)) {
+        const bool adds = mm.WantsEvent(abi::Event::EntityAdded);
+        const bool removals = mm.WantsEvent(abi::Event::EntityRemoved);
+        if (adds || removals) {
+            auto& tracker = live ? live->Entities() : deps.previewEntities;
+            auto ids = tracker.SnapshotRuntimeIds();
+            if (ids != modEntityOrder) {
                 std::unordered_set<uint64_t> current;
-                current.reserve(list.size());
-                for (const entity::Entity& e : list)
-                    current.insert(e.runtimeId);
-                if (modEntitySeeded) {
-                    for (const entity::Entity& e : list)
-                        if (!modEntityIds.contains(e.runtimeId)) {
-                            abi::EventEntity ev;
-                            ev.entity = mods::EntitySummary(e);
+                current.reserve(ids->size());
+                current.insert(ids->begin(), ids->end());
+                if (modEntityOrder) {
+                    if (adds) {
+                        // Capture before dispatch. A callback can mutate the actor registry.
+                        std::vector<abi::EventEntity> added;
+                        entity::Entity actor;
+                        for (auto id : *ids)
+                            if (!modEntityIds.contains(id) && tracker.Find(id, actor)) {
+                                added.emplace_back().entity = mods::EntitySummary(actor);
+                            }
+                        for (const auto& ev : added) {
                             abi::Writer w;
                             w.write(ev);
                             mm.Dispatch(abi::Event::EntityAdded, w);
                         }
-                    for (const uint64_t id : modEntityIds)
-                        if (!current.contains(id)) {
-                            abi::EventEntity ev;
-                            ev.entity.runtimeId = id;
-                            abi::Writer w;
-                            w.write(ev);
-                            mm.Dispatch(abi::Event::EntityRemoved, w);
-                        }
+                    }
+                    if (removals)
+                        for (auto id : modEntityIds)
+                            if (!current.contains(id)) {
+                                abi::EventEntity ev;
+                                ev.entity.runtimeId = id;
+                                abi::Writer w;
+                                w.write(ev);
+                                mm.Dispatch(abi::Event::EntityRemoved, w);
+                            }
                 }
                 modEntityIds = std::move(current);
-                modEntityOrder.clear();
-                for (const entity::Entity& e : list)
-                    modEntityOrder.push_back(e.runtimeId);
-                modEntitySeeded = true;
+                modEntityOrder = std::move(ids);
             }
-        } else {
-            modEntitySeeded = false;
-            modEntities.clear();
+        } else if (modEntityOrder) {
+            modEntityOrder.reset();
+            modEntityIds.clear();
         }
 
         if (!modSounds.empty()) {

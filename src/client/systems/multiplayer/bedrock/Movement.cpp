@@ -81,7 +81,7 @@ namespace perlin {
                                                        : proto::PlayerAuthInputPacketPlayMode::Normal;
         packet.interactionModel =
             static_cast<proto::PlayerAuthInputPacketInteractionModel>(input.interaction);
-        packet.interactRotation = {input.pitch, input.yaw};
+        packet.interactRotation = {input.interactRotation[0], input.interactRotation[1]};
         packet.tick = motion.authTick + 1;
         packet.delta = {input.delta[0], input.delta[1], input.delta[2]};
         if (hasAction) {

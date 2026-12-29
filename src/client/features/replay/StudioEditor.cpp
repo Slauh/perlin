@@ -456,7 +456,7 @@ namespace perlin::replay {
         }
         if (base == "g_free") {
             replayCtl.cameraMode = CameraMode::Free;
-            SetStatus("Hold right mouse button, use WASD to fly");
+            SetStatus("WASD to fly, hold the right mouse button to look");
             return;
         }
         if (base == "g_follow") {

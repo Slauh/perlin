@@ -2,6 +2,8 @@
 #include "client/systems/renderer/gpu/pack/PackMipPolicy.hpp"
 #include "client/systems/renderer/gpu/passes/PostTargets.hpp"
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
+#include "client/systems/renderer/gpu/passes/ScreenPassPolicy.hpp"
+#include "client/systems/renderer/gpu/device/SafeMode.hpp"
 #include "client/systems/resources/ShaderPack.hpp"
 #include "util/Env.hpp"
 
@@ -57,6 +59,11 @@ namespace perlin {
         out.reserve(stages.size() + 1);
         for (Stage& s : stages) {
             if (s.kind == Stage::Kind::Pass && !s.views.empty()) {
+                // A missing full-screen draw used to skip this pass entirely. The optional
+                // overlay depth clear must never discard the existing color in that case.
+                if (s.useScreenDepth && gpu::ScreenPostOutput(s) &&
+                    views[static_cast<size_t>(s.views.front())].draws.empty())
+                    continue;
                 const auto at = std::find(s.views.begin(), s.views.end(), View::HudDoll);
                 if (at != s.views.end()) {
                     if (doll && at != s.views.begin()) {
@@ -72,12 +79,8 @@ namespace perlin {
                     if (!doll)
                         s.views.erase(at);
                 }
-                const auto uiOnly = [](View v) {
-                    return v == View::HudDoll || v == View::Debug || v == View::Doll || v == View::Top ||
-                           v == View::ExportUi;
-                };
                 if (s.toScreen && !s.clearColor && !s.views.empty() &&
-                    std::all_of(s.views.begin(), s.views.end(), uiOnly)) {
+                    std::ranges::all_of(s.views, gpu::OverlayTailView)) {
                     size_t draws = 0;
                     for (View v : s.views)
                         draws += views[static_cast<size_t>(v)].draws.size();
@@ -220,6 +223,13 @@ namespace perlin {
             addPass(post.hist[post.read], View::BlurDown);
     }
 
+    bool RenderContext_rhi::CanFuseGlesScreen() const {
+        return platform::kOs == platform::Os::Android && !offscreen &&
+               gpu::AndroidScreenPasses(platform::kOs, gpu.Api(), gpu.TargetFormat(),
+                                        gpu.Caps().adapter.type == conduit::adapter_type::cpu,
+                                        gpu::SafeModeLevel().load() != 0);
+    }
+
     void RenderContext_rhi::PlanUpscaleStages(const FrameParams& params, bool noUpscale,
                                               conduit::format colorFormat) {
         const bool spatial = !plan.temporal && plan.scaled && !plan.softened &&
@@ -228,7 +238,8 @@ namespace perlin {
                              !noUpscale && ProgramIndex(Program::Upscale) >= 0;
         const bool sharpen = params.upscaleSharpness > 0.001f && ProgramIndex(Program::Upscale) >= 0;
         const auto screenFormat = gpu.TargetFormat();
-        const bool native = gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan;
+        const bool native =
+            gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan || CanFuseGlesScreen();
         const bool compatibleTarget =
             native && colorFormat == conduit::format::rgba8_unorm &&
             (screenFormat == conduit::format::rgba8_unorm || screenFormat == conduit::format::bgra8_unorm);
@@ -436,6 +447,18 @@ namespace perlin {
             post.upHistoryValid = false;
         if (!plan.fusedSpatial)
             PlanOutputStage();
+        // The final color pass neither tests nor writes depth. Share its color attachment
+        // with the hand and clear D32 once at the beginning of the combined pass.
+        const bool dx12Post = !params.modPost.enabled &&
+                              gpu::D3D12PostOverlay(gpu.Api(), gpu.TargetFormat(),
+                                                    gpu.Caps().adapter.type == conduit::adapter_type::cpu,
+                                                    gpu::SafeModeLevel().load() != 0);
+        if ((CanFuseGlesScreen() || dx12Post) && !params.frameGenRequested && AllowPassFusion() &&
+            screenDepth && gpu::ScreenPostOutput(stages.back())) {
+            Stage& output = stages.back();
+            output.useScreenDepth = output.clearDepth = true;
+            views[static_cast<size_t>(output.views.front())].depthFormat = conduit::format::d32_float;
+        }
         PlanOverlayStages();
     }
 

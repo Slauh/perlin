@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
@@ -94,8 +96,27 @@ namespace perlin::diagnostics {
         ProfileStorage() = ResolveProfileSettings(request, environment);
     }
 
-    inline const ProfileSettings& Profile() {
-        return ProfileStorage();
+    // Startup settings stay immutable. Publish UI overrides together for recording workers.
+    inline std::atomic<unsigned> developerFlags{0};
+    inline void SetDeveloperProfile(bool profile, bool views, bool stats, bool markers,
+                                    int seconds = 5) {
+        developerFlags.store(unsigned(profile) | (unsigned(views) << 1) | (unsigned(stats) << 2) |
+                                 (unsigned(markers) << 3) | (unsigned(std::clamp(seconds, 1, 300)) << 4),
+                             std::memory_order_relaxed);
+    }
+
+    inline bool GpuMarkers() {
+        return (developerFlags.load(std::memory_order_relaxed) & 8u) != 0;
+    }
+
+    inline ProfileSettings Profile() {
+        auto settings = ProfileStorage();
+        const unsigned flags = developerFlags.load(std::memory_order_relaxed);
+        settings.views |= (flags & 2u) != 0;
+        settings.enabled |= (flags & 3u) != 0;
+        if ((flags & 7u) && !settings.statsSeconds)
+            settings.statsSeconds = static_cast<double>(flags >> 4);
+        return settings;
     }
 
     void ConfigureLaunchProfiling(const ProfileRequest& request);

@@ -82,6 +82,7 @@ namespace perlin::replay {
         j.Set("bitrate", json::Value(bitrateKbps));
         j.Set("ssaa", json::Value(ssaa));
         j.Set("hideGui", json::Value(hideGui));
+        j.Set("sound", json::Value(sound));
         j.Set("transparent", json::Value(transparent));
         j.Set("range", json::Value(static_cast<int>(range)));
         j.Set("customStart", json::Value(customStartSec));
@@ -126,6 +127,8 @@ namespace perlin::replay {
         c.ssaa = std::clamp(static_cast<int>(num("ssaa", 1)), 1, kMaxExportSsaa);
         if (const json::Value* f = j.Find("hideGui"))
             c.hideGui = f->BoolOr(true);
+        if (const json::Value* f = j.Find("sound"))
+            c.sound = f->BoolOr(true);
         if (const json::Value* f = j.Find("transparent"))
             c.transparent = f->BoolOr(false);
         c.range = static_cast<RangeMode>(

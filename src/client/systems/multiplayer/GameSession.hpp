@@ -4,7 +4,6 @@
 #include "client/systems/blocks/BlockEntities.hpp"
 #include "client/systems/actor/EntityTracker.hpp"
 #include "client/systems/multiplayer/DduiState.hpp"
-#include "client/systems/multiplayer/InventorySnapshots.hpp"
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/PackDownloader.hpp"
 #include "client/systems/multiplayer/SessionPolicy.hpp"

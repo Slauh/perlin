@@ -35,6 +35,8 @@ namespace perlin {
         bool tintTop = false;
         bool tintSide = false;
         bool tintBottom = false;
+        // Faces that permit quarter turns, in model order (down, up, north, south, west, east).
+        uint8_t isotropicFaces = 0;
         std::string carriedTex;
         bool useCarriedColor = false;
         bool hasCarriedRGB = false;
@@ -230,6 +232,8 @@ namespace perlin {
         bool VanillaIsOpaque(const std::vector<std::string>& candidates, const std::string& vanillaRpRoot);
         struct AnimSrc {
             std::vector<uint8_t> pixels;
+            int framePx = 0;
+            std::vector<uint8_t> unscaledFrame;
             std::vector<int> order;
             int ticksPerFrame = 4;
             bool blendFrames = false;

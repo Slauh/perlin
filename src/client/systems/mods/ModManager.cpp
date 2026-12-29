@@ -336,6 +336,8 @@ namespace perlin::mods {
         {
             std::lock_guard lock(mutex);
             taken.swap(mods);
+            ++gfxLayerRevision;
+            ++gfxTextureRevision;
         }
         for (auto& mod : taken)
             Unload(*mod);
@@ -446,19 +448,6 @@ namespace perlin::mods {
         return out;
     }
 
-    std::vector<GfxLayer> ModManager::GfxLayers() const {
-        std::lock_guard lock(const_cast<std::mutex&>(mutex));
-        std::vector<GfxLayer> out;
-        for (const auto& mod : mods)
-            if (mod->loaded && !mod->revoked)
-                for (const auto& entry : mod->reg.gfxLayers)
-                    out.push_back(entry.second);
-        std::ranges::stable_sort(out, [](const GfxLayer& a, const GfxLayer& b) {
-            return a.z < b.z;
-        });
-        return out;
-    }
-
     std::vector<GfxTexture> ModManager::GfxTextures() const {
         std::lock_guard lock(const_cast<std::mutex&>(mutex));
         std::vector<GfxTexture> out;
@@ -502,6 +491,8 @@ namespace perlin::mods {
         mod.reg.keys.clear();
         mod.reg.layers.clear();
         mod.reg.gfxLayers.clear();
+        ++gfxLayerRevision;
+        ++gfxTextureRevision;
         mod.reg.textures.clear();
         mod.reg.textureBytes = 0;
         mod.reg.gfxAccepted = mod.reg.gfxUnchanged = 0;
@@ -724,6 +715,8 @@ namespace perlin::mods {
             std::lock_guard guard(mutex);
             mod.loads++;
             mod.loaded = true;
+            ++gfxLayerRevision;
+            ++gfxTextureRevision;
         }
         Log("mods", "loaded {}{}", mod.name, (mod.loads > 1 ? " (reloaded)" : ""));
         layerVersion++;
@@ -921,6 +914,8 @@ namespace perlin::mods {
                 if (std::ranges::find(present, (*it)->name) == present.end()) {
                     gone.push_back(std::move(*it));
                     it = mods.erase(it);
+                    ++gfxLayerRevision;
+                    ++gfxTextureRevision;
                 } else {
                     ++it;
                 }

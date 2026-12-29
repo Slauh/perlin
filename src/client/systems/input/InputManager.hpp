@@ -127,6 +127,14 @@ namespace perlin {
         void Hold(Action action, std::chrono::steady_clock::time_point until) {
             holds[static_cast<size_t>(action)] = until;
         }
+        // A button that a mod pushes down is pressed first, like a real one.
+        void HoldButton(Action action, std::chrono::steady_clock::time_point until) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto i = static_cast<size_t>(action);
+            if (until > now && holds[i] <= now)
+                heldPressed.set(i);
+            holds[i] = until;
+        }
         const Input& Raw() const {
             return input;
         }
@@ -168,7 +176,7 @@ namespace perlin {
         // held for the rest of the frame and become a press on the next one.
         std::bitset<Input::kMouseButtonCount> polledButtons;
         bool controlled = false;
-        std::bitset<kActionCount> controlActions, controlPressed;
+        std::bitset<kActionCount> controlActions, controlPressed, heldPressed;
         uint64_t controlTick = 0, controlUntil = 0;
         std::optional<Action> rebinding;
         std::vector<Typed> typed;

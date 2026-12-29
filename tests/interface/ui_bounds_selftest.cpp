@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/passes/UiMeshUpdate.hpp"
 #include "client/systems/renderer/gpu/passes/UiBounds.hpp"
 #include <gtest/gtest.h>
 #include <array>
@@ -23,4 +24,22 @@ TEST(UiBounds, MatchTheScalarReference) {
     for (auto& vertex : vertices)
         vertex.z = -0.0f;
     EXPECT_TRUE(matches(1024));
+}
+
+TEST(UiBounds, FadesReuseStorageWithoutMutatingQueuedPackGeometry) {
+    using namespace perlin;
+    auto mesh = std::make_shared<std::vector<UiVertex>>(8);
+    auto next = *mesh;
+    next[3].abgr = 0xFFFFFFFF;
+    EXPECT_FALSE(gpu::UiPositionsChanged(mesh->data(), next.data(), 3, 4));
+    const auto* data = mesh->data();
+    gpu::UpdateUiMirror(mesh, next.data(), 3, 4);
+    EXPECT_EQ(mesh->data(), data);
+    std::shared_ptr<const std::vector<UiVertex>> snapshot = mesh;
+    next[4].x = 2.f;
+    EXPECT_TRUE(gpu::UiPositionsChanged(mesh->data(), next.data(), 4, 5));
+    gpu::UpdateUiMirror(mesh, next.data(), 4, 5);
+    EXPECT_EQ(snapshot->at(4).x, 0.f);
+    EXPECT_EQ(mesh->at(4).x, 2.f);
+    EXPECT_EQ(mesh->at(3).abgr, 0xFFFFFFFFu);
 }

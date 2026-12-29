@@ -21,9 +21,6 @@ namespace perlin::platform {
         bool Battery() const {
             return mode == 3;
         }
-        int Limit(int fps) const {
-            return Battery() && (fps <= 0 || fps > 60) ? 60 : fps;
-        }
 #ifdef __ANDROID__
         std::chrono::steady_clock::time_point nextPoll{};
         void Update(Phase next);

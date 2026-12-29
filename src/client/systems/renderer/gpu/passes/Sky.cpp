@@ -363,6 +363,15 @@ namespace perlin {
         }
 
         const glm::mat4 celestial = glm::rotate(view, -kHalfPi, glm::vec3(0.0f, 1.0f, 0.0f));
+        if (!javaActive && sky.starBrightness > 0.0f) {
+            matrix(glm::rotate(celestial, sky.starAngle, glm::vec3(1.0f, 0.0f, 0.0f)));
+            uni.Vec4("u_modulator", sky.starBrightness, sky.starBrightness, sky.starBrightness,
+                     sky.starBrightness);
+            DrawState s = drawState(Program::Star, gpu::VertexLayout::Position);
+            ApplyMaterial(s, "stars");
+            const Source indices{starIdx, 0};
+            Submit(skyView, s, {starVerts, 0}, &indices, conduit::index_type::u16, 0, starIndexCount);
+        }
         if (sky.customCount > 0)
             DrawCustomSky(view, celestial);
         const auto body = [&](float angle, float scale) {
@@ -400,15 +409,6 @@ namespace perlin {
             }
             Submit(skyView, s, {moonVerts, static_cast<uint64_t>(sky.moonPhase) * 4 * sizeof(TextureVertex)},
                    &quad, conduit::index_type::u16, 0, 6);
-        }
-        if (!javaActive && sky.starBrightness > 0.0f) {
-            matrix(glm::rotate(celestial, sky.starAngle, glm::vec3(1.0f, 0.0f, 0.0f)));
-            uni.Vec4("u_modulator", sky.starBrightness, sky.starBrightness, sky.starBrightness,
-                     sky.starBrightness);
-            DrawState s = drawState(Program::Star, gpu::VertexLayout::Position);
-            ApplyMaterial(s, "stars");
-            const Source indices{starIdx, 0};
-            Submit(skyView, s, {starVerts, 0}, &indices, conduit::index_type::u16, 0, starIndexCount);
         }
         if (sky.darkDisc && sky.customCount == 0) {
             matrix(glm::translate(view, glm::vec3(0.0f, 12.0f, 0.0f)));

@@ -2,6 +2,7 @@
 #include "client/systems/mods/PresentationOverrides.hpp"
 #include "client/systems/player/MovementState.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
+#include "client/systems/player/InteractRotation.hpp"
 #include "client/systems/player/ArmorFlight.hpp"
 #include "client/systems/player/component/shared/ArmorFlyEnabled.hpp"
 #include "client/systems/player/component/shared/Blind.hpp"
@@ -195,11 +196,12 @@ namespace perlin {
         actors.get<movement::JumpInput>(self).update(!asleep && input.IsDown(Action::Jump));
         actors.get<movement::SneakInput>(self).update(sneakToggle ? sneakLatch : input.IsDown(Action::Sneak));
         actors.get<movement::SprintInput>(self).update(
-            !session.World().betaWorld &&
-            (sprintToggle ? sprintLatch || input.InjectedDown(Action::Sprint) : input.IsDown(Action::Sprint)));
+            !session.World().betaWorld && (sprintToggle ? sprintLatch || input.InjectedDown(Action::Sprint)
+                                                        : input.IsDown(Action::Sprint)));
         movement::setFlag<movement::TouchInput>(actors, self, input.Device() == InputDevice::Touch);
         actors.emplace_or_replace<movement::Look>(self, camera.yaw, camera.pitch);
-        if (!session.World().betaWorld && itemSlow && input.IsDown(Action::Use) && (!itemSlowUntil || tickCounter < itemSlowUntil))
+        if (!session.World().betaWorld && itemSlow && input.IsDown(Action::Use) &&
+            (!itemSlowUntil || tickCounter < itemSlowUntil))
             actors.emplace_or_replace<movement::ItemUseSlowdown>(self, itemSlowModifier);
         else
             actors.remove<movement::ItemUseSlowdown>(self);
@@ -310,7 +312,8 @@ namespace perlin {
         const bool beta = session.World().betaWorld;
         state.betaMovement = beta;
         if (beta) {
-            actors.remove<movement::Sprinting, movement::Swimming, movement::Crawling, movement::Gliding>(self);
+            actors.remove<movement::Sprinting, movement::Swimming, movement::Crawling, movement::Gliding>(
+                self);
             actors.get<movement::SwimAmount>(self).value = 0.0f;
         }
         actors.emplace_or_replace<movement::InputTick>(self, nextTick);
@@ -417,6 +420,8 @@ namespace perlin {
         packet.interaction = input.Interaction();
         packet.yaw = BedrockYaw(look.yaw);
         packet.pitch = BedrockPitch(look.pitch);
+        const auto& aim = drawnLook ? *drawnLook : look;
+        packet.interactRotation = InteractRotation(BedrockYaw(aim.yaw), BedrockPitch(aim.pitch));
         packet.cameraOrientation = cameraView;
         packet.eyeHeight = kPlayerEyeHeight;
         packet.position[0] = static_cast<float>(state.x);

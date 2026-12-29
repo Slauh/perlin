@@ -64,7 +64,14 @@ namespace perlin {
                                         modHost.DrawModTint(w, h);
                                     },
                                     [this](int w, int h, bool under) {
+                                        if (!benchmark) {
+                                            modHost.DrawModGfx(w, h, under);
+                                            return;
+                                        }
+                                        const auto start = Clock::now();
                                         modHost.DrawModGfx(w, h, under);
+                                        using Ms = std::chrono::duration<double, std::milli>;
+                                        benchmarkModGfxMs += Ms(Clock::now() - start).count();
                                     },
                                     [this](const FrameContext& f, entity::EntityRenderer::FrameIn& in) {
                                         entityPass.describeOwnPlayer(f, in);

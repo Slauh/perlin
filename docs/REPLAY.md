@@ -17,6 +17,10 @@ The current multi-input media graph still uses an **optional** external FFmpeg i
 
 FFmpeg is LGPL 2.1 or later. When distributing statically linked Perlin releases, provide the corresponding FFmpeg source, its build configuration, license notices, and a practical way to relink Perlin against a modified FFmpeg (e.g. compatible relinkable objects or another LGPL-compliant method). See https://ffmpeg.org/legal.html. The SDK contains license and build-recipe notices; these alone are not a complete release compliance package.
 
+## Sound in exported videos
+
+An export records the game sound along with the picture (Export > Output > *Game sound*, on by default; `sound` in an export settings file). While it runs the sounds are mixed for the time of each video frame, so they stay in step however long a frame takes to draw, and nothing plays on the speakers. The volume settings of the game apply. MP4, MOV, MKV, TS and FLV carry AAC, WebM and OGV carry Opus, AVI carries PCM. GIF, WebP, APNG, MXF, image sequences and the legacy AVI stay silent. With imported media the external FFmpeg adds the game sound to the finished video. A recording holds the sounds the server sent; steps and other sounds that the recording client made up for its own player are not in it.
+
 ## Smooth rewinding, skins and server packs
 
 - **Rewinding never rebuilds terrain.** While a replay plays, the world keeps a per-second undo log (up to 768 MB). Seeking backwards rolls the loaded chunks back to that second and keeps every chunk already meshed; chunks that only exist later in the replay are simply kept. Only if the undo log no longer reaches that far (very long replays) or the dimension changed does Perlin fall back to rebuilding the world from the nearest snapshot.
@@ -31,13 +35,13 @@ FFmpeg is LGPL 2.1 or later. When distributing statically linked Perlin releases
 - VSync is switched off while exporting, and only the first frame waits for the world to be fully drawn; later frames wait one step.
 - The default x264/x265 preset is now `veryfast` (change it under Advanced > Encoder preset).
 - Progress is shown in its own small window ("Frame 12/300", a progress bar, percent, speed, time left, and a Cancel button; Esc also cancels) and in the main window's title. Nothing is drawn into the frames being captured, so there is no flicker and nothing can leak into the video. Platforms without that window fall back to an on-screen panel.
-- Replay camera: WASD/Space/Shift fly with smooth acceleration, arrow keys turn, scroll changes speed, hold the right mouse button (or press Tab) to look with the mouse. The game HUD and HUD mods are hidden during replays.
+- Replay camera: WASD flies the free camera with smooth acceleration. Hold the right mouse button (or press Tab) to look with the mouse; then Space/Shift go up and down, arrow keys turn and scroll changes speed. The game HUD and HUD mods are hidden during replays unless *Hide HUD* is off. The crosshair belongs to the HUD and only shows in the view of the recorded player.
 
 ## Replay Studio workspace
 
 Opening a replay takes you directly into Studio, paused at the beginning. New projects open the **Start** inspector with a short guide; existing projects open **Keys**. Drag the top edge of the timeline or the left edge of the inspector to resize the docks. **Panel** hides the inspector. **Preview** (P) hides the editor. P or Esc restores it. From the editor, **Exit** or Esc saves the project and returns to the replay list. If the camera is captured or a drag is active, Esc releases it first. The Fit viewport displays the complete camera frame on supported GPU backends; Fill crops the existing full-window render. The editor uses its own DPI-aware scale, separate from gameplay GUI scale.
 
-- Start by clicking the timeline ruler, holding RMB in the viewport to fly with WASD/Space/Shift, then releasing RMB and pressing K or **+ Key**. Move to a later time, create another pose and choose **Play camera path**. Export uses camera keys when present. Tab toggles mouse capture.
+- Start by clicking the timeline ruler, flying the free camera with WASD, holding RMB in the viewport to look around and to go up and down with Space/Shift, then releasing RMB and pressing K or **+ Key**. Move to a later time, create another pose and choose **Play camera path**. Export uses camera keys when present. Tab toggles mouse capture.
 - **Keys** edits camera position, easing, FOV and roll; **Scene** controls HUD, entities, players, nametags, fog, weather and daylight. Speed and daylight tracks appear automatically when used, or select **Tracks** to show all tracks.
 - Drag a key or clip to retime it; drag clip edges to trim it. Shift disables snapping. Wheel zooms the timeline, Shift+wheel pans, F/Fit shows the full timeline. Space plays/pauses, J/L seek five seconds, I/O define the export range, M adds a marker, Delete removes a selected key or clip.
 - **Media** imports images, video and audio through a file picker on supported platforms or by dropping a file. Select a clip to change its position, size, trim or volume, split/duplicate/remove it, or change its stacking order. Media is composited at export, not yet in the live preview. Keep the replay's adjacent `.media` folder with the project.

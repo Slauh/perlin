@@ -10,6 +10,12 @@ using namespace perlin::bench;
 
 namespace {
 
+    TEST(Benchmark, TailAndVariance) {
+        const Stats s = Compute({1, 2, 3, 4, 5});
+        EXPECT_NEAR(s.p999Ms, 4.996, 1e-9);
+        EXPECT_DOUBLE_EQ(s.varianceMs2, 2.0);
+    }
+
     TEST(Benchmark, FrameRates) {
         std::vector<double> ms(990, 10.0);
         ms.insert(ms.end(), 10, 40.0);
@@ -141,7 +147,19 @@ namespace {
     }
 
     TEST(Benchmark, ReportFields) {
-        const std::string json = ToJson(Report{});
+        Report report;
+        report.telemetry.replayedTerrainFrames = 42;
+        report.telemetry.samples = 2;
+        report.telemetry.hudVisibleFrames = 2;
+        report.telemetry.modGfxFrames = 1;
+        report.telemetry.modGfxRanges = 96;
+        report.telemetry.hudScreensMs = 3;
+        const std::string json = ToJson(report);
+        EXPECT_THAT(json, testing::HasSubstr("\"hud_visible_frames\": 2"));
+        EXPECT_THAT(json, testing::HasSubstr("\"mod_gfx_frames\": 1"));
+        EXPECT_THAT(json, testing::HasSubstr("\"mod_gfx_ranges\": 96"));
+        EXPECT_THAT(json, testing::HasSubstr("\"mean_hud_screens_ms\": 1.5"));
+        EXPECT_THAT(json, testing::HasSubstr("\"replayed_terrain_frames\": 42"));
         EXPECT_THAT(json, testing::HasSubstr("\"frame_generation\"")) << "json frame generation fields";
         EXPECT_THAT(json, testing::HasSubstr("\"shown_fps\""));
         EXPECT_THAT(json, testing::HasSubstr("\"low_1_percent_fps\"")) << "json fields";

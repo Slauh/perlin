@@ -15,6 +15,7 @@ namespace {
         int page;
         std::array<uint32_t, layers> iOff{}, layerCount{};
         std::array<std::vector<std::pair<uint32_t, uint32_t>>, layers> spans;
+        size_t cullIndex = SIZE_MAX;
     };
     struct Visible {
         const Chunk* chunk;
@@ -130,4 +131,49 @@ TEST(DistantTerrainOrder, MergedTailsCannotStream) {
     order.Invalidate();
     order.Build(std::span<const Visible>(visible));
     EXPECT_FALSE(order.CanStream(std::span<const Visible>(visible), -1, 0));
+}
+
+TEST(DistantTerrainOrder, MovingSubsetsMatchFreshSortAcrossRemovalAndRelocation) {
+    std::array<Chunk, 128> chunks{};
+    std::vector<Visible> candidates;
+    for (auto& chunk : chunks) {
+        chunk.cullIndex = candidates.size();
+        chunk.page = static_cast<int>(chunk.cullIndex % 3);
+        chunk.iOff.fill(static_cast<uint32_t>(chunk.cullIndex * 60));
+        chunk.layerCount.back() = 60;
+        candidates.push_back({&chunk});
+    }
+    perlin::gpu::DistantTerrainOrder indexed;
+    std::mt19937 rng(815);
+    uint64_t epoch = 1;
+    for (int frame = 0; frame < 60; ++frame) {
+        SCOPED_TRACE(frame);
+        if (frame == 20) {
+            candidates[2] = candidates.back();
+            candidates.pop_back();
+            chunks.back().cullIndex = 2;
+            ++epoch;
+        }
+        if (frame == 40) {
+            chunks[6].page = 1;
+            chunks[6].iOff.fill(0);
+            ++epoch;
+        }
+        auto subset = candidates;
+        std::shuffle(subset.begin(), subset.end(), rng);
+        if (frame % 3)
+            subset.resize(frame % 5 ? 41 : 3);
+        const auto visible = std::span<const Visible>(subset);
+        perlin::gpu::DistantTerrainOrder fresh;
+        fresh.Build(visible);
+        indexed.Invalidate();
+        indexed.BuildIndexed(visible, std::span<const Visible>(candidates), epoch);
+        EXPECT_TRUE(std::ranges::equal(indexed.Indices(), fresh.Indices()));
+        for (const auto& entry : visible) {
+            const auto& chunk = *entry.chunk;
+            for (const auto tail : {chunk.iOff.front(), chunk.iOff.front() + 60})
+                EXPECT_EQ(indexed.CanStream(visible, chunk.page, tail),
+                          fresh.CanStream(visible, chunk.page, tail));
+        }
+    }
 }

@@ -24,7 +24,7 @@ namespace perlin {
         }
 
         bool ChangesBlocksBeside(const session::PlayerPose& pose, uint32_t id,
-                                 const std::vector<uint8_t>& body) {
+                                 std::span<const uint8_t> body) {
             net::ReadStream stream(body.data(), body.size());
             if (id == proto::UpdateSubchunkBlocksPacket::kId) {
                 proto::UpdateSubchunkBlocksPacket changes;
@@ -178,13 +178,18 @@ namespace perlin {
             }
             if (game.Connection().Cancelled())
                 return;
-            DispatchPacket(packet.header.id, {packet.body.begin(), packet.body.end()});
+            DispatchView(packet.header.id, packet.body);
             if (game.Connection().Cancelled() || game.Connection().Failed())
                 return;
         }
     }
 
     void bedrock::Session::DispatchPacket(uint32_t id, std::vector<uint8_t> body, bool injected) {
+        DispatchView(id, body, &body, injected);
+    }
+
+    void bedrock::Session::DispatchView(uint32_t id, std::span<const uint8_t> body,
+                                        std::vector<uint8_t>* owned, bool injected) {
         if (game.Connection().Cancelled())
             return;
         const net::context::Settings codec = game.PacketCodecSettings();
@@ -193,10 +198,22 @@ namespace perlin {
         if (!injected && game.Connection().stage == session::ConnectionStage::InGame &&
             game.Observers().Intercept(id, false, body))
             return;
+        // A batch outlives synchronous dispatch. Only the recording tap needs a vector and the chunk
+        // worker needs ownership. Reuse the same bytes if both consume this packet.
+        std::vector<uint8_t> copy;
+        const auto ownedBody = [&]() -> std::vector<uint8_t>& {
+            if (!owned) {
+                copy.assign(body.begin(), body.end());
+                owned = &copy;
+            }
+            return *owned;
+        };
         if (game.Observers().tapActive.load(std::memory_order_acquire)) {
+            const auto& recorded = ownedBody();
             std::lock_guard<std::mutex> tl(game.Observers().tapMutex);
             if (game.Observers().recordTap)
-                game.Observers().recordTap(injected ? recording::Injected : recording::Incoming, id, body);
+                game.Observers().recordTap(injected ? recording::Injected : recording::Incoming, id,
+                                           recorded);
         }
         if (!injected && game.Stats().ReceiveTotals().packets <= 12) {
             static const char* hx = "0123456789abcdef";
@@ -225,7 +242,7 @@ namespace perlin {
             id == proto::UpdateBlockSyncedPacket::kId || id == proto::UpdateSubchunkBlocksPacket::kId ||
             id == proto::BlockEntityDataPacket::kId) {
             const bool besidePlayer = ChangesBlocksBeside(game.Movement().Pose(), id, body);
-            game.chunkPipeline.Enqueue(game.NetLevel(), id, std::move(body), codec, besidePlayer);
+            game.chunkPipeline.Enqueue(game.NetLevel(), id, std::move(ownedBody()), codec, besidePlayer);
             return;
         }
         bool worldRead = id == proto::ContainerOpenPacket::kId || id == proto::OpenSignPacket::kId;

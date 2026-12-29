@@ -2,6 +2,9 @@
 
 #include "client/systems/i18n/Lang.hpp"
 #include "SettingsPanel.hpp"
+#ifdef __ANDROID__
+#include "util/AndroidFramePacing.hpp"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -46,6 +49,7 @@ namespace perlin::screen {
         std::string icon;
         bool formatted;
         bool numericInput = true;
+        float (*numericFraction)(double) = nullptr;
         settings::Page category = settings::Page::Video;
         // The description appears only on request. The note is always on the page: a state or an error.
         std::string section, description, note, keywords;
@@ -117,6 +121,87 @@ namespace perlin::screen {
             rows.push_back({label, value, fraction, [set = std::move(set)](float f, bool) {
                                 set(f);
                             }});
+        }
+        void FrameRateControls(settings::State& state, bool& sync, int& fps, int& away, bool frameGen) {
+            auto* draft = panel ? &state.pendingLimits : nullptr;
+            const bool vsync = draft ? draft->vsync.value_or(sync) : sync;
+            const int cap = draft ? draft->foreground.value_or(fps) : fps;
+            const int background = draft ? draft->background.value_or(away) : away;
+            const auto label = i18n::TrOr("options.vsync", "VSync");
+            rows.emplace_back(label, options_detail::OnOff(vsync), -1.0f, [draft, &sync](float, bool click) {
+                if (!click)
+                    return;
+                if (draft)
+                    draft->vsync = !draft->vsync.value_or(sync);
+                else
+                    sync = !sync;
+            });
+            rows.back().toggle = true;
+            Group(settings::Page::Video, "Display");
+
+            // Unlimited is the right endpoint, so searching the formatted labels
+            // as an increasing numeric range gives the wrong answer for typed caps.
+            const auto position = [](double value) -> float {
+                if (value <= 0)
+                    return 1.0f;
+#ifdef __ANDROID__
+                return platform::AndroidFrameCapPosition(
+                    static_cast<int>(std::lround(std::clamp(value, 10.0, 300.0))));
+#else
+                return static_cast<float>((std::clamp(value, 10.0, 250.0) - 10.0) / 250.0);
+#endif
+            };
+            Slider(frameGen ? "Max Real Framerate" : i18n::TrOr("options.framerateLimit", "Max Framerate"),
+                   cap > 0 ? std::to_string(cap) + " fps"
+                   : vsync ? label
+                           : i18n::TrOr("options.framerateLimit.max", "Unlimited"),
+                   position(cap), [draft, &fps](float f) {
+#ifdef __ANDROID__
+                       const int value = platform::AndroidFrameCap(f);
+#else
+                       const int steps = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 25.0f));
+                       const int value = steps >= 25 ? 0 : 10 + steps * 10;
+#endif
+                       if (draft)
+                           draft->foreground = value;
+                       else
+                           fps = value;
+                   });
+            rows.back().numericFraction = position;
+            const auto awayPosition = [](double value) -> float {
+                return value <= 0 ? 1.0f : static_cast<float>((std::clamp(value, 5.0, 115.0) - 5.0) / 115.0);
+            };
+            Slider("Background FPS",
+                   background == 0 ? "Same as focused" : std::to_string(background) + " fps",
+                   awayPosition(background), [draft, &away](float f) {
+                       const int steps = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 23.0f));
+                       const int value = steps >= 23 ? 0 : 5 + steps * 5;
+                       if (draft)
+                           draft->background = value;
+                       else
+                           away = value;
+                   });
+            rows.back().numericFraction = awayPosition;
+        }
+
+        void RenderDistanceSlider(settings::State& state, int& applied, int granted, int maximum) {
+            // The session and autosave both read the applied distance, even with the panel open.
+            auto* draft = panel ? &state.pendingRenderDistance : nullptr;
+            const int chunks = draft ? draft->value_or(applied) : applied;
+            const float fraction = static_cast<float>(chunks - 2) / static_cast<float>(maximum - 2);
+            auto label = std::to_string(chunks) + " " + i18n::TrOr("options.chunks", "chunks");
+            if (granted > 0 && granted < chunks)
+                label += " (server: " + std::to_string(granted) + ")";
+            Slider(i18n::TrOr("options.renderDistance", "Render Distance"), label,
+                   std::sqrt(std::clamp(fraction, 0.0f, 1.0f)), [draft, &applied, maximum](float f) {
+                       f = std::clamp(f, 0.0f, 1.0f);
+                       const int distance =
+                           2 + static_cast<int>(std::lround(f * f * static_cast<float>(maximum - 2)));
+                       if (draft)
+                           *draft = distance;
+                       else
+                           applied = distance;
+                   });
         }
         void AnimationStyle(bool& bedrock, bool& beta) {
             const int current = bedrock ? 1 : beta ? 2 : 0;

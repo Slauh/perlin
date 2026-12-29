@@ -9,7 +9,6 @@
 #include "util/Log.hpp"
 
 #include <algorithm>
-#include <array>
 #include <limits>
 #include "client/systems/gfx/Frustum.hpp"
 #include <cmath>
@@ -28,28 +27,9 @@
 
 namespace perlin {
     namespace {
-        // Numeric values returned by BiomeWeatherKind and stored in the column cache.
-        constexpr int8_t kDry = 0, kRain = 1, kSnow = 2;
         constexpr double kRefreshSeconds = 1.2;
         constexpr double kMissingChunkAgeSeconds = 0.8;
         constexpr int kColumnsPerFrame = 48;
-
-        glm::vec2 SheetAxis(int dx, int dz) {
-            constexpr int radius = weather_visuals::MaxRadius;
-            constexpr int side = radius * 2 + 1;
-            static const auto axes = [] {
-                std::array<glm::vec2, side * side> table{};
-                for (int z = -radius; z <= radius; ++z)
-                    for (int x = -radius; x <= radius; ++x) {
-                        if (!x && !z)
-                            continue;
-                        const float len = std::sqrt(static_cast<float>(x * x + z * z));
-                        table[(z + radius) * side + x + radius] = glm::vec2(-z, x) / len * .5f;
-                    }
-                return table;
-            }();
-            return axes[(dz + radius) * side + dx + radius];
-        }
 
         uint32_t PackRGB(glm::vec3 rgb) {
             const auto q = [](float v) {
@@ -138,7 +118,7 @@ namespace perlin {
                 return;
             const auto found = level.chunks.find({x >> 4, z >> 4});
             if (found == level.chunks.end()) {
-                column.kind = kDry;
+                column.kind = Column::Dry;
                 column.stamp = in.seconds - kMissingChunkAgeSeconds;
                 return;
             }
@@ -160,7 +140,7 @@ namespace perlin {
         const auto climate = ResolveWeatherClimate(serverClimate, in.tints, biome, java);
         const auto kind = static_cast<int8_t>(BiomeWeatherKind(climate, std::max(top, cameraY), java));
         if (kind && kind != column.kind)
-            column.motion = weather_visuals::SampleMotion(x, z, kind == kSnow);
+            column.motion = weather_visuals::SampleMotion(x, z, kind == Column::Snow);
         column.kind = kind;
         column.stamp = in.seconds;
     }
@@ -212,12 +192,10 @@ namespace perlin {
         int budget = kColumnsPerFrame;
         if (columns.empty() || in.seconds < lastDraw) {
             columns.assign(weather_visuals::CacheSide * weather_visuals::CacheSide, {});
+            geometry.Invalidate();
             refreshRadius = 0;
         }
         lastDraw = in.seconds;
-        static thread_local std::vector<UiVertex> rainVertices, snowVertices;
-        rainVertices.clear();
-        snowVertices.clear();
         if (refreshX != cx || refreshZ != cz || refreshRadius != radius || in.seconds >= nextRefresh) {
             refreshX = cx;
             refreshZ = cz;
@@ -229,6 +207,7 @@ namespace perlin {
                 const int x = cx + dx, z = cz + dz;
                 auto& column = columns[weather_visuals::ColumnIndex(x, z)];
                 if (!column.assigned || column.x != x || column.z != z) {
+                    geometry.Invalidate();
                     column = {};
                     column.assigned = true;
                     column.x = x;
@@ -236,7 +215,11 @@ namespace perlin {
                 }
                 if (in.seconds >= column.stamp + kRefreshSeconds) {
                     --budget;
+                    const int top = column.top;
+                    const auto kind = column.kind;
                     RefreshColumn(in, x, z, camY, java, column);
+                    if (column.top != top || column.kind != kind)
+                        geometry.Invalidate();
                 }
                 nextRefresh = std::min(nextRefresh, column.stamp + kRefreshSeconds);
             };
@@ -256,9 +239,6 @@ namespace perlin {
             if (budget <= 0)
                 nextRefresh = in.seconds;
         }
-        const double ticks = in.ticks;
-        const int64_t gameTime = static_cast<int64_t>(std::floor(ticks));
-        const float partial = static_cast<float>(ticks - static_cast<double>(gameTime));
         const auto light = [&](bool snow) {
             if (in.lightmap) {
                 constexpr int skyLight = 15;
@@ -268,68 +248,24 @@ namespace perlin {
             }
             return glm::vec3(std::clamp(in.light, 0.0f, 1.0f));
         };
-        const auto rainRGB = PackRGB(light(false)), snowRGB = PackRGB(light(true));
-        const float time = static_cast<float>(gameTime & weather_visuals::ScrollTickMask) + partial;
-        unsigned planes = 0;
-        for (int dz = -radius; dz <= radius; dz++) {
-            const int z = cz + dz;
-            if (in.frustum && (dz + radius) % weather_visuals::RowsPerGroup == 0)
-                planes = weather_visuals::RowGroupMask(in.frustum->soa, cx, camY, cz, radius, dz);
-            if (planes == kFrustumOutside)
-                continue;
-            for (int dx = -radius; dx <= radius; dx++) {
-                if (dx == 0 && dz == 0)
-                    continue;
-                const int x = cx + dx;
-                const Column& column = columns[weather_visuals::ColumnIndex(x, z)];
-                if (!column.assigned || column.x != x || column.z != z)
-                    continue;
-                if (!column.kind || (column.kind == kRain ? !rainTexture : !snowTexture))
-                    continue;
-                const int yTop = std::max(camY + radius, column.top),
-                          yBottom = std::max(camY - radius, column.top);
-                if (yTop - yBottom == 0)
-                    continue;
-                const float px = static_cast<float>(x + 0.5 - in.camera.x),
-                            pz = static_cast<float>(z + 0.5 - in.camera.z);
-                const float distSq = px * px + pz * pz;
-                const float alpha = weather_visuals::Opacity(column.kind == kSnow, distSq, radius, in.rain);
-                if (alpha < 0.01f)
-                    continue;
-                if (planes &&
-                    !FrustumVisibleMasked(in.frustum->soa, planes, x - .25f, static_cast<float>(yBottom),
-                                          z - .25f, x + 1.25f, static_cast<float>(yTop), z + 1.25f))
-                    continue;
-                const auto axis = SheetAxis(dx, dz);
-                const float ax = axis.x, az = axis.y;
-                const uint32_t color = (column.kind == kSnow ? snowRGB : rainRGB) |
-                                       (static_cast<uint32_t>(alpha * 255.0f + 0.5f) << 24);
-                const float x0 = static_cast<float>(x + 0.5) - ax, x1 = static_cast<float>(x + 0.5) + ax;
-                const float z0 = static_cast<float>(z + 0.5) - az, z1 = static_cast<float>(z + 0.5) + az;
-                const float y0 = static_cast<float>(yBottom), y1 = static_cast<float>(yTop);
-                float uOffset = 0.0f, vOffset = 0.0f;
-                if (column.kind == kRain) {
-                    vOffset = weather_visuals::RainScroll(gameTime, partial, x, z, column.motion.rainSpeed);
-                } else {
-                    uOffset = static_cast<float>(column.motion.u + time * 0.01 * column.motion.uDrift);
-                    vOffset = -(static_cast<float>(gameTime & 511) + partial) / 512.0f +
-                              static_cast<float>(column.motion.v + time * 0.001 * column.motion.vDrift);
-                }
-                const float vTop = static_cast<float>(yBottom) * 0.25f + vOffset;
-                const float vBottom = static_cast<float>(yTop) * 0.25f + vOffset;
-                const float u0 = uOffset, u1 = uOffset + 1.0f;
-                std::vector<UiVertex>& vertices = column.kind == kRain ? rainVertices : snowVertices;
-                vertices.push_back({x0, y1, z0, color, u0, vTop});
-                vertices.push_back({x1, y1, z1, color, u1, vTop});
-                vertices.push_back({x1, y0, z1, color, u1, vBottom});
-                vertices.push_back({x0, y0, z0, color, u0, vBottom});
-            }
+        const weather_visuals::WeatherGeometry::View view{
+            .cell = {cx, camY, cz},
+            .radius = radius,
+            .cameraX = in.camera.x,
+            .cameraZ = in.camera.z,
+            .rain = in.rain,
+            .rainRGB = PackRGB(light(false)),
+            .snowRGB = PackRGB(light(true)),
+        };
+        if (geometry.Update(columns, view, in.frustum ? &in.frustum->soa : nullptr, in.ticks)) {
+            rainBounds = {};
+            snowBounds = {};
         }
-        const auto submit = [&](const std::vector<UiVertex>& vertices, uint32_t texture) {
-            if (vertices.empty())
+        const auto submit = [&](const std::vector<UiVertex>& vertices, uint32_t texture, MeshSphere& bounds) {
+            if (!texture || vertices.empty())
                 return;
-            const uint32_t mesh =
-                in.renderer->UiCreateFrameQuadMesh(vertices.data(), static_cast<uint32_t>(vertices.size()));
+            const uint32_t mesh = in.renderer->UiCreateFrameQuadMesh(
+                vertices.data(), static_cast<uint32_t>(vertices.size()), &bounds);
             if (!mesh)
                 return;
             UiDraw draw;
@@ -346,7 +282,7 @@ namespace perlin {
             draw.emissive = fullbright;
             in.renderer->UiSubmit(UiLayer::WorldLate, draw);
         };
-        submit(rainVertices, rainTexture);
-        submit(snowVertices, snowTexture);
+        submit(geometry.Rain(), rainTexture, rainBounds);
+        submit(geometry.Snow(), snowTexture, snowBounds);
     }
 }

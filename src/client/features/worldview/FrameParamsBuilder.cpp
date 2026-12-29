@@ -140,8 +140,7 @@ namespace perlin::worldview {
                         cameraBob = entity::bedrock::CameraBob(distance, amount, camera.pitch);
                 }
             }
-            const float pitch =
-                jump_tilt::Angle(options.BetaAnimations() || options.jumpTilt, bob.oPitch, bob.pitch, alpha);
+            const float pitch = jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, alpha);
             jumpMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1, 0, 0));
         }
         const glm::mat4 hurtMatrix =
@@ -249,9 +248,11 @@ namespace perlin::worldview {
                 const FogMedium m = fogDefs.Resolve(fogStack, f.fogType, f.biomeFog);
                 const float distance = static_cast<float>(fogInput.renderDistanceChunks * 16);
                 if (m.start && m.end) {
+                    const float start = m.relative ? std::clamp(*m.start, 0.0f, 1.0f) : *m.start;
+                    const float end = m.relative ? std::clamp(*m.end, 0.0f, 1.0f) : *m.end;
                     const float scale = m.relative ? distance : 1.0f;
-                    fog.environmentalStart = *m.start * scale;
-                    fog.environmentalEnd = std::max(*m.end * scale, fog.environmentalStart + 0.01f);
+                    fog.environmentalStart = start * scale;
+                    fog.environmentalEnd = std::max(end * scale, fog.environmentalStart + 0.01f);
                     fog.skyEnd = std::min(fog.skyEnd, std::max(fog.environmentalEnd, 1.0f));
                 }
                 if (m.color)
@@ -364,6 +365,21 @@ namespace perlin::worldview {
         params.bloom = options.bloom;
         params.glintSpeed = options.glintSpeed;
         params.glintStrength = options.glintStrength;
+#if PERLIN_API_REVISION >= 24
+        if (const auto go = modHost.ActiveGlintOverride()) {
+            params.glintSpeed *= go->speed;
+            params.glintStrength *= go->opacity;
+            params.glintScale = go->scale;
+            params.glintApplyItems = go->applyItems;
+            params.glintApplyArmor = go->applyArmor;
+            if (go->color != 0) {
+                params.glintColor[0] = ((go->color >> 16) & 0xFF) / 255.0f;
+                params.glintColor[1] = ((go->color >> 8) & 0xFF) / 255.0f;
+                params.glintColor[2] = (go->color & 0xFF) / 255.0f;
+                params.glintColor[3] = ((go->color >> 24) & 0xFF) / 255.0f;
+            }
+        }
+#endif
         params.shadowQuality = options.shadowQuality;
         params.shadowDistance = options.shadowDistance;
         params.shadowEntities = options.ProjectedEntityShadows();
@@ -513,7 +529,8 @@ namespace perlin::worldview {
         const bool adaptive = f.live && !exporting && !stage.loop.previewLevel && options.androidAdaptive &&
                               platform::AndroidFrameBudget::Available(percent, options.upscalerUserSelected,
                                                                       !options.shaderPack.empty());
-        percent = androidBudget.Update(adaptive, f.javaSimulationDt, options.maxFps, percent);
+        percent = androidBudget.Update(adaptive, f.javaSimulationDt, options.maxFps, percent, screen.thermal,
+                                       options.androidThermalThreshold);
         // Without terrain the scale alone would force an offscreen pass and a full-screen copy.
         if (!f.live && !stage.loop.previewLevel && !options.upscalerUserSelected)
             percent = 100;

@@ -8,6 +8,7 @@
 #include "client/systems/gfx/SkyGeometry.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/terrain/ChunkMeshStore.hpp"
+#include "client/systems/renderer/gpu/terrain/TerrainReplay.hpp"
 #include "client/systems/renderer/gpu/terrain/GpuTerrain.hpp"
 #include "client/systems/renderer/gpu/terrain/GpuChunkCull.hpp"
 #include "client/systems/renderer/gpu/device/GpuFeatures.hpp"
@@ -152,6 +153,10 @@ namespace perlin {
         }
 
         bool FrameSlotReady() override;
+        void WaitForInputSlot() override {
+            if (initialized)
+                gpu.WaitForInputSlot();
+        }
         void BeginFrame(const FrameParams& params) override;
         void SetReplayEditorPreview(int x, int y, int w, int h) override {
             editorPreviewRect = {x, y, w, h};
@@ -207,6 +212,7 @@ namespace perlin {
             atlasLayerLimit = layers;
         }
         void UpdateAtlasRegion(int tile, const uint8_t* rgba) override;
+        void UpdateAtlasRegions(std::span<const AtlasUpdate> updates, ThreadPool& workers) override;
 
         uint32_t UiCreateTextureMipped(int width, int height,
                                        const std::vector<const uint8_t*>& levels) override;
@@ -249,7 +255,9 @@ namespace perlin {
         void SetChunkCullRadius(int chunks) override {
             chunkCullRadius = chunks;
         }
-        bool TerrainUnderPressure() const override { return meshes.UnderMemoryPressure(); }
+        bool TerrainUnderPressure() const override {
+            return meshes.UnderMemoryPressure();
+        }
         void TrimChunkCaches() override;
         uint64_t MeshFormatEpoch() const override {
             return meshes.FormatEpoch();
@@ -358,7 +366,7 @@ namespace perlin {
             conduit::buffer_handle skin;
             gpu::RingSlice bones, indices;
             uint64_t bonesBytes = 0;
-            uint32_t boneCount = 0, skinToken = 0;
+            uint32_t boneCount = 0, skinToken = 0, firstVertex = 0;
             size_t poseOffset = 0;
             bool recorded = false;
             bool rigidQuads = false;
@@ -366,7 +374,7 @@ namespace perlin {
         };
         struct SkinGpu {
             conduit::buffer_handle buffer;
-            uint32_t count = 0;
+            uint32_t count = 0, firstVertex = 0, maxBone = 0;
             uint32_t generation = 0;
             bool used = false;
             bool rigidQuads = false;
@@ -395,6 +403,10 @@ namespace perlin {
             bool batchAttempted = false;
             std::vector<gpu::SkinBatchInput> batchInputs;
             std::vector<uint32_t> batchOrder, batchJobs;
+            conduit::buffer_handle skinPool;
+            gpu::SkinVertexRanges poolRanges;
+            bool poolFailed = false;
+            std::vector<conduit::buffer_handle> retiredBuffers;
             std::vector<SkinGpu> skins;
             std::vector<uint32_t> freeSlots;
             std::vector<uint32_t> quadIndices;
@@ -403,6 +415,7 @@ namespace perlin {
         } skinning;
         bool EnsureSkinning();
         bool EnsureSkinBatch();
+        void ReleaseRetiredSkinBuffers();
         // Minimal-tier native devices pose and cull entities on the CPU: their
         // compute drivers can leave every entity invisible while the world draws.
         // PERLIN_GPU_ENTITIES=1 keeps the GPU paths.
@@ -418,6 +431,9 @@ namespace perlin {
                              conduit::buffer_handle indexBuffer, conduit::buffer_handle localIndices,
                              std::span<const gpu::ChunkMeshStore::Run> runs, bool multi);
         bool UseMultiDraw() const;
+        bool UseSmallDirectDraws() const;
+        bool NormalizeDirectOffsets() const;
+        bool AllowPassFusion() const;
         void SavePipelineCache() override;
 
         struct DrawState {
@@ -464,6 +480,9 @@ namespace perlin {
             uint32_t uniformChunk = 0, uniformOffset = 0;
         };
         std::array<UiBinding, 1024> uiBindings;
+        gpu::UiInstance lastHudInstance{};
+        gpu::RingSlice lastHudSlice{};
+        bool worldTuningFrame = false;
         bool PrepareUi(const UiBindingKey& key, DrawCall& out);
 
         struct Source {
@@ -570,6 +589,7 @@ namespace perlin {
                 copy.format = format;
                 copy.sampler = sampler;
                 copy.used = used;
+                copy.binaryAlpha = binaryAlpha;
                 return copy;
             }
 
@@ -582,8 +602,8 @@ namespace perlin {
             bool live = false;
         };
         struct UiMeshGpu {
-            std::shared_ptr<const std::vector<UiVertex>> cpuVertices;
-            std::shared_ptr<const std::vector<uint32_t>> cpuIndices;
+            std::shared_ptr<std::vector<UiVertex>> cpuVertices;
+            std::shared_ptr<std::vector<uint32_t>> cpuIndices;
             int page = -1;
             uint32_t vFirst = 0, vCount = 0, iFirst = 0, iCount = 0;
             uint32_t generation = 0;
@@ -638,6 +658,12 @@ namespace perlin {
             uint32_t bakeFrames = 0;
             bool baked = false;
         } surfaceCache;
+        gpu::TerrainReplay terrainReplay;
+        bool replayedTerrain = false;
+        gpu::TerrainReplay::Action SelectTerrainReplay(const Frustum& frustum);
+        bool PrepareReplayDraw(DrawCall& resolve);
+        bool PrepareReplayTarget(const ViewData& world);
+        bool CaptureTerrain(size_t first, const DrawCall& resolve);
         void DestroyStationaryTerrainTargets();
         bool CanCacheStockTerrain() const;
         bool DrawCachedTerrainSurface();
@@ -726,9 +752,10 @@ namespace perlin {
         void RecordBloom(float strength);
         void RecordSunRays(float W, float H);
         void RunStage(conduit::command_list& list, const Stage& stage);
-        void RecordStageViews(conduit::command_list& list, const Stage& stage, float depthMin = 0.0f,
-                              float depthMax = 1.0f);
-        bool TryFuseScreenOverlay(conduit::command_list& list, const gpu::ModGpu::Screen& modScreen);
+        void RecordStageViews(conduit::command_list& list, const Stage& stage);
+        bool CanFuseGlesScreen() const;
+        size_t TryFuseScreenOverlay(conduit::command_list& list, const gpu::ModGpu::Screen& modScreen,
+                                    size_t stageIndex);
         bool EnsureOverlayDepthReset(conduit::format color);
         conduit::pipeline_handle overlayDepthReset;
         conduit::format overlayDepthResetFormat = conduit::format::unknown;
@@ -885,7 +912,7 @@ namespace perlin {
         void DrawClouds();
         void DrawScreenTint();
         void DrawLayer(RenderLayer layer, Program program, View view, bool late = false);
-        bool SplitForOcclusion();
+        bool SplitForOcclusion(View early);
         bool OcclusionTarget(uint32_t& w, uint32_t& h) const;
         DrawState PassState(RenderLayer layer) const;
         conduit::cull_mode cullMode = conduit::cull_mode::back;
@@ -908,6 +935,7 @@ namespace perlin {
         bool TimeThisFrameForLog();
         uint64_t TunerSceneKey() const;
         double terrainPreparationMs = 0;
+        double deviceBeginMs = 0, imageAcquireMs = 0;
         double beginAcquireMs = 0, selectionMs = 0;
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;
@@ -938,6 +966,8 @@ namespace perlin {
             return static_cast<int>(page.layers) * atlasGrid * atlasGrid;
         }
         void WriteAtlasTile(const TexRec& page, int index, const gpu::TileMips& mips);
+        bool ValidAtlasUpdate(AtlasUpdate update);
+        void ApplyAtlasUpdate(AtlasUpdate update, uint64_t key, gpu::TileMips prepared);
         bool MakeAtlasPage(int page, int tiles, int tilePx);
         bool GrowAtlasPage(int page, int tiles);
         void FreeAtlas();
@@ -957,6 +987,7 @@ namespace perlin {
         std::string rendererName, adapterName;
         uint64_t nativeWindow = 0, nativeDisplay = 0;
         std::string requestedSwitch;
+        bool switchingApi = false;
         mutable std::mutex switchMutex;
         conduit::api AutoApi();
         std::vector<uint8_t> packData;

@@ -754,6 +754,11 @@ void AppPlatform_SDL::PumpFrame() {
 #endif
 
 #if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
+    auto pendingSurface = SurfaceRequest::Pending;
+    if (surfaceRequest.compare_exchange_strong(pendingSurface, SurfaceRequest::Running)) {
+        RenewRenderSurface();
+        surfaceRequest.store(SurfaceRequest::Idle);
+    }
     if (renderSurface)
         ResizeRenderSurface();
 #endif

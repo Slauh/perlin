@@ -1,6 +1,8 @@
 #include <cstdlib>
 #include "util/Resources.hpp"
 #include "client/ui/SceneEmit.hpp"
+#include "client/ui/GuiScale.hpp"
+#include "client/ui/Scrollbar.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/hud/HudState.hpp"
 #include "client/systems/hud/BetaBars.hpp"
@@ -19,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <optional>
 
 namespace perlin::ui {
@@ -63,8 +66,12 @@ namespace perlin::ui {
     void SceneWriter::Place(float& ax, float& ay, float& w, float& h) const {
         ax = transform.x + (ax - transform.x) * transform.scale;
         ay = transform.y + (ay - transform.y) * transform.scale;
-        w *= transform.scale;
-        h *= transform.scale;
+        if (hudSpace.scale != 1.f) {
+            ax = hudSpace.x + (ax - hudSpace.x) * hudSpace.scale;
+            ay = hudSpace.y + (ay - hudSpace.y) * hudSpace.scale;
+        }
+        w *= transform.scale * hudSpace.scale;
+        h *= transform.scale * hudSpace.scale;
     }
 
     void SceneWriter::Image(float ax, float ay, float w, float h, int z, std::string texture,
@@ -92,9 +99,9 @@ namespace perlin::ui {
             n.nine = Num(st.nine[0]) + " " + Num(st.nine[1]) + " " + Num(st.nine[2]) + " " + Num(st.nine[3]);
         if (st.tiled)
             n.tiled = std::to_string(st.tiled);
-        const float tileScale = st.tileScale * transform.scale;
+        const float tileScale = st.tileScale * transform.scale * hudSpace.scale;
         if (st.separateTileScale)
-            n.tileScale = Num(tileScale) + " " + Num(st.tileScaleY * transform.scale);
+            n.tileScale = Num(tileScale) + " " + Num(st.tileScaleY * transform.scale * hudSpace.scale);
         else if (tileScale != 1.0f)
             n.tileScale = Num(tileScale);
         if (!st.clipDirection.empty() && st.clipRatio < 1.0f)
@@ -183,7 +190,7 @@ namespace perlin::ui {
         n.z = z == kAutoZ ? "auto" : std::to_string(z);
         origins.emplace_back(ox, oy);
         ox = ax;
-        oy = ay + scroll * transform.scale;
+        oy = ay + scroll * transform.scale * hudSpace.scale;
         return n;
     }
 
@@ -267,8 +274,8 @@ namespace perlin::ui {
         if (lines.empty() || style.a <= 0.0f)
             return;
         TextStyle st = style;
-        st.scale *= transform.scale;
-        st.linePadding *= transform.scale;
+        st.scale *= transform.scale * hudSpace.scale;
+        st.linePadding *= transform.scale * hudSpace.scale;
         st.a *= transform.alpha;
         Place(ax, ay, w, h);
         drawn.Add({ax, ay, ax + w, ay + h});
@@ -535,11 +542,25 @@ namespace perlin::ui {
                     from->StringOrEmpty() == "button.menu_secondary_select");
         }
 
+        int FormButtonIndex(const LNode& n) {
+            // A view binding can redirect a button to another option after layout, e.g. a store
+            // card and its wishlist icon share the card's row but answer different options.
+            const auto* name = n.bag.Find("#collection_name");
+            const auto* index = n.bag.Find("#collection_index");
+            if (!index || (name && name->StringOrEmpty() != "form_buttons"))
+                return FormRow(n, "form_buttons");
+            if (index->IsString())
+                return ParseFormIndex(str::TrimView(index->StringOrEmpty())).value_or(-1);
+            const double row = index->NumberOr(-1);
+            if (row >= 0 && row <= std::numeric_limits<int>::max() && std::floor(row) == row)
+                return static_cast<int>(row);
+            return -1;
+        }
+
         // The form command for a button event, or nothing when the event is not a form one.
         std::optional<std::string> FormCommand(const LNode& n, const std::string& event) {
             if (event == "button.form_button_click") {
-                const int formRow = n.CollectionIndex("form_buttons");
-                const int index = formRow >= 0 ? formRow : n.index;
+                const int index = FormButtonIndex(n);
                 return index >= 0 ? "fb:" + std::to_string(index) : std::string{};
             }
             if (event == "button.submit_custom_form")
@@ -548,7 +569,7 @@ namespace perlin::ui {
                 return "fb:0";
             if (event == "popup_dialog.rightcancel_button")
                 return "fb:1";
-            const std::string row = std::to_string(std::max(0, n.index));
+            const std::string row = std::to_string(std::max(0, FormRow(n, "custom_form")));
             if (event == "button.perlin_form_toggle")
                 return "t:" + row;
             if (event == "button.perlin_form_dropdown")
@@ -713,12 +734,16 @@ namespace perlin::ui {
         return turned;
     }
 
-    FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim) {
-        if (SceneHasId(scene, "fb:", true))
+    FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim,
+                                      bool requireSubmit) {
+        if (SceneHasId(scene, requireSubmit ? "submit" : "fb:", !requireSubmit))
             return FormContentState::Present;
         if (anim.TransitionActive("screen.entrance_push") ||
-            PendingFormControl(root, false, [](const LNode& n) {
-                return n.enabled && n.type == "button" && ButtonCommand(n).id.starts_with("fb:");
+            PendingFormControl(root, false, [&](const LNode& n) {
+                if (!n.enabled || n.type != "button")
+                    return false;
+                const auto hit = ButtonCommand(n);
+                return requireSubmit ? hit.id == "submit" : hit.id.starts_with("fb:");
             }))
             return FormContentState::Pending;
         return FormContentState::Missing;
@@ -949,13 +974,23 @@ namespace perlin::ui {
 
     namespace {
         std::string WidgetCommand(const LNode& n) {
-            if (n.index < 0 || !n.enabled)
+            if (!n.enabled)
                 return {};
-            const std::string row = std::to_string(n.index);
-            if (n.type == "toggle")
-                return (n.Str("toggle_name") == "custom_dropdown_radio_toggle" ? "r:" : "t:") + row;
-            if (n.type == "dropdown")
+            const auto name = n.Str("toggle_name");
+            const bool radio = name == "custom_dropdown_radio_toggle";
+            const bool checkbox = name == "custom_multiselect_checkbox";
+            const int index = FormRow(n, radio      ? "custom_dropdown"
+                                         : checkbox ? "custom_multiselect"
+                                                    : "custom_form");
+            if (index < 0)
+                return {};
+            const std::string row = std::to_string(index);
+            if (radio || checkbox)
+                return "r:" + row;
+            if (n.type == "dropdown" || name == "custom_dropdown" || name == "custom_multiselect")
                 return "d:" + row;
+            if (n.type == "toggle")
+                return "t:" + row;
             if (n.type == "slider")
                 return "k:" + row;
             if (n.type == "edit_box")
@@ -1315,7 +1350,28 @@ namespace perlin::ui {
         // A slot, clip or named layer can visit the same control again inside its wrapper.
         if (parent == &n)
             return VisitProjected(n, out);
+        // Apply once to the slot subtree, after per-element mod transforms.
+        const auto savedSpace = out.hudSpace;
+        if (emitLayout == EmitLayout::Hud && hudState && hudState->hotbarScale != 1.f &&
+            savedSpace.scale == 1.f) {
+            const auto& id = n.id;
+            if (id == "exp_rend" || id == "exp_rend_resizable" || id == "exp_progress_bar_and_hotbar" ||
+                id == "hotbar" || id == "desktop_hotbar" || id == "pocket_hotbar" || id == "hotbar_panel" ||
+                id == "hotbar_grid_frame" || id.starts_with("hotbar_slot") ||
+                id.starts_with("hotbar_start_cap") || id.starts_with("hotbar_end_cap") ||
+                n.collection == "hotbar_items" ||
+                (n.type == "custom" && n.Str("renderer").starts_with("hotbar_")))
+                out.hudSpace = {hudState->guiW * .5f, hudState->guiH,
+                                HotbarScale(hudState->guiW, hudState->hotbarScale)};
+        }
         const auto* outer = parent;
+        const bool vitals = emitLayout == EmitLayout::Hud && hudState && hudState->hotbarScale > 1.f &&
+                            savedSpace.scale == 1.f && n.type == "custom" && n.ay > hudState->guiH * .5f &&
+                            (n.id == "heart_rend" || n.id == "armor_rend" || n.id == "hunger_rend" ||
+                             n.id.starts_with("bubbles_rend") || n.id.starts_with("horse_heart_rend"));
+        const float lift = vitals ? 31.f * (HotbarScale(hudState->guiW, hudState->hotbarScale) - 1.f) : 0.f;
+        if (lift)
+            out.TranslateY(-lift);
         parent = &n;
         const bool insideParent = n.Bool("follows_cursor_inside_parent", false);
         if (outer && (n.alpha > 0 || !n.kids.empty()) && (insideParent || n.Bool("follows_cursor", false))) {
@@ -1339,6 +1395,9 @@ namespace perlin::ui {
                               SceneNumber(top + std::max(0.f, outer->h - n.h));
                 VisitProjected(n, out);
                 out.EndBox();
+                if (lift)
+                    out.TranslateY(lift);
+                out.hudSpace = savedSpace;
                 parent = outer;
                 return;
             }
@@ -1361,6 +1420,9 @@ namespace perlin::ui {
         } else {
             VisitProjected(n, out);
         }
+        if (lift)
+            out.TranslateY(lift);
+        out.hudSpace = savedSpace;
         parent = outer;
     }
 
@@ -1641,7 +1703,8 @@ namespace perlin::ui {
             const float chatTop = sec.contains("chat_top_doll") ? kTopChatUnderDollY
                                   : sec.contains("chat_top")    ? kTopChatY
                                                                 : guiH - 60.0f - 180.0f;
-            kit::Container(chat, "chat-lines", 0, chatTop, 328, 180, "30", std::move(sec["chat_lines"]));
+            kit::Container(chat, "chat-lines", sec["chat_scroll"].empty() ? 0.f : kChatGutter, chatTop, 328,
+                           180, "30", std::move(sec["chat_lines"]));
             kit::Container(chat, "chat-scroll", 0, chatTop, 4, 180, "31", std::move(sec["chat_scroll"]));
             kit::Container(chat, "chat-input", 2, guiH - 14.0f, guiW - 4.0f, 12, "32",
                            std::move(sec["chat_input"]));

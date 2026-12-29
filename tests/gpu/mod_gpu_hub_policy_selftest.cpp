@@ -122,3 +122,41 @@ TEST(ModGpuHubPolicy, SharesLayersAndMergesWrites) {
     EXPECT_TRUE(hub.SnapshotLayers(ModStage::Overlay)->empty());
     hub.RendererDown();
 }
+
+TEST(ModGpuHubPolicy, PacksContiguousOwnedWrites) {
+    using namespace perlin::gpu;
+    std::array<uint8_t, 2> bytes{1, 2};
+    const ModWriteView batch[] = {{1, 0, bytes}, {1, 2, bytes}, {1, 3, bytes}, {1, 8, bytes}, {2, 10, bytes}};
+    std::vector<ModBufferPatch> result;
+    ASSERT_TRUE(PackModWrites(batch, result));
+    bytes[0] = 9;
+    ASSERT_EQ(result.size(), 4);
+    EXPECT_EQ(result.front().data, (std::vector<uint8_t>{1, 2, 1, 2}));
+    EXPECT_EQ(result[1].offset, 3);
+    EXPECT_EQ(result[2].offset, 8);
+    EXPECT_EQ(result[3].id, 2);
+    const ModWriteView invalid[] = {{1, 0, bytes}, {1, UINT64_MAX, bytes}};
+    EXPECT_FALSE(PackModWrites(invalid, result));
+    EXPECT_EQ(result.size(), 4);
+}
+
+TEST(ModGpuHubPolicy, OwnsSubmittedBytesAfterImportReturns) {
+    using namespace perlin::gpu;
+    auto& hub = ModGpuHub::Instance();
+    hub.RendererUp({});
+    stream::Writer writer;
+    writer.add(stream::Cmd::Draw, stream::Draw{3, 1, 0, 0});
+    const auto v = writer.finish();
+    std::vector<uint8_t> bytes(v.begin(), v.end());
+    ASSERT_EQ(hub.Submit("ownership", "x", ModStage::Overlay, 1, false, bytes), HubStatus::Ok);
+    bytes.assign(bytes.size(), 0);
+    EXPECT_EQ(hub.Submit("ownership", "x", ModStage::Overlay, 1, false, bytes), HubStatus::BadArguments);
+    auto snapshot = hub.SnapshotLayers(ModStage::Overlay);
+    ASSERT_EQ(snapshot->size(), 1);
+    ASSERT_EQ(snapshot->front().stream->commands.size(), 1);
+    stream::Draw d{};
+    ASSERT_TRUE(snapshot->front().stream->commands.front().read(d));
+    EXPECT_EQ(d.vertexCount, 3);
+    hub.DropPlugin("ownership");
+    hub.RendererDown();
+}

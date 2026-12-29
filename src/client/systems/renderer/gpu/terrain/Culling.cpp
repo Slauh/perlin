@@ -31,6 +31,7 @@ namespace perlin::gpu {
     namespace {
         constexpr uint32_t kFlagLod = 1u;
         constexpr uint32_t kOptFaces = 1u, kOptCave = 2u, kOptHiz = 4u, kOptReuseCoarse = 32u;
+        constexpr uint32_t kOptFineDepth = 128u;
         constexpr float kFaceMargin = 0.5f;
         bool BucketFrustumEnabled() {
             static const bool enabled = !PERLIN_ENV("PERLIN_NO_BUCKET_FRUSTUM");
@@ -241,7 +242,15 @@ namespace perlin::gpu {
             UploadCave();
         // Estimate visible work, not the entire resident terrain (which may
         // mostly be behind the camera). Amortize the CPU probe across frames.
-        if (in.adaptiveOcclusion && in.occlusion) {
+        // A sparse lobby on a discrete GPU can pay for a full depth
+        // pyramid and a second terrain pass just to reject a few faces.
+        // The small-scene estimate also works while timestamp trials are
+        // suspended. Explicit overrides and large discrete scenes stay as-is.
+        const bool probeDiscrete = !in.adaptiveOcclusion && (in.probeOcclusion || in.measureOcclusion) &&
+                                   liveRecords <= 2048 &&
+                                   (api == conduit::api::vulkan || api == conduit::api::d3d12);
+        const bool probe = in.adaptiveOcclusion || probeDiscrete;
+        if (probe && in.occlusion) {
             TerrainProbeKey key;
             std::memcpy(key.planes.data(), in.frustum.planes, sizeof(in.frustum.planes));
             std::copy_n(in.camera, 3, key.camera.begin());
@@ -255,8 +264,8 @@ namespace perlin::gpu {
         } else
             occlusionProbe.Reset();
         const bool worthwhile =
-            !in.adaptiveOcclusion || TerrainOcclusionWorthwhile(true, heuristicOcclusion, candidateIndices,
-                                                                in.depthWidth, in.depthHeight);
+            !probe || TerrainOcclusionWorthwhile(in.adaptiveOcclusion, heuristicOcclusion, candidateIndices,
+                                                 in.depthWidth, in.depthHeight);
         heuristicOcclusion = worthwhile;
         const bool eligible = in.occlusion && in.depthWidth >= 8 && in.depthHeight >= 8;
         OcclusionScene scene;
@@ -270,13 +279,13 @@ namespace perlin::gpu {
             scene.width = in.depthWidth;
             scene.height = in.depthHeight;
             scene.radius = in.cullRadius;
-            scene.work = in.adaptiveOcclusion ? candidateIndices : liveRecords;
-            scene.adaptive = in.adaptiveOcclusion;
+            scene.work = probe ? candidateIndices : liveRecords;
+            scene.adaptive = probe;
             scene.faces = in.faceCull;
             scene.cave = in.caveCulling;
         }
-        const bool selected =
-            occlusionTuner.Select(scene, eligible && in.measureOcclusion && worthwhile, worthwhile);
+        const bool selected = occlusionTuner.Select(
+            scene, eligible && in.measureOcclusion && (worthwhile || probeDiscrete), worthwhile);
         occluding = eligible && selected && EnsureHiz(in.depthWidth, in.depthHeight);
         if (eligible && selected && !occluding)
             occlusionTuner.Reset();
@@ -296,13 +305,14 @@ namespace perlin::gpu {
             std::span<const Record>(mirror.data(), std::min<size_t>(highWater, mirror.size()));
         const auto layers = static_cast<uint32_t>(kLayers.size());
         const auto solid = static_cast<uint32_t>(LayerSlot(RenderLayer::Solid));
+        const bool spatial = nearFirst && entries.size() >= 1024;
+        const bool limitCommands = api == conduit::api::d3d12 && !graphPipeline && BucketFrustumEnabled();
         if (recordChanges || !BucketFrustumEnabled()) {
-            if (nearFirst && entries.size() >= 1024)
+            if (spatial)
                 nearPlan.BuildSpatial(records, nearGrid, in.camera, bucketCount, layers, solid);
             else
                 nearPlan.BuildUncached(records, entries, in.camera, bucketCount, layers, solid, nearFirst);
         } else {
-            const bool spatial = nearFirst && entries.size() >= 1024;
             if (!nearPlan.Matches(records.size(), bucketCount, layers, solid, spatial)) {
                 if (spatial)
                     nearPlan.RebuildSpatial(nearGrid, records.size(), bucketCount, layers, solid);
@@ -313,10 +323,12 @@ namespace perlin::gpu {
                 nearPlan.BuildSpatial(records, nearGrid, in.camera, bucketCount, layers, solid,
                                       in.frustum.planes);
             else {
-                nearPlan.Update(records, in.camera, nearFirst, in.frustum.planes);
+                nearPlan.Update(records, in.camera, nearFirst, in.frustum.planes, limitCommands);
                 nearPlan.UpdateCommandBounds(records);
             }
         }
+        if (limitCommands && (spatial || (recordChanges && nearFirst)))
+            nearPlan.LimitByCells(nearGrid, in.frustum.planes, bucketCount);
         if (groupsDirty)
             RebuildGroups();
         frameSlot = gpu->FrameSlot();
@@ -346,7 +358,7 @@ namespace perlin::gpu {
         p.options = (in.faceCull ? kOptFaces : 0u) | (in.caveCulling ? kOptCave : 0u) |
                     (occluding ? kOptHiz : 0u) | (localIndices ? kOptLocalIndices : 0u) |
                     (nearFirst ? kOptNearFirst : 0u) | (reuseCoarse ? kOptReuseCoarse : 0u) |
-                    (tilesValid ? 64u : 0u);
+                    (tilesValid ? 64u : 0u) | (occluding && api == conduit::api::d3d12 ? kOptFineDepth : 0u);
         std::memcpy(p.hizOffsets, hizOffsets.data(), sizeof(p.hizOffsets));
         static_assert(sizeof(p) == sizeof(currentCull.params));
         std::memcpy(currentCull.params.data(), &p, sizeof(p));
@@ -839,6 +851,7 @@ namespace perlin::gpu {
                 d.maxDraws = submission::DrawBound(bucketNeed[b], bucketCap[b]);
                 if (split)
                     d.maxDraws = nearPlan.CommandLimit(b, nearStream, d.maxDraws);
+                d.maxDraws = nearPlan.VisibleLimit(b, d.maxDraws);
                 d.countOffset = (uint64_t{nearStream ? 3u * bucketCount : late ? bucketCount : 0u} + b) * 4;
                 out.push_back(d);
             }

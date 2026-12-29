@@ -1,6 +1,7 @@
 #include "client/systems/renderer/gpu/passes/PostTargets.hpp"
 #include "client/systems/renderer/gpu/passes/MenuBlurKernel.hpp"
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
+#include "client/systems/renderer/gpu/passes/ScreenPassPolicy.hpp"
 #include "client/systems/renderer/gpu/context/RenderContextRhi.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -29,7 +30,10 @@ namespace perlin {
         viewData.w = w;
         viewData.h = h;
         viewData.colorFormat = colorFormat;
-        viewData.depthFormat = conduit::format::unknown;
+        // PlanPost specifies the attachment format of its output views. Other full-screen
+        // draws, including frame generation which reuses Up0, are always color-only.
+        if (!gpu::PostOutputView(view) || (program != Program::Post && program != Program::Upscale))
+            viewData.depthFormat = conduit::format::unknown;
         DrawState state = Base(program, false, false, conduit::compare_op::always);
         state.layout = gpu::VertexLayout::Position;
         state.mask = conduit::color_mask::all;

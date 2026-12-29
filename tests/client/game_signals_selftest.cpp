@@ -3,11 +3,11 @@
 using G = perlin::platform::GameSignals;
 int main() {
     G g;
-    assert(g.Limit(0) == 0);
+    assert(!g.Battery());
     g.mode = 3;
-    assert(g.Limit(0) == 60 && g.Limit(144) == 60 && g.Limit(30) == 30);
+    assert(g.Battery());
     g.mode = 2;
-    assert(g.Limit(144) == 144 && g.Limit(0) == 0);
+    assert(!g.Battery());
     assert(G::Classify(true, true, false, false) == G::Loading);
     assert(G::Classify(false, false, false, false) == G::Menu);
     assert(G::Classify(false, true, true, false) == G::Local);

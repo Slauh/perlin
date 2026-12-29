@@ -172,6 +172,10 @@ private:
     SDL_Window* window = nullptr;
     void* metalView = nullptr;
     void* renderSurface = nullptr;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+    enum class SurfaceRequest { Idle, Pending, Running };
+    std::atomic<SurfaceRequest> surfaceRequest{SurfaceRequest::Idle};
+#endif
     void ResizeRenderSurface();
     perlin::NativeWindowInfo native;
     perlin::ApplicationFactory createApplication;

@@ -95,6 +95,7 @@ namespace perlin::ui {
         void SetTransform(const SceneTransform& next) {
             transform = next;
         }
+        SceneTransform hudSpace;
         void Translate(float dx, float dy) {
             ox -= dx;
             oy -= dy;
@@ -158,7 +159,14 @@ namespace perlin::ui {
             return validated || state == FormContentState::Pending;
         }
     };
-    FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim);
+    // A pack can put a form control inside another factory whose local index starts at zero.
+    inline int FormRow(const LNode& node, std::string_view collection) {
+        const int row = node.CollectionIndex(collection);
+        return row >= 0 ? row : node.index;
+    }
+
+    FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim,
+                                      bool requireSubmit = false);
     bool FormRowsAreInformational(const SceneDoc& scene, const std::vector<FormButton>& rows);
     // Whether the pack shows text of its own next to a close button, besides what the server `sent`.
     bool FormIsPackPage(const LNode& root, const SceneDoc& scene,

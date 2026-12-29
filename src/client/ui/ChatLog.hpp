@@ -34,6 +34,7 @@ namespace perlin::ui {
             float scale = 1.0f;
             int lineHeight = 9;
             int focusedLines = 20;
+            int scrollSpeed = 1;
             int unfocusedLines = 10;
             float textAlpha = 1.0f;
             float backgroundAlpha = 0.5f;
@@ -47,6 +48,7 @@ namespace perlin::ui {
         void Clear() {
             lines.clear();
             messages.clear();
+            InvalidateRows();
             scroll = 0;
         }
         std::vector<std::string> RecentLines(size_t count) const {
@@ -165,6 +167,8 @@ namespace perlin::ui {
         std::shared_ptr<const Node> chatRows;
         uint64_t messageId = 0;
         std::vector<std::string> visibilityExpressions;
+        void InvalidateRows();
+        uint64_t rowRevision = 0;
         std::deque<Message> messages;
         std::deque<Line> lines;
         std::vector<std::string> history;

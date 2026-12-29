@@ -250,7 +250,8 @@ namespace perlin {
         {
             frame::ProfileScope profile(frame::Profiler::Audio);
             audioDirector.Update(f.live, detail::SecondsSince(loop->startedAt, f.frameStart), f.dt,
-                                 options.sound.muteUnfocused && !platform->WindowFocused());
+                                 options.sound.muteUnfocused && !platform->WindowFocused() &&
+                                     !replayStudio.Exporting());
             audioDirector.FillSubtitles(hudState);
         }
 #if defined(_WIN32) || defined(PERLIN_UWP)
@@ -273,6 +274,7 @@ namespace perlin {
         frameParams.BuildFrameParams(
             f, stage(),
             {.frameGen = fgActive,
+             .thermal = gameSignals.thermal,
              .menuScale = !cleanShot && pause.IsOpen() && hud ? std::max(1, hud->OverlayScale()) : 0});
         f.params.holdPicture = holdPicture;
         const bool recording = benchmark && benchmark->Current().Current() == bench::Phase::Recording;
@@ -295,7 +297,16 @@ namespace perlin {
         if (startupTrace)
             Log("render", "first game frame: scene rendering");
 #endif
+        const bool migrating = !switchingRenderer.empty() && renderer->RendererSwitchPending();
         levelPass.RenderLevel(f, stage());
+        if (migrating && !renderer->RendererSwitchPending()) {
+            // Don't replay accumulated look and wheel motion in the new
+            // renderer. Preserve button releases, text and held keys.
+            float dx, dy;
+            input.TakeMouseDelta(dx, dy);
+            input.TakeWheel();
+            loop->paceDeadline = {};
+        }
         if (previewScene.capture(f, stage()))
             platform->isRunning = false;
         const bool showsSelf =
@@ -315,9 +326,9 @@ namespace perlin {
         if (startupTrace)
             Log("render", "first game frame: HUD initialization");
 #endif
-#ifdef __ANDROID__
-        const auto hudStart = timeAndroid ? Clock::now() : Clock::time_point{};
-#endif
+        const auto hudStart = f.params.measureFrameStages ? Clock::now() : Clock::time_point{};
+        benchmarkModGfxMs = 0;
+        const auto gfxBefore = modHost.SubmittedGfxRanges();
         if (cleanShot)
             captureScreenshotPng();
         else
@@ -327,10 +338,8 @@ namespace perlin {
         syncEmbeddedPause();
         if (!cleanShot)
             updateTouch(f);
-#ifdef __ANDROID__
         using Millis = std::chrono::duration<double, std::milli>;
-        const double hudMs = timeAndroid ? Millis(Clock::now() - hudStart).count() : 0;
-#endif
+        const double hudMs = f.params.measureFrameStages ? Millis(Clock::now() - hudStart).count() : 0;
 #if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
             Log("render", "first game frame: submit and present");
@@ -364,6 +373,11 @@ namespace perlin {
         replayStudio.PublishAutomation();
         const bool measure = submitted && recording && levelRenderer;
         if (measure) {
+            benchmarkTelemetry.hudVisibleFrames += !cleanShot && hudState.visible;
+            benchmarkTelemetry.hudScreensMs += hudMs;
+            const auto ranges = modHost.SubmittedGfxRanges() - gfxBefore;
+            benchmarkTelemetry.modGfxFrames += ranges != 0;
+            benchmarkTelemetry.modGfxRanges += ranges;
             benchmarkTelemetry.Observe(
                 f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),
                 f.live && f.live == session.get() ? f.live->Loading().GrantedRadius() : 0,
@@ -378,6 +392,9 @@ namespace perlin {
                 benchmarkTelemetry.sceneEmptyFrames += f.sceneDrawn == 0;
             }
             const auto work = renderer->LastGpuWork();
+            benchmarkTelemetry.deviceBeginMs += work.deviceBeginMs;
+            benchmarkTelemetry.imageAcquireMs += work.imageAcquireMs;
+            benchmarkTelemetry.modGfxMs += benchmarkModGfxMs;
             benchmarkTelemetry.beginAcquireMs += work.beginAcquireMs;
             benchmarkTelemetry.selectionMs += work.selectionMs;
             benchmarkTelemetry.submitMs += work.submitMs;
@@ -391,6 +408,7 @@ namespace perlin {
             benchmarkTelemetry.gpuCullFrames += work.gpuCull;
             benchmarkTelemetry.occlusionFrames += work.occlusion;
             benchmarkTelemetry.reusedCullFrames += work.reusedCull;
+            benchmarkTelemetry.replayedTerrainFrames += work.replayedTerrain;
             benchmarkTelemetry.asyncCullFrames += work.asyncCull;
             benchmarkTelemetry.safeModeFrames += work.safeMode;
             benchmarkTelemetry.localIndexFrames += work.localIndices;
@@ -444,10 +462,18 @@ namespace perlin {
                 platform->isRunning = false;
             }
         }
-        dt = std::chrono::duration<float>(frameStart - previous).count();
+        auto sampleTime = frameStart;
+#if defined(__ANDROID__)
+        if (!args.headless && !replayStudio.Exporting()) {
+            renderer->WaitForInputSlot();
+            // Charge the wait to this frame, but integrate motion between input samples.
+            sampleTime = Clock::now();
+        }
+#endif
+        dt = std::chrono::duration<float>(sampleTime - previous).count();
         // Rendering may clamp a long frame; the Java 20 Hz timer must see elapsed time.
         f.javaSimulationDt = dt;
-        previous = frameStart;
+        previous = sampleTime;
         fgActive = frameGenMultiplier();
         if (dt <= 0.0f || dt > frame::kMaxFrameDelta)
             dt = frame::kDefaultFrameDelta;

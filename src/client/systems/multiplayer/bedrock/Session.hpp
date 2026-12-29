@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <span>
 
 namespace perlin {
     struct MovementProtocolTestAccess;
@@ -86,6 +87,8 @@ namespace perlin::bedrock {
         void Disconnect();
 
         void DispatchPacket(uint32_t id, std::vector<uint8_t> body, bool injected = false);
+        void DispatchView(uint32_t id, std::span<const uint8_t> body, std::vector<uint8_t>* owned = nullptr,
+                          bool injected = false);
         void ParsePropertySchema(const std::vector<uint8_t>& nbt);
         void ApplyEntityProperties(uint64_t rid, const std::string& type,
                                    const proto::EntityProperties& props);

@@ -16,14 +16,15 @@
 namespace perlin {
     class StopToken {
     public:
+        using Flag = std::atomic<bool>;
         StopToken() = default;
-        explicit StopToken(std::shared_ptr<std::atomic<bool>> flag) : flag(std::move(flag)) {}
+        explicit StopToken(std::shared_ptr<Flag> flag) : flag(std::move(flag)) {}
         bool stop_requested() const noexcept {
             return flag && flag->load(std::memory_order_acquire);
         }
 
     private:
-        std::shared_ptr<std::atomic<bool>> flag;
+        std::shared_ptr<Flag> flag;
     };
 
     // Owned I/O task lane: these jobs can block on sockets, files, or auth and
@@ -134,7 +135,7 @@ namespace perlin {
             }
         }
         const size_t limit;
-        std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+        std::shared_ptr<StopToken::Flag> stop = std::make_shared<StopToken::Flag>(false);
         mutable std::mutex mutex;
         std::mutex shutdownMutex;
         std::condition_variable ready, idle;

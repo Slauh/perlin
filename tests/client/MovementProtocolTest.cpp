@@ -232,8 +232,8 @@ namespace perlin::test {
             EXPECT_EQ(rig.attempts.back().cameraOrientation.x, 0.8f);
             EXPECT_EQ(rig.attempts.back().cameraOrientation.y, 0.6f);
             EXPECT_EQ(rig.attempts.back().cameraOrientation.z, 0);
-            EXPECT_EQ(rig.attempts.back().interactRotation.x, -23);
-            EXPECT_EQ(rig.attempts.back().interactRotation.z, 0);
+            EXPECT_NEAR(rig.attempts.back().interactRotation.x, -23, 0.006f);
+            EXPECT_NEAR(rig.attempts.back().interactRotation.z, 0, 0.006f);
             input.OnKeyDown(options.GetKey(Action::Forward).code);
             step();
             EXPECT_TRUE(orientation())

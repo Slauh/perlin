@@ -374,6 +374,11 @@ namespace perlin::screen {
                  services.options.skinParts.rightPants);
         m.Toggle(i18n::TrOr("options.modelPart.hat", "Hat"), services.options.skinParts.hat);
         m.Toggle("3D Skins", services.options.skins3d);
+        m.Group(settings::Page::Hud, "Hotbar");
+        m.Slider("Hotbar Size", Percent(services.options.hotbarScale),
+                 (services.options.hotbarScale - .5f) / 1.5f, [this](float f) {
+                     services.options.hotbarScale = .5f + 1.5f * Snap(f, 30.f);
+                 });
         m.Group(settings::Page::Hud, "Paper Doll");
         m.Toggle("Show Paperdoll", services.options.paperDoll);
         m.Toggle("Always Show Paperdoll", services.options.paperDollAlways);
@@ -381,6 +386,14 @@ namespace perlin::screen {
                  (services.options.paperDollScale - 0.5f) / 2.0f, [this](float f) {
                      services.options.paperDollScale =
                          std::round((0.5f + std::clamp(f, 0.0f, 1.0f) * 2.0f) * 20.0f) / 20.0f;
+                 });
+        m.Slider("Paperdoll X", Percent(services.options.paperDollX), services.options.paperDollX,
+                 [this](float f) {
+                     services.options.paperDollX = Snap(std::clamp(f, 0.f, 1.f), 100.f);
+                 });
+        m.Slider("Paperdoll Y", Percent(services.options.paperDollY), services.options.paperDollY,
+                 [this](float f) {
+                     services.options.paperDollY = Snap(std::clamp(f, 0.f, 1.f), 100.f);
                  });
         m.Group(settings::Page::Appearance, "Hand");
         m.Header("Hand");

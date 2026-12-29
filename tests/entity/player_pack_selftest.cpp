@@ -189,6 +189,62 @@ namespace {
         EXPECT_EQ(packs.OverlayGeneration(), before + 1);
     }
 
+    TEST_F(PlayerPack, ReusesTheRigWhilePosingAndRebindsChangedSkins) {
+        write("Rig/entity/player.entity.json", R"({"minecraft:client_entity":{"description":{
+            "identifier":"minecraft:player", "geometry":{"default":"geometry.test.box"},
+            "textures":{"default":"textures/box/red"}, "materials":{"default":"entity_alphatest"}
+        }}})");
+        write("Rig/models/entity/box.geo.json", kGeometry);
+        ServerPacks packs;
+        ui::UiAssets ui;
+        ui::McFont font;
+        material::Registry materials;
+        EntityRenderer renderer{ui, font, BlockRegistry::Instance(), packs, materials};
+        (renderer.*reach(Assets{})).Configure((directory.Path() / "packs/Rig").string());
+        EntityRenderer::FrameIn in;
+        in.bedrockAnimations = true;
+        in.firstPerson = false;
+        (renderer.*reach(Choose{}))(in);
+        Entity player;
+        player.type = "minecraft:player";
+        player.isPlayer = true;
+        auto skin = std::make_shared<SkinData>();
+        skin->geometryName = "geometry.test.box";
+        skin->geometryJson = R"({"format_version":"1.12.0","minecraft:geometry":[{
+            "description":{"identifier":"geometry.test.box","texture_width":16,"texture_height":16},
+            "bones":[{"name":"head","cubes":[{"origin":[0,0,0],"size":[4,4,4],"uv":[0,0]}]}]
+        }]})";
+        player.skin = skin;
+        View view;
+        std::vector<Layer> layers;
+        float scale = 1;
+        const auto build = [&] {
+            in.time += in.dt;
+            (renderer.*reach(Advance{}))(player, view, in);
+            return (renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false) &&
+                   layers.size() == 1 && layers.front().bones.size() == 1;
+        };
+        ASSERT_TRUE(build());
+        const auto headSkin = layers.front().skin;
+        const auto rest = layers.front().bones;
+        player.prevPitch = player.pitch = 45;
+        ASSERT_TRUE(build());
+        EXPECT_EQ(layers.front().skin, headSkin);
+        EXPECT_GT(distance(layers.front().bones, rest), 1);
+        in.bedrockStyle = true;
+        ASSERT_TRUE(build());
+        EXPECT_NE(layers.front().skin, headSkin);
+        in.bedrockStyle = false;
+        player.skin = std::make_shared<SkinData>();
+        ASSERT_TRUE(build());
+        EXPECT_NE(layers.front().skin, headSkin);
+        EXPECT_EQ(distance(layers.front().bones, rest), 0);
+        player.skin = skin;
+        ASSERT_TRUE(build());
+        EXPECT_EQ(layers.front().skin, headSkin);
+        EXPECT_GT(distance(layers.front().bones, rest), 1);
+    }
+
     TEST_F(PlayerPack, AddsItsPartsToThePlayerInEveryLook) {
         const std::string root = vanillaPack();
         if (root.empty())

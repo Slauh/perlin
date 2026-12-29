@@ -22,8 +22,7 @@ namespace perlin::gpu {
         constexpr uint32_t kLodColumn = 2u;
 
         bool HiddenByCave(const ChunkMeshStore::Chunk& chunk, int sectionY) {
-            const int bit = sectionY - chunk.visMin;
-            return bit >= 0 && bit < 32 && !(chunk.secVis & (1u << bit));
+            return (chunk.SectionBit(sectionY) & ~chunk.secVis) != 0;
         }
     }
 
@@ -152,12 +151,14 @@ namespace perlin::gpu {
             UpdateCave(camX, camY, camZ, now);
         SelectionCache& selection = selections[cacheSlot];
         const std::array<float, 3> camera{camX, camY, camZ};
-        if (selection.valid && selection.meshEpoch == meshEpoch && selection.caveEpoch == caveEpoch &&
-            selection.radius == cullRadius && selection.caveCulling == caveCulling &&
-            selection.depthGrid == depthGrid &&
-            (!depthGrid || selection.translucentEpoch == translucentRevision) &&
-            std::memcmp(selection.camera.data(), camera.data(), sizeof(camera)) == 0 &&
-            std::memcmp(selection.frustum.planes, frustum.planes, sizeof(frustum.planes)) == 0) {
+        const auto matchesView = [&](const SelectionCache& cached) {
+            return cached.valid && cached.meshEpoch == meshEpoch && cached.caveEpoch == caveEpoch &&
+                   cached.radius == cullRadius && cached.caveCulling == caveCulling &&
+                   std::memcmp(cached.camera.data(), camera.data(), sizeof(camera)) == 0 &&
+                   std::memcmp(cached.frustum.planes, frustum.planes, sizeof(frustum.planes)) == 0;
+        };
+        if (matchesView(selection) && selection.depthGrid == depthGrid &&
+            (!depthGrid || selection.translucentEpoch == translucentRevision)) {
             selection.reused = true;
             return;
         }
@@ -174,67 +175,23 @@ namespace perlin::gpu {
         selection.depthGrid = depthGrid;
         for (RunCache& cache : selection.runs)
             cache.valid = false;
-        selectionBuilds++;
+        ++selectionBuilds;
         auto& visible = selection.visible;
         auto& visibleSections = selection.sections;
-        const auto hasBlend = [](const Chunk& g) {
-            return g.layerCount[static_cast<size_t>(RenderLayer::Translucent)] ||
-                   g.layerCount[static_cast<size_t>(RenderLayer::TranslucentCull)];
-        };
-        visible.clear();
         visibleSections.clear();
         if (chunks.empty() && lods.empty()) {
+            visible.clear();
             selection.valid = true;
             return;
         }
-        const int cullCx = static_cast<int>(std::floor(camX / 16.0f)),
-                  cullCz = static_cast<int>(std::floor(camZ / 16.0f));
-        const FrustumMaskBatch masks(frustum.planes);
-        // PackTerrainFrustum zeros every plane when a shader pack disables culling.
-        constexpr float disabledPlanes[6][4]{};
-        const bool disabled = std::memcmp(frustum.planes, disabledPlanes, sizeof(disabledPlanes)) == 0;
-        for (const Candidate& c : translucentOnly ? blended : candidates) {
-            if (cullRadius > 0 && !InJavaViewDistance(cullCx, cullCz, c.cx, c.cz, cullRadius))
-                continue;
-            const float x0 = c.cx * 16.0f, z0 = c.cz * 16.0f;
-            const uint8_t mask = disabled ? 0 : masks.Mask(x0, c.minY, z0, x0 + 16.0f, c.maxY, z0 + 16.0f);
-            if (mask == kFrustumOutside)
-                continue;
-            const Chunk& g = *c.chunk;
-            if (g.page < 0 || g.sections.empty())
-                continue;
-            const float dx = x0 + 8.0f - camX, dz = z0 + 8.0f - camZ;
-            visible.push_back({&g, dx * dx + dz * dz, mask && g.size != 16 ? kAllFrustumPlanes : mask});
+        const auto& probe = selections[kProbeSourceColumns];
+        if (cacheSlot == kAllSections && matchesView(probe)) {
+            // The probe stops before section rejection. Preserve its unfiltered columns
+            // for a later depth-grid change, including the original order of distance ties.
+            visible = probe.visible;
+        } else {
+            SelectColumns(selection, translucentOnly);
         }
-
-        SortTerrainDistances(visible);
-        const size_t realCount = visible.size();
-        for (const auto& [gkey, group] : lodGroups) {
-            const auto groupResult =
-                frustum.Test(group.x0, group.minY, group.z0, group.x1, group.maxY, group.z1);
-            if (groupResult == Frustum::Result::Outside)
-                continue;
-            for (const Chunk* g : group.members) {
-                if (g->page < 0 || g->sections.empty() || (translucentOnly && !hasBlend(*g)))
-                    continue;
-                const float s = static_cast<float>(g->size);
-                const float x0 = g->cx * s, z0 = g->cz * s;
-                uint8_t mask = 0;
-                if (groupResult != Frustum::Result::Inside) {
-                    mask = masks.Mask(x0, g->minY, z0, x0 + s, g->maxY, z0 + s);
-                    if (mask == kFrustumOutside)
-                        continue;
-                }
-                const float dx = x0 + s * 0.5f - camX, dz = z0 + s * 0.5f - camZ;
-                visible.push_back({g, dx * dx + dz * dz, mask});
-            }
-        }
-        std::sort(visible.begin() + static_cast<std::ptrdiff_t>(realCount), visible.end(),
-                  [](const Visible& x, const Visible& y) {
-                      if (x.chunk->page != y.chunk->page)
-                          return x.chunk->page < y.chunk->page;
-                      return x.chunk->iOff[0] < y.chunk->iOff[0];
-                  });
         if (cacheSlot == kProbeSourceColumns) {
             StampVisibleSurfaces(visible, caveCulling);
             selection.valid = true;
@@ -242,7 +199,7 @@ namespace perlin::gpu {
         }
         for (Visible& item : visible) {
             const Chunk& g = *item.chunk;
-            const bool checkCaves = caveCulling && g.secVis != ~0u;
+            const bool checkCaves = caveCulling && (g.meshSectionBits & ~g.secVis) != 0;
             if (!item.planeMask && !checkCaves && !depthGrid) {
                 item.whole = true;
                 continue;
@@ -272,6 +229,67 @@ namespace perlin::gpu {
             return !item.whole && item.secBegin == item.secEnd;
         });
         selection.valid = true;
+    }
+
+    void ChunkMeshStore::SelectColumns(SelectionCache& selection, bool translucentOnly) {
+        ++columnBuilds;
+        auto& visible = selection.visible;
+        visible.clear();
+        const auto& frustum = selection.frustum;
+        const float camX = selection.camera[0], camZ = selection.camera[2];
+        const int cullRadius = selection.radius;
+        const auto hasBlend = [](const Chunk& g) {
+            return g.layerCount[static_cast<size_t>(RenderLayer::Translucent)] ||
+                   g.layerCount[static_cast<size_t>(RenderLayer::TranslucentCull)];
+        };
+        const int cullCx = static_cast<int>(std::floor(camX / 16.0f)),
+                  cullCz = static_cast<int>(std::floor(camZ / 16.0f));
+        const FrustumMaskBatch masks(frustum.planes);
+        // PackTerrainFrustum zeros every plane when a shader pack disables culling.
+        constexpr float disabledPlanes[6][4]{};
+        const bool disabled = std::memcmp(frustum.planes, disabledPlanes, sizeof(disabledPlanes)) == 0;
+        for (const Candidate& c : translucentOnly ? blended : candidates) {
+            if (cullRadius > 0 && !InJavaViewDistance(cullCx, cullCz, c.cx, c.cz, cullRadius))
+                continue;
+            const float x0 = c.cx * 16.0f, z0 = c.cz * 16.0f;
+            const uint8_t mask = disabled ? 0 : masks.Mask(x0, c.minY, z0, x0 + 16.0f, c.maxY, z0 + 16.0f);
+            if (mask == kFrustumOutside)
+                continue;
+            const Chunk& g = *c.chunk;
+            if (g.page < 0 || g.sections.empty())
+                continue;
+            const float dx = x0 + 8.0f - camX, dz = z0 + 8.0f - camZ;
+            visible.push_back({&g, dx * dx + dz * dz, mask && g.size != 16 ? kAllFrustumPlanes : mask});
+        }
+
+        SortTerrainDistances(visible, selection.sortScratch);
+        const size_t realCount = visible.size();
+        for (const auto& [gkey, group] : lodGroups) {
+            const auto groupResult =
+                frustum.Test(group.x0, group.minY, group.z0, group.x1, group.maxY, group.z1);
+            if (groupResult == Frustum::Result::Outside)
+                continue;
+            for (const Chunk* g : group.members) {
+                if (g->page < 0 || g->sections.empty() || (translucentOnly && !hasBlend(*g)))
+                    continue;
+                const float s = static_cast<float>(g->size);
+                const float x0 = g->cx * s, z0 = g->cz * s;
+                uint8_t mask = 0;
+                if (groupResult != Frustum::Result::Inside) {
+                    mask = masks.Mask(x0, g->minY, z0, x0 + s, g->maxY, z0 + s);
+                    if (mask == kFrustumOutside)
+                        continue;
+                }
+                const float dx = x0 + s * 0.5f - camX, dz = z0 + s * 0.5f - camZ;
+                visible.push_back({g, dx * dx + dz * dz, mask});
+            }
+        }
+        std::sort(visible.begin() + static_cast<std::ptrdiff_t>(realCount), visible.end(),
+                  [](const Visible& x, const Visible& y) {
+                      if (x.chunk->page != y.chunk->page)
+                          return x.chunk->page < y.chunk->page;
+                      return x.chunk->iOff[0] < y.chunk->iOff[0];
+                  });
     }
 
     void ChunkMeshStore::BuildCullRecords(RenderLayer layer, std::vector<CullRecord>& records,
@@ -659,7 +677,10 @@ namespace perlin::gpu {
         // each allocation. Share the sorted distant-column order across layers.
         if (distant.size() > 1) {
             auto& order = selection.distantOrder;
-            order.Build(distant);
+            if (lods.empty())
+                order.BuildIndexed(distant, std::span<const Candidate>(candidates), meshEpoch);
+            else
+                order.Build(distant);
             const int page = nearRuns ? static_cast<int>(out.back().page) : -1;
             const uint64_t tail = nearRuns ? uint64_t{out.back().first} + out.back().count : 0;
             if (order.CanStream(distant, page, tail)) {

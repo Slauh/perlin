@@ -488,12 +488,21 @@ namespace perlin {
         }
         pathByTile[tile] = pngRelPath;
         if (anim.order.size() > 1) {
-            anim.pixels.resize(static_cast<size_t>(frames) * kTilePx * kTilePx * 4);
+            // Nearest-neighbour enlargement repeats pixels. Blend and compare each source
+            // pixel once, then enlarge only changed frames. Filtering must still precede blending.
+            const bool blends = java ? java->interpolate : anim.blendFrames;
+            anim.framePx = blends && fw == fh && fw <= kTilePx / 2 ? fw : kTilePx;
+            const size_t frameBytes = static_cast<size_t>(anim.framePx) * anim.framePx * 4;
+            anim.pixels.resize(static_cast<size_t>(frames) * frameBytes);
             for (int f = 0; f < frames; f++)
-                ResampleFrame(frameData(f), fw, fh, static_cast<size_t>(w), kTilePx,
-                              anim.pixels.data() + static_cast<size_t>(f) * kTilePx * kTilePx * 4);
+                ResampleFrame(frameData(f), fw, fh, static_cast<size_t>(w), anim.framePx,
+                              anim.pixels.data() + static_cast<size_t>(f) * frameBytes);
             if (opaque)
                 MakeOpaque(anim.pixels.data(), anim.pixels.size() / 4);
+            if (anim.framePx != kTilePx) {
+                const auto* initial = anim.pixels.data() + static_cast<size_t>(first) * frameBytes;
+                anim.unscaledFrame.assign(initial, initial + frameBytes);
+            }
             animByTile[tile] = std::move(anim);
         }
         return tile;
@@ -645,19 +654,24 @@ namespace perlin {
                                      const std::function<void(int tile, const uint8_t* rgba)>& emit) {
         if (!ready || animByTile.empty())
             return;
-        const size_t frameBytes = static_cast<size_t>(tilePx) * tilePx * 4;
+        const size_t tileBytes = static_cast<size_t>(tilePx) * tilePx * 4;
         for (auto& [tile, src] : animByTile) {
             const auto sample = src.At(tick);
             if (sample.key == src.lastSample)
                 continue;
             src.lastSample = sample.key;
+            const size_t frameBytes = static_cast<size_t>(src.framePx) * src.framePx * 4;
             const auto* current = src.pixels.data() + frameBytes * static_cast<size_t>(sample.current);
-            auto* dst = atlas.data() + frameBytes * static_cast<size_t>(tile);
+            auto* dst = atlas.data() + tileBytes * static_cast<size_t>(tile);
+            auto* frame = src.framePx == tilePx ? dst : src.unscaledFrame.data();
             const auto* next = sample.subframe == 0
                                    ? current
                                    : src.pixels.data() + frameBytes * static_cast<size_t>(sample.next);
-            if (UpdateAnimationFrame(dst, current, next, frameBytes, sample.ticks, sample.subframe))
-                emit(tile, dst);
+            if (!UpdateAnimationFrame(frame, current, next, frameBytes, sample.ticks, sample.subframe))
+                continue;
+            if (frame != dst)
+                ResampleFrame(frame, src.framePx, src.framePx, static_cast<size_t>(src.framePx), tilePx, dst);
+            emit(tile, dst);
         }
     }
 

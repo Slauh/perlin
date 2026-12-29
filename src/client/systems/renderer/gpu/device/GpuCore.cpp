@@ -399,6 +399,10 @@ namespace perlin::gpu {
             swapchain = device->create_swapchain(sc);
             if (!swapchain)
                 return fail("could not create the swapchain");
+#if defined(__ANDROID__)
+            if (settings.api == api::gles)
+                swapCompletion = device->create_fence();
+#endif
             RefreshSurfaceExtent();
             Log("display", "swapchain requested {}x{}, actual {}x{}", sc.width, sc.height, targetWidth,
                 targetHeight);
@@ -435,6 +439,12 @@ namespace perlin::gpu {
         // normally consumes it before any frame graphics work is recorded.
         deferredTerrainCompute = nullptr;
         device->wait_idle();
+#if defined(__ANDROID__)
+        if (swapCompletion)
+            device->destroy(swapCompletion);
+        swapCompletion = {};
+        queuedFrames = 0;
+#endif
         computeChain.shutdown();
         uploadRecorder.reset();
         for (auto& slot : transferSlots)

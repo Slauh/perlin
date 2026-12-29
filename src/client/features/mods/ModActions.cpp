@@ -82,8 +82,8 @@ namespace perlin {
             deps.inputManager.Hold(Action::Jump, s.jump ? until : epoch);
             deps.inputManager.Hold(Action::Sneak, s.sneak ? until : epoch);
             deps.inputManager.Hold(Action::Sprint, s.sprint ? until : epoch);
-            deps.inputManager.Hold(Action::Attack, s.attack ? until : epoch);
-            deps.inputManager.Hold(Action::Use, s.use ? until : epoch);
+            deps.inputManager.HoldButton(Action::Attack, s.attack ? until : epoch);
+            deps.inputManager.HoldButton(Action::Use, s.use ? until : epoch);
             return Status::Ok;
         });
 

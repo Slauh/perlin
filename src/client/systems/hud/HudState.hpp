@@ -143,6 +143,7 @@ namespace perlin::ui {
             float scale = 1.0f;
             float alpha = 1.0f;
         } hotbarSelection;
+        float hotbarScale = 1.f;
         HudItem hotbar[9];
         float hotbarCooldown[9]{};
         HudItem offhand;
@@ -190,6 +191,14 @@ namespace perlin::ui {
             float brightness = 1.0f;
         };
         std::vector<SubtitleLine> subtitles;
+        struct ChatSnapshot {
+            uint64_t revision = 0, tick = 0;
+            uint32_t metrics = 0;
+            int scroll = 0, rows = 0, wrapWidth = 0;
+            bool open = false, preview = false;
+            size_t visible = 0, raw = 0;
+            bool operator==(const ChatSnapshot&) const = default;
+        } chatSnapshot;
         std::vector<ChatLine> chatLines;
         struct RawChatMessage {
             std::string text;

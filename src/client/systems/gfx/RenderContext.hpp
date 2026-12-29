@@ -153,6 +153,10 @@ namespace perlin {
         float motionBlur = 0.0f;
         float bloom = 0.0f;
         float glintSpeed = 1.0f, glintStrength = 1.0f;
+        float glintScale = 1.0f;
+        bool glintApplyItems = true;
+        bool glintApplyArmor = true;
+        float glintColor[4] = {1.0f, 1.0f, 1.0f, 0.0f};
         int shadowQuality = 2;
         int shadowDistance = 0;
         bool shadowEntities = true;
@@ -333,6 +337,7 @@ namespace perlin {
         virtual bool FrameSlotReady() {
             return true;
         }
+        virtual void WaitForInputSlot() {}
         virtual void BeginFrame(const FrameParams& params) = 0;
         virtual void SetReplayEditorPreview(int, int, int, int) {}
         // True if a complete frame was submitted.
@@ -355,7 +360,9 @@ namespace perlin {
             bool nearFirst = false;
             uint32_t parallelDrawPasses = 0;
             uint64_t parallelDrawCommands = 0;
+            double deviceBeginMs = 0, imageAcquireMs = 0;
             double beginAcquireMs = 0, selectionMs = 0, submitMs = 0, presentMs = 0;
+            bool replayedTerrain = false;
         };
         virtual GpuWork LastGpuWork() const {
             return {};
@@ -404,6 +411,15 @@ namespace perlin {
             return kAtlasPageTiles;
         }
         virtual void UpdateAtlasRegion(int tile, const uint8_t* rgba) = 0;
+        struct AtlasUpdate {
+            int tile;
+            const uint8_t* rgba;
+        };
+        // The caller owns the pixels until this batch returns. Apply writes in input order.
+        virtual void UpdateAtlasRegions(std::span<const AtlasUpdate> updates, ThreadPool&) {
+            for (const auto& update : updates)
+                UpdateAtlasRegion(update.tile, update.rgba);
+        }
 
         virtual uint32_t UiCreateTextureMipped(int width, int height,
                                                const std::vector<const uint8_t*>& levels) {

@@ -1,9 +1,58 @@
+#include "client/systems/entity/ActorJobs.hpp"
 #include "client/systems/entity/CrowdPose.hpp"
 #include "client/systems/entity/NametagLayout.hpp"
 
 #include <gtest/gtest.h>
+#include <atomic>
+#include <thread>
 
 using namespace perlin::entity;
+
+TEST(CrowdRender, AdvancesEveryIndependentViewAndBuildsOnlyRequestedPoses) {
+    perlin::ThreadPool workers(3);
+    for (size_t count : {0u, 1u, 4u, 12u, 31u, 32u, 33u, 128u}) {
+        SCOPED_TRACE(count);
+        std::vector<size_t> jobs;
+        std::vector<std::atomic<unsigned>> advances(2 * count), builds(2 * count);
+        for (size_t i = 0; i < count; ++i)
+            jobs.push_back(2 * i + 1);
+        RunActorJobs(
+            workers, jobs,
+            [&](size_t i) {
+                ++advances[i];
+                return i % 3 == 0;
+            },
+            [&](size_t i) {
+                EXPECT_EQ(advances[i].load(), 1u);
+                ++builds[i];
+            });
+        for (size_t i = 0; i < advances.size(); ++i) {
+            EXPECT_EQ(advances[i].load(), i % 2);
+            EXPECT_EQ(builds[i].load(), (i % 2 && i % 3 == 0) ? 1u : 0u);
+        }
+    }
+}
+
+TEST(CrowdRender, SparseSmallScenesKeepTrackingAndPosesOnTheCaller) {
+    perlin::ThreadPool workers(2);
+    const auto caller = std::this_thread::get_id();
+    std::vector<size_t> jobs{1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 14, 16};
+    std::vector<size_t> advanced, built;
+    const auto original = jobs;
+    RunActorJobs(
+        workers, jobs,
+        [&](size_t i) {
+            EXPECT_EQ(std::this_thread::get_id(), caller);
+            advanced.push_back(i);
+            return i == 2 || i == 9;
+        },
+        [&](size_t i) {
+            EXPECT_EQ(std::this_thread::get_id(), caller);
+            built.push_back(i);
+        });
+    EXPECT_EQ(advanced, original);
+    EXPECT_EQ(built, (std::vector<size_t>{2, 9}));
+}
 
 TEST(CrowdRender, PoseSampleRate) {
     EXPECT_FALSE(SamePoseSample(1, 36, 0, 0.001));

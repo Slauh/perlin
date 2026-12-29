@@ -333,6 +333,7 @@ namespace perlin::entity {
             bool glint = false;
         };
         std::vector<Layer> previewLayers;
+        void ResolveRig(const Entity& e, View& v, bool builtinPlayer);
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale,
                    bool paperDoll = false, bool inUi = false);
         // `poseBody` runs after the clips of the actor itself and before those a server plays over them.
@@ -365,7 +366,11 @@ namespace perlin::entity {
             View* view = nullptr;
             const ActorLook* look = nullptr;
             bool hidden = false, equipment = false;
+            const FrameIn::ModStyle* style = nullptr;
             ActorVisibility visibility{};
+            enum class Pose { Unchecked, Reuse, Built, Failed };
+            Pose pose = Pose::Unchecked;
+            float scale = 1.0f;
         };
         AnimationSet animations;
         void ChooseAnimations(const FrameIn& in) {
@@ -376,6 +381,7 @@ namespace perlin::entity {
         bool AdvanceView(const Entity& e, View& v, const FrameIn& in) const;
         void RenderEntity(const Entity& e, const FrameIn& in, const PreparedActor& actor, bool advanced);
         std::vector<PreparedActor> preparedActors;
+        std::vector<size_t> actorJobs;
         BlockEntityPieces blockEntityPieces;
         uint64_t trackingBatch = 0;
         ActorVisibility CheckActorVisibility(const Entity& e, const View& v, const FrameIn& in) const;
@@ -398,8 +404,8 @@ namespace perlin::entity {
         // evaluating the pose. Pure apart from reading v, safe on frame workers.
         bool PoseReusable(const Entity& e, const ActorLook& look, const View& v, const FrameIn& in,
                           double dist2) const;
-        // Pose evaluation for one actor on a frame worker, ahead of the draw pass.
-        void PrebuildActor(const Entity& e, const PreparedActor& actor, const FrameIn& in);
+        bool AdvanceActor(const Entity& e, PreparedActor& actor, const FrameIn& in);
+        void PrebuildActor(const Entity& e, PreparedActor& actor, const FrameIn& in);
         // Guards the caches Build shares between actors (skins, geometry libraries,
         // warnings, particle requests, the item renderer's attachables).
         mutable std::mutex sharedMutex;
@@ -408,8 +414,8 @@ namespace perlin::entity {
         bool WarnOnce(const std::string& key);
         std::vector<uint32_t> retiredSkins;
         uint64_t frameSerial = 0;
-        void DrawModelEntity(const Entity& e, const ActorLook& look, View& v, const FrameIn::ModStyle* style,
-                             double distanceSquared, const FrameIn& in);
+        void DrawModelEntity(const Entity& e, const PreparedActor& actor, double distanceSquared,
+                             const FrameIn& in);
         static void ReportProfile();
         void QueueHitboxes(const std::vector<Entity>& entities, const FrameIn& in);
         void QueueChunkBorders(const FrameIn& in);
@@ -505,7 +511,9 @@ namespace perlin::entity {
         std::unordered_map<uint64_t, GeometryEntry<attachable::GeometryLibrary>> skinGeometry;
         std::array<std::unordered_map<uint64_t, GeometryEntry<attachable::Geometry>>, 2> voxelGeometry;
         attachable::GeometryLibrary capeGeometries;
-        bool capeGeometriesTried = false;
+        std::once_flag capeGeometriesReady;
+        const attachable::Geometry* plainCape = nullptr;
+        const attachable::Geometry* shoulderCape = nullptr;
         std::vector<uint32_t> pendingMeshes;
         struct OrbGeometry {
             std::vector<attachable::Quad> quads;

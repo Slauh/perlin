@@ -509,4 +509,30 @@ namespace {
         manager.Hold(Action::Sprint, {});
         EXPECT_FALSE(manager.InjectedDown(Action::Sprint));
     }
+
+    TEST(InputPress, ModButton) {
+        Input input;
+        Options options;
+        InputManager manager(input, options);
+        const auto later = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        manager.HoldButton(Action::Use, later);
+        manager.Poll();
+        EXPECT_TRUE(manager.Pressed(Action::Use));
+        EXPECT_TRUE(manager.IsDown(Action::Use));
+        manager.HoldButton(Action::Use, later);
+        manager.Poll();
+        EXPECT_FALSE(manager.Pressed(Action::Use)); // renewing a hold is not another press
+        EXPECT_TRUE(manager.IsDown(Action::Use));
+        manager.HoldButton(Action::Use, {});
+        manager.Poll();
+        EXPECT_FALSE(manager.IsDown(Action::Use));
+        manager.HoldButton(Action::Use, later);
+        manager.Poll();
+        EXPECT_TRUE(manager.Pressed(Action::Use));
+        manager.HoldButton(Action::Attack, later);
+        manager.SetBlocked(true);
+        manager.Poll();
+        manager.SetBlocked(false);
+        EXPECT_FALSE(manager.Pressed(Action::Attack)); // a menu swallows the press
+    }
 }

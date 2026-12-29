@@ -194,8 +194,11 @@ namespace perlin::ui {
                 return "step_slider";
             case FormElement::Kind::Dropdown:
                 return "dropdown";
+            case FormElement::Kind::MultiSelect:
+                return "multiselect";
+            default:
+                return "label";
             }
-            return "label";
         }
 
         class FormData final : public UiData {
@@ -278,8 +281,8 @@ namespace perlin::ui {
                     return static_cast<int>(items.size());
                 if (collection == "custom_form")
                     return static_cast<int>(form.elements.size());
-                if (collection == "custom_dropdown" && form.openDropdown >= 0 &&
-                    static_cast<size_t>(form.openDropdown) < form.elements.size())
+                if ((collection == "custom_dropdown" || collection == "custom_multiselect") &&
+                    form.openDropdown >= 0 && static_cast<size_t>(form.openDropdown) < form.elements.size())
                     return static_cast<int>(
                         form.elements[static_cast<size_t>(form.openDropdown)].options.size());
                 return 0;
@@ -301,7 +304,7 @@ namespace perlin::ui {
                         out = json::Value(e.value);
                     } else if (binding == "#custom_toggle_state") {
                         out = json::Value(e.flag);
-                    } else if (binding == "#custom_dropdown") {
+                    } else if (binding == "#custom_dropdown" || binding == "#custom_multiselect") {
                         out = json::Value(form.openDropdown == index);
                     } else if (binding == "#custom_slider_value") {
 
@@ -323,7 +326,18 @@ namespace perlin::ui {
                     } else if (binding == "#dropdown_option_text") {
                         out = json::Value(e.options.empty() ? std::string()
                                                             : e.options[static_cast<size_t>(e.index)]);
-                    } else if (binding == "#custom_dropdown_length") {
+                    } else if (binding == "#multiselect_option_text") {
+                        std::string labels;
+                        for (size_t i = 0; i < e.selected.size(); ++i) {
+                            if (!e.selected[i])
+                                continue;
+                            if (!labels.empty())
+                                labels += ", ";
+                            labels += e.options[i];
+                        }
+                        out = json::Value(std::move(labels));
+                    } else if (binding == "#custom_dropdown_length" ||
+                               binding == "#custom_multiselect_length") {
                         out = json::Value(
                             static_cast<double>(form.openDropdown == index ? e.options.size() : 0));
                     } else {
@@ -332,15 +346,18 @@ namespace perlin::ui {
                     return true;
                 }
 
-                if (collection == "custom_dropdown") {
+                if (collection == "custom_dropdown" || collection == "custom_multiselect") {
                     const int owner = form.openDropdown, option = index;
                     if (owner < 0 || static_cast<size_t>(owner) >= form.elements.size())
                         return false;
                     const FormElement& e = form.elements[static_cast<size_t>(owner)];
                     if (option < 0 || option >= static_cast<int>(e.options.size()))
                         return false;
-                    if (binding == "#custom_radio_text")
+                    if (binding == "#custom_radio_text" || binding == "#custom_multiselect_text")
                         out = json::Value(e.options[static_cast<size_t>(option)]);
+                    else if (binding == "#custom_multiselect_toggled" &&
+                             static_cast<size_t>(option) < e.selected.size())
+                        out = json::Value(e.selected[static_cast<size_t>(option)] != 0);
                     else if (binding == "#custom_radio_toggled")
                         out = json::Value(option == e.index);
                     else
@@ -401,11 +418,14 @@ namespace perlin::ui {
                     else if (!form.submit.empty())
                         item.properties.emplace("#submit_text", json::Value(form.submit));
                 } else if (name == "buttons" && form.type == FormModel::Type::Custom) {
-                    for (size_t i = 0; i < form.elements.size(); i++)
+                    for (size_t i = 0; i < form.elements.size(); i++) {
+                        if (!form.elements[i].visible)
+                            continue;
                         result.push_back({ElementFactoryId(form.elements[i].kind),
                                           {},
                                           "custom_form",
                                           static_cast<int>(i)});
+                    }
                 } else if (form.type != FormModel::Type::Custom && !name.empty()) {
                     for (size_t i = 0; i < items.size(); i++) {
                         const std::string& k = items[i].kind;
@@ -740,11 +760,12 @@ namespace perlin::ui {
                 widgets.readText(n, text, focused);
                 return true;
             }
-            if (n.index < 0 || static_cast<size_t>(n.index) >= form.elements.size())
+            const int index = FormRow(n, "custom_form");
+            if (index < 0 || static_cast<size_t>(index) >= form.elements.size())
                 return false;
-            text = form.elements[static_cast<size_t>(n.index)].value;
-            placeholder = form.elements[static_cast<size_t>(n.index)].placeholder;
-            focused = form.focus == n.index;
+            text = form.elements[static_cast<size_t>(index)].value;
+            placeholder = form.elements[static_cast<size_t>(index)].placeholder;
+            focused = form.focus == index;
             return true;
         });
         // Usually the first viewport already contains the required actions and text.
@@ -809,20 +830,15 @@ namespace perlin::ui {
                 return false;
             }
         }
-        // Labels, headers and dividers are not expected to produce a button action.
-        const size_t buttons = buttonValidation.validated            ? 0
-                               : form.type == FormModel::Type::Modal ? 2
-                               : form.type == FormModel::Type::Custom
-                                   ? 0
-                                   : std::ranges::count_if(form.buttons, [](const FormButton& b) {
-                                         return b.kind.empty() || b.kind == "button";
-                                     });
-
-        if (buttons > 0 && !buttonValidation.validated && !anim.events.contains("screen.exit_pop")) {
-            auto buttonState = CheckFormButtons(*root, doc, anim);
+        // A pack which renders the settings without a way to send them needs the built-in layout.
+        const bool custom = form.type == FormModel::Type::Custom;
+        if (!buttonValidation.validated && !anim.events.contains("screen.exit_pop") &&
+            (wantModal || (custom && !form.elements.empty()) ||
+             std::ranges::any_of(form.buttons, SelectableFormRow))) {
+            auto buttonState = CheckFormButtons(*root, doc, anim, custom);
             if (partial && buttonState != FormContentState::Present) {
                 paint(false);
-                buttonState = CheckFormButtons(*root, doc, anim);
+                buttonState = CheckFormButtons(*root, doc, anim, custom);
             }
             // Some pack-authored simple forms present the button rows as read-only cards, or replace
             // them with a page of their own.

@@ -30,6 +30,7 @@ namespace perlin::replay {
         int bitrateKbps = 0;
         int ssaa = 1;
         bool hideGui = true;
+        bool sound = true;
         bool transparent = false;
         RangeMode range = RangeMode::Whole;
         double customStartSec = 0, customEndSec = 10;

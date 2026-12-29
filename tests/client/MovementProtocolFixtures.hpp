@@ -26,6 +26,12 @@ namespace perlin {
             session.bedrockSession.net = std::move(transport);
             session.bedrockSession.ConfigureCompression(256, 0);
         }
+        static net::PacketDispatcher& Dispatcher(bedrock::GameSession& session) {
+            return session.dispatcher;
+        }
+        static void HandleBatch(bedrock::GameSession& session, PreparedBatch batch) {
+            session.bedrockSession.HandleBatch(std::move(batch));
+        }
         static void SetUniqueId(GameSession& session, int64_t id) {
             session.Movement().uniqueId = id;
         }

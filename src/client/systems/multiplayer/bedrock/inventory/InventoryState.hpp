@@ -96,6 +96,7 @@ namespace perlin::bedrock {
             Action run;
             bool joins = false; // sent in the same packet as the action before it
             bool drag = false;  // starts a stack split over several slots
+            uint64_t containerGeneration = 0;
         };
         std::deque<QueuedAction> queue;
         bool closeWanted = false;
@@ -185,6 +186,7 @@ namespace perlin::bedrock {
         void Spread(const std::vector<int>& slots, int mode) override;
 
     private:
+        void SendQueuedRequests(std::chrono::steady_clock::time_point now);
         void SyncShieldItem();
         GameSession& game;
     };

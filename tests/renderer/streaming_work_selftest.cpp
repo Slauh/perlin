@@ -4,7 +4,7 @@
 #include "client/systems/sprites/PackFileLookup.hpp"
 #include "client/systems/renderer/gpu/terrain/ArenaMaintenancePolicy.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
-#include "client/ui/draw/Premultiply.hpp"
+#include "util/Rgba.hpp"
 #include <gtest/gtest.h>
 #include <fstream>
 #include <random>
@@ -91,9 +91,9 @@ TEST(StreamingWork, PackLookupKeepsItsRoots) {
         }
         auto out = input;
         std::fill(out.begin() + 1, out.end() - 1, 123);
-        perlin::ui::draw::PremultiplyRgba(out.data() + 1, input.data() + 1, pixels);
+        perlin::rgba::PremultiplyRgba(out.data() + 1, input.data() + 1, pixels);
         EXPECT_EQ(out, expected);
-        perlin::ui::draw::PremultiplyRgba(input.data() + 1, input.data() + 1, pixels);
+        perlin::rgba::PremultiplyRgba(input.data() + 1, input.data() + 1, pixels);
         EXPECT_EQ(input, expected);
     }
 }
@@ -109,14 +109,13 @@ TEST(StreamingWork, InkBandsCoverEveryPixelOnce) {
             // Pixels beside the region do not count.
             region[rowBytes] = 9;
             int next = 0, rows = 0;
-            perlin::ui::draw::ForEachInkBand(region.data(), stride, rowBytes, height,
-                                             [&](int first, int count) {
-                                                 EXPECT_GE(first, next);
-                                                 EXPECT_GT(count, 0);
-                                                 next = first + count;
-                                                 for (int row : {inked, height - 1})
-                                                     rows += row >= first && row < next;
-                                             });
+            perlin::rgba::ForEachInkBand(region.data(), stride, rowBytes, height, [&](int first, int count) {
+                EXPECT_GE(first, next);
+                EXPECT_GT(count, 0);
+                next = first + count;
+                for (int row : {inked, height - 1})
+                    rows += row >= first && row < next;
+            });
             EXPECT_LE(next, height);
             EXPECT_EQ(rows, inked < 0 ? 0 : 2);
         }

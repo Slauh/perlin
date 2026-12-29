@@ -494,8 +494,11 @@ namespace perlin {
             s.asyncFreshUploads = advancedQueues;
             s.asyncLiveUploads = advancedQueues;
             s.parallelUploads = advancedQueues && system.logical_cores >= 6;
-            s.parallelSceneRecording =
-                s.parallelUploads && !diagnostics::Profile().views && !PERLIN_ENV("PERLIN_NO_PARALLEL_SCENE");
+            // Command recording can use a single helper on four cores without
+            // also enabling the independent upload pool workload.
+            s.recordingWorkers = system.logical_cores >= 8 ? 3u : system.logical_cores >= 6 ? 2u : 1u;
+            s.parallelSceneRecording = advancedQueues && system.logical_cores >= 4 && !system.mobile() &&
+                                       !PERLIN_ENV("PERLIN_NO_PARALLEL_SCENE");
             s.asyncTerrainCompute = s.allowAsyncCompute && !diagnostics::Profile().views;
             settings = s;
             if (gpu.Init(s, pack, &error)) {
@@ -689,7 +692,9 @@ namespace perlin {
         postGatherProgram = gatherProgram(Program::Post, "post_depth_gather");
         temporalGatherProgram = gatherProgram(Program::Temporal, "taa_depth_gather");
         const auto nativeMipProgram = [&](const char* gradients, const char* implicit) {
-            if (gpu.Api() == conduit::api::metal) {
+            // Unwrapped UVs and a flat layer let the sampler derive the
+            // footprint directly. Packed grids still need explicit gradients.
+            if (gpu.Api() == conduit::api::metal || gpu.Api() == conduit::api::d3d12) {
                 const int program = gpu.Program(implicit);
                 if (gpu.GraphicsProgramAvailable(program))
                     return program;
@@ -728,13 +733,15 @@ namespace perlin {
         if (!initialized || offscreen)
             return false;
         std::lock_guard lock(switchMutex);
+        if (switchingApi || !requestedSwitch.empty())
+            return false;
         requestedSwitch = id;
         return true;
     }
 
     bool RenderContext_rhi::RendererSwitchPending() const {
         std::lock_guard lock(switchMutex);
-        return !requestedSwitch.empty();
+        return switchingApi || !requestedSwitch.empty();
     }
 
     conduit::api RenderContext_rhi::AutoApi() {
@@ -805,7 +812,6 @@ namespace perlin {
         jpackReady = false;
         jpackRetryFrames = 0;
 
-        const std::vector<gpu::PipelineKey> warmKeys = gpu.PipelineKeys();
         gpu::ChunkMeshStore::Backup chunkBackup = meshes.Save();
         std::vector<gpu::Gpu::BufferSource> uiSources;
         for (UiPage& p : uiPages) {
@@ -893,6 +899,7 @@ namespace perlin {
             initialized = true;
             presentApplied = -1;
             features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
+            InitDeviceTuner();
             meshes.Init(gpu);
             if (!CreateStaticResources()) {
                 gpu.Shutdown();
@@ -918,8 +925,8 @@ namespace perlin {
 
         cam = CameraHistory{};
         frameOpen = false;
-        for (const gpu::PipelineKey& key : warmKeys)
-            gpu.Pipeline(key);
+        // Pipeline() creates on demand. Old keys include transient screens
+        // and passes the new adapter may never draw.
         meshes.Load(std::move(chunkBackup));
         size_t blob = 0;
         for (UiPage& p : uiPages) {
@@ -937,6 +944,7 @@ namespace perlin {
                 s.backup.size() != gpu::ui_texture::PackedBytes(s.w, s.h, s.mips))
                 continue;
             if (MakeTexture(uiTextures[i], s.w, s.h, 1, s.mips, s.format, s.sampler, "ui texture")) {
+                uiTextures[i].binaryAlpha = s.binaryAlpha;
                 size_t offset = 0;
                 for (uint32_t mip = 0; mip < s.mips; ++mip) {
                     const auto w = gpu::ui_texture::MipExtent(s.w, mip),

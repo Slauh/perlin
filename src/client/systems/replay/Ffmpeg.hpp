@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -46,6 +47,8 @@ namespace perlin::replay::ffmpeg {
     Catalog Query(const std::string& path);
     Catalog QueryPreferred();
     bool CodecAvailable(const Codec& codec, const Catalog& cat);
+    // The encoder for the sound of a video, empty when the format has no sound.
+    std::string SoundEncoder(const std::string& container, const std::string& muxerOverride);
 
     struct MediaInput {
         enum class Kind { Image, Video, Audio } kind = Kind::Image;
@@ -76,6 +79,7 @@ namespace perlin::replay::ffmpeg {
         std::vector<MediaInput> media;
         double duration = 0;
         bool automaticHardware = false;
+        int soundRate = 0; // of the game sound given to WriteSound, 0 for a silent video
     };
 
     // A listed hardware encoder is not necessarily usable on this device. Probe
@@ -105,13 +109,21 @@ namespace perlin::replay::ffmpeg {
         ~Encoder();
         bool Start(const Settings& s, const Catalog& cat, std::string& error);
         bool WriteFrame(const uint8_t* bgra, size_t bytes);
+        bool WritesSound() const;
+        bool WriteSound(const std::vector<float>& stereo);
         bool Finish(std::string& error);
         void Abort();
         std::string Log();
         bool Alive();
 
     private:
+        bool AddSound(std::string& error);
+
         std::unique_ptr<Process> proc;
+        // An external program only reads the picture, so the sound joins the finished file.
+        std::ofstream soundFile;
+        std::string soundPath;
+        Settings started;
         std::unique_ptr<AviMjpegWriter> avi;
         std::unique_ptr<class LibavEncoder> lib;
         int inW = 0, inH = 0, outW = 0, outH = 0;

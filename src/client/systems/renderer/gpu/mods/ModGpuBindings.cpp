@@ -39,7 +39,7 @@ namespace perlin::gpu {
                 continue;
             }
             Texture* t = Tex(id);
-            if (!t || pass.attach.contains(id) || !(t->desc.usage & kUsageSampled))
+            if (!t || pass.Attached(id) || !(t->desc.usage & kUsageSampled))
                 continue;
             g.gpu.Transition(*list, t->handle,
                              conduit::is_depth_format(t->format) ? conduit::state::depth_read_sampled
@@ -150,7 +150,7 @@ namespace perlin::gpu {
                 handle = screen->worldDepth;
             } else if (b.texture) {
                 Texture* t = Tex(b.texture);
-                const bool attached = pass.attach.contains(b.texture) && inPass;
+                const bool attached = pass.Attached(b.texture) && inPass;
                 if (!t)
                     Err("a bound texture does not exist");
                 else if (attached)
@@ -225,10 +225,12 @@ namespace perlin::gpu {
         conduit::device& dev = g.gpu.Dev();
         conduit::bind_group_handle storageGroup;
         if (!pipeline->desc.storage.empty()) {
-            GroupKey sk;
+            auto& sk = g.textureKeyScratch;
+            sk.values.clear();
             sk.values.reserve(1 + pipeline->desc.storage.size() * 2);
             sk.values.push_back(pipeline->storageLayout.value);
-            std::vector<conduit::bind_group_entry> se;
+            auto& se = g.textureEntryScratch;
+            se.clear();
             se.reserve(pipeline->desc.storage.size());
             for (const ModStorageBinding& s : pipeline->desc.storage) {
                 const uint32_t resource = storage[s.binding];
@@ -274,17 +276,21 @@ namespace perlin::gpu {
                     Err("could not create the storage bind group");
                     return {};
                 }
-                g.storageGroups.emplace(std::move(sk), storageGroup);
+                g.storageGroups.emplace(sk, storageGroup);
             }
         }
         return storageGroup;
     }
 
     bool ModGpu::Run::BindCommon(bool compute) {
-        const auto packIt = res.packs.find(pipeline->desc.pack);
-        if (packIt == res.packs.end()) {
-            Err("the shader pack of the pipeline was destroyed");
-            return false;
+        Pack* pack = nullptr;
+        if (texturesDirty) {
+            auto it = res.packs.find(pipeline->desc.pack);
+            if (it == res.packs.end()) {
+                Err("the shader pack of the pipeline was destroyed");
+                return false;
+            }
+            pack = &it->second;
         }
 
         if (uniformDirty || !uniformSlice.data || uploadedUniformBytes != pipeline->uniformBytes) {
@@ -304,7 +310,7 @@ namespace perlin::gpu {
         const uint32_t offset = static_cast<uint32_t>(ring.offset);
 
         if (texturesDirty) {
-            resolvedTextures = ResolveTextures(packIt->second);
+            resolvedTextures = ResolveTextures(*pack);
             if (!resolvedTextures)
                 return false;
             texturesDirty = false;
@@ -328,6 +334,7 @@ namespace perlin::gpu {
     }
 
     void ModGpu::Run::ResetPassBindings() {
+        compatiblePipeline = nullptr;
         bound.Reset();
         texturesDirty = storageDirty = true;
     }
@@ -359,19 +366,21 @@ namespace perlin::gpu {
             Err("a compute pipeline cannot draw");
             return;
         }
-        if (!PassCompatible())
+        if (compatiblePipeline != pipeline && !PassCompatible())
             return;
-        std::array<Buffer*, 8> vertexBuffers{};
+        compatiblePipeline = pipeline;
         for (uint32_t i = 0; i < pipeline->streamCount; i++) {
-            Buffer* b = vertexBuffers[i] = Buf(vbs[i].buffer);
+            auto*& b = vertexBuffers[i];
+            if (!b)
+                b = Buf(vbs[i].buffer);
             if (!b || !(b->usage & kBufVertex) || vbs[i].offset >= b->size) {
                 Err("vertex buffer slot " + std::to_string(i) + " is missing or invalid");
                 return;
             }
         }
-        Buffer* indexBuffer = nullptr;
         if (indexed) {
-            indexBuffer = Buf(ib.buffer);
+            if (!indexBuffer)
+                indexBuffer = Buf(ib.buffer);
             if (!indexBuffer || !(indexBuffer->usage & kBufIndex) || ib.offset >= indexBuffer->size) {
                 Err("indexed draw without a valid index buffer");
                 return;

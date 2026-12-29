@@ -28,6 +28,9 @@ namespace perlin {
         auto& profiler = frame::Profiler::Get();
         if (const auto slow = profiler.TakeSlowFrame())
             Log("perf", "slow frame at {} s: {}", uptime, *slow);
+        // A failed acquire is part of the gap between frames, not a new frame.
+        if (!submitted)
+            return;
         if (w.last.time_since_epoch().count() == 0) {
             w.start = w.last = now;
             w.cpuStart = performance::CurrentThreadCpuMilliseconds();
@@ -37,11 +40,9 @@ namespace perlin {
         w.frameMs.push_back(
             static_cast<float>(std::chrono::duration<double, std::milli>(now - w.last).count()));
         w.last = now;
-        if (submitted) {
-            if (const double gpu = renderer->LastGpuMs(); gpu >= 0.0) {
-                w.gpuSum += gpu;
-                ++w.gpuFrames;
-            }
+        if (const double gpu = renderer->LastGpuMs(); gpu >= 0.0) {
+            w.gpuSum += gpu;
+            ++w.gpuFrames;
         }
         const double seconds = std::chrono::duration<double>(now - w.start).count();
         // Often while the game starts and joins, then rarely enough for a session of many hours.
@@ -97,18 +98,25 @@ namespace perlin {
     }
 
     void ClientApplication::recordFrameStats(bool submitted) {
-        static const double every = diagnostics::Profile().statsSeconds;
-        if (every <= 0.0)
-            return;
+        const double every = diagnostics::Profile().statsSeconds;
         struct Stats {
             std::vector<double> frameMs;
             std::chrono::steady_clock::time_point last{}, windowStart{};
             double cpuStart = 0;
             uint64_t rendered = 0, parallelPasses = 0, parallelCommands = 0;
+            uint64_t hudFrames = 0, chatFrames = 0, queuedNotices = 0;
         };
         static Stats st;
+        if (every <= 0.0) {
+            if (st.last.time_since_epoch().count())
+                st = {};
+            return;
+        }
         if (submitted && st.last.time_since_epoch().count() != 0) {
             ++st.rendered;
+            st.hudFrames += hudState.visible;
+            st.chatFrames += hudState.visible && !hudState.chatLines.empty();
+            st.queuedNotices += !notifications.Empty();
             const auto work = renderer->LastGpuWork();
             st.parallelPasses += work.parallelDrawPasses;
             st.parallelCommands += work.parallelDrawCommands;
@@ -145,8 +153,11 @@ namespace perlin {
                       (cpuNow - st.cpuStart) / static_cast<double>(sorted.size()));
         Log("framestats", "{} | vsync={} max_fps={} background_fps={} frame_gen={} away={}", line,
             options.vsync, options.maxFps, options.backgroundFps, options.frameGen, loop->frameStatsAway);
-        Log("framestats", "dx12_parallel_passes={} recorded_commands={}", st.parallelPasses,
-            st.parallelCommands);
+        Log("framestats",
+            "api={} frames={} hud_visible={} chat_visible={} notices_queued={} parallel_passes={} recorded_commands={}",
+            renderer->ActiveRendererId(), st.rendered, st.hudFrames, st.chatFrames, st.queuedNotices,
+            st.parallelPasses, st.parallelCommands);
+        st.hudFrames = st.chatFrames = st.queuedNotices = 0;
         st.rendered = st.parallelPasses = st.parallelCommands = 0;
         st.frameMs.clear();
         st.windowStart = now;

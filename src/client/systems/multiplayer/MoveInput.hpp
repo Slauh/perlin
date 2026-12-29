@@ -28,6 +28,8 @@ namespace perlin::movement {
         std::vector<uint32_t> flags;
         float moveX = 0, moveZ = 0;
         float yaw = 0, pitch = 0;
+        // Pitch and yaw of the aim in the last frame the player saw.
+        std::array<float, 2> interactRotation{};
         float eyeHeight = 1.62001f;
         float rawX = 0, rawZ = 0;
         float analogX = 0, analogZ = 0;
@@ -72,7 +74,8 @@ namespace perlin::movement {
     inline bool ValidMoveInput(const MoveInput& input) {
         for (float value : {input.position[0], input.position[1], input.position[2], input.yaw, input.pitch,
                             input.eyeHeight, input.moveX, input.moveZ, input.rawX, input.rawZ, input.analogX,
-                            input.analogZ, input.delta[0], input.delta[1], input.delta[2]})
+                            input.analogZ, input.delta[0], input.delta[1], input.delta[2],
+                            input.interactRotation[0], input.interactRotation[1]})
             if (!std::isfinite(value))
                 return false;
         if (!ValidPlayerPosition(input.position[0], input.position[1], input.position[2]) ||

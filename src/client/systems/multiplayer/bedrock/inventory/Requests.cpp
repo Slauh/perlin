@@ -178,18 +178,25 @@ namespace perlin {
         if (first == snapshots.end())
             return;
         InvSnapshot& before = first->second;
-        for (auto later = snapshots.begin(); later != first; ++later)
+        const uint64_t generation = before.containerGeneration;
+        for (auto later = snapshots.begin(); later != first; ++later) {
+            if (later->second.containerGeneration != generation)
+                continue;
             for (size_t a = 0; a < itemSlotRevisions.size(); ++a)
                 if (later->second.journal.Owns(a, itemSlotRevisions[a])) {
                     before.journal.changed.set(a);
                     before.journal.revision[a] = itemSlotRevisions[a];
                 }
-        RollbackInventory(before);
-        for (auto it = snapshots.begin(); it != std::next(first); ++it) {
-            inFlight.erase(it->first);
-            summaries.erase(it->first);
         }
-        snapshots.erase(snapshots.begin(), std::next(first));
+        RollbackInventory(before);
+        for (auto it = snapshots.begin(); it != snapshots.end();) {
+            if (it->second.containerGeneration == generation && it->first <= refused) {
+                inFlight.erase(it->first);
+                summaries.erase(it->first);
+                it = snapshots.erase(it);
+            } else
+                ++it;
+        }
     }
 
     void bedrock::InventoryState::ForgetInventoryRequests(bool rollback) {
@@ -215,7 +222,7 @@ namespace perlin {
         // Bound the backlog when a server stops acknowledging clicks.
         if (queue.size() >= kMaxQueuedActions)
             return;
-        queue.push_back({std::move(action)});
+        queue.push_back({std::move(action), false, false, containerGeneration});
         game.PumpInventory();
     }
 
@@ -224,7 +231,7 @@ namespace perlin {
             return;
         bool first = true;
         for (Action& transfer : transfers) {
-            queue.push_back({std::move(transfer), !first, first});
+            queue.push_back({std::move(transfer), !first, first, containerGeneration});
             first = false;
         }
         game.PumpInventory();
@@ -241,14 +248,7 @@ namespace perlin {
                 active = false;
             }
         } guard{pumping};
-        while (!game.World().IsEmbeddedPaused()) {
-            ItemStackRequestPacket pkt;
-            InventoryTransactionPacket legacyPacket;
-            std::optional<InvSnapshot> legacyPrediction;
-            bool send = false, close = false, legacy = false, drag = false;
-            int32_t requestId = 0;
-            if (inFlight.empty() && queue.empty() && !closeWanted)
-                return;
+        while (!game.World().IsEmbeddedPaused() && (Busy() || closeWanted)) {
             // Pausing stops dispatch, but pending requests age in real time.
             const auto now = std::chrono::steady_clock::now();
             if (!inFlight.empty()) {
@@ -268,69 +268,65 @@ namespace perlin {
             if (!legacyInventory && !queue.empty() && game.Movement().walking)
                 return;
             if (queue.empty()) {
-                if (!closeWanted)
-                    return;
-                closeWanted = false;
-                close = true;
-            } else {
-                drag = queue.front().drag && game.Connection().Protocol() >= kCursorDragProtocol;
-                do {
-                    const Action run = std::move(queue.front().run);
-                    queue.pop_front();
-                    ItemStackRequest r;
-                    r.requestId = nextStackRequestId;
-                    // Client stack requests use descending negative odd IDs.
-                    nextStackRequestId -= 2;
-                    r.cause = static_cast<ItemStackRequestCause>(-1);
-                    InvSnapshot snapshot = CaptureInventory();
-                    legacyDrops.clear();
-                    const bool valid = run(r) && !r.actions.empty();
-                    RecordInventoryPrediction(snapshot);
-                    if (!valid || (legacyInventory && !BuildLegacyInventory(snapshot, legacyPacket))) {
-                        RollbackInventory(snapshot);
-                        legacyDrops.clear();
-                        continue;
-                    }
-                    if (legacyInventory) {
-                        legacyPrediction = std::move(snapshot);
-                        legacy = true;
-                        break;
-                    }
-                    if (PERLIN_ENV("PERLIN_INV_DEBUG"))
-                        Log("inventory", "send request {} ({} actions)", r.requestId, r.actions.size());
-                    if (!send)
-                        requestId = r.requestId;
-                    snapshots.emplace(r.requestId, std::move(snapshot));
-                    inFlight.emplace(r.requestId, now);
-                    pkt.requests.push_back(std::move(r));
-                    send = true;
-                } while (!queue.empty() && queue.front().joins);
-                if (!send && !legacy)
-                    continue;
-            }
-            if (close) {
-                SendCloseNow();
+                if (std::exchange(closeWanted, false))
+                    SendCloseNow();
                 return;
             }
-            if (legacy) {
-                if (!game.Send(legacyPacket)) {
-                    RollbackInventory(*legacyPrediction);
-                    queue.clear();
-                }
+            SendQueuedRequests(now);
+        }
+    }
+
+    // Only a queued click needs the large rollback snapshots on the stack.
+    void bedrock::InventoryState::SendQueuedRequests(std::chrono::steady_clock::time_point now) {
+        ItemStackRequestPacket pkt;
+        InventoryTransactionPacket legacyPacket;
+        std::optional<InvSnapshot> legacyPrediction;
+        const bool drag = queue.front().drag && game.Connection().Protocol() >= kCursorDragProtocol;
+        do {
+            const Action run = std::move(queue.front().run);
+            queue.pop_front();
+            ItemStackRequest r;
+            r.requestId = nextStackRequestId;
+            // Client stack requests use descending negative odd IDs.
+            nextStackRequestId -= 2;
+            r.cause = static_cast<ItemStackRequestCause>(-1);
+            InvSnapshot snapshot = CaptureInventory();
+            legacyDrops.clear();
+            const bool valid = run(r) && !r.actions.empty();
+            RecordInventoryPrediction(snapshot);
+            if (!valid || (legacyInventory && !BuildLegacyInventory(snapshot, legacyPacket))) {
+                RollbackInventory(snapshot);
+                legacyDrops.clear();
                 continue;
             }
-            if (!send)
-                continue;
-            using DragState = ServerboundCursorItemDragPacketState;
-            if (drag)
-                game.Send(ServerboundCursorItemDragPacket{.state = DragState::Start});
-            const bool sent = game.Send(pkt);
-            if (drag)
-                game.Send(ServerboundCursorItemDragPacket{.state = DragState::Stop});
-            if (!sent) {
-                RollbackRequests(requestId);
+            if (legacyInventory) {
+                legacyPrediction = std::move(snapshot);
+                break;
+            }
+            if (PERLIN_ENV("PERLIN_INV_DEBUG"))
+                Log("inventory", "send request {} ({} actions)", r.requestId, r.actions.size());
+            snapshots.emplace(r.requestId, std::move(snapshot));
+            inFlight.emplace(r.requestId, now);
+            pkt.requests.push_back(std::move(r));
+        } while (!queue.empty() && queue.front().joins);
+        if (legacyPrediction) {
+            if (!game.Send(legacyPacket)) {
+                RollbackInventory(*legacyPrediction);
                 queue.clear();
             }
+            return;
+        }
+        if (pkt.requests.empty())
+            return;
+        using DragState = ServerboundCursorItemDragPacketState;
+        if (drag)
+            game.Send(ServerboundCursorItemDragPacket{.state = DragState::Start});
+        const bool sent = game.Send(pkt);
+        if (drag)
+            game.Send(ServerboundCursorItemDragPacket{.state = DragState::Stop});
+        if (!sent) {
+            RollbackRequests(pkt.requests.front().requestId);
+            queue.clear();
         }
     }
 

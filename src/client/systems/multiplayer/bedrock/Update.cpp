@@ -199,8 +199,8 @@ namespace perlin {
                 break;
             }
         }
-        game.chunkPipeline.SettleBlocksBesidePlayer();
-        net->SetChunkBacklog(game.chunkPipeline.Waiting());
+        const auto backlog = game.chunkPipeline.SettleBlocksBesidePlayer();
+        net->SetChunkBacklog(backlog);
         // The packets just read may complete the arrival. The server waits for this answer.
         AcknowledgeDimensionIfReady();
         if (game.Connection().stage == session::ConnectionStage::ResourcePacks) {

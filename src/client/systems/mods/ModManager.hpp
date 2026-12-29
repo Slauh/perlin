@@ -159,7 +159,14 @@ namespace perlin::mods {
         uint64_t LayerVersion() const {
             return layerVersion.load();
         }
-        std::vector<GfxLayer> GfxLayers() const;
+        uint64_t GfxLayerRevision() const {
+            return gfxLayerRevision.load();
+        }
+        uint64_t GfxTextureRevision() const {
+            return gfxTextureRevision.load();
+        }
+        // Updates in registry order. Returns true if the caller must rebuild draw order.
+        bool UpdateGfxLayers(std::vector<GfxLayer>& snapshot);
         std::vector<GfxTexture> GfxTextures() const;
         bool GrabsMouse() const {
             return grabMouse.load();
@@ -239,6 +246,7 @@ namespace perlin::mods {
         void RegisterBatchOps();
         void RegisterExtensionOps();
         abi::Status InvokeOpLocked(abi::Op, CallContext&, abi::Reader&, abi::Writer&);
+        std::atomic<uint64_t> gfxLayerRevision{1}, gfxTextureRevision{1};
         uint64_t gfxVersion = 0; // guarded by mutex; never reused across plugin reloads
         void LoadKeys(Plugin& mod);
         void SaveKeys(const Plugin& mod) const;

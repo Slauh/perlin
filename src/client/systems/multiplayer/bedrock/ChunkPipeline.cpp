@@ -32,10 +32,11 @@ namespace perlin::bedrock {
     }
 
     void ChunkPipeline::Finish(ChunkPacket& packet) {
+        const auto size = packet.body.size();
+        std::vector<uint8_t>().swap(packet.body);
         {
             std::lock_guard lock(mutex);
-            activeBytes -= packet.body.size();
-            std::vector<uint8_t>().swap(packet.body);
+            activeBytes -= size;
             --activeCount;
             completed = std::max(completed, packet.sequence);
         }
@@ -84,14 +85,10 @@ namespace perlin::bedrock {
         return cancellation == initialCancellation && !stop;
     }
 
-    void ChunkPipeline::SettleBlocksBesidePlayer(std::chrono::milliseconds longest) {
+    size_t ChunkPipeline::SettleBlocksBesidePlayer(std::chrono::milliseconds longest) {
         std::unique_lock lock(mutex);
         if (completed < lastBesidePlayer && workerId != std::this_thread::get_id())
             WaitFor(lock, lastBesidePlayer, longest);
-    }
-
-    size_t ChunkPipeline::Waiting() {
-        std::lock_guard lock(mutex);
         return in.size() + activeCount;
     }
 

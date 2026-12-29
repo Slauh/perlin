@@ -29,12 +29,16 @@
 #include <string_view>
 
 namespace perlin::gpu {
-    enum class Tunable : uint8_t { TerrainPrepass, Count };
+    enum class Tunable : uint8_t { TerrainPrepass, TerrainReplay, HudIndirect, Count };
 
     inline const char* TunableName(Tunable t) {
         switch (t) {
         case Tunable::TerrainPrepass:
             return "terrain-prepass";
+        case Tunable::TerrainReplay:
+            return "terrain-replay";
+        case Tunable::HudIndirect:
+            return "hud-indirect";
         default:
             return "?";
         }

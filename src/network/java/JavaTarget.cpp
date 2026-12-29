@@ -21,10 +21,18 @@ namespace perlin::java {
 
     Version VersionForTarget(std::string_view address) {
         const auto protocol = ProtocolForTarget(address);
-        if (protocol == TargetProtocol::Java1201)
+        switch (protocol) {
+        case TargetProtocol::Java1201:
             return Version::Release1201;
-
-        return protocol == TargetProtocol::Java1122 ? Version::Release1122 : Version::Release189;
+        case TargetProtocol::Java1122:
+            return Version::Release1122;
+        case TargetProtocol::Beta173:
+            // The Beta codec translates protocol 14 to the 1.8.9 play session.
+        case TargetProtocol::Java189:
+        case TargetProtocol::Bedrock:
+            return Version::Release189;
+        }
+        return Version::Release189;
     }
 
     std::string_view Scheme(TargetProtocol protocol) {

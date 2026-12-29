@@ -88,8 +88,7 @@ namespace perlin {
 
     void LevelRenderer::Stop() {
         stopping = true;
-        while (const int queued = meshJobsOutstanding->load())
-            meshJobsOutstanding->wait(queued);
+        meshJobsOutstanding->Wait();
     }
 
     LevelRenderer::LightingAssets LevelRenderer::ReadLighting(const std::string& packDir,
@@ -290,7 +289,7 @@ namespace perlin {
             // that mesh workers read without a lock. Running it while workers
             // are meshing corrupted memory and crashed on servers with many
             // custom blocks, so stop dispatching and wait for them to drain.
-            if (wantCustomBuild && meshJobsOutstanding->load(std::memory_order_acquire) > 0) {
+            if (wantCustomBuild && meshJobsOutstanding->Pending() > 0) {
                 customBuildDraining = true;
             } else if (wantCustomBuild) {
                 customBuildDraining = false;

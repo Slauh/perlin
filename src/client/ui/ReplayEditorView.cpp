@@ -103,7 +103,7 @@ namespace perlin::ui {
              2);
         Rect(d, 0, l.previewY + l.previewH, l.sideX, l.dockY - l.previewY - l.previewH, "#111111", 2);
         const float headerY = l.menuH + 2;
-        label(8, headerY + 6, std::max(0.0f, l.sideX - 158), "Hold RMB to fly", "gray");
+        label(8, headerY + 6, std::max(0.0f, l.sideX - 158), "WASD fly, RMB look", "gray");
         float rx = l.sideX - 5;
         const auto previewButton = [&](const char* id, const std::string& text, float w, bool on = false) {
             rx -= w;

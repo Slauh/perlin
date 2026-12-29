@@ -193,6 +193,12 @@ namespace perlin::gpu {
         uint64_t offset;
         std::vector<uint8_t> data;
     };
+    struct ModWriteView {
+        uint32_t id;
+        uint64_t offset;
+        std::span<const uint8_t> data;
+    };
+    bool PackModWrites(std::span<const ModWriteView> views, std::vector<ModBufferPatch>& writes);
     struct ModResourceUsage {
         uint32_t generation = 0, packs = 0, buffers = 0, textures = 0, samplers = 0, pipelines = 0,
                  layers = 0, pendingOps = 0;
@@ -228,7 +234,7 @@ namespace perlin::gpu {
         HubStatus CreatePipeline(const std::string& plugin, ModPipelineDesc desc, uint32_t& id);
         HubStatus Destroy(const std::string& plugin, ModResource kind, uint32_t id);
         HubStatus Submit(const std::string& plugin, const std::string& layer, ModStage stage, int32_t z,
-                         bool once, std::vector<uint8_t> stream);
+                         bool once, std::span<const uint8_t> stream);
         HubStatus SetVisibility(const std::string& plugin, const std::vector<std::string>& names,
                                 bool visible);
         HubStatus MoveLayer(const std::string& plugin, const std::string& name, ModStage stage, int32_t z);

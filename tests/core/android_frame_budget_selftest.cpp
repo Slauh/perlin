@@ -3,6 +3,18 @@
 
 #include <gtest/gtest.h>
 
+TEST(AndroidFrameBudget, InputOnlyWaitsForTheSlotBeingReused) {
+    using perlin::platform::AndroidInputSlot;
+    EXPECT_EQ(AndroidInputSlot(0, 2), 0u);
+    EXPECT_EQ(AndroidInputSlot(1, 2), 0u);
+    EXPECT_EQ(AndroidInputSlot(2, 2), 1u);
+    EXPECT_EQ(AndroidInputSlot(3, 2), 2u);
+    EXPECT_EQ(AndroidInputSlot(5, 3), 3u);
+    EXPECT_EQ(AndroidInputSlot(9, 1), 9u);
+    EXPECT_EQ(AndroidInputSlot(9, 0), 0u);
+    EXPECT_EQ(AndroidInputSlot(0x100000002ull, 2), 0x100000001ull);
+}
+
 TEST(AndroidFrameBudget, FrameCapSlider) {
     using namespace perlin::platform;
     for (int cap : androidFrameCaps)
@@ -143,4 +155,22 @@ TEST(AndroidFrameBudget, UploadBudget) {
     }
     EXPECT_EQ(CustomBlockBudgetMs(true), 8);
     EXPECT_EQ(CustomBlockBudgetMs(false), 2);
+}
+
+TEST(AndroidFrameBudget, OptInThermalResponse) {
+    perlin::platform::AndroidFrameBudget budget;
+    const auto run = [&](int status, int threshold, int frames) {
+        int scale = 100;
+        while (frames-- > 0)
+            scale = budget.Update(true, .01f, 0, 100, status, threshold);
+        return scale;
+    };
+    EXPECT_EQ(run(4, 0, 500), 100);
+    EXPECT_EQ(run(-1, 2, 500), 100);
+    EXPECT_EQ(run(1, 2, 500), 100);
+    EXPECT_EQ(run(2, 2, 500), 85);
+    EXPECT_EQ(run(3, 2, 500), 70);
+    EXPECT_EQ(run(0, 2, 150), 70);
+    EXPECT_EQ(run(0, 2, 1000), 100);
+    EXPECT_EQ(budget.Update(false, .01f, 0, 100, 4, 1), 100);
 }

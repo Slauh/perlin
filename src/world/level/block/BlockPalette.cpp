@@ -11,16 +11,14 @@
 
 namespace perlin {
     namespace {
-        bool HasNativeWallStates(std::string_view name) {
-            // These definitions add components to walls whose states are registered natively.
-            constexpr std::string_view walls[] = {
-                "minecraft:calcite_wall",
-                "minecraft:packed_ice_brick_wall",
-                "minecraft:polished_calcite_brick_wall",
-                "minecraft:polished_calcite_wall",
-                "minecraft:snow_brick_wall",
+        bool HasNativeStates(std::string_view name) {
+            // These definitions add components to blocks whose states are registered natively.
+            constexpr std::string_view blocks[] = {
+                "minecraft:calcite_pillar",        "minecraft:calcite_wall",
+                "minecraft:packed_ice_brick_wall", "minecraft:polished_calcite_brick_wall",
+                "minecraft:polished_calcite_wall", "minecraft:snow_brick_wall",
             };
-            return std::ranges::find(walls, name) != std::ranges::end(walls);
+            return std::ranges::find(blocks, name) != std::ranges::end(blocks);
         }
 
         // The game orders its blocks by this hash of the name.
@@ -140,7 +138,7 @@ namespace perlin {
         for (const auto& state : registry.Vanilla()) {
             const std::string& name = registry.Name(state.id);
             baseSequence.push_back({state.id, NameSortKey(name)});
-            if (state.dataDriven && !HasNativeWallStates(name))
+            if (state.dataDriven && !HasNativeStates(name))
                 dataDriven.insert(state.id);
         }
         ChangeLayoutLocked(false);

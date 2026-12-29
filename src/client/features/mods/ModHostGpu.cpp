@@ -60,17 +60,16 @@ namespace perlin {
             const auto n = r.get<uint32_t>();
             if (!r.Ok() || n > 256)
                 return Status::BadArguments;
-            std::vector<gpu::ModBufferPatch> writes;
-            writes.reserve(n);
-            size_t total = 0;
+            std::array<gpu::ModWriteView, 256> views;
             for (uint32_t i = 0; i < n; ++i) {
-                auto q = r.read<abi::GpuBufferWriteRequest>();
-                if (!r.Ok() || q.data.size() > (8u << 20) - total)
+                views[i] = {r.get<uint32_t>(), r.get<uint64_t>(), r.bytes_view()};
+                if (!r.Ok())
                     return Status::BadArguments;
-                total += q.data.size();
-                writes.push_back({q.id, q.offset, std::move(q.data)});
             }
             if (r.Remaining())
+                return Status::BadArguments;
+            std::vector<gpu::ModBufferPatch> writes;
+            if (!gpu::PackModWrites({views.data(), n}, writes))
                 return Status::BadArguments;
             return ToStatus(hub.WriteBatch(ctx.plugin, std::move(writes)));
         });
@@ -330,11 +329,17 @@ namespace perlin {
         });
 
         scope.Register(Op::GpuSubmit, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer&) {
-            abi::GpuSubmitRequest q = r.read<abi::GpuSubmitRequest>();
-            if (!r.Ok())
+            // Guest memory stays valid until this synchronous import returns.
+            // The hub takes ownership of changed streams only.
+            const auto layer = r.str();
+            const auto stage = r.read<abi::GpuStage>();
+            const auto z = r.get<int32_t>();
+            const bool once = r.boolean();
+            const auto stream = r.bytes_view();
+            if (!r.Ok() || r.Remaining())
                 return Status::BadArguments;
-            const HubStatus st = hub.Submit(ctx.plugin, q.layer, static_cast<gpu::ModStage>(B(q.stage)), q.z,
-                                            q.once, std::move(q.stream));
+            const HubStatus st =
+                hub.Submit(ctx.plugin, layer, static_cast<gpu::ModStage>(B(stage)), z, once, stream);
             return ToStatus(st);
         });
 

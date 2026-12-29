@@ -4,13 +4,12 @@
 #include <vector>
 
 #include <glm/glm.hpp>
-#include "client/systems/renderer/WeatherVisuals.hpp"
+#include "client/systems/gfx/RenderContext.hpp"
+#include "client/systems/renderer/WeatherGeometry.hpp"
 
 namespace perlin {
-    struct Frustum;
     class Level;
     class BiomeTints;
-    class RenderContext;
 
     class WeatherRenderer {
     public:
@@ -36,14 +35,10 @@ namespace perlin {
         }
 
     private:
-        struct Column {
-            int x = 0, z = 0, top = 0;
-            bool assigned = false;
-            int8_t kind = 0;
-            double stamp = -1000.0;
-            weather_visuals::ColumnMotion motion;
-        };
+        using Column = weather_visuals::Column;
         std::vector<Column> columns;
+        weather_visuals::WeatherGeometry geometry;
+        MeshSphere rainBounds, snowBounds;
         int refreshX = 0, refreshZ = 0, refreshRadius = 0;
         double nextRefresh = 0, lastDraw = 0;
         uint32_t rainTexture = 0, snowTexture = 0;

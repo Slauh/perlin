@@ -614,6 +614,32 @@ TEST_F(AudioTest, SilentVoicesKeepTheirPlace) {
     EXPECT_NEAR(samples[0], 10 * 512 / 32768.0f * kMixHeadroom, 1e-6f);
 }
 
+TEST_F(AudioTest, CapturedSoundsWaitForTheRecording) {
+    AudioEngine engine;
+    Voice voice;
+    voice.pcm = Constant(16384, 480);
+    engine.Start(voice);
+    engine.BeginCapture();
+    EXPECT_EQ(engine.Active(), 0) << "sounds from before the recording stay out of it";
+    engine.Start(voice);
+    std::vector<float> device(960), recording(960);
+    engine.Mix(device.data(), 480);
+    EXPECT_EQ(device[0], 0.0f) << "the device is silent and does not use the sound up";
+    engine.Capture(recording.data(), 480);
+    EXPECT_NEAR(recording[0], 0.5f * kMixHeadroom, 1e-4f);
+
+    voice.name = "random.hurt";
+    voice.positional = true;
+    const auto first = engine.Start(voice);
+    EXPECT_EQ(engine.Start(voice), first);
+    engine.Capture(recording.data(), 240);
+    std::vector<float> later(2 * 4800);
+    engine.Capture(later.data(), 4800);
+    EXPECT_NE(engine.Start(voice), first) << "repeats are told apart by the time in the recording";
+    engine.EndCapture();
+    EXPECT_EQ(engine.Active(), 0);
+}
+
 TEST_F(AudioTest, PackJson) {
     perlin::json::Value doc;
     std::string error;

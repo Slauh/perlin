@@ -540,8 +540,9 @@ namespace perlin::server::bedrock {
             auto e = std::make_unique<BlockEntry>();
             const uint16_t runtime = Blocks::Runtime(id);
             e->flooded = (id & kFloodedBit) != 0;
-            e->name = BlockRegistry::Instance().Name(runtime);
-            e->states = BlockRegistry::Instance().States(runtime);
+            const auto& registry = BlockRegistry::Instance();
+            e->name = registry.Name(runtime);
+            e->states = registry.States(runtime);
             e->kind = KindOf(e->name);
             for (int t = 0; t < static_cast<int>(Tag::Count); t++)
                 for (const char* member : TagMembers(static_cast<Tag>(t)))
@@ -654,15 +655,16 @@ namespace perlin::server::bedrock {
         const uint16_t def = catalog.DefaultBlock(name);
         if (states.empty())
             return def;
-        StateList full = BlockRegistry::Instance().States(def);
+        auto& registry = BlockRegistry::Instance();
+        StateList full = registry.States(def);
         for (const auto& [k, v] : states)
             for (auto& [fk, fv] : full)
                 if (fk == k) {
                     fv = v;
                     break;
                 }
-        const uint16_t id = BlockRegistry::Instance().Intern(BlockRegistry::Instance().Name(def), full);
-        return catalog.KnownHash(BlockRegistry::Instance().Hash(id)) ? id : def;
+        const uint16_t id = registry.Intern(registry.Name(def), full);
+        return catalog.KnownHash(registry.Hash(id)) ? id : def;
     }
 
     BlockId Blocks::IdWith(std::string_view name,
@@ -719,8 +721,9 @@ namespace perlin::server::bedrock {
             }
         if (!found)
             return id;
-        const uint16_t next = BlockRegistry::Instance().Intern(e.name, states);
-        if (!BlockCatalog::Instance().KnownHash(BlockRegistry::Instance().Hash(next)))
+        auto& registry = BlockRegistry::Instance();
+        const uint16_t next = registry.Intern(e.name, states);
+        if (!BlockCatalog::Instance().KnownHash(registry.Hash(next)))
             return id;
         return static_cast<BlockId>(next | (id & kFloodedBit));
     }

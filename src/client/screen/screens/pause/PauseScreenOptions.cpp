@@ -125,8 +125,17 @@ namespace perlin::screen {
                         out = 0.0;
                     return true;
                 };
+                const auto commitValue = [&](float fraction) {
+                    m.rows[row].apply(fraction, false);
+                    if (redesigned)
+                        panel.changed.set(static_cast<size_t>(m.rows[row].category));
+                    else
+                        services.options.Save();
+                };
                 double low = 0.0, high = 0.0;
-                if (valueAt(0.0f, low) && valueAt(1.0f, high)) {
+                if (const auto position = m.rows[row].numericFraction) {
+                    commitValue(position(target));
+                } else if (valueAt(0.0f, low) && valueAt(1.0f, high)) {
                     const bool rising = high >= low;
                     float lo = 0.0f, hi = 1.0f;
                     for (int step = 0; step < 32; step++) {
@@ -142,11 +151,7 @@ namespace perlin::screen {
                     valueAt(lo, vLo);
                     valueAt(hi, vHi);
                     const float best = std::abs(vHi - target) <= std::abs(vLo - target) ? hi : lo;
-                    m.rows[row].apply(best, false);
-                    if (redesigned)
-                        panel.changed.set(static_cast<size_t>(m.rows[row].category));
-                    else
-                        services.options.Save();
+                    commitValue(best);
                 } else {
                     m.rows[row].apply(original, false);
                 }
@@ -580,6 +585,10 @@ namespace perlin::screen {
                  (c.scale - 0.1f) / (kChatMaxScale - 0.1f), [&c](float f) {
                      c.scale = 0.1f + Snap(f, (kChatMaxScale - 0.1f) * 100.0f) * (kChatMaxScale - 0.1f);
                  });
+        m.Slider("Scroll Speed", std::to_string(c.scrollSpeed) + (c.scrollSpeed == 1 ? " line" : " lines"),
+                 (c.scrollSpeed - 1) / 11.f, [&c](float f) {
+                     c.scrollSpeed = 1 + static_cast<int>(std::lround(std::clamp(f, 0.f, 1.f) * 11));
+                 });
         fraction("options.chat.line_spacing", "Line Spacing", c.lineSpacing, Percent(c.lineSpacing));
         const auto pixels = [&](const char* key, const char* fallback, float& ref, float range, float min,
                                 float maxFraction) {
@@ -634,7 +643,43 @@ namespace perlin::screen {
                 apis[at].second +
                 (services.options.renderer != services.runningRenderer ? " (restart to apply)" : "");
             if (m.panel) {
-                m.Choice("Renderer", services.options.renderer, std::move(apis));
+                m.Choice("Renderer", services.options.renderer, apis);
+                m.Group(settings::Page::Developer, "Graphics");
+                auto& dev = services.options.developer;
+#if !defined(__EMSCRIPTEN__) && !defined(PERLIN_UWP)
+                m.Toggle("Live API Switching (Experimental)", dev.liveRenderer);
+                m.rows.back().description =
+                    "Reload graphics when the API changes. The game may pause during migration. Enables profiling.";
+                m.Choice("Graphics API", services.options.renderer, std::move(apis));
+                m.rows.back().keywords = "backend renderer directx vulkan opengl";
+                if (services.renderer)
+                    m.rows.back().description =
+                        "Active API: " + services.renderer->ActiveRendererId() +
+                        " / Requested: " + services.options.renderer +
+                        (services.renderer->RendererSwitchPending() ? " (switching)" : "");
+                if (!dev.liveRenderer)
+                    m.rows.back().note = "Restart to apply.";
+#endif
+                m.Group(settings::Page::Developer, "Diagnostics");
+                m.Toggle("Frame Profiling", dev.profiling);
+                m.rows.back().description =
+                    "Log CPU and GPU timings, HUD work, entity costs and slow frames.";
+                if (dev.liveRenderer || dev.profileViews)
+                    m.rows.back().note = "Profiling is also enabled by live switching or per-view timings.";
+                m.Toggle("Per-View GPU Timings", dev.profileViews);
+                m.rows.back().description = "Profile individual passes. This can lower FPS.";
+                m.Toggle("Frame Statistics", dev.frameStats);
+                m.rows.back().description = "Log FPS and frame time percentiles at the selected interval.";
+                m.Slider(i18n::TrOr("perlin.developer.statsInterval", "Frame Statistics Interval"),
+                         std::to_string(dev.statsSeconds) + " s", (dev.statsSeconds - 1) / 299.0f,
+                         [&dev](float f) {
+                             dev.statsSeconds =
+                                 1 + static_cast<int>(std::lround(std::clamp(f, 0.f, 1.f) * 299));
+                         });
+                m.rows.back().description = "Seconds between reports. Launch settings take priority.";
+                m.Toggle("GPU Debug Markers", dev.gpuMarkers);
+                m.rows.back().description = "Label draw calls for graphics capture tools.";
+                m.Nav("View Logs...", options_page::kLogs);
             } else
                 m.Slider("Renderer", label, last ? static_cast<float>(at) / static_cast<float>(last) : 0.0f,
                          [this, apis, last](float f) {

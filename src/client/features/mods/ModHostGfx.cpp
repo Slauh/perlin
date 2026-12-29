@@ -4,20 +4,25 @@
 #include "client/systems/gfx/RenderContext.hpp"
 
 #include <string>
-#include <unordered_set>
+#include <algorithm>
 #include <utility>
+#include <type_traits>
 #include <vector>
 
 namespace perlin {
     void ModHost::SyncModGfxTextures() {
-        std::unordered_set<std::string> seen;
+        // Read before taking the snapshot so a racing edit always triggers another refresh.
+        const auto revision = deps.manager.GfxTextureRevision();
+        if (modTextureRevision == revision)
+            return;
+        modTextureRevision = revision;
         for (const mods::GfxTexture& texture : deps.manager.GfxTextures()) {
             if (!texture.rgba || texture.rgba->size() != static_cast<size_t>(texture.width) *
                                                              static_cast<size_t>(texture.height) * 4)
                 continue;
             const std::string key = texture.plugin + "/" + std::to_string(texture.id);
-            seen.insert(key);
             ModGfxTexture& slot = modGfxTextures[key];
+            slot.seen = revision;
             if (slot.gpu == 0 || slot.version != texture.version) {
                 const bool partial = slot.gpu != 0 && slot.version == texture.rectFrom &&
                                      slot.width == texture.width && slot.height == texture.height &&
@@ -44,10 +49,12 @@ namespace perlin {
                     slot.linear = texture.linear;
                 }
                 slot.version = texture.version;
+                if (!slot.gpu)
+                    modTextureRevision = 0;
             }
         }
         for (auto it = modGfxTextures.begin(); it != modGfxTextures.end();) {
-            if (seen.contains(it->first)) {
+            if (it->second.seen == revision) {
                 ++it;
                 continue;
             }
@@ -58,13 +65,31 @@ namespace perlin {
     }
 
     void ModHost::RefreshModGfxLayers() {
+        const auto revision = deps.manager.GfxLayerRevision();
+        if (modLayerRevision == revision)
+            return;
+        modLayerRevision = revision;
         // Both bands draw from the same snapshot, including layers that changed bands.
-        modGfxLayerSnapshot = deps.manager.GfxLayers();
-        std::unordered_set<std::string> live;
-        for (const auto& layer : modGfxLayerSnapshot)
-            live.insert(layer.plugin + "/" + layer.name);
+        if (!deps.manager.UpdateGfxLayers(modGfxLayerSnapshot))
+            return;
+        modLayerSlots.clear();
+        modDrawOrder.clear();
+        for (const auto& layer : modGfxLayerSnapshot) {
+            auto& slot = modGfxCache[layer.plugin + "/" + layer.name];
+            slot.seen = revision;
+            modDrawOrder.push_back(modLayerSlots.size());
+            modLayerSlots.push_back(&slot);
+        }
+        // Tie-break by original registry position, including when a layer changes bands.
+        std::ranges::sort(modDrawOrder, [this](size_t a, size_t b) {
+            const auto az = modGfxLayerSnapshot[a].z, bz = modGfxLayerSnapshot[b].z;
+            return az == bz ? a < b : az < bz;
+        });
+        modHudEnd = static_cast<size_t>(std::ranges::partition_point(modDrawOrder, [this](size_t i) {
+            return modGfxLayerSnapshot[i].z < abi::kGfxScreenZ;
+        }) - modDrawOrder.begin());
         for (auto it = modGfxCache.begin(); it != modGfxCache.end();) {
-            if (!live.contains(it->first)) {
+            if (it->second.seen != revision) {
                 if (it->second.mesh)
                     deps.renderer->UiDestroyMesh(it->second.mesh);
                 it = modGfxCache.erase(it);
@@ -82,13 +107,33 @@ namespace perlin {
         }
         if (fbW <= 0 || fbH <= 0 || deps.replayHidesHud())
             return;
-        for (const auto& layer : modGfxLayerSnapshot) {
-            if ((layer.z < abi::kGfxScreenZ) != hudBand || !layer.visible || !layer.data)
+        // One bounded workspace per rendering thread, shared across retained layers.
+        // Failed uploads leave the decoded data in the layer for the next attempt.
+        static thread_local std::vector<UiVertex> vertices;
+        static thread_local std::vector<uint32_t> indices;
+        auto recycle = [](auto& data, auto& scratch) {
+            data.clear();
+            if (data.capacity() > scratch.capacity() &&
+                data.capacity() <= (1024 * 1024) / sizeof(data[0]))
+                data.swap(scratch);
+            std::remove_reference_t<decltype(data)>().swap(data);
+        };
+        const size_t end = hudBand ? modHudEnd : modDrawOrder.size();
+        for (size_t pos = hudBand ? 0 : modHudEnd; pos < end; ++pos) {
+            const size_t i = modDrawOrder[pos];
+            const auto& layer = modGfxLayerSnapshot[i];
+            if (!layer.visible || !layer.data)
                 continue;
-            auto& cached = modGfxCache[layer.plugin + "/" + layer.name];
+            auto& cached = *modLayerSlots[i];
             if (cached.serial != layer.serial || cached.streaming != layer.streaming) {
-                mods::gfx_detail::Geometry next;
-                if (!mods::gfx_detail::Decode(*layer.data, &next))
+                auto& next = cached.geometry;
+                if (!layer.streaming) {
+                    if (!next.vertices.capacity())
+                        next.vertices.swap(vertices);
+                    if (!next.indices.capacity())
+                        next.indices.swap(indices);
+                }
+                if (!mods::gfx_detail::DecodeValidated(*layer.data, next))
                     continue;
                 if (cached.mesh) {
                     const bool reuse =
@@ -97,14 +142,14 @@ namespace perlin {
                             cached.mesh, next.vertices.data(), static_cast<uint32_t>(next.vertices.size()),
                             next.indices.data(), static_cast<uint32_t>(next.indices.size()));
                     if (reuse) {
-                        std::vector<UiVertex>().swap(next.vertices);
-                        std::vector<uint32_t>().swap(next.indices);
+                        recycle(next.vertices, vertices);
+                        recycle(next.indices, indices);
                     } else {
                         deps.renderer->UiDestroyMesh(cached.mesh);
                         cached.mesh = 0;
                     }
                 }
-                cached.geometry = std::move(next);
+
                 cached.serial = layer.serial;
                 cached.streaming = layer.streaming;
             }
@@ -126,13 +171,14 @@ namespace perlin {
                     if (mesh) {
                         cached.mesh = mesh;
                         // The static GPU mesh owns its own backing; keep only draw ranges.
-                        std::vector<UiVertex>().swap(geometry.vertices);
-                        std::vector<uint32_t>().swap(geometry.indices);
+                        recycle(geometry.vertices, vertices);
+                        recycle(geometry.indices, indices);
                     }
                 }
             }
             if (!mesh)
                 continue;
+            uint32_t lastTexture = 0, lastGpu = 0;
             for (const auto& range : geometry.ranges) {
                 const int x0 =
                     mods::gfx_detail::ClipEdge(range.clip[0], layer.scaleX, layer.translateX, fbW, false);
@@ -149,9 +195,13 @@ namespace perlin {
                 draw.firstIndex = range.first;
                 draw.indexCount = range.count;
                 if (range.texture) {
-                    const auto it = modGfxTextures.find(layer.plugin + "/" + std::to_string(range.texture));
-                    if (it != modGfxTextures.end())
-                        draw.texture = it->second.gpu;
+                    if (lastTexture != range.texture) {
+                        lastTexture = range.texture;
+                        const auto it =
+                            modGfxTextures.find(layer.plugin + "/" + std::to_string(range.texture));
+                        lastGpu = it != modGfxTextures.end() ? it->second.gpu : 0;
+                    }
+                    draw.texture = lastGpu;
                 }
                 draw.model[0] = layer.scaleX;
                 draw.model[5] = layer.scaleY;
@@ -164,6 +214,7 @@ namespace perlin {
                 draw.scissorRect[1] = y0;
                 draw.scissorRect[2] = x1 - x0;
                 draw.scissorRect[3] = y1 - y0;
+                ++submittedGfxRanges;
                 deps.renderer->UiSubmit(hudBand ? UiLayer::Gui : UiLayer::Top, draw);
             }
         }

@@ -11,6 +11,7 @@
 #include "client/systems/player/component/shared/Flying.hpp"
 #include "client/systems/player/component/bedrock/GlideBoostRequest.hpp"
 #include "client/systems/player/component/shared/Gliding.hpp"
+#include "client/systems/player/component/bedrock/Look.hpp"
 #include "client/systems/player/component/bedrock/MovingPlayer.hpp"
 #include "client/systems/player/component/bedrock/RiptideRequest.hpp"
 #include "client/systems/player/component/bedrock/ScaffoldingContact.hpp"
@@ -363,7 +364,6 @@ namespace perlin {
         static const Version bedrockVersion;
         static Version javaVersion(java::Version version);
         Version version = bedrockVersion;
-        EquipmentSnapshot<session::ItemStackInfo> received;
         std::optional<uint64_t> worldSeen;
         double accumulator = 0.0;
         WalkBob walkBob;
@@ -387,6 +387,7 @@ namespace perlin {
         std::optional<float> forcedPitch;
         bool resetControlPitch = false;
         std::optional<std::array<float, 3>> cameraView;
+        std::optional<movement::Look> drawnLook;
         bool sprintToggle = false, sneakToggle = false, sprintLatch = false, sneakLatch = false;
         bool itemSlow = false;
         float itemSlowModifier = 0.35f;

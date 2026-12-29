@@ -118,6 +118,18 @@ namespace perlin::replay::ffmpeg {
         return v;
     }
 
+    std::string SoundEncoder(const std::string& container, const std::string& muxerOverride) {
+        const Container* found = FindContainer(container);
+        if (!found || found->imageSequence)
+            return {};
+        const std::string& muxer = muxerOverride.empty() ? found->muxer : muxerOverride;
+        if (muxer == "mp4" || muxer == "mov" || muxer == "matroska" || muxer == "mpegts" || muxer == "flv")
+            return "aac";
+        if (muxer == "webm" || muxer == "ogg")
+            return "opus";
+        return muxer == "avi" ? "pcm_s16le" : "";
+    }
+
     const Codec* FindCodec(const std::string& id) {
         for (const Codec& c : Codecs())
             if (c.id == id)
@@ -814,7 +826,78 @@ namespace perlin::replay::ffmpeg {
             proc.reset();
             return false;
         }
+        if (s.soundRate > 0 && !SoundEncoder(s.container, s.muxerOverride).empty()) {
+            started = s;
+            soundPath = s.outputPath + ".pcm";
+            soundFile.open(soundPath, std::ios::binary | std::ios::trunc);
+        }
         return true;
+    }
+
+    bool Encoder::WritesSound() const {
+        return lib ? lib->WritesSound() : soundFile.is_open();
+    }
+
+    bool Encoder::WriteSound(const std::vector<float>& stereo) {
+        if (lib)
+            return lib->WriteSound(stereo.data(), stereo.size() / 2);
+        soundFile.write(reinterpret_cast<const char*>(stereo.data()),
+                        static_cast<std::streamsize>(stereo.size() * sizeof(float)));
+        return soundFile.good();
+    }
+
+    bool Encoder::AddSound(std::string& error) {
+        namespace fs = std::filesystem;
+        soundFile.close();
+        const fs::path output(started.outputPath);
+        const std::string joined =
+            (output.parent_path() / (output.stem().string() + ".sound" + output.extension().string()))
+                .string();
+        std::string encoder = SoundEncoder(started.container, started.muxerOverride);
+        if (encoder == "opus")
+            encoder = "libopus";
+        std::vector<std::string> argv = {started.ffmpegPath,
+                                         "-y",
+                                         "-hide_banner",
+                                         "-v",
+                                         "error",
+                                         "-i",
+                                         started.outputPath,
+                                         "-f",
+                                         "f32le",
+                                         "-ar",
+                                         std::to_string(started.soundRate),
+                                         "-ac",
+                                         "2",
+                                         "-i",
+                                         soundPath};
+        const bool mediaSound = std::ranges::any_of(started.media, [](const MediaInput& m) {
+            return m.kind == MediaInput::Kind::Audio || m.hasAudio;
+        });
+        if (mediaSound)
+            argv.insert(argv.end(), {"-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0[a]", "-map",
+                                     "0:v", "-map", "[a]"});
+        else
+            argv.insert(argv.end(), {"-map", "0:v", "-map", "1:a"});
+        argv.insert(argv.end(), {"-c:v", "copy", "-c:a", encoder});
+        if (encoder != "pcm_s16le")
+            argv.insert(argv.end(), {"-b:a", "192k"});
+        if (started.container == "mp4" || started.container == "mov")
+            argv.insert(argv.end(), {"-movflags", "+faststart"});
+        if (!started.muxerOverride.empty())
+            argv.insert(argv.end(), {"-f", started.muxerOverride});
+        argv.push_back(joined);
+        int code = -1;
+        const std::string log = RunCapture(argv, &code);
+        std::error_code ec;
+        fs::remove(soundPath, ec);
+        if (code == 0)
+            fs::rename(joined, output, ec);
+        if (code == 0 && !ec)
+            return true;
+        fs::remove(joined, ec);
+        error = "the sound could not be added: " + log.substr(0, 400);
+        return false;
     }
 
     bool Encoder::WriteFrame(const uint8_t* bgra, size_t bytes) {
@@ -865,11 +948,16 @@ namespace perlin::replay::ffmpeg {
             return false;
         }
         proc.reset();
-        return true;
+        return !soundFile.is_open() || AddSound(error);
     }
 
     void Encoder::Abort() {
         lib.reset();
+        if (soundFile.is_open()) {
+            soundFile.close();
+            std::error_code ec;
+            std::filesystem::remove(soundPath, ec);
+        }
         avi.reset();
         if (proc) {
             proc->Kill();

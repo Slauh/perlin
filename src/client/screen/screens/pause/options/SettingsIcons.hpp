@@ -22,6 +22,7 @@ namespace perlin::screen::settings {
         "ui/settings/resource_packs.png",
         "ui/settings/shader_packs.png",
         "ui/settings/storage.png",
+        "ui/settings/developer.png",
         "ui/settings/perlin.png",
     };
     static_assert(std::size(tiles) == count);

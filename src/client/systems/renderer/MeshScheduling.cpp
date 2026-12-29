@@ -22,16 +22,13 @@ namespace perlin {
         queueCamX = camChunkX;
         queueCamZ = camChunkZ;
         queueWakeMs = std::numeric_limits<uint64_t>::max();
-        bool hasInFlight = false;
         for (const auto& [pos, request] : wantKey) {
             if (!request.Ready(now)) {
                 queueWakeMs = std::min(queueWakeMs, request.earliest);
                 continue;
             }
-            if (inFlight.contains(pos)) {
-                hasInFlight = true;
+            if (inFlight.contains(pos))
                 continue;
-            }
             const float dx = pos.x * 16.0f + 8.0f - camX;
             const float dz = pos.z * 16.0f + 8.0f - camZ;
             const float d = dx * dx + dz * dz;
@@ -44,9 +41,9 @@ namespace perlin {
                                                                                      : d + 1e9f;
             queue.push_back({priority, d, pos, request.key});
         }
-        // Sleep only when every pending column is waiting on time. A dirty
-        // notification or view change always overrides this deadline.
-        if (!queue.empty() || hasInFlight)
+        // An in-flight column cannot be submitted again until its result
+        // lands. UploadFinishedMeshes wakes the queue if it still needs work.
+        if (!queue.empty())
             queueWakeMs = 0;
         // Select the best ready jobs only after visibility/ready filtering.
         // Sorting thousands of entries that cannot be submitted this frame
@@ -140,8 +137,8 @@ namespace perlin {
                 wantKey.erase(w);
                 Tessellator mesh;
                 mesh.Begin();
-                BuildChunkMesh(level, job.pos, mesh, blocks.get(), biomeTints.get(), nullptr,
-                               terrainLighting);
+                BuildChunkMesh(level, job.pos, mesh, blocks.get(), biomeTints.get(), nullptr, terrainLighting,
+                               nullptr, cullLeavesApplied);
                 mesh.End();
                 if (!context.UpdateChunkMesh(job.pos.x, job.pos.z, mesh, ++meshVersion)) {
                     meshKey.erase(job.pos);
@@ -160,13 +157,34 @@ namespace perlin {
         if (customBuildDraining)
             return;
         size_t admitted = 0;
-        // Publish a few jobs at a time: workers can start immediately while
-        // the render thread prepares the next group of snapshots.
-        std::array<ThreadPool::Job, 4> batch{};
+        // TryAvailable is only a snapshot of a shared pool. Commit demand on
+        // the render thread only after admission, before consuming any results.
+        struct Admission {
+            Pending request;
+            std::shared_ptr<std::atomic_bool> cancelled;
+        };
+        constexpr size_t batchSize = 4;
+        std::array<ThreadPool::Job, batchSize> batch{};
+        std::array<Admission, batchSize> admissions{};
+        size_t batchStart = queueHead;
         size_t batchCount = 0;
         const auto submit = [&] {
-            workers.SubmitBatch(std::span(batch).first(batchCount));
+            const auto jobs = std::span(batch).first(batchCount);
+            // A zero-worker pool executes inline and never waits on capacity.
+            const bool accepted = workers.Size() ? workers.TrySubmitBatch(jobs) : workers.SubmitBatch(jobs);
+            if (!accepted) {
+                queueHead = batchStart;
+                return false;
+            }
+            for (auto& [job, cancelled] : std::span(admissions).first(batchCount)) {
+                meshKey[job.pos] = job.key;
+                wantKey.erase(job.pos);
+                inFlight.emplace(job.pos, std::move(cancelled));
+            }
+            loadProfile.submitted += batchCount;
             batchCount = 0;
+            batchStart = queueHead;
+            return true;
         };
         while (freeSlots > 0 && queueHead < queue.size()) {
             if (admitted && RemainingMs() <= 0)
@@ -183,17 +201,15 @@ namespace perlin {
             freeSlots--;
             ++admitted;
             const bool remesh = meshKey.contains(job.pos);
-            meshKey[job.pos] = job.key;
-            wantKey.erase(w);
             auto cancelled = std::make_shared<std::atomic_bool>(false);
-            inFlight.emplace(job.pos, cancelled);
-            loadProfile.submitted++;
+            admissions[batchCount] = {job, cancelled};
 
             const uint32_t gen = generation.load();
             Level* target = &level;
             batch[batchCount++] = {
                 [this, target, job, gen, remesh, cancelled, prioritize = fastBuild, lib = blocks,
-                 tints = biomeTints, lighting = terrainLighting, lease = MeshJobLease(meshJobsOutstanding)] {
+                 tints = biomeTints, lighting = terrainLighting, cullLeaves = cullLeavesApplied,
+                 lease = MeshJobLease(meshJobsOutstanding)] {
                     const auto obsolete = [&] {
                         return stopping || generation.load() != gen;
                     };
@@ -204,7 +220,7 @@ namespace perlin {
                             return false;
                         std::lock_guard lock(doneMutex);
                         if (!obsolete())
-                            done.push_back({job.pos, job.key, gen, {}});
+                            done.push_back({job.pos, job.key, gen, {}, {}});
                         return true;
                     };
                     if (cancel())
@@ -216,18 +232,24 @@ namespace perlin {
                         reuse->generation = gen;
                     const auto t0 = std::chrono::steady_clock::now();
                     mesh->Begin();
-                    BuildChunkMesh(*target, job.pos, *mesh, lib.get(), tints.get(), reuse.get(), lighting);
+                    MeshUploadInfo upload;
+                    BuildChunkMesh(*target, job.pos, *mesh, lib.get(), tints.get(), reuse.get(), lighting,
+                                   &upload, cullLeaves);
                     if (cancel())
                         return;
-                    mesh->End(true);
-                    mesh->ComputeBounds();
-                    context.PrepareChunkMesh(*mesh);
-                    if (cancel())
-                        return;
-                    if (reuse && generation.load() == gen) {
-                        reuse->mesh = mesh;
-                        KeepReuse(job.pos, std::move(reuse));
+                    if (upload.snapshotKey && !upload.unchanged) {
+                        mesh->End(true);
+                        mesh->ComputeBounds();
+                        context.PrepareChunkMesh(*mesh);
+                        if (reuse)
+                            reuse->mesh = mesh;
+                    } else {
+                        mesh.reset();
                     }
+                    if (cancel())
+                        return;
+                    if (reuse && upload.snapshotKey && generation.load() == gen)
+                        KeepReuse(job.pos, std::move(reuse));
                     const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
                                         std::chrono::steady_clock::now() - t0)
                                         .count();
@@ -236,16 +258,16 @@ namespace perlin {
                     probeJobUs += static_cast<uint64_t>(us);
                     if (remesh)
                         probeRemesh++;
-                    if (ms > 60 && diagnostics::Profile().enabled)
+                    if (mesh && ms > 60 && diagnostics::Profile().enabled)
                         std::printf("[perf] slow chunk mesh (%d,%d): %lld ms, %zu vertices\n", job.pos.x,
                                     job.pos.z, ms, mesh->Vertices().size());
                     std::lock_guard lock(doneMutex);
                     if (generation.load() == gen && !stopping)
-                        done.push_back({job.pos, job.key, gen, std::move(mesh)});
+                        done.push_back({job.pos, job.key, gen, std::move(mesh), upload});
                 },
                 job.raw <= urgentDistanceSquared};
-            if (batchCount == batch.size())
-                submit();
+            if (batchCount == batch.size() && !submit())
+                return;
         }
         submit();
     }

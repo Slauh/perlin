@@ -32,6 +32,7 @@ namespace perlin::ui {
 
     ChatLog::Layout ChatLayoutFor(const ChatSettings& c) {
         ChatLog::Layout layout;
+        layout.scrollSpeed = c.scrollSpeed;
         layout.width = static_cast<int>(std::floor(c.width * 280.0f + 40.0f));
         layout.scale = std::max(0.1f, c.scale);
         layout.lineHeight = std::max(1, static_cast<int>(9.0f * (c.lineSpacing + 1.0f)));
