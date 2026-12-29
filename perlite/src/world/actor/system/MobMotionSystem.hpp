@@ -1,4 +1,5 @@
 #pragma once
+#include "world/actor/ai/BehaviorTuning.hpp"
 #include "world/actor/system/System.hpp"
 
 #include <cmath>
@@ -10,10 +11,21 @@ namespace perlin::server::actor {
         water.set(self, BlockLiquid(level->block(blockAt(position.x, position.y + 0.2, position.z))));
     }
 
-    inline void slowInWater(Self<ReadWrite<Velocity>, Has<Creature, InWater>, Maybe<Swims>> self) {
+    inline void slowInWater(Self<ReadWrite<Velocity>, Has<Creature, InWater>, Maybe<Swims, Definition>> self,
+                            Shared<Level> level, SharedWrite<Random> random) {
         const auto [velocity] = *self;
         velocity.x *= 0.8;
-        velocity.y = self.has<Swims>() ? velocity.y * 0.8 : velocity.y * 0.8 + 0.03;
+        if (self.has<Swims>())
+            velocity.y *= 0.8;
+        else if (level->server.config.Beta())
+            velocity.y = velocity.y * 0.8 + 0.03;
+        else {
+            const auto* definition = self.find<Definition>();
+            const float chance = TuningFor(definition ? definition->def->id : "").floatChance;
+            if (chance > 0 && random->below(10000) < chance * 10000)
+                velocity.y += 0.04;
+            velocity.y = velocity.y * 0.8 - 0.02;
+        }
         velocity.z *= 0.8;
     }
 

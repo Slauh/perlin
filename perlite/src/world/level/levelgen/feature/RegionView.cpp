@@ -72,7 +72,7 @@ namespace perlin::server::bedrock {
     }
 
     BlockId RegionView::Get(const IVec3& p) const {
-        if (!Contains(p)) {
+        if (!Contains(p) || std::abs((p.x >> 4) - source.x) > 1 || std::abs((p.z >> 4) - source.z) > 1) {
             return p.y < kMinY ? bedrock : kAirId;
         }
         if (p.y < changedTop[Column(p.x, p.z)]) {
@@ -84,7 +84,7 @@ namespace perlin::server::bedrock {
     }
 
     void RegionView::Set(const IVec3& p, BlockId block) {
-        if (!Contains(p)) {
+        if (!Contains(p) || std::abs((p.x >> 4) - source.x) > 1 || std::abs((p.z >> 4) - source.z) > 1) {
             return;
         }
         changed.insert_or_assign(Key(p), block);

@@ -1,4 +1,5 @@
 #pragma once
+#include "server/blocks/CircuitDelay.hpp"
 #include "server/blocks/LevelBlocks.hpp"
 
 #include <array>
@@ -72,6 +73,7 @@ namespace perlin::server {
             OtherSource,
             Comparator,
             Observer,
+            Rail,
             Bulb,
             Piston,
             PistonHead,
@@ -84,6 +86,7 @@ namespace perlin::server {
             Kind kind = Kind::Other;
             int power = 0;
             bool on = false;
+            int railShape = 0;
             int duration = 0;
             int plateDivisor = 0; // 0 binary, 1 light weighted, 10 heavy weighted
             bool livingOnly = false;
@@ -117,6 +120,16 @@ namespace perlin::server {
         std::set<BlockPos> pending;
         std::map<BlockPos, Timer> timers;
         std::map<BlockPos, int> comparatorOutput;
+        std::map<BlockPos, RepeaterLine> repeaters;
+        struct TorchState {
+            uint64_t last = 0;
+            int flips = 0;
+        };
+        std::map<BlockPos, TorchState> torches;
+        bool RailPowered(const BlockPos& p, uint16_t id, const Info& info);
+        bool TorchFeedback(const BlockPos& p, const Info& info);
+        void AdvanceRepeater(const BlockPos& p, uint16_t id, const Info& info, uint64_t due, uint64_t tick,
+                             bool input);
         std::set<BlockPos> observerChanges;
         std::set<BlockPos> blockedPistons;
         std::set<BlockPos> poweredOpenables;

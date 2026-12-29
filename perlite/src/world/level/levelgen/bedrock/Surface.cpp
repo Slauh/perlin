@@ -459,8 +459,43 @@ namespace perlin::server::bedrock {
         if (java)
             floorRandom = factory.HashOf("minecraft:bedrock_floor").ForkPositional();
         for (int i = 0; i < kBiomeTableSize; i++)
-            if (kBiomeTable[i].generated)
-                biomes[static_cast<size_t>(kBiomeTable[i].id)] = SurfaceOf(kBiomeTable[i], palette);
+            if (kBiomeTable[i].generated) {
+                const auto& info = kBiomeTable[i];
+                auto& b = biomes[static_cast<size_t>(info.id)];
+                b = SurfaceOf(info, palette);
+                if (java)
+                    continue;
+                const std::string_view name = info.pack;
+                if (name == "frozen_peaks" || name == "jagged_peaks")
+                    b.temperature = -0.7f;
+                else if (name == "cold_taiga")
+                    b.temperature = -0.5f;
+                else if (name == "snowy_slopes")
+                    b.temperature = -0.3f;
+                else if (name == "cold_beach")
+                    b.temperature = 0.05f;
+                else if (name == "deep_frozen_ocean" || name == "river" ||
+                         (name.contains("ocean") && name != "frozen_ocean"))
+                    b.temperature = 0.5f;
+                else if (b.temperature < 0 && name != "grove")
+                    b.temperature = 0.0f;
+                else if (name == "stone_beach" || name.starts_with("extreme_hills") ||
+                         name == "dripstone_caves")
+                    b.temperature = 0.2f;
+                else if (name == "meadow" || name == "cherry_grove" || name == "mega_taiga")
+                    b.temperature = 0.3f;
+            }
+    }
+
+    float SurfacePass::Temperature(uint8_t biome, int x, int y, int z) const {
+        const float base = TemperatureAt(biomes[biome], x, z);
+        constexpr int limit = kSeaLevel + 17;
+        if (y <= limit)
+            return base;
+        static const auto heightTemp = Seeded(1234, 1);
+        const auto column =
+            static_cast<int8_t>(static_cast<int>(heightTemp.Sum2d(x * 0.125f, z * 0.125f) * 64.0f));
+        return base + static_cast<float>(double((y + column * 0.125f - limit) * -0.05f) / 40.0);
     }
 
     float SurfacePass::TemperatureAt(const BiomeSurface& surface, int x, int z) const {

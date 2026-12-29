@@ -1,3 +1,4 @@
+#include "world/level/levelgen/nether/NetherCarver.hpp"
 #include "world/level/levelgen/Generator.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "util/Json.hpp"
@@ -23,6 +24,34 @@ int main(int argc, char** argv) {
         std::cerr << error << '\n';
         return 2;
     }
+    // Exercise the cave mask independently of biome placement and surface noise.
+    const auto rockId = BlockCatalog::Instance().DefaultBlock("minecraft:netherrack");
+    const auto lavaId = BlockCatalog::Instance().DefaultBlock("minecraft:lava");
+    std::array<uint16_t, 16 * 16 * 128> stone{}, liquid{};
+    stone.fill(rockId);
+    liquid.fill(lavaId);
+    auto repeatStone = stone;
+    size_t removed = 0;
+    for (int cx = -2; cx <= 2; ++cx) {
+        stone.fill(rockId);
+        repeatStone.fill(rockId);
+        nether::CarveCaves(42, cx, 2, stone);
+        nether::CarveCaves(42, cx, 2, liquid);
+        nether::CarveCaves(42, cx, 2, repeatStone);
+        if (stone != repeatStone)
+            return 30;
+        for (size_t index = 0; index < stone.size(); ++index) {
+            if (liquid[index] != lavaId)
+                return 31;
+            if (stone[index] == rockId)
+                continue;
+            if (index % 128 < 2 || index % 128 > 120 || stone[index] != BlockRegistry::kAir)
+                return 32;
+            ++removed;
+        }
+    }
+    if (!removed)
+        return 33;
     struct Case {
         const char* name;
         int minimum;

@@ -25,7 +25,7 @@ namespace perlin::nbt {
     };
 
     // Packets carry variable-length numbers; files and item data carry little-endian ones.
-    enum class Encoding { Network, LittleEndian };
+    enum class Encoding { Network, LittleEndian, BigEndian };
 
     struct Value {
         Tag type = End;

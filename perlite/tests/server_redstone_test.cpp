@@ -538,6 +538,68 @@ int main(int argc, char** argv) {
     CHECK(root.Real("Progress") == 1);
     CHECK(root.Int("isMovable") == 0);
     CHECK(root.Int("x") == 15);
+    restart();
+    const auto rail = [&](const char* type, int slope) {
+        return state(type, {{"rail_data_bit", false}, {"rail_direction", int32_t(slope)}});
+    };
+    set(at(0), named("redstone_block"));
+    for (int x = 1; x <= 11; ++x)
+        set(at(x), rail("golden_rail", 1));
+    tick(10000);
+    for (int x = 1; x <= 11; ++x)
+        CHECK(num(at(x), "rail_data_bit") == int(x <= 9));
+    set(at(4), rail("activator_rail", 1));
+    tick(10002);
+    CHECK(num(at(5), "rail_data_bit") == 0);
+    set(at(4), rail("golden_rail", 1));
+    tick(10004);
+    CHECK(num(at(9), "rail_data_bit") == 1);
+    set(at(0), 0);
+    tick(10006);
+    for (int x = 1; x <= 11; ++x)
+        CHECK(num(at(x), "rail_data_bit") == 0);
+    restart();
+    set(at(0), named("redstone_block"));
+    set(at(1), rail("activator_rail", 2));
+    set(at(2, 7), rail("activator_rail", 1));
+    set(at(3, 7), rail("activator_rail", 0));
+    tick(10008);
+    CHECK(num(at(2, 7), "rail_data_bit") == 1);
+    CHECK(num(at(3, 7), "rail_data_bit") == 0);
+    // A powered side repeater holds the previous output until it loses power.
+    restart();
+    auto repeater = [&](std::string direction, bool on, int delay) {
+        return state(on ? "powered_repeater" : "unpowered_repeater",
+                     {{"locked", false},
+                      {"minecraft:cardinal_direction", direction},
+                      {"repeater_delay", int32_t(delay)}});
+    };
+    set(at(1, 6, -2), named("redstone_block"));
+    set(at(1, 6, -1), repeater("north", true, 0));
+    set(at(1), repeater("west", false, 0));
+    set(at(0), named("redstone_block"));
+    tick(10100);
+    tick(10102);
+    CHECK(num(at(1), "locked") == 1);
+    CHECK(block(at(1), "unpowered_repeater"));
+    set(at(1, 6, -2), 0);
+    tick(10104);
+    tick(10106);
+    CHECK(num(at(1), "locked") == 0);
+    tick(10108);
+    CHECK(block(at(1), "powered_repeater"));
+    for (int delay = 0; delay < 4; ++delay) {
+        restart();
+        set(at(-1), named("redstone_block"));
+        set(at(0), repeater("west", false, delay));
+        const uint64_t start = 10200 + delay * 30;
+        for (int t = 0; t < 2 * (delay + 1); ++t) {
+            tick(start + t);
+            CHECK(block(at(0), "unpowered_repeater"));
+        }
+        tick(start + 2 * (delay + 1));
+        CHECK(block(at(0), "powered_repeater"));
+    }
     std::printf("Redstone: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

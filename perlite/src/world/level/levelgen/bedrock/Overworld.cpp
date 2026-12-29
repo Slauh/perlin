@@ -12,6 +12,47 @@ namespace perlin::server::bedrock {
             return random.ForkPositional();
         }
 
+        void FreezeSurface(ChunkPos pos, ChunkColumn& column, const SurfacePass& pass) {
+            const auto& blocks = Blocks::Get();
+            const auto water = blocks.Id("minecraft:water"), ice = blocks.Id("minecraft:ice"),
+                       snow = blocks.Id("minecraft:snow_layer");
+            int section = kSections - 1;
+            while (section >= 0 && column.SectionAt(section).Uniform() &&
+                   column.SectionAt(section).Block(0) == kAirId)
+                --section;
+            const int upper = kMinY + (section + 1) * 16;
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z) {
+                    auto cold = [&](int y) {
+                        return pass.Temperature(column.BlockNetBiome(x, y, z), pos.x * 16 + x, y,
+                                                pos.z * 16 + z) <= 0.15f;
+                    };
+                    for (int y = upper - 1; y >= kMinY; --y) {
+                        const auto id = column.Get(x, y, z);
+                        if (id == kAirId)
+                            continue;
+                        const auto& entry = blocks.Entry(id);
+                        const bool leaves = blocks.Is(id, Tag::Leaves);
+                        if (!entry.liquid && !entry.bdsSolid && !leaves)
+                            continue;
+                        if (id == water && cold(y)) {
+                            column.Set(x, y, z, ice);
+                            break;
+                        }
+                        if (y + 1 >= kMinY + kHeight || id == ice || entry.liquid ||
+                            entry.name.ends_with("fence_gate") ||
+                            (!leaves && !entry.full && entry.faceSupport == SupportFaces::None) ||
+                            !cold(y + 1))
+                            break;
+                        const auto above = column.Get(x, y + 1, z);
+                        if (above == kAirId || (blocks.Entry(above).replaceable &&
+                                                !blocks.Entry(above).liquid && blocks.Entry(above).upper < 0))
+                            column.Set(x, y + 1, z, snow);
+                        break;
+                    }
+                }
+        }
+
         void StoreBlocks(const ProtoChunk& chunk, ChunkColumn& out) {
             for (int section = 0; section < kSections; ++section) {
                 out.SetSection(section, chunk.blocks.data() + section * kCells);
@@ -146,9 +187,11 @@ namespace perlin::server::bedrock {
 
     void OverworldBackend::Generate(std::span<const ChunkPos> positions, std::span<ChunkColumn> out) {
         for (size_t i = 0; i < std::min(positions.size(), out.size()); ++i) {
-            const Terrain built = Build(positions[i].x, positions[i].z);
+            Terrain built = Build(positions[i].x, positions[i].z);
             StoreBlocks(built.blocks, out[i]);
             StoreBiomes(built.blocks, built.biomes, out[i]);
+            if (!java)
+                out[i].fluidTicks = std::move(built.blocks.fluidTicks);
         }
     }
 
@@ -158,6 +201,8 @@ namespace perlin::server::bedrock {
         if (structures) {
             structures->Place(pos.x, pos.z, out);
         }
+        if (!java)
+            FreezeSurface(pos, out, surface);
     }
 
     bool OverworldBackend::LocateStructure(const std::string& type, int fromX, int fromZ, int radius, int& x,

@@ -283,7 +283,10 @@ namespace perlin::server::bedrock {
             const auto s = aquifer.At((chunk.x << 4) + lx, y, (chunk.z << 4) + lz);
             if (s.barrier > 0.0f)
                 return;
-            chunk.Set(lx, y, lz, y >= s.level ? blocks.air : s.lava ? blocks.lava : blocks.water);
+            const uint16_t block = y >= s.level ? blocks.air : s.lava ? blocks.lava : blocks.water;
+            chunk.Set(lx, y, lz, block);
+            if (s.tick && y < s.level)
+                chunk.QueueFluid(lx, y, lz, block);
         }
     }
 

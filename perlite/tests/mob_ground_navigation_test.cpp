@@ -1,3 +1,4 @@
+#include "world/actor/ai/BedrockNavigation.hpp"
 #include "world/actor/ai/GroundNavigation.hpp"
 #include <iostream>
 using namespace perlin::server::navigation;
@@ -34,6 +35,27 @@ int main() {
     };
     if (!Find(Node{0, 64, 0}, Node{5, 64, 0}, isolated, move).empty())
         return 5;
+    auto flat = [](Node n) {
+        return n.y == 64;
+    };
+    auto blocked = [](Node n) {
+        return n == Node{0, 64, 0} || n == Node{1, 64, 1};
+    };
+    if (!FindBedrock({0, 64, 0}, {1, 64, 1}, Travel::Ground, blocked, move).empty())
+        return 6;
+    path = FindBedrock({0, 64, 0}, {5, 64, 5}, Travel::Ground, flat, move);
+    if (path.size() != 5 || path.back() != Node{5, 64, 5})
+        return 7;
+    for (auto mode : {Travel::Air, Travel::Water}) {
+        path = FindBedrock(
+            {0, 64, 0}, {0, 70, 0}, mode,
+            [](Node) {
+                return true;
+            },
+            move);
+        if (path.size() != 6 || path.back() != Node{0, 70, 0})
+            return 8;
+    }
     std::cout << "Ground navigation: wall, gap, stairs, unreachable target passed\n";
     return 0;
 }

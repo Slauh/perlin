@@ -13,7 +13,7 @@ namespace perlin::server::actor {
     }
 
     void findPath(Self<ReadWrite<Goal>, Read<Position>, Read<Age>, Has<Creature>,
-                       Without<Flies, Swims, InWater>, Maybe<OnGround, PathDelay>, Shape>
+                       Maybe<Flies, Swims, InWater, OnGround, PathDelay>, Shape>
                       self,
                   Reach<GroundPath> paths, Change<GroundPath> path, Change<PathDelay> delays,
                   Shared<Level> level, SharedWrite<Budget> budget);

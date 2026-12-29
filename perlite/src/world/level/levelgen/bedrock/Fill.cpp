@@ -257,7 +257,7 @@ namespace perlin::server::bedrock {
 
     AquiferSampler::Substance AquiferSampler::At(int x, int y, int z) {
         if (y <= -55)
-            return Substance{-54, true, 0.0f};
+            return Substance{-54, true, 0.0f, y == -55};
         if (y >= dryAbove)
             return Substance{kNoFluid, false, 0.0f};
         const int gridX = FloorDiv(x - 5, kCellXZ), gridY = FloorDiv(y + 1, kCellY),
@@ -316,7 +316,8 @@ namespace perlin::server::bedrock {
         const float w23 = std::fmax(Similarity(d3, d2), 0.0f);
         const float strongest = std::fmax(p12, std::fmax(w13 * p13, w23 * p23));
         const float nearW = std::fmax(nearSimilarity, 0.0f);
-        return Substance{first.level, first.lava, std::fmax((nearW + nearW) * strongest, 0.0f)};
+        return Substance{first.level, first.lava, std::fmax((nearW + nearW) * strongest, 0.0f),
+                         nearSimilarity > -0.4f};
     }
 
     // ---------------------------------------------------------------- fill
@@ -520,7 +521,10 @@ namespace perlin::server::bedrock {
                             }
                             put(lx, y, lz, block);
                         } else if (substance && y < substance->level) {
-                            put(lx, y, lz, substance->lava ? blocks.lava : blocks.water);
+                            const uint16_t fluid = substance->lava ? blocks.lava : blocks.water;
+                            put(lx, y, lz, fluid);
+                            if (substance->tick)
+                                chunk.QueueFluid(lx, y, lz, fluid);
                         }
                     }
                 }

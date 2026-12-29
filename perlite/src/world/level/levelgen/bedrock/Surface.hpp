@@ -80,6 +80,7 @@ namespace perlin::server::bedrock {
     class SurfacePass {
     public:
         SurfacePass(int64_t seed, const PositionalFactory& factory, bool java = false);
+        float Temperature(uint8_t biome, int x, int y, int z) const;
         void Build(const BedrockTerrain& terrain, ProtoChunk& chunk, const BiomeVolume& biomes,
                    const SurfaceWindow& preliminary) const;
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "world/level/chunk/FluidTick.hpp"
 #include "world/level/chunk/ChunkSection.hpp"
 
 #include <array>
@@ -13,16 +14,26 @@ namespace perlin::server {
     // What structure generation leaves for the server once a new chunk is ready: a chest to fill
     // from a loot table, or a mob to spawn (villagers, golems, piglins).
     struct GeneratedExtra {
-        enum Kind : uint8_t { Loot, Entity, ChestSlot, DungeonSpawner, RestoredSpawner, Spring, FallingBlock } kind = Loot;
+        enum Kind : uint8_t {
+            Loot,
+            Entity,
+            ChestSlot,
+            DungeonSpawner,
+            RestoredSpawner,
+            Spring,
+            FallingBlock
+        } kind = Loot;
         int x = 0, y = 0, z = 0;
         std::string text;
         uint8_t slot = 0, count = 0;
+        int32_t lootSeed = -1;
     };
 
     // The blocks and biomes of a chunk. Copies share their sections until one of them is written.
     class ChunkColumn {
     public:
         std::vector<GeneratedExtra> generated;
+        std::vector<GeneratedFluidTick> fluidTicks;
         bool generatedNow = false; // made by the generator, not loaded; cleared once the server has seen it
         uint64_t version = 0;
 

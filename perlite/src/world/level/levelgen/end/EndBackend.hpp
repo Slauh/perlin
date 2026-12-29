@@ -1,6 +1,6 @@
 #pragma once
 #include "world/level/levelgen/Generator.hpp"
-#include "world/level/levelgen/end/EndDensity.hpp"
+#include "world/level/levelgen/end/EndCity.hpp"
 
 namespace perlin::server::theend {
     class EndBackend final : public TerrainBackend {
@@ -17,6 +17,8 @@ namespace perlin::server::theend {
             return true;
         }
         void Decorate(ChunkPos pos, const ChunkColumn* const region[], ChunkColumn& out) const override;
+        bool LocateStructure(const std::string& type, int fromX, int fromZ, int radius, int& x, int& z,
+                             bool& available) override;
         bool HasBiomes() const override {
             return true;
         }
@@ -28,6 +30,7 @@ namespace perlin::server::theend {
         int BiomeOf(int chunkX, int chunkZ, const IslandField& field) const;
         int64_t seed;
         Density density;
+        std::unique_ptr<EndCities> cities;
         uint16_t endStone;
         int center, highlands, midlands, islands, barrens;
     };

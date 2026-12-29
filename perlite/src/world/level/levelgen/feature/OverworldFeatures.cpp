@@ -48,6 +48,86 @@ namespace perlin::server::bedrock {
             };
         }
 
+        std::vector<Rule> BedrockUndergroundRules() {
+            using Draw = Rule::Draw;
+            std::vector<Rule> result;
+            auto add = [&](std::string_view id, std::string_view tag, std::string_view block, int tries,
+                           int low, int high, int size, float discard, Ore::Host host, Draw draw,
+                           int denominator) {
+                auto rule = Underground(id, tag, tries, low, high, Ore(block, size, discard, host));
+                rule.draw = draw;
+                rule.denominator = denominator;
+                if (tag == "overworld" && block == "copper_ore")
+                    rule.biomes &= ~BiomesTagged("dripstone_caves");
+                result.push_back(std::move(rule));
+            };
+            add("minecraft:overworld_underground_tuff_feature", "overworld", "tuff", 2, -64, 0, 64, 0.0f,
+                Ore::Host::Both, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_emerald_ore_feature", "mountain", "emerald_ore", 100, -16,
+                480, 3, 0.0f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:mountains_underground_coal_ore_feature", "mountain", "coal_ore", 20, 128, 256, 17,
+                0.5f, Ore::Host::Paired, Draw::Uniform, 1);
+            add("minecraft:mesa_underground_gold_ore_feature", "badlands", "gold_ore", 50, 32, 256, 9, 0.0f,
+                Ore::Host::Paired, Draw::Uniform, 1);
+            add("minecraft:lush_caves_underground_clay_ore_feature", "lush_caves", "clay", 46, -64, 256, 33,
+                0.0f, Ore::Host::Stone, Draw::Default, 1);
+            add("minecraft:dripstone_caves_underground_copper_ore_feature", "dripstone_caves", "copper_ore",
+                16, -16, 112, 20, 0.0f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_iron_ore_upper_feature", "overworld", "iron_ore", 90, 80,
+                384, 10, 0.0f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_iron_ore_small_feature", "overworld", "iron_ore", 10, -64,
+                72, 4, 0.0f, Ore::Host::Paired, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_gold_ore_lower_feature", "overworld", "gold_ore", 1, -64,
+                -48, 9, 0.5f, Ore::Host::Paired, Draw::Uniform, 2);
+            add("minecraft:overworld_underground_iron_ore_middle_feature", "overworld", "iron_ore", 10, -24,
+                56, 10, 0.0f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_lapis_ore_feature", "overworld", "lapis_ore", 2, -32, 32, 7,
+                0.0f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_redstone_ore_feature", "overworld", "redstone_ore", 4, -64,
+                15, 8, 0.0f, Ore::Host::Paired, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_andesite_lower_feature", "overworld", "andesite", 2, 0, 60,
+                64, 0.0f, Ore::Host::Stone, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_coal_ore_lower_feature", "overworld", "coal_ore", 20, 0, 192,
+                17, 0.5f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_coal_ore_upper_feature", "overworld", "coal_ore", 30, 136,
+                320, 17, 0.0f, Ore::Host::Paired, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_diamond_ore_feature_square", "overworld", "diamond_ore", 2,
+                -64, -4, 4, 0.5f, Ore::Host::Paired, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_granite_upper_feature", "overworld", "granite", 1, 64, 128,
+                64, 0.0f, Ore::Host::Stone, Draw::Uniform, 6);
+            add("minecraft:overworld_underground_diamond_ore_feature", "overworld", "diamond_ore", 7, -144,
+                16, 4, 0.5f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_diorite_lower_feature", "overworld", "diorite", 2, 0, 60, 64,
+                0.0f, Ore::Host::Stone, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_copper_ore_feature", "overworld", "copper_ore", 16, -16, 112,
+                10, 0.0f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_diamond_ore_buried_feature", "overworld", "diamond_ore", 4,
+                -144, 16, 8, 1.0f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_diamond_ore_large_feature", "overworld", "diamond_ore", 1,
+                -144, 16, 12, 0.7f, Ore::Host::Paired, Draw::Triangle, 9);
+            add("minecraft:overworld_underground_lapis_ore_buried_feature", "overworld", "lapis_ore", 4, -64,
+                64, 7, 1.0f, Ore::Host::Paired, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_gold_ore_feature", "overworld", "gold_ore", 4, -64, 32, 9,
+                0.5f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_diorite_upper_feature", "overworld", "diorite", 1, 64, 128,
+                64, 0.0f, Ore::Host::Stone, Draw::Uniform, 6);
+            add("minecraft:overworld_underground_granite_lower_feature", "overworld", "granite", 2, 0, 60, 64,
+                0.0f, Ore::Host::Stone, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_andesite_upper_feature", "overworld", "andesite", 1, 64, 128,
+                64, 0.0f, Ore::Host::Stone, Draw::Uniform, 6);
+            add("minecraft:overworld_underground_redstone_ore_lower_feature", "overworld", "redstone_ore", 8,
+                -96, -32, 8, 0.0f, Ore::Host::Paired, Draw::Triangle, 1);
+            add("minecraft:overworld_underground_gravel_ore_feature", "overworld", "gravel", 14, -64, 320, 33,
+                0.0f, Ore::Host::Both, Draw::Uniform, 1);
+            add("minecraft:overworld_underground_dirt_feature", "overworld", "dirt", 7, 0, 160, 33, 0.0f,
+                Ore::Host::Stone, Draw::Uniform, 1);
+
+            result.push_back(
+                Underground("perlite:dripstone", "dripstone_caves", 64, -48, 48, PointedDripstone()));
+            result.push_back(Underground("perlite:moss", "lush_caves", 48, -48, 48, MossVegetation()));
+            return result;
+        }
+
         std::vector<Rule> SurfaceRules() {
             using Soil = PlantPatch::Soil;
             const Tree oak("oak", 4, 7);
@@ -122,21 +202,35 @@ namespace perlin::server::bedrock {
                                 : column.NetBiome(p.x & 15, p.z & 15);
         }
 
-        void Run(const Rule& rule, uint8_t biome) {
+        void Run(const Rule& rule, uint8_t biome, bool single) {
             const uint32_t ruleSeed = FeatureRuleSeed(seed, rule.salt);
             MersenneTwister scatter(ruleSeed);
+            if (rule.denominator > 1 && scatter.NextInt(rule.denominator) != 0)
+                return;
             if (rule.chance < 1.0 && scatter.NextFloat() >= rule.chance) {
                 return;
             }
             std::optional<MersenneTwister> shape;
             for (int i = 0; i < rule.count; ++i) {
                 IVec3 p;
-                p.x = source.x * 16 + scatter.NextInt(16);
-                p.z = source.z * 16 + scatter.NextInt(16);
-                p.y = rule.heights
-                          ? rule.heights->first + scatter.NextInt(rule.heights->second - rule.heights->first)
-                          : view.Surface(p.x, p.z);
-                if (BiomeAt(rule, p) != biome) {
+                if (rule.draw != Rule::Draw::Default) {
+                    p.z = source.z * 16 + scatter.NextInt(16);
+                    auto [low, high] = *rule.heights;
+                    const int range = high - low;
+                    if (rule.draw == Rule::Draw::Triangle) {
+                        p.y = low + scatter.NextInt(range / 2 + 1);
+                        p.y += scatter.NextInt(range - range / 2 + 1);
+                    } else
+                        p.y = low + scatter.NextInt(range);
+                    p.x = source.x * 16 + scatter.NextInt(16);
+                } else {
+                    p.x = source.x * 16 + scatter.NextInt(16);
+                    p.z = source.z * 16 + scatter.NextInt(16);
+                    p.y = rule.heights ? rule.heights->first +
+                                             scatter.NextInt(rule.heights->second - rule.heights->first)
+                                       : view.Surface(p.x, p.z);
+                }
+                if (!single && BiomeAt(rule, p) != biome) {
                     continue;
                 }
                 if (!shape) {
@@ -153,7 +247,8 @@ namespace perlin::server::bedrock {
 
     OverworldFeatures::OverworldFeatures(int64_t worldSeed, bool java)
         : javaSeed(java ? std::optional{worldSeed} : std::nullopt), seed(static_cast<uint32_t>(worldSeed)),
-          multipliers(LargeFeatureMultipliers(seed)), rules(UndergroundRules()) {
+          multipliers(LargeFeatureMultipliers(seed)),
+          rules(java ? UndergroundRules() : BedrockUndergroundRules()) {
         passEnds[0] = rules.size();
         std::ranges::move(SurfaceRules(), std::back_inserter(rules));
         passEnds[1] = rules.size();
@@ -179,7 +274,7 @@ namespace perlin::server::bedrock {
             for (const uint8_t biome : biomes) {
                 for (size_t i = first; i < end; ++i) {
                     if (rules[i].biomes.test(biome)) {
-                        pass.Run(rules[i], biome);
+                        pass.Run(rules[i], biome, !javaSeed && biomes.size() == 1);
                     }
                 }
             }

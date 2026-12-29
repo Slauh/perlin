@@ -11,7 +11,9 @@ namespace perlin::server::bedrock {
     // Each feature places itself at a position picked by its rule, drawing its shape from `random`.
 
     struct Ore {
-        Ore(std::string_view name, int size, float discardWhenExposed = 0.0f);
+        enum class Host { Legacy, Stone, Both, Paired };
+        Ore(std::string_view name, int size, float discardWhenExposed = 0.0f, Host host = Host::Legacy);
+        Host host;
         void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
         int size;
         float discard;

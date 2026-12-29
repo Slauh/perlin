@@ -1,4 +1,5 @@
 #include "world/level/levelgen/nether/NetherBackend.hpp"
+#include "world/level/levelgen/nether/NetherCarver.hpp"
 
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/levelgen/GeneratorBiomes.hpp"
@@ -41,6 +42,7 @@ namespace perlin::server::nether {
             }
             const BiomeGrid biomes = climate.Biomes(cx, cz);
             surface.Build(cx, cz, biomes, blocks);
+            CarveCaves(static_cast<uint32_t>(seed), cx, cz, blocks);
             StoreColumns(blocks, kHeight, out[n]);
 
             std::array<uint8_t, kCells> ids;

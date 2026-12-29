@@ -56,7 +56,14 @@ namespace perlin::server {
 
     // What a structure leaves in a chunk: chests to fill and mobs.
     void ChunkArrivals::FinishGenerated(int dimension, ChunkPos pos) {
-        auto extras = std::exchange(parts.dimensions.World(dimension).Peek(pos)->column.generated, {});
+        const auto entry = parts.dimensions.World(dimension).Peek(pos);
+        auto extras = std::exchange(entry->column.generated, {});
+        auto ticks = std::exchange(entry->column.fluidTicks, {});
+        for (const auto& tick : ticks) {
+            if (entry->column.Get(tick.x, tick.y, tick.z) == tick.block)
+                parts.blocks.Schedule(BlockTick::Flow,
+                                      {dimension, pos.x * 16 + tick.x, tick.y, pos.z * 16 + tick.z}, 1);
+        }
         if (dimension == kOverworld && pos == parts.spawn.Chunk()) {
             if (std::exchange(parts.spawn.unsettled, false) && parts.spawn.Settle())
                 parts.saver.SaveLevel();
@@ -94,7 +101,8 @@ namespace perlin::server {
                     continue;
                 auto& registry = parts.actors.In(dimension).World();
                 registry.ctx().get<actor::SpawnClock>().dungeons.try_emplace(at, e.text);
-                if (auto* storage = parts.saver.Storage(); storage && e.kind == GeneratedExtra::DungeonSpawner) {
+                if (auto* storage = parts.saver.Storage();
+                    storage && e.kind == GeneratedExtra::DungeonSpawner) {
                     auto saved = storage->LoadBlockEntities(dimension, pos);
                     auto tag = nbt::Value::Make(nbt::Compound);
                     tag.SetString("id", "MobSpawner");
@@ -125,7 +133,11 @@ namespace perlin::server {
             return;
         std::vector<size_t> free(c->slots.size());
         std::iota(free.begin(), free.end(), size_t{0});
-        std::shuffle(free.begin(), free.end(), rng);
+        std::optional<std::mt19937> seeded;
+        if (chest.lootSeed >= 0)
+            seeded.emplace(static_cast<uint32_t>(chest.lootSeed));
+        auto& random = seeded ? *seeded : rng;
+        std::shuffle(free.begin(), free.end(), random);
         const auto put = [&](const ItemStack& stack) {
             if (free.empty())
                 return;
@@ -134,16 +146,71 @@ namespace perlin::server {
         };
         bedrockloot::Context context;
         context.difficulty = parts.config.difficulty;
-        if (const auto stacks = bedrockloot::Roll(chest.text, context, rng)) {
+        if (const auto stacks = bedrockloot::Roll(chest.text, context, random)) {
             std::ranges::for_each(*stacks, put);
             return;
         }
         if (!LootTables::Instance().Has(chest.text)) {
+            if (chest.text == "chests/end_city_treasure") {
+                struct Drop {
+                    const char* name;
+                    int weight, low = 1, high = 1;
+                };
+                static constexpr Drop pool[] = {{"diamond", 5, 2, 7},
+                                                {"iron_ingot", 10, 4, 8},
+                                                {"gold_ingot", 15, 2, 7},
+                                                {"emerald", 2, 2, 6},
+                                                {"beetroot_seeds", 5, 1, 10},
+                                                {"saddle", 3},
+                                                {"iron_horse_armor", 1},
+                                                {"copper_horse_armor", 1},
+                                                {"golden_horse_armor", 1},
+                                                {"diamond_horse_armor", 1},
+                                                {"diamond_sword", 3},
+                                                {"diamond_spear", 3},
+                                                {"diamond_boots", 3},
+                                                {"diamond_chestplate", 3},
+                                                {"diamond_leggings", 3},
+                                                {"diamond_helmet", 3},
+                                                {"diamond_pickaxe", 3},
+                                                {"diamond_shovel", 3},
+                                                {"iron_sword", 3},
+                                                {"iron_boots", 3},
+                                                {"iron_chestplate", 3},
+                                                {"iron_leggings", 3},
+                                                {"iron_helmet", 3},
+                                                {"iron_pickaxe", 3},
+                                                {"iron_shovel", 3}};
+                auto give = [&](const Drop& d) {
+                    if (auto* item =
+                            BlockCatalog::Instance().ItemByName(std::string("minecraft:") + d.name)) {
+                        ItemStack stack;
+                        stack.networkId = item->networkId;
+                        stack.count = static_cast<uint16_t>(
+                            d.low + (d.low == d.high ? 0 : random() % (d.high - d.low + 1)));
+                        put(stack);
+                    }
+                };
+                int total = 0;
+                for (const auto& d : pool)
+                    total += d.weight;
+                for (int rolls = 2 + random() % 5; rolls > 0; --rolls) {
+                    int draw = random() % total;
+                    for (const auto& d : pool)
+                        if ((draw -= d.weight) < 0) {
+                            give(d);
+                            break;
+                        }
+                }
+                if (random() % 15 == 14)
+                    give({"spire_armor_trim_smithing_template", 1});
+                return;
+            }
             LogWarn("perlite", "No supported loot table for generated container: {}", chest.text);
             return;
         }
         LootContext legacy;
-        legacy.rng = &rng;
+        legacy.rng = &random;
         for (const LootDrop& drop : LootTables::Instance().Roll(chest.text, legacy)) {
             const CatalogItem* item = BlockCatalog::Instance().ItemByName(drop.item);
             const int limit = item ? std::max(1, MaxStack(item->networkId)) : 0;

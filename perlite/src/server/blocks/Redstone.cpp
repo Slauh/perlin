@@ -173,6 +173,13 @@ namespace perlin::server {
                                             {0, 0, -1}, {1, 0, 0},  {-1, 0, 0}};
             const int facing = std::clamp(Number(states, "facing_direction", 1), 0, 5);
             std::copy_n(kSupport[facing], 3, r.support.begin());
+        } else if (name == "minecraft:golden_rail" || name == "minecraft:activator_rail") {
+            r.kind = Kind::Rail;
+            r.railShape = Number(reg.States(id), "rail_direction");
+            r.on = Number(reg.States(id), "rail_data_bit") != 0;
+        } else if (name == "minecraft:detector_rail") {
+            r.kind = Kind::OtherSource;
+            r.power = Number(reg.States(id), "rail_data_bit") ? 15 : 0;
         } else if (name == "minecraft:redstone_lamp" || name == "minecraft:lit_redstone_lamp") {
             r.kind = Kind::Lamp;
             r.on = name == "minecraft:lit_redstone_lamp";
@@ -322,6 +329,19 @@ namespace perlin::server {
         if (before.kind == Kind::Openable &&
             (after.kind != Kind::Openable || before.upper != after.upper || !SameName(old, next))) {
             poweredOpenables.erase(before.upper ? p.Offset(0, -1, 0) : p);
+        }
+        if (before.kind == Kind::Repeater &&
+            (after.kind != Kind::Repeater || after.duration != before.duration ||
+             after.support != before.support)) {
+            repeaters.erase(p);
+            timers.erase(p);
+        }
+        if (before.kind == Kind::Torch && (after.kind != Kind::Torch || after.support != before.support))
+            torches.erase(p);
+        if (!torches.empty() && before.kind != Kind::Wire && after.kind != Kind::Wire &&
+            before.kind != Kind::Torch && after.kind != Kind::Torch) {
+            for (const auto& side : kSides)
+                torches.erase(p.Offset(side));
         }
         if (before.kind == Kind::Comparator && after.kind != Kind::Comparator)
             comparatorOutput.erase(p);
@@ -483,6 +503,103 @@ namespace perlin::server {
         rear = std::clamp(rear, 0, 15);
         return i.subtract ? std::max(0, rear - sidePower) : rear >= sidePower ? rear : 0;
     }
+    bool Redstone::RailPowered(const BlockPos& p, uint16_t id, const Info& info) {
+        if (Input(p, false) > 0)
+            return true;
+        const auto alongX = [](int shape) {
+            return shape >= 1 && shape <= 3;
+        };
+        const auto rises = [](int shape, int side) {
+            constexpr int up[] = {4, 5, 3, 2};
+            return shape == up[side];
+        };
+        const bool xAxis = alongX(info.railShape);
+        for (int side = xAxis ? 2 : 0; side < (xAxis ? 4 : 2); ++side) {
+            auto from = p;
+            auto shape = info.railShape;
+            for (int distance = 1; distance < 9; ++distance) {
+                const auto q = from.Offset(kSides[side]);
+                bool connected = false;
+                for (int dy : {0, 1, -1}) {
+                    auto at = q.Offset(0, dy, 0);
+                    auto other = blocks.Read(at);
+                    if (!other || !SameName(*other, id))
+                        continue;
+                    const auto candidate = Describe(*other);
+                    if (alongX(candidate.railShape) != xAxis)
+                        continue;
+                    if (int(rises(shape, side)) != dy + int(rises(candidate.railShape, side ^ 1)))
+                        continue;
+                    if (Input(at, false) > 0)
+                        return true;
+                    from = at;
+                    shape = candidate.railShape;
+                    connected = true;
+                    break;
+                }
+                if (!connected)
+                    break;
+            }
+        }
+        return false;
+    }
+    // Follow increasing dust strengths from the support back to the actual source.
+    bool Redstone::TorchFeedback(const BlockPos& p, const Info& info) {
+        const BlockPos support = p.Offset(info.support);
+        std::vector<BlockPos> open;
+        std::set<BlockPos> seen;
+        for (const auto& side : kSides) {
+            const auto q = support.Offset(side);
+            if (q != p && WirePower(q, support) > 0)
+                open.push_back(q);
+        }
+        while (!open.empty()) {
+            const auto at = open.back();
+            open.pop_back();
+            if (!seen.insert(at).second)
+                continue;
+            const auto id = blocks.Read(at);
+            if (!id)
+                continue;
+            const int strength = Describe(*id).power;
+            for (const auto& side : kSides) {
+                const auto q = at.Offset(side);
+                if (q == p && DirectPower(p, at, false) == strength)
+                    return true;
+                if (strength >= 15 || side[1])
+                    continue;
+                const auto neighbor = blocks.Read(q);
+                if (neighbor && Describe(*neighbor).kind == Kind::Wire &&
+                    Describe(*neighbor).power == strength + 1)
+                    open.push_back(q);
+            }
+        }
+        return false;
+    }
+    void Redstone::AdvanceRepeater(const BlockPos& p, uint16_t id, const Info& info, uint64_t due,
+                                   uint64_t tick, bool input) {
+        auto [it, added] = repeaters.try_emplace(p, info.on);
+        auto& line = it->second;
+        bool on = info.on;
+        const auto delay = info.duration / 2;
+        while (due <= tick) {
+            on = line.Advance(input, delay);
+            due += 2;
+            if (line.Settled(on))
+                break;
+        }
+        const bool settled = line.Settled(on);
+        if (settled)
+            repeaters.erase(it);
+        auto next = id;
+        if (on != info.on) {
+            next = With(id, on ? "minecraft:powered_repeater" : "minecraft:unpowered_repeater",
+                        BlockRegistry::Instance().States(id));
+            Change(p, id, next);
+        }
+        if (!settled)
+            timers[p] = {due, TimerKind::RepeaterSwitch, next};
+    }
     bool Redstone::RepeaterLocked(const BlockPos& p, const Info& i) {
         for (int sign : {-1, 1}) {
             const BlockPos q = p.Offset(sign * i.support[2], 0, sign * i.support[0]);
@@ -583,12 +700,20 @@ namespace perlin::server {
         if (!id) {
             timers.erase(p);
             comparatorOutput.erase(p);
+            repeaters.erase(p);
+            torches.erase(p);
             observerChanges.erase(p);
             blockedPistons.erase(p);
             poweredOpenables.erase(p);
             return;
         }
         const Info i = Describe(*id);
+        if (i.kind == Kind::Rail) {
+            const bool powered = RailPowered(p, *id, i);
+            if (powered != i.on)
+                Change(p, *id, SetState(*id, "rail_data_bit", powered));
+            return;
+        }
         if (i.kind == Kind::Openable) {
             // The lower half is authoritative in Bedrock. Either half accepts power.
             if (i.door && i.upper) {
@@ -736,17 +861,27 @@ namespace perlin::server {
                         value = connections[k];
             }
             Change(p, *id, With(*id, "minecraft:redstone_wire", std::move(states)));
-        } else if (i.kind == Kind::Repeater || i.kind == Kind::Torch) {
-            const bool desired = i.kind == Kind::Repeater ? RepeaterInput(p, i) > 0 : !TorchPowered(p, i);
-            const auto kind = i.kind == Kind::Repeater ? TimerKind::RepeaterSwitch : TimerKind::TorchSwitch;
-            if (i.kind == Kind::Repeater && RepeaterLocked(p, i)) {
+        } else if (i.kind == Kind::Repeater) {
+            const bool locked = RepeaterLocked(p, i);
+            auto next = SetState(*id, "locked", locked);
+            if (next != *id)
+                Change(p, *id, next);
+            if (locked) {
                 timers.erase(p);
                 return;
             }
-            if (desired != i.on) {
-                const auto it = timers.find(p);
-                if (it == timers.end() || it->second.kind != kind || it->second.expected != *id)
-                    timers[p] = {tick + static_cast<uint64_t>(i.duration), kind, *id};
+            if ((RepeaterInput(p, i) > 0) != i.on || repeaters.contains(p)) {
+                auto it = timers.find(p);
+                if (it == timers.end() || it->second.expected != next)
+                    timers[p] = {tick + 2, TimerKind::RepeaterSwitch, next};
+            } else
+                timers.erase(p);
+        } else if (i.kind == Kind::Torch) {
+            const auto state = torches.find(p);
+            const bool burned = state != torches.end() && state->second.flips >= 16;
+            if (!burned && TorchPowered(p, i) == i.on) {
+                if (!timers.contains(p) || timers[p].expected != *id)
+                    timers[p] = {tick + 2, TimerKind::TorchSwitch, *id};
             } else
                 timers.erase(p);
         } else if (i.kind == Kind::Lamp) {
@@ -931,15 +1066,33 @@ namespace perlin::server {
             }
         }
         drain(kMaxUpdates);
-        std::vector<std::pair<BlockPos, Timer>> due;
+        // Read signal inputs before applying any transitions for the same tick.
+        struct Transition {
+            BlockPos pos;
+            Timer timer;
+            int input;
+        };
+        std::vector<Transition> due;
         for (auto it = timers.begin(); it != timers.end();) {
             if (it->second.due <= tick) {
-                due.push_back(*it);
+                const auto& [p, t] = *it;
+                int input = 0;
+                if (t.kind == TimerKind::RepeaterSwitch) {
+                    const auto info = Describe(t.expected);
+                    input = RepeaterLocked(p, info) ? -1 : RepeaterInput(p, info);
+                } else if (t.kind == TimerKind::ComparatorSwitch) {
+                    const auto info = Describe(t.expected);
+                    input = ComparatorInput(p, info);
+                } else if (t.kind == TimerKind::TorchSwitch) {
+                    const auto info = Describe(t.expected);
+                    input = TorchPowered(p, info);
+                }
+                due.push_back({p, t, input});
                 it = timers.erase(it);
             } else
                 ++it;
         }
-        for (const auto& [p, t] : due) {
+        for (const auto& [p, t, input] : due) {
             const auto id = blocks.Read(p);
             if (!id || *id != t.expected)
                 continue;
@@ -965,7 +1118,7 @@ namespace perlin::server {
                 const auto i = Describe(*id);
                 if (i.kind != Kind::Comparator)
                     continue;
-                const int desired = ComparatorInput(p, i), old = ComparatorLevel(p);
+                const int desired = input, old = ComparatorLevel(p);
                 if (desired)
                     comparatorOutput[p] = desired;
                 else
@@ -987,17 +1140,28 @@ namespace perlin::server {
                     Change(p, *id, Lamp(*id, false));
             } else {
                 const Info i = Describe(*id);
-                if (t.kind == TimerKind::RepeaterSwitch && RepeaterLocked(p, i))
+                if (t.kind == TimerKind::RepeaterSwitch) {
+                    if (input >= 0)
+                        AdvanceRepeater(p, *id, i, t.due, tick, input > 0);
                     continue;
-                const bool desired =
-                    t.kind == TimerKind::RepeaterSwitch ? RepeaterInput(p, i) > 0 : !TorchPowered(p, i);
-                if (desired != i.on) {
-                    const char* name =
-                        t.kind == TimerKind::RepeaterSwitch
-                            ? (desired ? "minecraft:powered_repeater" : "minecraft:unpowered_repeater")
-                            : (desired ? "minecraft:redstone_torch" : "minecraft:unlit_redstone_torch");
-                    Change(p, *id, With(*id, name, BlockRegistry::Instance().States(*id)));
                 }
+                const bool desired = !input;
+                if (desired == i.on)
+                    continue;
+                auto it = torches.find(p);
+                if (i.on && TorchFeedback(p, i)) {
+                    auto& state = torches[p];
+                    if (tick - state.last > 4)
+                        state.flips = 0;
+                    state.flips += 2;
+                    state.last = tick;
+                } else if (i.on && it != torches.end())
+                    torches.erase(it);
+                if (desired && it != torches.end() && it->second.flips >= 16)
+                    continue;
+                Change(p, *id,
+                       With(*id, desired ? "minecraft:redstone_torch" : "minecraft:unlit_redstone_torch",
+                            BlockRegistry::Instance().States(*id)));
             }
         }
         drain(kMaxUpdates);

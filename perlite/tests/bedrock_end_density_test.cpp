@@ -1,3 +1,4 @@
+#include "world/level/levelgen/end/EndCity.hpp"
 #include "world/level/levelgen/end/EndDensity.hpp"
 
 #include <algorithm>
@@ -25,6 +26,19 @@ static void Fill(const Density& density, int cx, int cz, std::vector<float>& out
 }
 
 int main() {
+    constexpr int64_t citySeed = 236621124415672384LL;
+    Density islands(citySeed);
+    EndCities cities(citySeed, islands);
+    const auto large = cities.At({-36, -55});
+    CHECK(large->size() == 91);
+    CHECK(std::any_of(large->begin(), large->end(), [](const CityPiece& p) {
+        return p.name == "ship" && p.pos == CityPoint{-526, 119, -784};
+    }));
+    CHECK(cities.At({65, -19})->size() == 18);
+    int cityX = 0, cityZ = 0;
+    CHECK(cities.Locate(0, 0, 2000, cityX, cityZ) && cityX == -888 && cityZ == -856);
+    CHECK(cities.Locate(2000, -1000, 2000, cityX, cityZ) && cityX == 2632 && cityZ == -1208);
+
     Density a(42), b(314159);
     std::vector<float> first(count), second(count), repeat(count);
     Fill(a, 0, 0, first);

@@ -21,7 +21,7 @@ namespace perlin::nbt {
                 }
                 return data[at++];
             }
-            uint64_t RawLe(int n) {
+            uint64_t Fixed(int n) {
                 if (at + static_cast<size_t>(n) > data.size()) {
                     ok = false;
                     at = data.size();
@@ -29,7 +29,8 @@ namespace perlin::nbt {
                 }
                 uint64_t v = 0;
                 for (int i = 0; i < n; i++)
-                    v |= static_cast<uint64_t>(data[at + static_cast<size_t>(i)]) << (8 * i);
+                    v |= static_cast<uint64_t>(data[at + static_cast<size_t>(i)])
+                         << (8 * (encoding == Encoding::BigEndian ? n - 1 - i : i));
                 at += static_cast<size_t>(n);
                 return v;
             }
@@ -51,18 +52,18 @@ namespace perlin::nbt {
                     const uint32_t z = static_cast<uint32_t>(VarU(35));
                     return static_cast<int32_t>((z >> 1) ^ (~(z & 1) + 1));
                 }
-                return static_cast<int32_t>(RawLe(4));
+                return static_cast<int32_t>(Fixed(4));
             }
             int64_t I64() {
                 if (encoding == Encoding::Network) {
                     const uint64_t z = VarU(70);
                     return static_cast<int64_t>((z >> 1) ^ (~(z & 1) + 1));
                 }
-                return static_cast<int64_t>(RawLe(8));
+                return static_cast<int64_t>(Fixed(8));
             }
             std::string Str() {
                 const size_t len = encoding == Encoding::Network ? static_cast<size_t>(VarU(35))
-                                                                 : static_cast<size_t>(RawLe(2));
+                                                                 : static_cast<size_t>(Fixed(2));
                 if (!ok || at + len > data.size()) {
                     ok = false;
                     return {};
@@ -81,7 +82,7 @@ namespace perlin::nbt {
                     v.integer = static_cast<int8_t>(U8());
                     break;
                 case Short:
-                    v.integer = static_cast<int16_t>(RawLe(2));
+                    v.integer = static_cast<int16_t>(Fixed(2));
                     break;
                 case Int:
                     v.integer = I32();
@@ -90,10 +91,10 @@ namespace perlin::nbt {
                     v.integer = I64();
                     break;
                 case Float:
-                    v.real = std::bit_cast<float>(static_cast<uint32_t>(RawLe(4)));
+                    v.real = std::bit_cast<float>(static_cast<uint32_t>(Fixed(4)));
                     break;
                 case Double:
-                    v.real = std::bit_cast<double>(RawLe(8));
+                    v.real = std::bit_cast<double>(Fixed(8));
                     break;
                 case ByteArray: {
                     const int32_t n = I32();
@@ -163,9 +164,10 @@ namespace perlin::nbt {
             void U8(uint8_t v) {
                 out.push_back(v);
             }
-            void Le(uint64_t v, int n) {
+            void Fixed(uint64_t v, int n) {
                 for (int i = 0; i < n; i++)
-                    out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+                    out.push_back(
+                        static_cast<uint8_t>(v >> (8 * (encoding == Encoding::BigEndian ? n - 1 - i : i))));
             }
             void VarU(uint64_t v) {
                 while (v >= 0x80) {
@@ -178,26 +180,26 @@ namespace perlin::nbt {
                 if (encoding == Encoding::Network)
                     VarU((static_cast<uint32_t>(v) << 1) ^ static_cast<uint32_t>(v >> 31));
                 else
-                    Le(static_cast<uint32_t>(v), 4);
+                    Fixed(static_cast<uint32_t>(v), 4);
             }
             void I64(int64_t v) {
                 if (encoding == Encoding::Network)
                     VarU((static_cast<uint64_t>(v) << 1) ^ static_cast<uint64_t>(v >> 63));
                 else
-                    Le(static_cast<uint64_t>(v), 8);
+                    Fixed(static_cast<uint64_t>(v), 8);
             }
             void F32(float v) {
-                Le(std::bit_cast<uint32_t>(v), 4);
+                Fixed(std::bit_cast<uint32_t>(v), 4);
             }
             void F64(double v) {
-                Le(std::bit_cast<uint64_t>(v), 8);
+                Fixed(std::bit_cast<uint64_t>(v), 8);
             }
             void Str(std::string_view s) {
                 if (encoding == Encoding::Network) {
                     VarU(s.size());
                 } else {
                     s = s.substr(0, 0xFFFF);
-                    Le(s.size(), 2);
+                    Fixed(s.size(), 2);
                 }
                 out.insert(out.end(), s.begin(), s.end());
             }
@@ -208,7 +210,7 @@ namespace perlin::nbt {
                     U8(static_cast<uint8_t>(v.integer));
                     break;
                 case Short:
-                    Le(static_cast<uint16_t>(v.integer), 2);
+                    Fixed(static_cast<uint16_t>(v.integer), 2);
                     break;
                 case Int:
                     I32(static_cast<int32_t>(v.integer));
@@ -369,7 +371,7 @@ namespace perlin::nbt {
 
     void Writer::PutShort(std::string_view name, int16_t v) {
         Header(Short, name);
-        Out(out, encoding).Le(static_cast<uint16_t>(v), 2);
+        Out(out, encoding).Fixed(static_cast<uint16_t>(v), 2);
     }
 
     void Writer::PutLong(std::string_view name, int64_t v) {

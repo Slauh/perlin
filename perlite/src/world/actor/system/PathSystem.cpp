@@ -1,6 +1,6 @@
 #include "world/actor/system/PathSystem.hpp"
 
-#include "world/actor/ai/GroundNavigation.hpp"
+#include "world/actor/ai/BedrockNavigation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,7 +11,8 @@ namespace perlin::server::actor {
 
         class Ground {
         public:
-            Ground(const Level& level, const Body& body) : level(level), body(body) {}
+            Ground(const Level& level, const Body& body, navigation::Travel mode)
+                : level(level), body(body), mode(mode) {}
 
             bool stands(Node n) const {
                 if (n.y < kMinY || n.y >= kMinY + kHeight - 1) {
@@ -21,12 +22,20 @@ namespace perlin::server::actor {
                 if (!column) {
                     return false;
                 }
+                if (mode != navigation::Travel::Ground) {
+                    const auto id = column->Get(n.x & 15, n.y, n.z & 15);
+                    if (BlockHarmful(id) || level.collides(body, n.x + 0.5, n.y, n.z + 0.5))
+                        return false;
+                    return mode == navigation::Travel::Air || BlockLiquid(id);
+                }
                 const uint16_t below = column->Get(n.x & 15, n.y - 1, n.z & 15);
                 return !BlockHarmful(below) && !BlockHarmful(column->Get(n.x & 15, n.y, n.z & 15)) &&
                        (n.y == kMinY || BlockSolid(below)) &&
                        !level.collides(body, n.x + 0.5, n.y, n.z + 0.5);
             }
             bool reaches(Node from, Node to) const {
+                if (mode != navigation::Travel::Ground)
+                    return true;
                 if (to.y > from.y) {
                     return !level.collides(body, from.x + 0.5, to.y, from.z + 0.5);
                 }
@@ -36,6 +45,7 @@ namespace perlin::server::actor {
         private:
             const Level& level;
             Body body;
+            navigation::Travel mode;
         };
 
         Node nodeAt(double x, double y, double z) {
@@ -69,13 +79,21 @@ namespace perlin::server::actor {
     }
 
     void findPath(Self<ReadWrite<Goal>, Read<Position>, Read<Age>, Has<Creature>,
-                       Without<Flies, Swims, InWater>, Maybe<OnGround, PathDelay>, Shape>
+                       Maybe<Flies, Swims, InWater, OnGround, PathDelay>, Shape>
                       self,
                   Reach<GroundPath> paths, Change<GroundPath> path, Change<PathDelay> delays,
                   Shared<Level> level, SharedWrite<Budget> budget) {
         constexpr int kSearchEveryTicks = 20;
         const auto [goal, position, age] = *self;
-        const Ground ground(*level, bodyOf(self, self));
+        const bool beta = level->server.config.Beta();
+        const bool flying = self.has<Flies>(), aquatic = self.has<Swims>();
+        if ((beta && (flying || aquatic || self.has<InWater>())) ||
+            (!flying && aquatic != self.has<InWater>()))
+            return;
+        const auto mode = flying    ? navigation::Travel::Air
+                          : aquatic ? navigation::Travel::Water
+                                    : navigation::Travel::Ground;
+        const Ground ground(*level, bodyOf(self, self), mode);
         const Node start = nodeAt(position.x, position.y + 0.1, position.z);
         const Node end = nodeAt(goal.nextX, goal.nextY, goal.nextZ);
         if (const auto* known = paths.find<GroundPath>(self);
@@ -84,20 +102,33 @@ namespace perlin::server::actor {
             path.remove(self);
         }
         const auto* delay = self.find<PathDelay>();
-        if (!paths.find<GroundPath>(self) && self.has<OnGround>() &&
+        if (!paths.find<GroundPath>(self) && (self.has<OnGround>() || flying || aquatic) &&
             (!delay || age.ticks >= delay->untilAge) && budget->pathSearches > 0) {
             const double dx = goal.nextX - position.x, dz = goal.nextZ - position.z,
                          length = std::hypot(dx, dz);
-            if (blockedAhead(ground, position, start.y, dx, dz, length) && length > 1.0) {
+            bool blocked = false;
+            if (flying || aquatic) {
+                const double dy = goal.nextY - position.y;
+                const double total = std::hypot(length, dy);
+                for (double t = 0.6; t < std::min(total, 5.0); t += 0.6) {
+                    if (!ground.stands(nodeAt(position.x + dx * t / total, position.y + dy * t / total,
+                                              position.z + dz * t / total))) {
+                        blocked = true;
+                        break;
+                    }
+                }
+            } else
+                blocked = length > 1.0 && blockedAhead(ground, position, start.y, dx, dz, length);
+            if (blocked) {
                 --budget->pathSearches;
-                auto nodes = navigation::Find(
-                    start, end,
-                    [&](Node at) {
-                        return ground.stands(at);
-                    },
-                    [&](Node from, Node to) {
-                        return ground.reaches(from, to);
-                    });
+                auto stand = [&](Node at) {
+                    return ground.stands(at);
+                };
+                auto move = [&](Node a, Node b) {
+                    return ground.reaches(a, b);
+                };
+                auto nodes = beta ? navigation::Find(start, end, stand, move)
+                                  : navigation::FindBedrock(start, end, mode, stand, move);
                 if (!nodes.empty()) {
                     path.put(self, {std::move(nodes), 0, end});
                 }

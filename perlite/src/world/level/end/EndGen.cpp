@@ -116,9 +116,12 @@ namespace perlin::server::theend {
             }
             // One above the highest block.
             int Top(int x, int z) const {
-                for (int y = 255; y >= 0; y--)
-                    if (Get(x, y, z) != BlockRegistry::kAir)
+                const auto& chorus = ChorusBlocks::Get();
+                for (int y = 255; y >= 0; y--) {
+                    const auto block = Get(x, y, z);
+                    if (block != BlockRegistry::kAir && block != chorus.plant && block != chorus.flower)
                         return y + 1;
+                }
                 return 0;
             }
         };
@@ -297,6 +300,26 @@ namespace perlin::server::theend {
                             continue;
                         view.SetChorus(x, y, z);
                         GrowChorus(view, x, y, z, r, x, z, 8, 0);
+                    }
+                    if (r.NextInt(700) == 0) {
+                        const int x = minX + 8 + r.NextInt(16);
+                        const int z = minZ + 8 + r.NextInt(16);
+                        const int top = view.Top(x, z);
+                        if (top <= 0)
+                            continue;
+                        const int y = top + 3 + r.NextInt(7);
+                        static const uint16_t gateway = Block("minecraft:end_gateway");
+                        static const uint16_t frame =
+                            BlockCatalog::Instance().Resolve("minecraft:bedrock[infiniburn_bit=true]");
+                        for (int dx = -1; dx <= 1; ++dx)
+                            for (int dy = -2; dy <= 2; ++dy)
+                                for (int dz = -1; dz <= 1; ++dz) {
+                                    const bool center = dx == 0 && dz == 0;
+                                    const bool support = std::abs(dy) == 2 ? center : dx == 0 || dz == 0;
+                                    const auto block = dy == 0 ? (center ? gateway : BlockRegistry::kAir)
+                                                               : (support ? frame : BlockRegistry::kAir);
+                                    view.Set(x + dx, y + dy, z + dz, block);
+                                }
                     }
                 }
             }

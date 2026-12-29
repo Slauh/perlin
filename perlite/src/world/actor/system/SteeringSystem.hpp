@@ -21,7 +21,7 @@ namespace perlin::server::actor {
         const double dx = goal.nextX - position.x, dz = goal.nextZ - position.z;
         const double distance = std::sqrt(dx * dx + dz * dz);
         if (distance < 0.5 && !chases && !self.has<GroundPath>() &&
-            (!ordered || !floats || std::abs(goal.nextY - position.y) < 0.5)) {
+            (!floats || std::abs(goal.nextY - position.y) < 0.5)) {
             goals.remove(self);
             return;
         }
@@ -38,7 +38,7 @@ namespace perlin::server::actor {
             velocity.y = 0.42;
         }
         if (floats) {
-            velocity.y += std::clamp((goal.y - position.y) * 0.02, -0.05, 0.05);
+            velocity.y += std::clamp((goal.nextY - position.y) * 0.02, -0.05, 0.05);
         }
         const float wanted = static_cast<float>(std::atan2(-dx, dz) * 180.0 / std::numbers::pi);
         const float turn = std::fmod(wanted - rotation.yaw + 540.0f, 360.0f) - 180.0f;

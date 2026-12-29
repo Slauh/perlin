@@ -1,7 +1,14 @@
+#include "world/actor/ai/BehaviorTuning.hpp"
 #include "world/actor/mob/VanillaEntities.hpp"
 #include <iostream>
 int main(int argc, char** argv) {
     using namespace perlin::server;
+    const auto& cow = actor::TuningFor("minecraft:cow");
+    const auto& creeperLook = actor::TuningFor("minecraft:creeper");
+    if (cow.lookRange != 6 || cow.floatChance != 0.8f || cow.panicSpeed != 1.25f ||
+        creeperLook.minLookTicks != 20 || creeperLook.maxLookTicks != 40 ||
+        actor::TuningFor("minecraft:zombie").floatChance != 0.0f)
+        return 5;
     VanillaEntity e;
     if (!VanillaEntities::ParseEntity(
             R"({"minecraft:entity":{"description":{"identifier":"test:mob"},"components":{"minecraft:behavior.nearest_attackable_target":{"must_see":true,"must_see_forget_duration":17,"entity_types":[{"filters":{"any_of":[{"test":"is_family","subject":"other","value":"player"},{"test":"is_family","subject":"other","value":"villager"}]},"max_dist":35}]},"minecraft:behavior.ranged_attack":{"attack_range":{"min":0,"max":15},"attack_interval":{"min":2,"max":3}},"minecraft:behavior.random_stroll":{"speed_multiplier":0.8,"interval":100}}}})",

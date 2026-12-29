@@ -162,7 +162,8 @@ namespace perlin::server {
     }
 
     size_t ChunkColumn::Bytes() const {
-        size_t bytes = sizeof(*this) + generated.capacity() * sizeof(GeneratedExtra);
+        size_t bytes = sizeof(*this) + fluidTicks.capacity() * sizeof(GeneratedFluidTick) +
+                       generated.capacity() * sizeof(GeneratedExtra);
         for (const GeneratedExtra& extra : generated)
             bytes += extra.text.capacity();
         for (const SectionPtr& section : sections)
@@ -357,7 +358,13 @@ namespace perlin::server {
                 w.PutInt("z", chunkZ * 16 + lz);
                 w.PutByte("isMovable", 1);
                 const std::string_view sid = id;
-                if (sid == "Bed")
+                if (sid == "EndGateway") {
+                    w.PutInt("Age", 0);
+                    w.BeginList("ExitPortal", nbt::Int, 3);
+                    w.ElementInt(100);
+                    w.ElementInt(50);
+                    w.ElementInt(0);
+                } else if (sid == "Bed")
                     w.PutByte("color", 14); // red, the colour of the beds structures place
                 else if (sid == "Banner")
                     w.PutInt("Base", 15); // white

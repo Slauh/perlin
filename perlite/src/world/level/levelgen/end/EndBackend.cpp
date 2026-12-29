@@ -71,7 +71,16 @@ namespace perlin::server::theend {
           endStone(BlockCatalog::Instance().DefaultBlock("end_stone")),
           center(GeneratorBiomeIndex("the_end")), highlands(GeneratorBiomeIndex("end_highlands")),
           midlands(GeneratorBiomeIndex("end_midlands")), islands(GeneratorBiomeIndex("small_end_islands")),
-          barrens(GeneratorBiomeIndex("end_barrens")) {}
+          barrens(GeneratorBiomeIndex("end_barrens")) {
+        if (config.generateStructures && !config.Beta() && config.generator != "java")
+            cities = std::make_unique<EndCities>(seed, density, config.dataDir);
+    }
+    bool EndBackend::LocateStructure(const std::string& type, int fromX, int fromZ, int radius, int& x,
+                                     int& z, bool& available) {
+        available = bool(cities);
+        return available && (type == "end_city" || type == "minecraft:end_city" || type == "endcity") &&
+               cities->Locate(fromX, fromZ, radius, x, z);
+    }
 
     int EndBackend::BiomeOf(int chunkX, int chunkZ, const IslandField& field) const {
         const int64_t x = chunkX, z = chunkZ;
@@ -112,6 +121,8 @@ namespace perlin::server::theend {
 
     void EndBackend::Decorate(ChunkPos pos, const ChunkColumn* const region[], ChunkColumn& out) const {
         theend::Decorate(seed, pos.x, pos.z, region, out, density);
+        if (cities)
+            cities->Place(pos, out);
     }
 
     bool EndBackend::LocateBiome(int biome, int fromX, int fromZ, int radius, const std::atomic<bool>& cancel,

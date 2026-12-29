@@ -1,4 +1,5 @@
 #pragma once
+#include "world/level/chunk/FluidTick.hpp"
 // From noise to blocks: the corner columns of a chunk (terrain density plus the noodle-cave and ore-vein
 // noises at each cell corner), the aquifer, and the fill that interpolates them into stone, deepslate, ore
 // veins, water and lava.
@@ -27,6 +28,11 @@ namespace perlin::server::bedrock {
         int minY = -64, height = 384;
         std::vector<uint16_t> blocks; // (y - minY) * 256 + (lz << 4 | lx)
         std::array<int16_t, 256> tops{};
+        std::vector<GeneratedFluidTick> fluidTicks;
+        void QueueFluid(int lx, int y, int lz, uint16_t block) {
+            fluidTicks.push_back(
+                {block, static_cast<int16_t>(y), static_cast<uint8_t>(lx), static_cast<uint8_t>(lz)});
+        }
         ProtoChunk(int x, int z, int minY, int height)
             : x(x), z(z), minY(minY), height(height), blocks(static_cast<size_t>(height) * 256, 0) {
             tops.fill(static_cast<int16_t>(minY));
@@ -165,6 +171,7 @@ namespace perlin::server::bedrock {
             int level;
             bool lava;
             float barrier;
+            bool tick = false;
         };
         AquiferSampler(const AquiferNoises& noises, const BedrockTerrain& terrain,
                        const SurfaceWindow& surface, int chunkX, int chunkZ);

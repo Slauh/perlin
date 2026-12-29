@@ -142,7 +142,8 @@ namespace {
 
     void TestRules() {
         const OverworldFeatures features(42);
-        CHECK(features.Rules().size() == 49);
+        CHECK(features.Rules().size() == 70);
+        CHECK(OverworldFeatures(42, true).Rules().size() == 49);
         Ground ground;
         for (ChunkColumn& column : ground.raw) {
             for (int x = 0; x < 16; ++x) {

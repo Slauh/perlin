@@ -27,6 +27,9 @@ namespace perlin::server::bedrock {
             // Heights to pick from, or the surface.
             std::optional<std::pair<int, int>> heights;
             Feature feature;
+            enum class Draw { Default, Uniform, Triangle };
+            Draw draw = Draw::Default;
+            int denominator = 1;
         };
         const std::vector<Rule>& Rules() const {
             return rules;

@@ -25,6 +25,33 @@ int main(int argc, char** argv) {
         std::cerr << error << '\n';
         return 2;
     }
+    {
+        ServerConfig cfg;
+        cfg.seed = 236621124415672384LL;
+        cfg.dataDir = data.string();
+        cfg.generateStructures = false;
+        const ChunkPos center{69, 0};
+        auto backend = CreateTerrainBackend(cfg, kEnd);
+        if (!backend)
+            return 10;
+        std::array<ChunkPos, kDecorationArea> origins{};
+        std::array<ChunkColumn, kDecorationArea> raw{};
+        const ChunkColumn* region[kDecorationArea]{};
+        for (int dz = -kDecorationReach; dz <= kDecorationReach; ++dz)
+            for (int dx = -kDecorationReach; dx <= kDecorationReach; ++dx) {
+                const int slot = DecorationSlot(dx, dz);
+                origins[slot] = {center.x + dx, center.z + dz};
+                region[slot] = &raw[slot];
+            }
+        backend->Generate(origins, raw);
+        auto out = raw[DecorationSlot(0, 0)].Clone();
+        backend->Decorate(center, region, out);
+
+        if (BlockRegistry::Instance().Name(out.Get(1109 & 15, 68, 8)) != "minecraft:end_gateway") {
+            std::cerr << "Missing outer gateway at 1109 68 8\n";
+            return 11;
+        }
+    }
     int chunks = 0, positions = 0, stateChunks = 0, statePositions = 0;
     for (const auto& directory : {data.parent_path().parent_path() / "perlite/tests/fixtures",
                                   data.parent_path().parent_path() / "perlite/tests/fixtures/permutations"})
