@@ -367,7 +367,6 @@ namespace perlin {
         debug::Overlay CreateDebugOverlay();
         debug::Overlay debugOverlay = CreateDebugOverlay();
         TimePoint playersAt;
-        bool chatLeftDown = false;
 
         entity::EntityTracker previewEntities;
         std::optional<entity::Entity> dollSelf;

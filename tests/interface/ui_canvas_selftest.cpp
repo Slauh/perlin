@@ -191,6 +191,29 @@ TEST(UiCanvas, LabelsAreMeasuredOnce) {
     EXPECT_TRUE(out.batches.empty()) << "Footer should draw only text";
 }
 
+TEST(UiCanvas, ChatLinksAcceptClicksInsideAPassThroughHud) {
+    Source source;
+    Scene scene;
+    scene.theme = Theme::Hud;
+    auto& line = scene.nodes.emplace_back();
+    line.w = 160;
+    line.h = 9;
+    auto& link = line.children.emplace_back();
+    link.kind = SceneNode::Link;
+    link.cls = "link";
+    link.id = "link:java:run:/spawn";
+    link.x = 20;
+    link.w = 32;
+    link.h = 9;
+    Rendered out;
+    RenderScene(scene, {}, source, 320, 240, out);
+    const int hit = HitTest(out, 24, 4);
+    ASSERT_GE(hit, 0);
+    EXPECT_EQ(out.hits[static_cast<size_t>(hit)].node->id, link.id);
+    EXPECT_LT(HitTest(out, 12, 4), 0);
+    EXPECT_LT(HitTest(out, 55, 4), 0);
+}
+
 TEST(UiCanvas, HitsStayInsideTheButton) {
     Source source;
     Rendered out;

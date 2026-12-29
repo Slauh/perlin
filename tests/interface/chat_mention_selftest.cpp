@@ -339,6 +339,27 @@ TEST(ChatMention, HoveredText) {
     EXPECT_TRUE(hud.chatLines[2].clicks.empty());
 }
 
+TEST(ChatMention, PlainExamplesSuggestAndJavaComponentsKeepTheirAction) {
+    ChatLog chat;
+    HudState hud;
+    chat.Open("", 0);
+    chat.AddMessage("Try `/party invite Alex` now", 0);
+    chat.AddMessage("https://example.org/help\n/settings", 0);
+    chat.AddMessage("Use /spawn. Ignore a/b and //comment.", 0);
+    chat.AddRichMessage(
+        java::ReadRichChat(R"({"text":"/join","clickEvent":{"action":"run_command","value":"/join blue"}})"),
+        0);
+    chat.Fill(hud, 0, 0);
+    ASSERT_EQ(hud.chatLines.size(), 5u);
+    for (const auto& line : hud.chatLines)
+        ASSERT_EQ(line.clicks.size(), 1u) << line.text;
+    EXPECT_EQ(hud.chatLines[0].clicks.front().command, "java:run:/join blue");
+    EXPECT_EQ(hud.chatLines[1].clicks.front().command, "java:suggest:/spawn");
+    EXPECT_EQ(hud.chatLines[2].clicks.front().command, "java:suggest:/settings");
+    EXPECT_EQ(hud.chatLines[3].clicks.front().command, "url:https://example.org/help");
+    EXPECT_EQ(hud.chatLines[4].clicks.front().command, "java:suggest:/party invite Alex");
+}
+
 TEST(ChatMention, CompletionAndClicksInTheChat) {
     ChatLog chat;
     chat.SetPlayers(players);

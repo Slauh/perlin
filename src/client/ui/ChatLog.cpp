@@ -186,6 +186,42 @@ namespace perlin::ui {
     }
 
     namespace {
+        // Plain command examples have no click event. Only offer to fill the
+        // input, never to send text supplied by another player. Keep arguments
+        // for standalone commands and quoted examples, not surrounding prose.
+        std::vector<java::ChatAction> CommandExamples(const std::string& text) {
+            std::vector<java::ChatAction> out;
+            constexpr size_t limit = 16;
+            for (size_t i = 0; i < text.size() && out.size() < limit; ++i) {
+                if (text[i] != '/' || i + 1 == text.size() ||
+                    !std::isalpha(static_cast<unsigned char>(text[i + 1])))
+                    continue;
+                const bool colored = i >= 3 && IsFormatCode(text, i - 3);
+                const char before = i == 0 ? '\n' : text[i - 1];
+                const bool quoted = before == '`' || before == '"';
+                if (!colored && !quoted && before != ' ' && before != '\n' && before != '(' && before != '[')
+                    continue;
+                size_t end = i + 1;
+                while (end < text.size()) {
+                    const auto c = static_cast<unsigned char>(text[end]);
+                    if (!std::isalnum(c) && c != '_' && c != '-' && c != ':')
+                        break;
+                    ++end;
+                }
+                if (quoted || before == '\n' || colored) {
+                    const auto stop = text.find_first_of("\r\n`\"\xC2", end);
+                    if (!quoted || (stop != std::string::npos && text[stop] == before))
+                        end = std::min(stop, text.size());
+                    while (end > i && text[end - 1] == ' ')
+                        --end;
+                }
+                if (end - i <= ChatLog::kMaxInput)
+                    out.push_back({i, end, "java:suggest:" + text.substr(i, end - i)});
+                i = end - 1;
+            }
+            return out;
+        }
+
         struct WrappedUrlCursor {
             size_t index = 0;
             size_t consumed = 0;
@@ -225,7 +261,10 @@ namespace perlin::ui {
     }
 
     void ChatLog::AppendWrapped(const std::string& text, uint64_t tick,
-                                const std::vector<java::ChatAction>& actions, bool centered) {
+                                const std::vector<java::ChatAction>& explicitActions, bool centered) {
+        const auto examples =
+            explicitActions.empty() ? CommandExamples(text) : std::vector<java::ChatAction>{};
+        const auto& actions = explicitActions.empty() ? examples : explicitActions;
         const std::vector<std::string> urls = FindUrls(text);
         WrappedUrlCursor cursor;
         std::vector<WrappedSourceRange> ranges;
@@ -354,7 +393,8 @@ namespace perlin::ui {
                 continue;
             }
             size_t end = begin;
-            while (end < text.size() && text[end] != ' ' && text[end] != '\t' &&
+            while (end < text.size() && static_cast<unsigned char>(text[end]) > 0x20 &&
+                   static_cast<unsigned char>(text[end]) != 0x7f &&
                    static_cast<unsigned char>(text[end]) != 0xC2 && text[end] != '"' && text[end] != '<' &&
                    text[end] != '>')
                 ++end;
