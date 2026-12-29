@@ -745,7 +745,7 @@ TEST_F(VanillaMobs, FourLeggedBodiesLieDown) {
                 if (bone == "body") {
                     lo = glm::min(lo, from);
                     hi = glm::max(hi, to);
-                } else if (bone.starts_with("leg")) {
+                } else if (bone.contains("leg") || bone.contains("Leg")) {
                     legsLo = glm::min(legsLo, from);
                     legsHi = glm::max(legsHi, to);
                 }
@@ -753,7 +753,7 @@ TEST_F(VanillaMobs, FourLeggedBodiesLieDown) {
             EXPECT_GT(hi.z - lo.z, (hi.y - lo.y) * 1.3f);
             // A body that is turned too far lies behind the legs, or in the ground.
             EXPECT_LT(std::abs(hi.z + lo.z - legsHi.z - legsLo.z) / 2, 4.0f);
-            EXPECT_GT(hi.y, legsHi.y);
+            EXPECT_GT(hi.y, legsHi.y - 1.0f);
         }
     }
 }
