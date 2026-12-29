@@ -235,8 +235,9 @@ namespace perlin {
 
         PollLookAndScroll();
         if (!blocked && !input.TextMode())
-            pressed |= controlPressed;
+            pressed |= controlPressed | heldPressed;
         controlPressed.reset();
+        heldPressed.reset();
     }
 
     bool InputManager::InjectedDown(Action action) const {
