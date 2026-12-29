@@ -114,7 +114,7 @@ namespace perlin {
                 Tessellator mesh;
                 mesh.Begin();
                 BuildChunkMesh(level, entry.first, mesh, blocks.get(), biomeTints.get(), nullptr,
-                               terrainLighting);
+                               terrainLighting, nullptr, cullLeavesApplied);
                 mesh.End();
                 quads += mesh.Vertices().size();
             }

@@ -332,8 +332,7 @@ namespace perlin::mesh_detail {
                 const int* nb = kFaceNormal[q.cull];
                 neighbour = NeighbourId(nb[0], nb[1], nb[2]);
                 if (neighbour && (m.cache.Occ(blk.x + nb[0], blk.y + nb[1], blk.z + nb[2]) ||
-                                  (gCullInnerLeaves.load(std::memory_order_relaxed) && IsLeafBlock(blk.id) &&
-                                   IsLeafBlock(neighbour))))
+                                  blk.block->HidesLeafFace(neighbour)))
                     return;
             }
             QuadTexture tex;

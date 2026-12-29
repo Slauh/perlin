@@ -689,7 +689,9 @@ namespace perlin {
         postGatherProgram = gatherProgram(Program::Post, "post_depth_gather");
         temporalGatherProgram = gatherProgram(Program::Temporal, "taa_depth_gather");
         const auto nativeMipProgram = [&](const char* gradients, const char* implicit) {
-            if (gpu.Api() == conduit::api::metal) {
+            // Unwrapped UVs and a flat layer let the sampler derive the
+            // footprint directly. Packed grids still need explicit gradients.
+            if (gpu.Api() == conduit::api::metal || gpu.Api() == conduit::api::d3d12) {
                 const int program = gpu.Program(implicit);
                 if (gpu.GraphicsProgramAvailable(program))
                     return program;

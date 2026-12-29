@@ -143,6 +143,54 @@ TEST(ChunkMeshUpload, ABorderNotificationOnlyReplacesChangedGeometry) {
     EXPECT_FALSE(mesh.Empty());
 }
 
+TEST(ChunkMeshUpload, LeafCullingIsLocalToEachBuild) {
+    auto& registry = BlockRegistry::Instance();
+    const auto oak = registry.Intern("minecraft:oak_leaves");
+    const auto birch = registry.Intern("minecraft:birch_leaves");
+    const auto glass = registry.Intern("minecraft:glass");
+    mesh_detail::ResetBlockMemo(nullptr);
+    mesh_detail::BlockCache cache;
+    cache.FillRaw({}, kBlockY - 1, kBlockY + 1, false);
+    cache.cells[cache.Idx(4, kBlockY, 4)] = oak;
+    ChunkLighting::Result lighting;
+    lighting.yBase = cache.yBase;
+    lighting.rows = cache.yRows;
+    lighting.packed.assign(cache.cells.size(), ChunkLighting::Result::kSkyOnly);
+    const auto vertices = [&](bool cull, uint16_t neighbour) {
+        cache.cullInnerLeaves = cull;
+        cache.cells[cache.Idx(5, kBlockY, 4)] = neighbour;
+        Tessellator mesh;
+        mesh.Begin();
+        mesh_detail::BlockMesher mesher(mesh, cache, nullptr, nullptr, lighting, {0, 0},
+                                        LightRegistry::Instance(), TerrainLighting::BedrockStyle);
+        mesher.MeshCell(4, kBlockY, 4, 1);
+        mesh.End();
+        return mesh.Vertices().size();
+    };
+    EXPECT_EQ(vertices(false, oak), 24u);
+    EXPECT_EQ(vertices(true, oak), 20u);
+    EXPECT_EQ(vertices(true, birch), 20u);
+    EXPECT_EQ(vertices(true, glass), 24u);
+    EXPECT_EQ(vertices(false, birch), 24u);
+}
+
+TEST(ChunkMeshUpload, LeafOptionInvalidatesAnOtherwiseIdenticalSnapshot) {
+    Level level;
+    level.EnsureChunk(0, 0);
+    level.SetBlock(4, kBlockY, 4, BlockRegistry::Instance().Intern("minecraft:oak_leaves"));
+    MeshReuse reuse;
+    const auto resident = Build(level, reuse, TerrainLighting::BedrockStyle);
+    ASSERT_FALSE(resident->Empty());
+    MeshUploadInfo upload;
+    Tessellator mesh;
+    mesh.Begin();
+    BuildChunkMesh(level, {0, 0}, mesh, nullptr, nullptr, &reuse, TerrainLighting::BedrockStyle, &upload,
+                   true);
+    mesh.End();
+    EXPECT_FALSE(upload.unchanged);
+    EXPECT_FALSE(mesh.Empty());
+}
+
 TEST(ChunkMeshUpload, RestoringAnEmptyColumnRebuildsItsGeometry) {
     Level level;
     level.EnsureChunk(0, 0);
