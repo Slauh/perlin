@@ -67,30 +67,31 @@ namespace perlin {
             return dir;
         }
 
-        void DecryptPack(const fs::path& dir, const std::string& contentKey) {
+        // False when files stayed encrypted.
+        bool DecryptPack(const fs::path& dir, const std::string& contentKey) {
             const fs::path contents = dir / "contents.json";
             std::vector<uint8_t> raw;
             if (!file::ReadBytes(contents, raw) || raw.size() < 0x100 + 2)
-                return;
+                return true;
             static const uint8_t magic[4] = {0xfc, 0xb9, 0xcf, 0x9b};
             if (std::memcmp(raw.data() + 4, magic, 4) != 0)
-                return;
+                return true;
             std::vector<uint8_t> plain;
             if (!DecryptCfb8(contentKey, raw.data() + 0x100, raw.size() - 0x100, plain)) {
                 Log("packs", "could not decrypt contents.json in {}", dir.string());
-                return;
+                return false;
             }
             json::Value doc;
             std::string error;
             if (!json::Value::Parse(std::string(plain.begin(), plain.end()), doc, error)) {
                 Log("packs", "contents.json is not valid after decrypting (wrong content key?) in {}",
                     dir.string());
-                return;
+                return false;
             }
             const json::Value* list = doc.Find("content");
             if (!list || !list->IsArray())
-                return;
-            int decrypted = 0;
+                return false;
+            int decrypted = 0, failed = 0;
             for (const json::Value& entry : list->ArrayOrEmpty()) {
                 const json::Value* path = entry.Find("path");
                 const json::Value* key = entry.Find("key");
@@ -104,8 +105,11 @@ namespace perlin {
                 if (DecryptCfb8(key->StringOrEmpty(), enc.data(), enc.size(), dec) &&
                     file::Write(file, {reinterpret_cast<const char*>(dec.data()), dec.size()}))
                     decrypted++;
+                else
+                    failed++;
             }
-            Log("packs", "decrypted {} files in {}", decrypted, dir.filename().string());
+            Log("packs", "decrypted {} files in {} ({} failed)", decrypted, dir.filename().string(), failed);
+            return failed == 0;
         }
     }
 
@@ -171,13 +175,14 @@ namespace perlin {
              std::to_string(
                  std::hash<std::string>{}(zipPath + contentKey + std::to_string(fs::file_size(zipPath, ec))) &
                  0xffffff));
-        const fs::path ready = out / ".mounted";
+        const fs::path ready = out / ".extracted";
         if (!fs::exists(ready, ec)) {
             fs::remove_all(out, ec);
             fs::create_directories(out, ec);
             mz_zip_archive zip{};
             if (!mz_zip_reader_init_file(&zip, zipPath.c_str(), MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY)) {
-                Log("packs", "cannot open {}", zipPath);
+                Log("packs", "cannot open {}, it is downloaded again on the next join", zipPath);
+                fs::remove(zipPath, ec);
                 return {};
             }
             const mz_uint count = mz_zip_reader_get_num_files(&zip);
@@ -196,8 +201,10 @@ namespace perlin {
                         Log("packs", "cannot extract {} from {}", name, zipPath);
                     continue;
                 }
-                extracted++;
-                file::Write(out / name, {static_cast<const char*>(data), size});
+                if (file::Write(out / name, {static_cast<const char*>(data), size}))
+                    extracted++;
+                else
+                    failed++;
                 mz_free(data);
             }
             mz_zip_reader_end(&zip);
@@ -211,8 +218,9 @@ namespace perlin {
                            (e.is_directory() ? "/" : "");
                 Log("packs", "pack root holds: {}", top);
             }
-            if (!contentKey.empty())
-                DecryptPack(packRoot, contentKey);
+            // Without the mark, the next join extracts a damaged pack again.
+            if (!DecryptPack(packRoot, contentKey) || failed)
+                return packRoot.string();
             std::ofstream(ready) << packRoot.string();
         }
         std::string packRoot;

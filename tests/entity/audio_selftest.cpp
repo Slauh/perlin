@@ -447,6 +447,31 @@ TEST_F(AudioTest, SoundSystem) {
     fs::remove_all(root);
 }
 
+TEST_F(AudioTest, EffectsFiledUnderMusicStayAudible) {
+    const fs::path root = fs::temp_directory_path() / "perlin_audio_music_effects";
+    fs::remove_all(root);
+    const auto wav = MakeWav(std::vector<int16_t>(2400, 12000), 48000, 1);
+    fs::create_directories(root / "sounds");
+    std::ofstream(root / "sounds/tone.wav", std::ios::binary)
+        .write(reinterpret_cast<const char*>(wav.data()), static_cast<std::streamsize>(wav.size()));
+    Write(root / "sounds/sound_definitions.json", R"({"sound_definitions":{
+        "server.effect":{"category":"music","sounds":["sounds/tone"]},
+        "server.song":{"category":"music","sounds":[{"name":"sounds/tone","stream":true}]}}})");
+    const auto peak = [&](const char* name) {
+        AudioEngine engine;
+        SoundSystem sounds(engine);
+        sounds.Configure(root.string());
+        Volumes volume;
+        volume.v[static_cast<size_t>(Category::Music)] = 0.0f;
+        engine.SetVolumes(volume);
+        EXPECT_TRUE(sounds.PlayNamed(name, {0, 0, 0}, 1.0f, 1.0f));
+        return RenderPeak(engine, 1200);
+    };
+    EXPECT_GT(peak("server.effect"), 0.0f);
+    EXPECT_EQ(peak("server.song"), 0.0f);
+    fs::remove_all(root);
+}
+
 TEST_F(AudioTest, Subtitles) {
     EXPECT_EQ(SubtitleText("mob.zombie.say"), "Zombie groans");
     EXPECT_EQ(SubtitleText("mob.polar_bear.hurt"), "Polar Bear hurts");

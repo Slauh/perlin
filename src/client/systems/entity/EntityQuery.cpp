@@ -601,7 +601,7 @@ namespace perlin::entity {
                     {"swell_amount"sv, {swellAmount}},
                     {"standing_scale"sv, {[](const QueryContext& c, const Args&) -> double {
                          return c.classic
-                                    ? 90.0 / 63.0 - (90.0 / 63.0 - 1.0) * c.standAmount
+                                    ? c.standAmount
                                     : std::pow(std::lerp(c.e->prevStanding, c.e->standing, c.partial) / 6.0,
                                                2.0);
                      }}},

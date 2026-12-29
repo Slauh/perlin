@@ -21,6 +21,7 @@ namespace perlin::audio {
             float weight = 1.0f;
             bool positional = true;
             bool eventReference = false;
+            bool stream = false;
             float attenuationDistance = -1.0f;
         };
         std::string category;

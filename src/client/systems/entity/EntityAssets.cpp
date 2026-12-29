@@ -363,7 +363,7 @@ namespace perlin::entity {
       "loop": true,
       "bones": {}
     },
-    "animation.player.java_marker_v2": {"loop": true, "bones": {}},
+    "animation.player.java_marker_v3": {"loop": true, "bones": {}},
     "animation.humanoid.bob": {
       "loop": true,
       "bones": {
@@ -378,12 +378,6 @@ namespace perlin::entity {
         "rightarm": {"rotation": ["-variable.tcos0", 0.0, 0.0]},
         "leftleg": {"rotation": ["variable.tcos0 * -1.4", -0.2865, -0.2865]},
         "rightleg": {"rotation": ["variable.tcos0 * 1.4", 0.2865, 0.2865]}
-      }
-    },
-    "animation.polarbear.move": {
-      "loop": true,
-      "bones": {
-        "body": {"rotation": ["(query.standing_scale * 63) - this", 0.0, 0.0]}
       }
     },
     "animation.humanoid.attack.rotations": {
@@ -406,7 +400,7 @@ namespace perlin::entity {
             std::error_code ec;
             const fs::path file = dir / "java.animation.json";
             {
-                const bool current = perlin::file::Read(file).contains("animation.player.java_marker_v2");
+                const bool current = perlin::file::Read(file).contains("animation.player.java_marker_v3");
                 if (!current) {
                     fs::create_directories(dir, ec);
                     std::ofstream out(file, std::ios::binary);

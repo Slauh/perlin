@@ -89,6 +89,8 @@ namespace perlin::audio {
                         e.positional = spatial->BoolOr();
                     if (const Json* w = s.Find("weight"); w && w->IsNumber())
                         e.weight = std::max(1.0f, static_cast<float>(w->NumberOr()));
+                    if (const Json* stream = s.Find("stream"); stream && stream->IsBool())
+                        e.stream = stream->BoolOr();
                 }
                 if (!e.file.empty() && std::isfinite(e.volume) && e.volume >= 0 && std::isfinite(e.weight))
                     d.entries.push_back(std::move(e));
@@ -476,6 +478,10 @@ namespace perlin::audio {
         const bool positionalRequested = positional && chosen->positional && def.category != "ui" &&
                                          voice.category != Category::Music &&
                                          voice.category != Category::Record;
+        // Servers file short effects under music. They stay audible for a player who only turned songs off.
+        if (!javaFile && voice.category == Category::Music && !chosen->stream &&
+            !definition.starts_with("music."))
+            voice.category = Category::Master;
         voice.positional = positionalRequested && (deferred || !javaFile || voice.pcm->channels == 1);
         voice.position = position;
         voice.range = (chosen->attenuationDistance > 0 && std::isfinite(chosen->attenuationDistance)
