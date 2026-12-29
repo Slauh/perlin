@@ -79,12 +79,8 @@ namespace perlin {
                     if (!doll)
                         s.views.erase(at);
                 }
-                const auto uiOnly = [](View v) {
-                    return v == View::HudDoll || v == View::Debug || v == View::Doll || v == View::Top ||
-                           v == View::ExportUi;
-                };
                 if (s.toScreen && !s.clearColor && !s.views.empty() &&
-                    std::all_of(s.views.begin(), s.views.end(), uiOnly)) {
+                    std::ranges::all_of(s.views, gpu::OverlayTailView)) {
                     size_t draws = 0;
                     for (View v : s.views)
                         draws += views[static_cast<size_t>(v)].draws.size();

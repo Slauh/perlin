@@ -37,6 +37,27 @@ namespace {
     };
 }
 
+TEST(DeviceTuner, MetalReplayNeedsTwoMatchingGpuTrials) {
+    DeviceTuner t;
+    t.SetDevice("metal");
+    for (int trial = 0; trial < 2; ++trial) {
+        for (int wait = 0; !t.TrialActive() && wait < 500; ++wait) {
+            t.BeginFrame(1, true);
+            EXPECT_FALSE(t.Choose(Tunable::TerrainReplay, true, false));
+        }
+        ASSERT_TRUE(t.TrialActive());
+        for (uint32_t i = 1; i < DeviceTuner::kBlock * DeviceTuner::kBlocks; ++i) {
+            t.BeginFrame(1, true);
+            const bool replay = t.Choose(Tunable::TerrainReplay, true, false);
+            if (const auto sample = t.Sample())
+                t.Observe(sample, replay ? 0.6 : 1.0);
+        }
+        EXPECT_EQ(t.Decided(Tunable::TerrainReplay), trial == 1);
+    }
+    EXPECT_TRUE(t.Value(Tunable::TerrainReplay));
+    EXPECT_FALSE(t.Choose(Tunable::TerrainReplay, false, false));
+}
+
 TEST(DeviceTuner, TerrainReplayCanLoseWithoutChangingPrepass) {
     DeviceTuner t;
     t.SetDevice("gpu");

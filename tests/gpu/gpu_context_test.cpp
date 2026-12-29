@@ -361,6 +361,92 @@ TEST_F(IndexedAtlasPixels, MatchTheReferenceDraw) {
     IndexedAtlasRegression(ctx);
 }
 
+TEST(MetalSkinning, MixedMeshesAndOffsetFallbackMatchSeparateDispatches) {
+    if (!std::ranges::contains(conduit::compiled_apis(), conduit::api::metal))
+        GTEST_SKIP() << "Metal unavailable";
+    gpu::GpuSettings settings;
+    settings.api = conduit::api::metal;
+    settings.width = 128;
+    settings.height = 96;
+    settings.validation = true;
+    settings.asyncPipelines = false;
+    RenderContext_rhi ctx;
+    std::string error;
+    if (!ctx.InitializeOffscreen(settings, perlin::test::shaderPack(), &error))
+        GTEST_SKIP() << "no Metal device: " << error;
+    const auto frame = MakeFrame({0, 0, 3}, {0, 0, 0}, {0, 1, 0}, settings.width, settings.height);
+    ctx.BeginFrame(frame);
+    std::array<uint32_t, 2> pooled{}, separate{};
+    for (uint32_t i = 0; i < 2; ++i) {
+        std::vector<SkinVertex> vertices;
+        const float left = i ? 0.25f : -1.25f;
+        for (uint32_t q = 0; q <= i; ++q) {
+            const float x = left + q * 0.5f;
+            vertices.push_back({x, -0.5f, 0, 0, 0, 0, 1, 0, 0});
+            vertices.push_back({x + 0.5f, -0.5f, 0, 1, 0, 0, 1, 0, 0});
+            vertices.push_back({x + 0.5f, 0.5f, 0, 1, 1, 0, 1, 0, 0});
+            vertices.push_back({x, 0.5f, 0, 0, 1, 0, 1, 0, 0});
+        }
+        const auto count = static_cast<uint32_t>(vertices.size());
+        pooled[i] = ctx.UiCreateSkin(vertices.data(), count);
+        if (!pooled[i])
+            GTEST_SKIP() << "GPU skinning disabled";
+        // Bone 1 has the same transform but forces the ordinary per-vertex shader.
+        vertices[0].bone = 1;
+        separate[i] = ctx.UiCreateSkin(vertices.data(), count);
+        ASSERT_NE(separate[i], 0u);
+    }
+    const auto pose = [&](uint32_t skin, uint32_t i) {
+        const auto transform = glm::translate(glm::mat4(1), glm::vec3(i ? 0.25f : -0.25f, 0, 0));
+        const std::array bones{transform, transform};
+        SkinDraw draw;
+        draw.bones = glm::value_ptr(bones[0]);
+        draw.boneCount = 2;
+        draw.shading = FaceShading::Bedrock;
+        draw.flat = i == 0;
+        draw.light[0] = draw.light[2] = 0;
+        if (draw.flat)
+            draw.tint[1] = draw.tint[2] = 0;
+        return ctx.UiCreateSkinnedFrameMesh(skin, draw);
+    };
+    // The first request sizes the output buffer for the next frame.
+    pose(pooled[0], 0);
+    ASSERT_TRUE(ctx.EndFrame());
+    // Alternate what occupies output offset zero so stale vertices cannot pass.
+    std::array<std::vector<uint8_t>, 2> reference;
+    for (const auto& skins : {separate, pooled}) {
+        for (uint32_t start : {0u, 1u}) {
+            ctx.BeginFrame(frame);
+            for (uint32_t i = start; i < 2; ++i) {
+                UiDraw draw;
+                draw.material = DrawMaterial::Entity;
+                draw.depth = true;
+                draw.premultiplied = false;
+                draw.mesh = pose(skins[i], i);
+                ASSERT_NE(draw.mesh, 0u);
+                ctx.UiSubmit(UiLayer::World, draw);
+                if (i == 0) {
+                    ctx.UiDestroySkin(skins[i]);
+                    EXPECT_FALSE(ctx.UiSkinValid(skins[i]));
+                }
+            }
+            ASSERT_TRUE(ctx.EndFrame());
+            std::vector<uint8_t> pixels;
+            uint32_t width = 0, height = 0;
+            ASSERT_TRUE(ctx.ReadBackFrame(pixels, width, height));
+            ASSERT_EQ(width, settings.width);
+            ASSERT_EQ(height, settings.height);
+            if (!start)
+                EXPECT_TRUE(Red(At(pixels, width, width / 2 - 23, height / 2)));
+            EXPECT_GT(At(pixels, width, width / 2 + 23, height / 2).g, 150);
+            if (reference[start].empty())
+                reference[start] = std::move(pixels);
+            else
+                EXPECT_EQ(pixels, reference[start]);
+        }
+    }
+}
+
 TEST(AtlasAnimation, CacheBorrowsOnlyUnmodifiedBasePixels) {
     using namespace perlin::gpu;
     std::vector<uint8_t> pixels(64 * 64 * 4, 255);

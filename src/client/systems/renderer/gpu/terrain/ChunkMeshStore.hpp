@@ -81,19 +81,29 @@ namespace perlin::gpu {
             CaveColumn conn;
             size_t cullIndex = SIZE_MAX, blendIndex = SIZE_MAX;
             uint32_t secVis = ~0u;
+            // Only these bits of secVis can hide a section of this mesh. Keep
+            // secVis itself intact for non-mesh queries such as SectionReached.
+            uint32_t meshSectionBits = ~0u;
+            uint32_t SectionBit(int sectionY) const {
+                const int64_t bit = int64_t{sectionY} - visMin;
+                return bit >= 0 && bit < 32 ? 1u << bit : 0u;
+            }
             // Set once on upload. A complete layer can be issued as one range when
             // no section or face is excluded. Keep sparse and reordered meshes exact.
             std::array<bool, kRenderLayerCount> contiguous{};
             void PrepareLayerRanges() {
                 contiguous.fill(true);
+                meshSectionBits = 0;
                 std::array<uint64_t, kRenderLayerCount> next{};
-                for (const auto& section : sections)
+                for (const auto& section : sections) {
+                    meshSectionBits |= SectionBit(section.sy);
                     for (size_t layer = 0; layer < kRenderLayerCount; ++layer) {
                         if (!section.count[layer])
                             continue;
                         contiguous[layer] = contiguous[layer] && section.start[layer] == next[layer];
                         next[layer] += section.count[layer];
                     }
+                }
                 for (size_t layer = 0; layer < kRenderLayerCount; ++layer)
                     contiguous[layer] = contiguous[layer] && next[layer] == layerCount[layer];
             }
@@ -311,6 +321,7 @@ namespace perlin::gpu {
         void SelectTerrain(const Frustum& frustum, float camX, float camY, float camZ, int cullRadius,
                            bool caveCulling, double now, bool translucentOnly,
                            const StaticDepthGrid* depthGrid, size_t cacheSlot);
+        void SelectColumns(SelectionCache& selection, bool translucentOnly);
         void ClearSelections();
         struct SurfaceStamp {
             uint64_t content;
@@ -442,7 +453,7 @@ namespace perlin::gpu {
         // Its coarse selection is separate from the sorted draw ranges.
         std::array<SelectionCache, 3> selections;
         size_t selected = 0;
-        uint64_t selectionBuilds = 0, runBuilds = 0;
+        uint64_t selectionBuilds = 0, columnBuilds = 0, runBuilds = 0;
         uint64_t generation = 1;
         uint64_t caveGeneration = 0;
         uint64_t caveEpoch = 0;

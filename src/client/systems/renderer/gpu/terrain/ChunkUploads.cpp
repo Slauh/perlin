@@ -344,7 +344,6 @@ namespace perlin::gpu {
                 }
             }
         }
-        g.PrepareLayerRanges();
         g.cx = cx;
         g.cz = cz;
         g.size = size;
@@ -359,6 +358,7 @@ namespace perlin::gpu {
                     g.conn.Append(v.conn);
             }
         }
+        g.PrepareLayerRanges();
         // Publish only after the replacement has been allocated and staged.
         g.surfaceRevision = ++meshEpoch;
         Note(key, lod);

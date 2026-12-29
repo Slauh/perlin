@@ -74,11 +74,11 @@ static const uint kSkinCorners = 4u;
 static const uint kSkinCorners = 1u;
 #endif
 
-void skinVertex(uint i, PushData push)
+void skinVertex(uint i, PushData push, uint skinBase)
 {
     if (i >= push.count)
         return;
-    SkinVertex s = skin[i];
+    SkinVertex s = skin[skinBase + i];
 #if defined(PERLIN_SKIN_UNIFORM)
     uint b = s.bone * 4u;
     float4 c0 = bones[b];
@@ -125,7 +125,7 @@ void skinVertex(uint i, PushData push)
     [unroll] for (uint k = 0u; k < kSkinCorners; ++k)
     {
         if (k != 0u)
-            s = skin[i + k];
+            s = skin[skinBase + i + k];
         float3 p = c0.xyz * s.x + c1.xyz * s.y + c2.xyz * s.z + c3.xyz;
         uint at = push.outBase + (i + k) * 6u;
         output[at + 0u] = asuint(p.x);
@@ -144,6 +144,6 @@ void skinVertex(uint i)
     p.rot0 = push.rot0; p.rot1 = push.rot1; p.rot2 = push.rot2;
     p.light = push.light; p.tint = push.tint; p.uv = push.uv;
     p.count = push.count; p.flat = push.flat; p.outBase = push.outBase; p.pad = push.pad;
-    skinVertex(i * kSkinCorners, p);
+    skinVertex(i * kSkinCorners, p, 0u);
 }
 #endif

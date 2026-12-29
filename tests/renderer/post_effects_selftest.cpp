@@ -3,8 +3,12 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <conduit/device.hpp>
+#include <initializer_list>
 #include <random>
+#include <span>
 #include <vector>
 
 using namespace perlin::gpu;
@@ -61,6 +65,106 @@ namespace {
             EXPECT_FALSE(CanShareGlesDepth(false, true, discard));
             EXPECT_EQ(CanShareGlesDepth(false, false, discard), discard);
         }
+    }
+
+    struct ScreenStage {
+        enum class Kind { Pass, Copy, Occlusion, ReadVisibility } kind = Kind::Pass;
+        bool toScreen = true, useScreenDepth = true, clearColor = false, clearDepth = true;
+        bool overwrite = false, reuseDepth = false, discardDepth = true;
+        std::vector<perlin::View> views;
+    };
+
+    TEST(PostEffects, ScreenFusionPreservesWorldClearsAndOcclusionLoads) {
+        using perlin::View;
+        ScreenStage world{.clearColor = true, .views = {View::World, View::Entity, View::Late}};
+        EXPECT_TRUE(DirectScreenWorld(world, false));
+        world.clearDepth = false;
+        EXPECT_FALSE(DirectScreenWorld(world, false));
+        world.clearColor = false;
+        EXPECT_FALSE(DirectScreenWorld(world, true));
+        world.views.front() = View::WorldLate;
+        EXPECT_FALSE(DirectScreenWorld(world, false));
+        EXPECT_TRUE(DirectScreenWorld(world, true));
+        world.clearColor = true;
+        EXPECT_FALSE(DirectScreenWorld(world, true));
+        world.clearColor = false;
+        world.reuseDepth = true;
+        EXPECT_FALSE(DirectScreenWorld(world, true));
+        EXPECT_FALSE(
+            DirectScreenWorld(ScreenStage{.clearColor = true, .views = {View::TerrainSurface}}, false));
+    }
+
+    TEST(PostEffects, MetalFusesOnlyContiguousDiscardableScreenOverlaysInOrder) {
+        using perlin::View;
+        using conduit::api;
+        const ScreenStage hand{.views = {View::Hand, View::Gui}};
+        const ScreenStage hud{.views = {View::HudDoll, View::Debug}};
+        const ScreenStage top{.views = {View::Doll, View::Top, View::ExportUi}};
+        const auto count = [](std::initializer_list<ScreenStage> passes, api backend = api::metal) {
+            return ScreenOverlayCount(std::span<const ScreenStage>(passes), backend);
+        };
+        EXPECT_EQ(count({}), 0u);
+        EXPECT_EQ(count({top}), 0u);
+        EXPECT_EQ(count({hand}), 1u);
+        EXPECT_EQ(count({hand, hud}), 2u);
+        EXPECT_EQ(count({hand, top}), 2u);
+        EXPECT_EQ(count({hand, hud, top}), 3u);
+        EXPECT_EQ(count({hand, top, hud}), 2u);
+        EXPECT_EQ(count({hand, hud, top}, api::gles), 1u);
+        EXPECT_EQ(count({hand, hud, top}, api::vulkan), 0u);
+        for (auto kind :
+             {ScreenStage::Kind::Copy, ScreenStage::Kind::Occlusion, ScreenStage::Kind::ReadVisibility}) {
+            auto barrier = hud;
+            barrier.kind = kind;
+            EXPECT_EQ(count({hand, barrier, top}), 1u);
+        }
+        auto otherHook = hud;
+        otherHook.views.push_back(View::Gui);
+        EXPECT_EQ(count({hand, otherHook, top}), 1u);
+        for (auto flag : {&ScreenStage::toScreen, &ScreenStage::useScreenDepth, &ScreenStage::clearColor,
+                          &ScreenStage::clearDepth, &ScreenStage::overwrite, &ScreenStage::reuseDepth,
+                          &ScreenStage::discardDepth}) {
+            auto invalid = hand;
+            invalid.*flag = !(invalid.*flag);
+            EXPECT_EQ(count({invalid, top}), 0u);
+            invalid.views = hud.views;
+            EXPECT_EQ(count({hand, invalid, top}), 1u);
+        }
+    }
+
+    TEST(PostEffects, MetalDepthResetCoversAllScissorsOfEachDepthUsingView) {
+        using perlin::View;
+        struct Draw {
+            bool usesDepth = false, scissor = false;
+            conduit::rect rect{};
+        };
+        const conduit::rect full{0, 0, 2560, 1440};
+        ScreenStage overlay{.views = {View::HudDoll, View::Debug}};
+        std::array<Draw, 2> model{{{true, true, {30, 50, 80, 120}}, {false, true, {10, 90, 60, 110}}}};
+        std::array<Draw, 1> debug{};
+        const auto draws = [&](View view) -> std::span<const Draw> {
+            if (view == View::HudDoll)
+                return model;
+            return debug;
+        };
+        const auto check = [&](conduit::rect expected) {
+            const auto reset = OverlayDepthReset(overlay, full, draws);
+            EXPECT_EQ(reset.x, expected.x);
+            EXPECT_EQ(reset.y, expected.y);
+            EXPECT_EQ(reset.width, expected.width);
+            EXPECT_EQ(reset.height, expected.height);
+        };
+        check({10, 50, 100, 150});
+        debug[0].usesDepth = true;
+        check(full);
+        debug[0] = {true, true, {2550, 1430, 10, 10}};
+        check({10, 50, 2550, 1390});
+        debug[0].rect.width = UINT32_MAX;
+        check(full);
+        debug[0].usesDepth = model[0].usesDepth = false;
+        check({0, 0, 0, 0});
+        overlay.discardDepth = false;
+        check(full);
     }
 
     float RefHalton(uint32_t index, uint32_t base) {

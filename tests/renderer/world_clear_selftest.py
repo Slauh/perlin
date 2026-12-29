@@ -55,12 +55,34 @@ assert "gpu::ScreenPostOutput(s) && views[static_cast<size_t>(s.views.front())].
 
 # Mod layers must still observe the scene before the hand. A layer published
 # during recording closes the shared pass and forces a normal overlay clear.
-overlay = function(recording, "bool RenderContext_rhi::TryFuseScreenOverlay(",
+overlay = function(recording, "size_t RenderContext_rhi::TryFuseScreenOverlay(",
                    "bool RenderContext_rhi::RecordParallelDraws(")
 assert "gpu::CanShareGlesDepth(" in overlay
-assert overlay.index("RecordStageViews(list, base,") < overlay.index("gpu::ModStage::UnderHud")
+assert overlay.index("RecordStageViews(list, base);") < overlay.index("gpu::ModStage::UnderHud")
 assert overlay.index("gpu::ModStage::UnderHud") < overlay.index("cmd.end_rendering();") < \
-    overlay.index("RunStage(list, overlay);") < overlay.index("return true;") < overlay.index("RecordStageViews(list, overlay,")
+    overlay.index("RunStage(list, overlay);") < overlay.index("return 1;") < \
+    overlay.index("list.set_pipeline(overlayDepthReset);") < overlay.index("RecordStageViews(list, following[i]);")
+
+# A terrain probe or surface bake before the direct world must not force a
+# separate HUD encoder. Consume exactly the overlays that were recorded.
+loop = function(frame, "const bool directMetal =", 'features.Mark(*list, "mods_overlay");')
+assert "stageIndex == 0" not in loop
+assert "stageIndex += overlays;" in loop
+assert "gpu::ScreenOverlayCount(following, api)" in overlay
+assert "auto desc = StageDesc(base);" in overlay
+assert "if (needsReset && !EnsureOverlayDepthReset(base.target.colorFormat)) return 0;" in overlay
+assert overlay.index("!EnsureOverlayDepthReset(") < overlay.index("list.begin_rendering(desc);")
+assert "list.set_scissor(resets[i]);" in overlay
+
+# Preserve full D32 precision for both projections, even on uncached frames.
+views = function(recording, "void RenderContext_rhi::RecordStageViews(", "bool RenderContext_rhi::EnsureOverlayDepthReset(")
+assert "static_cast<float>(vd.h), 0.0f, 1.0f" in views
+assert "splitDepthRange" not in recording
+reset = function(recording, "bool RenderContext_rhi::EnsureOverlayDepthReset(", "size_t RenderContext_rhi::TryFuseScreenOverlay(")
+assert "return float4(positions[id], 0.0f, 1.0f);" in reset
+assert "desc.depth_format = conduit::format::d32_float;" in reset
+assert "desc.depth_stencil.depth_compare = conduit::compare_op::always;" in reset
+assert "desc.blend.targets[0].write_mask = conduit::color_mask::none;" in reset
 
 # The occlusion split must preserve the clear in the first pass and load the
 # attachments in the continuation, and parallel recording must clear once.

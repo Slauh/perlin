@@ -125,6 +125,73 @@ namespace {
                 EXPECT_EQ(gathered[position++], k / 6 * 4 + pattern[k % 6]);
     }
 
+    TEST(CpuTerrainIndices, MetalBatchesFitTheRingAndKeepExactVertexOrder) {
+        EXPECT_EQ(MetalGatherBytes(32), 128u << 10);
+        EXPECT_EQ(MetalGatherBytes(SIZE_MAX), 384u << 10);
+        // A far-away fifth run must not disqualify the first four, even
+        // when they repeat and go backwards on the page.
+        constexpr IndexRun runs[] = {{2, 600060, 12}, {2, 600000, 12}, {2, 600012, 12},
+                                     {2, 600000, 12}, {2, 900000, 12}, {3, 900012, 12}};
+        const std::span<const IndexRun> input(runs);
+        const auto compact = PlanMetalQuads(input, 901000, 144);
+        ASSERT_TRUE(compact.local);
+        ASSERT_EQ(compact.draw.runs, 4u);
+        EXPECT_EQ(compact.Bytes(), 96u);
+        EXPECT_EQ(compact.origin, 600000u);
+        const auto wide = PlanMetalQuads(input, 901000, 240);
+        EXPECT_FALSE(wide.local);
+        EXPECT_EQ(wide.draw.runs, 5u);
+        EXPECT_EQ(PlanMetalQuads(input, 600070, 144).draw.runs, 0u);
+        EXPECT_EQ(PlanMetalQuads(input, 901000, 0).draw.runs, 0u);
+        std::array<uint16_t, 48> words{};
+        GatherLocalQuads(reinterpret_cast<uint8_t*>(words.data()), input.first(4), compact.origin);
+        size_t at = 0;
+        for (const auto& run : input.first(4))
+            for (uint32_t k = 0; k < run.count; ++k)
+                EXPECT_EQ(words[at++] + LocalVertexBase(compact.origin),
+                          LocalVertexBase(run.first + k) + pattern[k % 6]);
+    }
+
+    TEST(CpuTerrainIndices, LocalQuadBlocksPreserveTailsAndUnalignedDestinations) {
+        std::array<uint8_t, 129 * 6 * sizeof(uint16_t) + 2> bytes{};
+        for (uint32_t count = 0; count <= 129; ++count) {
+            const uint32_t first = kLocalQuadCount - count;
+            bytes.fill(0xa5);
+            WriteLocalQuads(bytes.data() + 1, first, count);
+            EXPECT_EQ(bytes.front(), 0xa5);
+            EXPECT_EQ(bytes[1 + count * 6 * sizeof(uint16_t)], 0xa5);
+            for (uint32_t i = 0; i < count * 6; ++i) {
+                uint16_t index;
+                std::memcpy(&index, bytes.data() + 1 + i * sizeof(index), sizeof(index));
+                EXPECT_EQ(index, (first + i / 6) * 4 + pattern[i % 6]);
+            }
+        }
+    }
+
+    TEST(CpuTerrainIndices, MetalFragmentedPagesKeepDirectFallbacks) {
+        std::mt19937 rng(308);
+        std::array<IndexRun, 72> runs{};
+        for (int test = 0; test < 2000; ++test) {
+            for (auto& r : runs)
+                r = {2, static_cast<uint32_t>(rng() % (test % 2 ? 60000 : 10000)) * 6,
+                     static_cast<uint32_t>(rng() % 129 + 1) * 6};
+            const std::span<const IndexRun> input(runs);
+            const uint32_t budget = rng() % 100000;
+            const auto batch = PlanMetalQuads(input, 360000, budget);
+            const auto previous = GatherableRuns(input, 360000, budget / 4);
+            EXPECT_GE(batch.draw.runs, previous.runs);
+            EXPECT_LE(batch.Bytes(), budget);
+            for (const auto& run : input.first(batch.draw.runs)) {
+                EXPECT_LE(run.first + run.count, 360000u);
+                EXPECT_LE(run.count, kTransientRunIndices);
+                if (batch.local) {
+                    EXPECT_GE(run.first, batch.origin);
+                    EXPECT_LE(run.first + run.count - batch.origin, kLocalIndexCount);
+                }
+            }
+        }
+    }
+
     TEST(CpuTerrainIndices, GlesTransientBudgetIsInBytes) {
         std::array<IndexRun, 32> runs{};
         for (uint32_t i = 0; i < runs.size(); ++i)

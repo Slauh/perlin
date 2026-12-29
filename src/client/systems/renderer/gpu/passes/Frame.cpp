@@ -573,11 +573,11 @@ namespace perlin {
             // Contiguous instances use an ordinary indexed draw even when
             // the device cannot read multiple indirect commands.
             const auto api = gpu.Api();
-            const bool directInstances =
-                platform::kDesktop && !indirectUi && !lastGpuWork.safeMode &&
-                (api == conduit::api::d3d11 || api == conduit::api::d3d12 || api == conduit::api::vulkan) &&
-                !javaActive && !packActive && !PackRunning() &&
-                !gpu::ForceGpuCull(PERLIN_ENV("PERLIN_NO_GPU_UI"));
+            const bool directInstances = platform::kDesktop && !indirectUi && !lastGpuWork.safeMode &&
+                                         (api == conduit::api::d3d11 || api == conduit::api::d3d12 ||
+                                          api == conduit::api::vulkan || api == conduit::api::metal) &&
+                                         !javaActive && !packActive && !PackRunning() &&
+                                         !gpu::ForceGpuCull(PERLIN_ENV("PERLIN_NO_GPU_UI"));
             if ((!noBatch || directInstances) && !PERLIN_ENV("PERLIN_NO_INSTANCE_COALESCE")) {
                 CoalesceUiInstances(View::Entity, indirectUi && !noCull);
                 CoalesceUiInstances(View::Late, indirectUi && !noCull);
@@ -993,12 +993,13 @@ namespace perlin {
                 }
             }
             const Stage& stage = stages[stageIndex];
-            if (fuseOverlay && !underHudDone && stage.toScreen && (androidGl || stageIndex == 0) &&
-                TryFuseScreenOverlay(*list, modScreen, stageIndex)) {
-                holdDone = underHudDone = true;
-                ++stageIndex;
-                passDepth = stages[stageIndex].target.depth;
-                continue;
+            if (fuseOverlay && !underHudDone && stage.toScreen) {
+                if (const size_t overlays = TryFuseScreenOverlay(*list, modScreen, stageIndex)) {
+                    holdDone = underHudDone = true;
+                    stageIndex += overlays;
+                    passDepth = stages[stageIndex].target.depth;
+                    continue;
+                }
             }
             // Parallelize contiguous ordinary passes only. Stop at every
             // resource-copy/occlusion/HUD hook boundary; GPU order stays exact.

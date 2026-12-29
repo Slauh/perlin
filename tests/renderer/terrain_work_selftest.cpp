@@ -9,6 +9,14 @@
 #include <random>
 using namespace perlin;
 using namespace perlin::gpu;
+TEST(TerrainWork, MetalReplayOnlyTrialsSmallerViewsWithGpuTiming) {
+    constexpr uint64_t pixels = 2560 * 1440;
+    EXPECT_TRUE(TerrainReplay::CanTimeMetal(300, pixels, true));
+    EXPECT_FALSE(TerrainReplay::CanTimeMetal(300, pixels, false));
+    EXPECT_FALSE(TerrainReplay::CanTimeMetal(127, 720 * 480, true));
+    EXPECT_FALSE(TerrainReplay::CanTimeMetal(200, pixels, true));
+    EXPECT_FALSE(TerrainReplay::CanTimeMetal(TerrainReplay::metalProbeChunks, pixels, true));
+}
 TEST(TerrainWork, ReplayNeedsSubmittedMatchingColorAndDepth) {
     using Action = TerrainReplay::Action;
     TerrainReplay::Scene scene;

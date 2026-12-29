@@ -366,7 +366,7 @@ namespace perlin {
             conduit::buffer_handle skin;
             gpu::RingSlice bones, indices;
             uint64_t bonesBytes = 0;
-            uint32_t boneCount = 0, skinToken = 0;
+            uint32_t boneCount = 0, skinToken = 0, firstVertex = 0;
             size_t poseOffset = 0;
             bool recorded = false;
             bool rigidQuads = false;
@@ -374,7 +374,7 @@ namespace perlin {
         };
         struct SkinGpu {
             conduit::buffer_handle buffer;
-            uint32_t count = 0;
+            uint32_t count = 0, firstVertex = 0, maxBone = 0;
             uint32_t generation = 0;
             bool used = false;
             bool rigidQuads = false;
@@ -403,6 +403,10 @@ namespace perlin {
             bool batchAttempted = false;
             std::vector<gpu::SkinBatchInput> batchInputs;
             std::vector<uint32_t> batchOrder, batchJobs;
+            conduit::buffer_handle skinPool;
+            gpu::SkinVertexRanges poolRanges;
+            bool poolFailed = false;
+            std::vector<conduit::buffer_handle> retiredBuffers;
             std::vector<SkinGpu> skins;
             std::vector<uint32_t> freeSlots;
             std::vector<uint32_t> quadIndices;
@@ -411,6 +415,7 @@ namespace perlin {
         } skinning;
         bool EnsureSkinning();
         bool EnsureSkinBatch();
+        void ReleaseRetiredSkinBuffers();
         // Minimal-tier native devices pose and cull entities on the CPU: their
         // compute drivers can leave every entity invisible while the world draws.
         // PERLIN_GPU_ENTITIES=1 keeps the GPU paths.
@@ -743,11 +748,10 @@ namespace perlin {
         void RecordBloom(float strength);
         void RecordSunRays(float W, float H);
         void RunStage(conduit::command_list& list, const Stage& stage);
-        void RecordStageViews(conduit::command_list& list, const Stage& stage, float depthMin = 0.0f,
-                              float depthMax = 1.0f);
+        void RecordStageViews(conduit::command_list& list, const Stage& stage);
         bool CanFuseGlesScreen() const;
-        bool TryFuseScreenOverlay(conduit::command_list& list, const gpu::ModGpu::Screen& modScreen,
-                                  size_t stageIndex);
+        size_t TryFuseScreenOverlay(conduit::command_list& list, const gpu::ModGpu::Screen& modScreen,
+                                    size_t stageIndex);
         bool EnsureOverlayDepthReset(conduit::format color);
         conduit::pipeline_handle overlayDepthReset;
         conduit::format overlayDepthResetFormat = conduit::format::unknown;

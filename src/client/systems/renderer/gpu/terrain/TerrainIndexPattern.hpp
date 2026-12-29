@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include <iterator>
 #include <optional>
 #include <vector>
 
@@ -48,14 +49,22 @@ namespace perlin::gpu {
         size_t runs = 0;
         uint32_t indices = 0;
     };
+    inline constexpr uint32_t kTransientRunIndices = 128 * kIndicesPerQuad;
+
+    template <class Run>
+    constexpr bool FitsGather(const Run& run, uint32_t page, uint32_t patternSize, uint32_t remaining,
+                              uint32_t maxRunIndices) {
+        return run.page == page && run.count && run.count <= maxRunIndices &&
+               run.count % kIndicesPerQuad == 0 && run.first % kIndicesPerQuad == 0 &&
+               uint64_t{run.first} + run.count <= patternSize && run.count <= remaining;
+    }
+
     template <class Run>
     constexpr QuadBatch GatherableRuns(std::span<const Run> runs, uint32_t patternSize, uint32_t budget,
-                                       uint32_t maxRunIndices = 128 * kIndicesPerQuad) {
+                                       uint32_t maxRunIndices = kTransientRunIndices) {
         QuadBatch batch;
         for (const auto& run : runs) {
-            if (run.page != runs.front().page || !run.count || run.count > maxRunIndices ||
-                run.count % kIndicesPerQuad || run.first % kIndicesPerQuad ||
-                uint64_t{run.first} + run.count > patternSize || run.count > budget - batch.indices)
+            if (!FitsGather(run, runs.front().page, patternSize, budget - batch.indices, maxRunIndices))
                 break;
             batch.indices += run.count;
             ++batch.runs;
@@ -116,6 +125,44 @@ namespace perlin::gpu {
         return {GatherableRuns(runs, patternSize, byteBudget / sizeof(uint32_t))};
     }
 
+    // Metal encodes each remaining range as a separate draw. Allow up to
+    // sixteen 32-bit quads per range in fragmented moving views. The cap
+    // bounds ring traffic even when a server supplies very dense geometry.
+    constexpr uint32_t MetalGatherBytes(size_t runs) {
+        constexpr uint32_t bytesPerRun = 16 * kIndicesPerQuad * sizeof(uint32_t);
+        return std::max(128u << 10, static_cast<uint32_t>(std::min<size_t>(runs, 1024)) * bytesPerRun);
+    }
+
+    // Stop at the first gap that would overflow a 16-bit vertex index. A
+    // compact prefix can save hundreds of draws even when the complete
+    // page spans millions of vertices. Never split a cheaper 32-bit batch.
+    template <class Run>
+    constexpr TransientQuadBatch PlanMetalQuads(std::span<const Run> runs, uint32_t patternSize,
+                                                uint32_t byteBudget) {
+        const uint32_t capacity = byteBudget / sizeof(uint32_t);
+        const auto wide = GatherableRuns(runs, patternSize, capacity);
+        if (wide.runs == runs.size() || capacity - wide.indices >= kTransientRunIndices)
+            return {wide};
+        uint32_t first = UINT32_MAX, end = 0;
+        QuadBatch local;
+        for (const auto& run : runs) {
+            if (!FitsGather(run, runs.front().page, patternSize,
+                            byteBudget / sizeof(uint16_t) - local.indices, kTransientRunIndices))
+                break;
+            const auto lo = std::min(first, run.first);
+            const auto hi = std::max(end, run.first + run.count);
+            if (!CanUseLocalCpuRun(lo, hi - lo))
+                break;
+            first = lo;
+            end = hi;
+            ++local.runs;
+            local.indices += run.count;
+        }
+        if (local.runs >= 3 && local.runs > wide.runs)
+            return {local, first, true};
+        return {wide};
+    }
+
     // Replace one CPU-written indirect batch only as a whole. A partial gather
     // would need another draw and a second index binding for its tail.
     template <class Run>
@@ -129,7 +176,19 @@ namespace perlin::gpu {
     }
 
     inline void WriteLocalQuads(uint8_t* dst, uint32_t firstQuad, uint32_t quads) {
-        for (uint32_t q = 0; q < quads; ++q) {
+        // Four quads fill three 128-bit vectors without padding the index stream.
+        constexpr uint16_t pattern[] = {
+            0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15,
+        };
+        uint32_t q = 0;
+        for (; quads - q >= 4; q += 4) {
+            const auto base = (firstQuad + q) * kVerticesPerQuad;
+            uint16_t indices[4 * kIndicesPerQuad];
+            for (size_t i = 0; i < std::size(indices); ++i)
+                indices[i] = static_cast<uint16_t>(base + pattern[i]);
+            std::memcpy(dst + size_t{q} * kIndicesPerQuad * sizeof(uint16_t), indices, sizeof(indices));
+        }
+        for (; q < quads; ++q) {
             const uint16_t b = static_cast<uint16_t>((firstQuad + q) * kVerticesPerQuad);
             const uint16_t indices[kIndicesPerQuad] = {b, uint16_t(b + 1), uint16_t(b + 2),
                                                        b, uint16_t(b + 2), uint16_t(b + 3)};

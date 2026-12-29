@@ -9,6 +9,13 @@ namespace perlin::gpu {
     class TerrainReplay {
     public:
         enum class Action { Draw, Capture, Replay };
+
+        // Large Metal views already have a separate visibility probe and
+        // lighting cache. Smaller views must earn the extra resolve by timing it.
+        static constexpr uint32_t metalProbeChunks = 512;
+        static constexpr bool CanTimeMetal(uint64_t chunks, uint64_t pixels, bool timer) {
+            return timer && chunks >= 128 && chunks < metalProbeChunks && pixels <= chunks * 16384;
+        }
         struct Scene {
             std::array<float, 16> projection{};
             std::array<float, 3> camera{};

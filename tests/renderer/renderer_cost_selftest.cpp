@@ -3,9 +3,11 @@
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
 #include "client/systems/renderer/gpu/passes/SkinWorkPolicy.hpp"
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <numeric>
 #include <random>
 #include <vector>
 
@@ -60,6 +62,72 @@ TEST(RendererCost, ShareSkinLightingOnlyAcrossRigidFaces) {
             ASSERT_LT((groups - 1) * perGroup, count);
         }
     }
+}
+
+TEST(SkinBatches, PooledRangesStayLiveThroughSubmission) {
+    SkinVertexRanges ranges;
+    EXPECT_TRUE(ranges.Supports(256, 16));
+    EXPECT_FALSE(ranges.Supports(512, 16));
+    EXPECT_FALSE(ranges.Supports(16, 512));
+    uint32_t first = 0, second = 0;
+    EXPECT_FALSE(ranges.Allocate(0, first));
+    EXPECT_FALSE(ranges.Allocate(7, first));
+    EXPECT_FALSE(ranges.Allocate(UINT32_MAX, first));
+    ASSERT_TRUE(ranges.Allocate(288, first));
+    ASSERT_TRUE(ranges.Allocate(260, second));
+    EXPECT_GE(second, first + 288);
+    EXPECT_EQ(second * sizeof(perlin::SkinVertex) % 256, 0u);
+    ranges.Retire(first, 288);
+    ranges.Retire(second, 260);
+    EXPECT_FALSE(ranges.Unused());
+    EXPECT_FALSE(ranges.Allocate(SkinVertexRanges::capacity, first));
+    ranges.AfterSubmit();
+    EXPECT_TRUE(ranges.Unused());
+    ASSERT_TRUE(ranges.Allocate(SkinVertexRanges::capacity, first));
+    EXPECT_EQ(first, 0u);
+    EXPECT_FALSE(ranges.Allocate(4, second));
+}
+
+TEST(SkinBatches, MixedMeshDispatchPreservesInputAndOutputOffsets) {
+    constexpr std::array<uint32_t, 6> counts{4, 288, 256, 512, 260, 144};
+    SkinVertexRanges ranges;
+    std::array<uint32_t, counts.size()> bases{};
+    std::array<SkinBatchInput, counts.size()> jobs{};
+    std::vector<uint32_t> input(SkinVertexRanges::capacity, UINT32_MAX);
+    std::vector<uint32_t> expected;
+    for (uint32_t i = 0; i < counts.size(); ++i) {
+        ASSERT_TRUE(ranges.Allocate(counts[i], bases[i]));
+        jobs[i] = {1, 2, SkinWorkgroups(counts[i], true), (counts.size() - i) * 256, 64};
+        for (uint32_t v = 0; v < counts[i]; ++v) {
+            input[bases[i] + v] = i * 1000 + v;
+            expected.push_back(i * 1000 + v);
+        }
+    }
+    std::vector<uint32_t> order;
+    OrderSkinBatches(jobs, order);
+    std::vector<uint32_t> actual(expected.size(), UINT32_MAX);
+    size_t dispatches = 0;
+    for (size_t begin = 0; begin < order.size();) {
+        const auto& first = jobs[order[begin]];
+        size_t end = begin;
+        while (end < order.size() && SameSkinBatch(first, jobs[order[end]])) {
+            const uint32_t i = order[end++];
+            const uint32_t flags = PooledSkinFlags(bases[i], i % 2);
+            EXPECT_EQ(flags & 1u, i % 2);
+            const auto out = std::accumulate(counts.begin(), counts.begin() + i, 0u);
+            for (uint32_t v = 0; v < first.count * 64 * 4; v += 4) {
+                if (v >= counts[i])
+                    continue;
+                const uint32_t source = (flags & ~1u) + v;
+                ASSERT_LE(source + 4, input.size());
+                std::copy_n(input.begin() + source, 4, actual.begin() + out + v);
+            }
+        }
+        ++dispatches;
+        begin = end;
+    }
+    EXPECT_EQ(dispatches, 2u);
+    EXPECT_EQ(actual, expected);
 }
 
 TEST(RendererCost, SkinBatchesCoverEveryJob) {
