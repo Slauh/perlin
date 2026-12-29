@@ -60,7 +60,7 @@ TEST(TerrainWork, RetiredCaptureOnlyCountsOnceAndNeedsFrequentReuse) {
     TerrainReplay replay;
     TerrainReplay::Scene scene;
     TerrainReplay::Lighting light;
-    auto refresh = [&](int repeats, double wait) {
+    auto refresh = [&](int repeats, double wait, double submit = 0.1) {
         ++light.atlas;
         for (int i = 0; i < 32; ++i) {
             if (replay.Select(scene, light) == Action::Capture)
@@ -74,18 +74,19 @@ TEST(TerrainWork, RetiredCaptureOnlyCountsOnceAndNeedsFrequentReuse) {
         for (int i = 0; i < repeats; ++i) {
             ASSERT_EQ(replay.Select(scene, light), Action::Replay);
             EXPECT_EQ(replay.WaitingForCapture(), i < 2);
-            replay.ObserveReplay(i < 2 ? wait : 10.0);
+            replay.ObserveReplay(i < 2 ? wait : 10.0, i < 2 ? submit : 10.0);
             replay.EndFrame(true);
         }
     };
     for (int i = 0; i < 5; ++i)
         refresh(16, 0.1);
-    refresh(16, 8);
+    refresh(16, 8, 8);
     refresh(16, 9);
     ++light.atlas;
     ASSERT_EQ(replay.Select(scene, light), Action::Capture);
     EXPECT_FALSE(replay.PreferCpuCapture());
-    refresh(16, 10);
+    // The third stall is entirely inside a subsequent queue submission.
+    refresh(16, 0.1, 10);
     ++light.atlas;
     ASSERT_EQ(replay.Select(scene, light), Action::Capture);
     EXPECT_TRUE(replay.PreferCpuCapture());

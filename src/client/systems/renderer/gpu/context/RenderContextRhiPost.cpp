@@ -447,10 +447,14 @@ namespace perlin {
             post.upHistoryValid = false;
         if (!plan.fusedSpatial)
             PlanOutputStage();
-        // Keep the post output and hand on the same GLES framebuffer. The post shader never
-        // tests or writes depth, so the hand can use the full, freshly cleared D32 range.
-        if (CanFuseGlesScreen() && !params.frameGenRequested && AllowPassFusion() && screenDepth &&
-            gpu::ScreenPostOutput(stages.back())) {
+        // The final color pass neither tests nor writes depth. Share its color attachment
+        // with the hand and clear D32 once at the beginning of the combined pass.
+        const bool dx12Post = !params.modPost.enabled &&
+                              gpu::D3D12PostOverlay(gpu.Api(), gpu.TargetFormat(),
+                                                    gpu.Caps().adapter.type == conduit::adapter_type::cpu,
+                                                    gpu::SafeModeLevel().load() != 0);
+        if ((CanFuseGlesScreen() || dx12Post) && !params.frameGenRequested && AllowPassFusion() &&
+            screenDepth && gpu::ScreenPostOutput(stages.back())) {
             Stage& output = stages.back();
             output.useScreenDepth = output.clearDepth = true;
             views[static_cast<size_t>(output.views.front())].depthFormat = conduit::format::d32_float;

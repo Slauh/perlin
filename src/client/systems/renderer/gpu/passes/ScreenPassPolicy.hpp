@@ -16,6 +16,11 @@ namespace perlin::gpu {
                screen == conduit::format::rgba8_unorm && !software && !safeMode;
     }
 
+    constexpr bool D3D12PostOverlay(conduit::api api, conduit::format screen, bool software, bool safeMode) {
+        return api == conduit::api::d3d12 && !software && !safeMode &&
+               (screen == conduit::format::bgra8_unorm || screen == conduit::format::rgba8_unorm);
+    }
+
     constexpr bool PostOutputView(View view) {
         return view == View::BlurOut || view == View::Up0 || view == View::Up1;
     }
@@ -49,7 +54,7 @@ namespace perlin::gpu {
 
     template <class Stage>
     constexpr size_t ScreenOverlayCount(std::span<const Stage> passes, conduit::api api) {
-        if (api != conduit::api::metal && api != conduit::api::gles)
+        if (api != conduit::api::metal && api != conduit::api::gles && api != conduit::api::d3d12)
             return 0;
         size_t count = 0;
         for (View first : kScreenOverlays) {
@@ -66,7 +71,7 @@ namespace perlin::gpu {
             if (pass.views.front() != first)
                 break;
             ++count;
-            if (api == conduit::api::gles)
+            if (api != conduit::api::metal)
                 break;
         }
         return count;

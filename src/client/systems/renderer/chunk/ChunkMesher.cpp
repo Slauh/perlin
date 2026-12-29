@@ -48,8 +48,15 @@ namespace perlin {
             return (parts[0] | parts[1] | parts[2] | parts[3]) == 0;
         }
 
-        std::atomic<uint64_t> gProf[5];
-        std::atomic<uint64_t> gProfChunks{0};
+        enum MeshMetric {
+            kTimeFill,
+            kTimeConnectivity,
+            kTimeLighting,
+            kTimeQuads,
+            kTimeChunks,
+            kTimeMetricCount
+        };
+        std::atomic<uint64_t> gProf[kTimeMetricCount]{};
         uint64_t NowUs() {
             const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now().time_since_epoch());
@@ -58,13 +65,18 @@ namespace perlin {
     }
 
     void MeshProfilePrint() {
-        const uint64_t n = gProfChunks.load();
+        const uint64_t n = gProf[kTimeChunks].load(std::memory_order_acquire);
         if (!n)
             return;
+        const double divisor = 1000.0 * n;
+        const double fill = gProf[kTimeFill].load(std::memory_order_relaxed) / divisor;
+        const double connectivity = gProf[kTimeConnectivity].load(std::memory_order_relaxed) / divisor;
+        const double lighting = gProf[kTimeLighting].load(std::memory_order_relaxed) / divisor;
+        const double quads = gProf[kTimeQuads].load(std::memory_order_relaxed) / divisor;
         std::printf("[meshprof] %llu chunks: fill+classify %.2f ms, connectivity %.2f ms, lighting %.2f ms, "
                     "quads %.2f ms, total %.2f ms (avg)\n",
-                    (unsigned long long)n, gProf[0] / 1000.0 / n, gProf[1] / 1000.0 / n,
-                    gProf[2] / 1000.0 / n, gProf[3] / 1000.0 / n, gProf[4] / 1000.0 / n);
+                    static_cast<unsigned long long>(n), fill, connectivity, lighting, quads,
+                    fill + connectivity + lighting + quads);
     }
 
     void BuildChunkMesh(Level& level, const ChunkPos& pos, Tessellator& tess, BlockLibrary* library,
@@ -321,11 +333,11 @@ namespace perlin {
         }
         typicalQuads = (typicalQuads * 3 + tess.Vertices().size() / 4) / 4;
         const uint64_t t4 = NowUs();
-        gProf[0] += t1 - t0;
-        gProf[1] += t2 - t1;
-        gProf[2] += t3 - t2;
-        gProf[3] += t4 - t3;
-        gProf[4] += t4 - t0;
-        gProfChunks++;
+        // The four intervals partition the total. Count it once at report time.
+        gProf[kTimeFill].fetch_add(t1 - t0, std::memory_order_relaxed);
+        gProf[kTimeConnectivity].fetch_add(t2 - t1, std::memory_order_relaxed);
+        gProf[kTimeLighting].fetch_add(t3 - t2, std::memory_order_relaxed);
+        gProf[kTimeQuads].fetch_add(t4 - t3, std::memory_order_relaxed);
+        gProf[kTimeChunks].fetch_add(1, std::memory_order_release);
     }
 }

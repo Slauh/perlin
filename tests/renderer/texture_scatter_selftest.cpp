@@ -11,6 +11,16 @@
 
 using namespace perlin::gpu;
 
+TEST(TextureScatter, SmallD3D12AtlasCopiesRequireLiveTransfersWithoutConcurrentCompute) {
+    EXPECT_TRUE(PreferAtlasCopies(true, true, false, 16));
+    EXPECT_TRUE(PreferAtlasCopies(true, true, false, 32));
+    EXPECT_FALSE(PreferAtlasCopies(true, true, false, 64));
+    EXPECT_FALSE(PreferAtlasCopies(true, true, false, 0));
+    EXPECT_FALSE(PreferAtlasCopies(false, true, false, 32));
+    EXPECT_FALSE(PreferAtlasCopies(true, false, false, 32));
+    EXPECT_FALSE(PreferAtlasCopies(true, true, true, 32));
+}
+
 TEST(TextureScatter, PreservesTheStableOrderAcrossAtlasPagesAndDispatchLimits) {
     std::vector<ScatterWrite> writes;
     std::vector<uint32_t> order, expected;

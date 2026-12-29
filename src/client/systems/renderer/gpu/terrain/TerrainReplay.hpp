@@ -111,13 +111,13 @@ namespace perlin::gpu {
         bool WaitingForCapture() const {
             return ready_ && slotsRemaining_ != 0;
         }
-        // A driver can defer the wait until reusing a frame slot. Count at
-        // most one event per refresh, and only inside the in-flight window.
-        void ObserveReplay(double acquireMs) {
+        // The driver can wait for an indirect draw at the following submit
+        // or when reusing its frame slot. Count either only once per refresh.
+        void ObserveReplay(double acquireMs, double submitMs) {
             if (!WaitingForCapture())
                 return;
             --slotsRemaining_;
-            if (acquireMs >= stallMs)
+            if (acquireMs >= stallMs || submitMs >= stallMs)
                 slowRetirements_ |= 1;
         }
         bool PreferCpuCapture() const {

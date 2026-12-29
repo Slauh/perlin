@@ -2,6 +2,7 @@
 #include "client/systems/renderer/gpu/context/RenderContextRhi.hpp"
 #include "client/systems/renderer/gpu/terrain/CullWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/transfer/AtlasLayerBatch.hpp"
+#include "client/systems/renderer/gpu/transfer/TextureScatter.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include <bit>
 
@@ -232,9 +233,15 @@ namespace perlin {
         const int layers = (AtlasReserveFor(tiles, tilePx) + perLayer - 1) / perLayer;
         const auto side = static_cast<uint32_t>(tilePx * atlasGrid);
         const std::string name = "block atlas " + std::to_string(page);
+        const auto& settings = gpu.Settings();
+        const bool parallelCompute =
+            gpu.Caps().features.independent_copy_compute || settings.asyncTerrainCompute;
+        const bool copies = gpu::PreferAtlasCopies(gpu.Api() == conduit::api::d3d12,
+                                                   settings.asyncLiveUploads, parallelCompute, tilePx);
         return MakeTexture(rec, side, side, static_cast<uint32_t>(layers),
                            static_cast<uint32_t>(MipCount(tilePx)), conduit::format::rgba8_unorm,
-                           gpu::SamplerKind::PointMipRepeat, name.c_str(), gpu.ScatterUsage());
+                           gpu::SamplerKind::PointMipRepeat, name.c_str(),
+                           copies ? conduit::texture_usage::none : gpu.ScatterUsage());
     }
 
     void RenderContext_rhi::WriteAtlasTile(const TexRec& page, int index, const gpu::TileMips& mips) {
