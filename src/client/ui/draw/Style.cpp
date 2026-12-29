@@ -394,7 +394,8 @@ namespace perlin::ui::draw {
                 else if (c.Has("ten"))
                     c.s.family = "minecraft-ten";
             }
-            if (c.Has("bt"))
+            // The HUD lets the pointer through, but not on what can be clicked.
+            if (c.Has("bt") || c.Has("link"))
                 c.s.pointer = true;
             if (c.Has("player"))
                 c.s.pointer = false;

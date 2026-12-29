@@ -191,6 +191,26 @@ TEST(UiCanvas, LabelsAreMeasuredOnce) {
     EXPECT_TRUE(out.batches.empty()) << "Footer should draw only text";
 }
 
+TEST(UiCanvas, OnlyLinksOfTheHudTakeThePointer) {
+    Source source;
+    Rendered out;
+    Scene hud;
+    hud.theme = Theme::Hud;
+    auto& chat = hud.nodes.emplace_back();
+    chat.w = chat.h = 100;
+    auto& link = chat.children.emplace_back();
+    link.kind = SceneNode::Link;
+    link.cls = "link";
+    link.id = "link:url:https://example.com";
+    link.x = 10;
+    link.w = link.h = 20;
+    RenderScene(hud, {}, source, 320, 240, out);
+    const int hit = HitTest(out, 15, 5);
+    ASSERT_GE(hit, 0);
+    EXPECT_EQ(out.hits[static_cast<size_t>(hit)].node->id, "link:url:https://example.com");
+    EXPECT_LT(HitTest(out, 50, 5), 0) << "the rest of the HUD lets the pointer through";
+}
+
 TEST(UiCanvas, HitsStayInsideTheButton) {
     Source source;
     Rendered out;
