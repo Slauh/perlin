@@ -663,12 +663,12 @@ namespace perlin {
         return false;
     }
 
-    bool RenderContext_rhi::SplitForOcclusion() {
+    bool RenderContext_rhi::SplitForOcclusion(View early) {
         for (size_t i = 0; i < stages.size(); i++) {
             Stage& stage = stages[i];
             if (stage.kind != Stage::Kind::Pass)
                 continue;
-            const auto at = std::ranges::find(stage.views, View::World);
+            const auto at = std::ranges::find(stage.views, early);
             if (at == stage.views.end())
                 continue;
             Stage rest = stage;
@@ -1048,16 +1048,18 @@ namespace perlin {
         return true;
     }
 
-    void RenderContext_rhi::CaptureTerrain(size_t first, const DrawCall& resolve) {
+    bool RenderContext_rhi::CaptureTerrain(size_t first, const DrawCall& resolve) {
         auto& world = views[static_cast<size_t>(View::World)];
         auto& draws = world.draws;
         const auto opaque = std::span(draws).subspan(first);
-        if (opaque.empty() || !terrainReplay.CanCapture() ||
-            !std::ranges::all_of(opaque, [&](const DrawCall& draw) {
-                return gpu.Dev().get_pipeline_status(draw.pipeline) == conduit::pipeline_status::ready;
-            })) {
+        const auto ready = [&](const DrawCall& draw) {
+            return gpu.Dev().get_pipeline_status(draw.pipeline) == conduit::pipeline_status::ready;
+        };
+        const auto& late = views[static_cast<size_t>(View::WorldLate)].draws;
+        if (opaque.empty() || !terrainReplay.CanCapture() || !std::ranges::all_of(opaque, ready) ||
+            !std::ranges::all_of(late, ready)) {
             terrainReplay.Invalidate();
-            return;
+            return false;
         }
         // Move only the opaque range to a matching attachment. This preserves
         // the stock pipelines, hardware mip selection, rasterization and order.
@@ -1072,6 +1074,7 @@ namespace perlin {
         stages.insert(stages.begin(), std::move(stage));
         Push(View::World, resolve, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
         terrainReplay.Captured();
+        return true;
     }
 
     bool RenderContext_rhi::DrawCachedTerrainSurface() {
@@ -1433,8 +1436,8 @@ namespace perlin {
             in.cullRadius = chunkCullRadius;
             in.caveCulling = caveCulling;
             uint32_t dw = 0, dh = 0;
-            in.occlusion = !capture && !spectatorCullGrace && features.On(gpu::GpuFeatures::Occlusion) &&
-                           OcclusionTarget(dw, dh);
+            in.occlusion = (!capture || gpu.Api() == conduit::api::d3d12) && !spectatorCullGrace &&
+                           features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                                     gpu.Caps().adapter.type == conduit::adapter_type::integrated) &&
                                    !PERLIN_ENV("PERLIN_OCCLUSION");
@@ -1447,7 +1450,7 @@ namespace perlin {
             in.depthWidth = dw;
             in.depthHeight = dh;
             gpuCullFrame = terrain.Prepare(in);
-            if (gpuCullFrame && terrain.Occluding() && !SplitForOcclusion()) {
+            if (gpuCullFrame && terrain.Occluding() && !capture && !SplitForOcclusion(View::World)) {
                 in.occlusion = false;
                 gpuCullFrame = terrain.Prepare(in);
             }
@@ -1508,6 +1511,8 @@ namespace perlin {
             tunerSample = tuner.Sample();
         }
 
+        const bool late = gpuCullFrame && terrain.Occluding();
+        bool captured = false;
         if (reuse) {
             Push(View::World, replayDraw, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
             replayedTerrain = true;
@@ -1516,18 +1521,24 @@ namespace perlin {
             DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::World);
             DrawLayer(RenderLayer::Cutout, Program::TerrainCutout, View::World);
             DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::World);
-            if (capture)
-                CaptureTerrain(first, replayDraw);
-        }
-        if (gpuCullFrame && terrain.Occluding()) {
-            DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::WorldLate, true);
-            DrawLayer(RenderLayer::Cutout, Program::TerrainCutout, View::WorldLate, true);
-            DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::WorldLate, true);
+            if (late) {
+                DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::WorldLate, true);
+                DrawLayer(RenderLayer::Cutout, Program::TerrainCutout, View::WorldLate, true);
+                DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::WorldLate, true);
+            }
+            if (capture) {
+                captured = CaptureTerrain(first, replayDraw);
+                // Build Hi-Z from the attachment that received the early
+                // terrain and finish the late draws there before resolving.
+                // If capture failed, OcclusionTarget already found World.
+                if (late)
+                    SplitForOcclusion(captured ? View::TerrainSurface : View::World);
+            }
         }
         if (skyLate || depthSky) {
             // The late occlusion pass is still opaque. Record the sky after
             // it, but always BEFORE entities and blended terrain.
-            skyView = gpuCullFrame && terrain.Occluding() ? View::WorldLate : View::World;
+            skyView = late && !captured ? View::WorldLate : View::World;
             DrawSky(true, !depthSky);
             lateSkyFrame = true;
             skyView = View::World;
