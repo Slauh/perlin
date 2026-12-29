@@ -947,6 +947,10 @@ namespace perlin {
         return true;
     }
 
+    static bool TraceTerrainReplay(const gpu::Gpu& device) {
+        return diagnostics::Profile().views && device.FrameNumber() % 256 < 2;
+    }
+
     gpu::TerrainReplay::Action RenderContext_rhi::SelectTerrainReplay(const Frustum& frustum) {
         using Replay = gpu::TerrainReplay;
         const auto& world = views[static_cast<size_t>(View::World)];
@@ -980,6 +984,21 @@ namespace perlin {
             world.w != screenDepthW || world.h != screenDepthH || world.x || world.y || world.w > 4096 ||
             world.h > 4096 || ProgramIndex(Program::TerrainSurfaceCopy) < 0 ||
             ProgramIndex(Program::TerrainCutout) < 0) {
+            if (TraceTerrainReplay(gpu))
+                Log("profile",
+                    "terrain replay rejected: candidate={} pressure={} post={} effects={} "
+                    "dynamic={} trial={} screen={} size={}x{} shaders={} hold={} pack={} depth={} color={} "
+                    "target={}x{} spectator={} shadow={}",
+                    candidate, meshes.UnderMemoryPressure(), plan.active && !compatiblePost,
+                    frame.frameGenRequested || frame.holdPicture || frame.rgss,
+                    frame.dynCount && frame.dynMode, terrainCrossover.TrialActive(), screenDepth && screenTri,
+                    world.w, world.h,
+                    ProgramIndex(Program::TerrainSurfaceCopy) >= 0 &&
+                        ProgramIndex(Program::TerrainCutout) >= 0,
+                    shaderHold.requested || shaderHold.active, javaActive || packActive || softwareRayTracing,
+                    world.reversedZ && world.depthFormat == conduit::format::d32_float,
+                    static_cast<int>(world.colorFormat), screenDepthW, screenDepthH, spectatorCullGrace,
+                    shadow.building);
             terrainReplay.Invalidate();
             return Replay::Action::Draw;
         }
@@ -991,12 +1010,17 @@ namespace perlin {
         scene.cave = meshes.CaveEpoch();
         scene.radius = chunkCullRadius;
         scene.cavesEnabled = caveCulling;
-        return terrainReplay.Select(
-            scene, {atlasShadowRevision,
-                    lightmapRevision,
-                    {frame.fogColor[0], frame.fogColor[1], frame.fogColor[2], frame.fogColor[3],
-                     frame.environmentalFogStart, frame.environmentalFogEnd, frame.renderDistanceFogStart,
-                     frame.renderDistanceFogEnd}});
+        const Replay::Lighting lighting{atlasShadowRevision,
+                                        lightmapRevision,
+                                        {frame.fogColor[0], frame.fogColor[1], frame.fogColor[2],
+                                         frame.fogColor[3], frame.environmentalFogStart,
+                                         frame.environmentalFogEnd, frame.renderDistanceFogStart,
+                                         frame.renderDistanceFogEnd}};
+        if (TraceTerrainReplay(gpu))
+            Log("profile", "terrain replay change={} stable={} atlas={} lightmap={} mesh={} cave={}",
+                terrainReplay.Change(scene, lighting), terrainReplay.Stable(), lighting.atlas,
+                lighting.lightmap, scene.mesh, scene.cave);
+        return terrainReplay.Select(scene, lighting);
     }
 
     bool RenderContext_rhi::PrepareReplayDraw(DrawCall& resolve) {
@@ -1390,6 +1414,10 @@ namespace perlin {
         }
         const bool reuse = useReplay && replay == gpu::TerrainReplay::Action::Replay;
         const bool capture = useReplay && replay == gpu::TerrainReplay::Action::Capture;
+        if (tuneReplay && TraceTerrainReplay(gpu))
+            Log("profile", "terrain replay choice={} target={} capture={} reuse={}",
+                tuner.Value(gpu::Tunable::TerrainReplay), static_cast<bool>(surfaceCache.target.color),
+                capture, reuse);
         if (wantGpu && !reuse) {
             gpu::GpuTerrain::FrameInput in;
             in.frustum = frustum;

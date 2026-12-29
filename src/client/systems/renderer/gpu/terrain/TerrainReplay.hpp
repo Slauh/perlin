@@ -23,7 +23,10 @@ namespace perlin::gpu {
             uint64_t mesh = 0, cave = 0;
             int radius = 0;
             bool cavesEnabled = false;
-            bool operator==(const Scene&) const = default;
+            bool SameView(const Scene& other) const {
+                return camera == other.camera && projection == other.projection && planes == other.planes &&
+                       radius == other.radius && cavesEnabled == other.cavesEnabled;
+            }
         };
         struct Lighting {
             uint64_t atlas = 0, lightmap = 0;
@@ -31,14 +34,30 @@ namespace perlin::gpu {
             bool operator==(const Lighting&) const = default;
         };
 
+        const char* Change(const Scene& scene, const Lighting& lighting) const {
+            if (!scene.SameView(scene_))
+                return "view";
+            if (scene.mesh != scene_.mesh || scene.cave != scene_.cave)
+                return "geometry";
+            if (lighting.atlas != lighting_.atlas)
+                return "atlas";
+            if (lighting.lightmap != lighting_.lightmap)
+                return "lightmap";
+            return lighting.fog != lighting_.fog ? "fog" : "none";
+        }
+
         Action Select(const Scene& scene, const Lighting& lighting) {
-            // Wait out motion and loading. A texture animation or a light
-            // tick invalidates the pixels, not the camera's warmup.
-            if (scene != scene_) {
+            // Only a changed view needs a fresh camera warmup. Treat mesh
+            // and visibility updates like lighting ticks: discard the pixels
+            // immediately but keep the view history while standing still.
+            const bool geometry = scene.mesh != scene_.mesh || scene.cave != scene_.cave;
+            if (!scene.SameView(scene_)) {
                 scene_ = scene;
                 Invalidate();
             }
-            if (lighting != lighting_) {
+            if (geometry || lighting != lighting_) {
+                scene_.mesh = scene.mesh;
+                scene_.cave = scene.cave;
                 lighting_ = lighting;
                 // Remember the measured interval between animation ticks.
                 // Capture the new tick immediately when previous ticks lasted
