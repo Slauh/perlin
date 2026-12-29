@@ -27,6 +27,7 @@ namespace perlin::mods {
         std::string error;
         int loads = 0;
         std::string displayName, description, version, author, website, iconPath, path;
+        std::string updateUrl, updateAsset;
         std::vector<std::string> hooks;
         std::vector<std::string> permissions;
         uint64_t size = 0;

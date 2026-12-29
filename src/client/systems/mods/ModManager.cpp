@@ -618,6 +618,13 @@ namespace perlin::mods {
                 }
                 meta.author = get("author");
                 meta.website = get("website");
+                meta.updateUrl = get("update_url");
+                if (const json::Value* upd = json.Find("update"); upd && upd->IsObject()) {
+                    if (const json::Value* u = upd->Find("url"); u && !u->StringOr("").empty())
+                        meta.updateUrl = u->StringOr("");
+                    if (const json::Value* a = upd->Find("asset"))
+                        meta.updateAsset = a->StringOr("");
+                }
                 if (const json::Value* v = json.Find("priority"))
                     meta.priority = static_cast<int>(std::clamp(v->NumberOr(0), -1000.0, 1000.0));
                 if (const json::Value* v = json.Find("frame_rate"))
