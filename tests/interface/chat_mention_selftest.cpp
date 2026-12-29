@@ -294,6 +294,33 @@ TEST(ChatMention, RichActions) {
     EXPECT_TRUE(hud.chatLines.empty());
 }
 
+TEST(ChatMention, RefilledRowsDropOldClicksImagesAndExpiredLines) {
+    ChatLog chat;
+    HudState hud;
+    chat.AddMessage("Earlier", 0);
+    chat.AddRichMessage({"Visit the store", {{0, 5, "/shop"}}}, 5);
+    chat.Fill(hud, 5, 0);
+    ASSERT_EQ(hud.chatLines.size(), 2u);
+    ASSERT_EQ(hud.chatLines.front().clicks.size(), 1u);
+    hud.chatLines.front().image.texture = "previous";
+    hud.chatLines.front().textOffset = 12.f;
+    chat.AddMessage("Later", 200);
+    chat.Fill(hud, 200, 0);
+    ASSERT_EQ(hud.chatLines.size(), 2u);
+    EXPECT_EQ(hud.chatLines[0].text, "Later");
+    EXPECT_EQ(hud.chatLines[0].row, 0);
+    EXPECT_TRUE(hud.chatLines[0].clicks.empty());
+    EXPECT_TRUE(hud.chatLines[0].image.texture.empty());
+    EXPECT_EQ(hud.chatLines[0].textOffset, 0.f);
+    ASSERT_EQ(hud.chatLines[1].clicks.size(), 1u);
+    EXPECT_EQ(hud.chatLines[1].clicks[0].command, "/shop");
+    EXPECT_EQ(hud.chatLines[1].row, 1);
+    EXPECT_FLOAT_EQ(hud.chatLines[1].alpha, 0.0625f);
+    chat.Fill(hud, 205, 0);
+    ASSERT_EQ(hud.chatLines.size(), 1u);
+    EXPECT_EQ(hud.chatLines.front().text, "Later");
+}
+
 TEST(ChatMention, HoveredText) {
     ChatLog chat;
     HudState hud;

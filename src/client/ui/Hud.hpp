@@ -135,7 +135,7 @@ namespace perlin::ui {
         // Packs move the crosshair from its own screen into the HUD, or leave it out to draw another.
         std::optional<glm::vec2> screenCursor, hudCursor;
         HudState state;
-        std::unique_ptr<HudData> data;
+        HudData data{state};
         UiServices services;
         AnimHost animHost;
         std::unordered_map<std::string, json::Value> animCache;

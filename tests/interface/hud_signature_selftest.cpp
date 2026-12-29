@@ -172,6 +172,98 @@ TEST_F(HudSignatureTest, NewBindingsInvalidateTheLayoutEvenDuringNativeRedraws) 
     relayout();
 }
 
+TEST_F(HudSignatureTest, IconChangesKeepLayoutUntilAHotbarBindingChanges) {
+    auto& item = state.hotbar[0];
+    item.name = "minecraft:compass";
+    item.count = 1;
+    const auto previous = ComputeHudSignatures(state);
+    const auto icon = item.Key();
+    const int frame = DialFrame(item.name);
+    DialFrames::compass.store((frame + 1) % 32);
+    const auto turned = ComputeHudSignatures(state);
+    const auto turnedIcon = item.Key();
+    DialFrames::compass.store(frame);
+    EXPECT_NE(icon, turnedIcon);
+    EXPECT_NE(previous.scene, turned.scene);
+    EXPECT_EQ(previous.layout, turned.layout);
+
+    item.name = "minecraft:diamond_sword";
+    item.enchanted = true;
+    const auto sword = ComputeHudSignatures(state);
+    EXPECT_NE(sword.scene, previous.scene);
+    EXPECT_EQ(sword.layout, previous.layout);
+    item.maxDamage = 100;
+    const auto durable = ComputeHudSignatures(state);
+    EXPECT_NE(durable.layout, sword.layout);
+    ++item.aux;
+    const auto damaged = ComputeHudSignatures(state);
+    EXPECT_NE(damaged.layout, durable.layout);
+    item.name.clear();
+    EXPECT_NE(ComputeHudSignatures(state).layout, damaged.layout);
+}
+
+TEST_F(HudSignatureTest, PackColumnsInvalidateOnlyAfterTheFirstRead) {
+    state.sidebar = {{"Store", 1}};
+    state.bossBars = {{"Lobby", 0.5f}};
+    state.rawChat = {{"first", 1}};
+    HudData data(state);
+    const auto keys = [&] {
+        return ComputeHudSignatures(state, &data.Reads());
+    };
+    const auto change = [&](auto& field, const auto& replacement, bool needsLayout) {
+        const auto before = keys();
+        field = replacement;
+        const auto after = keys();
+        if (needsLayout) {
+            EXPECT_NE(before.layout, after.layout);
+        } else {
+            EXPECT_EQ(before.layout, after.layout);
+        }
+        EXPECT_NE(before.scene, after.scene);
+        EXPECT_EQ(after.scene, HudSignature(state));
+    };
+    perlin::json::Value value;
+    ASSERT_TRUE(data.Global("#scoreboard_sidebar_size", value));
+    change(state.sidebar[0].name, "New name", false);
+    change(state.sidebar[0].score, 2, false);
+    ASSERT_TRUE(data.CollectionValue("scoreboard_players", 0, "#player_name_sidebar", value));
+    EXPECT_EQ(value.StringOrEmpty(), "New name");
+    change(state.sidebar[0].name, "Hub", true);
+    change(state.sidebar[0].score, 3, false);
+    ASSERT_TRUE(data.CollectionValue("scoreboard_scores", 0, "#player_score", value));
+    EXPECT_EQ(value.StringOrEmpty(), "3");
+    change(state.sidebar[0].score, 4, true);
+    ASSERT_TRUE(data.Global("#objective_sidebar_name", value));
+    change(state.sidebarTitle, "Scoreboard", true);
+
+    ASSERT_TRUE(data.CollectionValue("boss_bars", 0, "#bossName", value));
+    change(state.bossBars[0].title, "Game", true);
+    change(state.bossBars[0].progress, 0.25f, false);
+    ASSERT_TRUE(data.CollectionValue("boss_bars", 0, "#progress_percentage", value));
+    EXPECT_DOUBLE_EQ(value.NumberOr(), 0.25);
+    change(state.bossBars[0].progress, 0.75f, true);
+    change(state.bossBars[0].overlay, 1, false);
+    const auto before = keys();
+    state.bossBars[0].progress = 0.751f;
+    EXPECT_EQ(before.scene, keys().scene);
+    ++state.fpsCounter;
+    EXPECT_NE(before.layout, keys().layout);
+
+    change(state.rawChat[0].text, "second", false);
+    ASSERT_EQ(data.Factory("chat_item_factory").size(), 1u);
+    change(state.rawChat[0].id, 2u, true);
+    change(state.aimsAtEntity, true, false);
+    ASSERT_TRUE(data.Global("#helper_description", value));
+    change(state.aimsAtEntity, false, true);
+
+    data.ResetReads();
+    change(state.sidebar[0].name, "Unused", false);
+    const HudState empty;
+    change(state.sidebar, empty.sidebar, true);
+    change(state.rawChat, empty.rawChat, true);
+    change(state.bossBars, empty.bossBars, true);
+}
+
 TEST(HudChat, FactoryRowsFollowTheirMessageThroughGapsAndWraparound) {
     HudState state;
     constexpr uint64_t wrap = (1u << 30) - 1;

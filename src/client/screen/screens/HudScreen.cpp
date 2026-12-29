@@ -3,6 +3,7 @@
 #include "client/systems/player/Interaction.hpp"
 #include <algorithm>
 #include <tuple>
+#include <utility>
 #include "client/screen/screens/HudScreen.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
@@ -258,10 +259,12 @@ namespace perlin::screen {
                 s.locator.push_back(*marker);
             }
         }
-        const auto locations = live.ServerUi().TrackedPlayerLocations();
+        // The frame owns the session during HUD preparation. Only the projected
+        // markers survive this pass, so neither the map nor the player list needs a copy.
+        const auto& locations = live.ServerUi().trackedPlayerLocations;
         if (locations.empty())
             return;
-        const auto players = live.ServerUi().PlayerList();
+        const auto& players = live.ServerUi().tabPlayers;
         for (const auto& [id, position] : locations) {
             if (!position || id == live.Movement().SelfUid() || waypointActors.contains(id))
                 continue;
@@ -340,28 +343,28 @@ namespace perlin::screen {
     }
 
     void HudScreen::FillHudTitleText(ui::HudState& s, GameSession& live) {
-        const auto text = live.ServerUi().CurrentTitle();
+        auto text = live.ServerUi().CurrentTitle();
         const auto now = TitleTextState::Clock::now();
         const double actionRemaining = text.ActionRemaining(now);
         const double titleRemaining = text.TitleRemaining(now);
         const int actionTicks = static_cast<int>(std::ceil(actionRemaining));
         const int titleTicks = static_cast<int>(std::ceil(titleRemaining));
-        s.actionBar = actionTicks > 0 ? text.actionBar : std::string{};
+        s.actionBar = actionTicks > 0 ? std::move(text.actionBar) : std::string{};
         s.actionBarSerial = text.actionSerial;
         s.actionBarAge = actionTicks > 0 ? TitleTextState::Elapsed(text.actionAt, now) / 20.0 : 0.0;
         s.actionBarAlpha = ui::ActionBarAlpha(actionTicks, static_cast<float>(actionTicks - actionRemaining));
-        s.tipText = text.tip;
         s.tipVisible = text.TipRemaining(now) > 0;
+        s.tipText = std::move(text.tip);
         s.tipSerial = text.tipSerial;
         s.tipAge = s.tipVisible ? TitleTextState::Elapsed(text.tipAt, now) / 20.0 : 0.0;
-        s.title = titleTicks > 0 ? text.title : std::string{};
-        s.recentTitles = text.recentTitles;
+        s.title = titleTicks > 0 ? std::move(text.title) : std::string{};
+        s.recentTitles = std::move(text.recentTitles);
         s.titleSerial = text.titleSerial;
         s.titleAge = titleTicks > 0 ? TitleTextState::Elapsed(text.titleAt, now) / 20.0 : 0.0;
         s.titleFadeIn = text.fadeIn;
         s.titleStay = text.stay;
         s.titleFadeOut = text.fadeOut;
-        s.subtitle = titleTicks > 0 ? text.subtitle : std::string{};
+        s.subtitle = titleTicks > 0 ? std::move(text.subtitle) : std::string{};
         s.titleAlpha = ui::TitleAlpha({titleTicks, text.fadeIn, text.stay, text.fadeOut},
                                       static_cast<float>(titleTicks - titleRemaining));
     }
@@ -505,14 +508,22 @@ namespace perlin::screen {
         auto& live = f.live;
         auto& preview = loop->preview;
         FillHudState(hudState, live, preview);
-        hudState.bossBars.clear();
         const HudParts& parts = PartsOf(hudState.style);
-        if (live && parts.drawsBossBars)
-            for (const auto& b : live->BossBars()) {
-                if (hudState.bossBars.size() == 8)
-                    break;
-                hudState.bossBars.push_back({b.title, b.progress, b.color, b.overlay});
+        if (live && parts.drawsBossBars) {
+            // Legacy sessions can derive boss bars from nearby actors.
+            auto bars = live->BossBars();
+            hudState.bossBars.resize(std::min<size_t>(8, bars.size()));
+            for (size_t i = 0; i < hudState.bossBars.size(); ++i) {
+                auto& bar = bars[i];
+                auto& dest = hudState.bossBars[i];
+                dest.title = std::move(bar.title);
+                dest.progress = bar.progress;
+                dest.color = bar.color;
+                dest.overlay = bar.overlay;
             }
+        } else {
+            hudState.bossBars.clear();
+        }
         hudState.sidebarVisible = false;
         if (!live)
             hudState.sidebar.clear();

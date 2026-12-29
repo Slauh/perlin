@@ -191,7 +191,6 @@ namespace perlin::ui {
         services.animDef = [this](const std::string& ref, const std::string& ns) -> json::Value {
             return ResolveAnimation(*library, animCache, ref, ns);
         };
-        data = std::make_unique<HudData>(state);
         RegisterHudRenderers(emitter, state, services);
         RegisterPlayerPreviews(emitter);
         emitter.Register("cursor_renderer", [this](const LNode& n, SceneWriter&) {
@@ -204,6 +203,7 @@ namespace perlin::ui {
     bool Hud::UnloadLevelUi(bool keepVanilla) {
         backend.UnloadDocuments();
         evalCache.Reset();
+        data.ResetReads();
         animHost = AnimHost{};
         animCache.clear();
         factoryTemplates.Clear();
@@ -239,6 +239,7 @@ namespace perlin::ui {
     void Hud::Shutdown() {
         backend.Shutdown();
         evalCache.Reset();
+        data.ResetReads();
         tree.reset();
     }
 
@@ -407,6 +408,7 @@ namespace perlin::ui {
         if (ready->imagesReady)
             UiAssets::Instance().PublishHudImages(ready->images);
         evalCache.Reset();
+        data.ResetReads();
         tree = std::move(ready->tree);
         crosshairTree = std::move(ready->crosshair);
         library = std::move(ready->library);
@@ -495,7 +497,8 @@ namespace perlin::ui {
     int Hud::Update(const HudState& incoming, int fbW, int fbH, int guiScaleOption) {
         if (!backend.Ready())
             return 1;
-        const auto signatures = ComputeHudSignatures(incoming);
+        const auto reads = data.Reads();
+        const auto signatures = ComputeHudSignatures(incoming, &reads);
         const bool stateChanged = signatures.scene != lastIncoming.scene;
         const bool paintOnly = stateChanged && signatures.layout == lastIncoming.layout &&
                                incoming.recentTitles == state.recentTitles;
@@ -564,7 +567,7 @@ namespace perlin::ui {
             if (crosshairTree) {
                 UiServices crossServices = services;
                 crossServices.anim = nullptr;
-                auto crossEvaluated = EvaluateTree(*crosshairTree, *data, crossServices, guiW, guiH);
+                auto crossEvaluated = EvaluateTree(*crosshairTree, data, crossServices, guiW, guiH);
                 cursorEmitter.Emit(*crossEvaluated, guiW, guiH);
             } else {
                 screenCursor = {guiW * 0.5f, guiH * 0.5f};
@@ -603,7 +606,11 @@ namespace perlin::ui {
             static const bool explain = diagnostics::Profile().enabled;
             evalCache.collectVolatileReasons = explain;
             const auto start = std::chrono::steady_clock::now();
-            evaluated = EvaluateTree(*tree, *data, services, evalCache, guiW, guiH);
+            evaluated = EvaluateTree(*tree, data, services, evalCache, guiW, guiH);
+            // New controls can start consuming another column. Use the actual
+            // samples the layout saw, including the exact values of fades.
+            if (reads != data.Reads())
+                lastIncoming.layout = ComputeHudSignatures(state, &data.Reads()).layout;
             if (explain) {
                 const double ms =
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)

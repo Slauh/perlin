@@ -1,6 +1,7 @@
 #include "client/ui/Scene.hpp"
 
 #include "client/systems/text/FormatCodes.hpp"
+#include "client/ui/draw/Color.hpp"
 
 #include <utility>
 
@@ -48,25 +49,32 @@ namespace perlin::ui {
     std::vector<SceneRun> ParseFormatRuns(const std::string& text, const std::string& baseColor, float alpha,
                                           bool breaks) {
         std::vector<SceneRun> out;
+        if (text.empty())
+            return out;
+        const auto append = [&]() -> SceneRun& {
+            auto& run = out.emplace_back();
+            run.color = baseColor;
+            if (!baseColor.empty())
+                run.colored = "1";
+            return run;
+        };
+        if (!text.contains("\xc2\xa7") && !text.contains('\n') && !text.contains('\r')) {
+            append().text = text;
+            return out;
+        }
+        auto runs = ParseFormatCodes(text, breaks);
+        out.reserve(runs.size());
         const int alphaByte = std::clamp(static_cast<int>(std::lround(alpha * 255.0f)), 0, 255);
-        for (const FormatRun& run : ParseFormatCodes(text, breaks)) {
-            SceneRun r;
+        for (auto& run : runs) {
+            auto& r = append();
             if (run.lineBreak) {
                 r.text = "\n";
-                r.color = baseColor;
-                r.colored = baseColor.empty() ? "" : "1";
-                out.push_back(std::move(r));
                 continue;
             }
-            r.text = run.text;
-            r.color = baseColor;
-            if (!baseColor.empty())
-                r.colored = "1";
+            r.text = std::move(run.text);
             if (run.hasColor) {
                 r.colored = "1";
-                char buf[16];
-                std::snprintf(buf, sizeof buf, "#%06x%02x", run.rgb & 0xFFFFFFu, alphaByte);
-                r.color = buf;
+                r.color = draw::HexRgba((run.rgb << 8) | static_cast<uint32_t>(alphaByte));
             }
             if (run.bold)
                 r.weight = "bold";
@@ -74,7 +82,6 @@ namespace perlin::ui {
                 r.style = "italic";
             r.strike = run.strike;
             r.underline = run.underline;
-            out.push_back(std::move(r));
         }
         return out;
     }

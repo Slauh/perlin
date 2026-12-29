@@ -938,7 +938,6 @@ namespace perlin::ui {
         constexpr double fadeRate = 10.0; // Fade over the last tenth of the visible time.
         constexpr uint64_t caretBlinkIntervalMs = 300;
         hud.chatOpen = open;
-        hud.chatLines.clear();
         hud.chatTooltip.clear();
         FillRawHistory(hud, tick);
         const int maxLines = open || preview ? PageLines() : std::max(1, layout.unfocusedLines);
@@ -949,6 +948,7 @@ namespace perlin::ui {
         hud.chatTextAlpha = layout.textAlpha;
         hud.chatBackgroundAlpha = layout.backgroundAlpha;
         const int total = static_cast<int>(lines.size());
+        size_t visibleCount = 0;
         for (int row = 0; row < maxLines && row + scroll < total; row++) {
             const Line& line = lines[static_cast<size_t>(total - 1 - (row + scroll))];
             const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
@@ -959,7 +959,9 @@ namespace perlin::ui {
                 alpha = static_cast<float>(std::clamp((1.0 - ageTicks / visibleTicks) * fadeRate, 0.0, 1.0));
                 alpha *= alpha;
             }
-            HudState::ChatLine visible;
+            if (visibleCount == hud.chatLines.size())
+                hud.chatLines.emplace_back();
+            auto& visible = hud.chatLines[visibleCount++];
             visible.text = line.text;
             visible.image = line.image;
             visible.textOffset = TextOffset(line);
@@ -985,8 +987,8 @@ namespace perlin::ui {
                 visible.clicks.insert(visible.clicks.end(), line.coordinateClicks.begin(),
                                       line.coordinateClicks.end());
             }
-            hud.chatLines.push_back(std::move(visible));
         }
+        hud.chatLines.resize(visibleCount);
         if (const auto* action = HoveredAction(); action && action->hover) {
             // Each line of a tooltip is drawn alone, so repeat the formatting it starts with.
             for (const auto& row : WrapFormattedText(font, action->hover->text, 1 << 20))

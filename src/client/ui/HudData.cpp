@@ -258,8 +258,10 @@ namespace perlin::ui {
 
         if (name == "#hud_visible"sv || name == "#show_cursor"sv)
             return set(B(hud));
-        if (name == "#helper_description"sv)
+        if (name == "#helper_description"sv) {
+            reads.helper = true;
             return set(json::Value(s.aimsAtEntity ? "hudScreen.tooltip.hit" : ""));
+        }
         if (name == "#hud_visible_centered"sv || name == "#hud_visible_centered_gui_elements"sv)
             return set(B(hud));
         if (name == "#hud_visible_centered_touch"sv || name == "#hud_visible_not_centered"sv ||
@@ -371,8 +373,10 @@ namespace perlin::ui {
             return set(B(hud && !s.effects.empty()));
         if (name == "#scoreboard_sidebar_visible"sv)
             return set(B(hud && s.sidebarVisible && s.style == HudStyle::Bedrock));
-        if (name == "#objective_sidebar_name"sv)
+        if (name == "#objective_sidebar_name"sv) {
+            reads.sidebarTitle = true;
             return set(json::Value(s.sidebarTitle));
+        }
         if (name == "#scoreboard_sidebar_size"sv)
             return set(N(static_cast<double>(s.sidebar.size())));
         if (name == "#objective_background_opacity"sv)
@@ -433,6 +437,7 @@ namespace perlin::ui {
             return true;
         };
         if (collection == "chat_text_grid"sv) {
+            reads.chat = true;
             const auto* found = ChatMessage(s.rawChat, index);
             if (!found)
                 return false;
@@ -451,20 +456,28 @@ namespace perlin::ui {
             if (index < 0 || static_cast<size_t>(index) >= s.bossBars.size())
                 return false;
             const auto& bar = s.bossBars[static_cast<size_t>(index)];
-            if (binding == "#bossName"sv)
+            if (binding == "#bossName"sv) {
+                reads.bossNames = true;
                 return set(json::Value(bar.title));
-            if (binding == "#progress_percentage"sv)
+            }
+            if (binding == "#progress_percentage"sv) {
+                reads.bossProgress = true;
                 return set(N(std::clamp(bar.progress, 0.0f, 1.0f)));
+            }
             return false;
         }
         if (collection == "scoreboard_players"sv || collection == "scoreboard_scores"sv) {
             if (index < 0 || static_cast<size_t>(index) >= s.sidebar.size())
                 return false;
             const HudSidebarRow& row = s.sidebar[static_cast<size_t>(index)];
-            if (binding == "#player_name_sidebar"sv || binding == "#player_name"sv)
+            if (binding == "#player_name_sidebar"sv || binding == "#player_name"sv) {
+                reads.playerNames = true;
                 return set(json::Value(row.name));
-            if (binding == "#player_score_sidebar"sv || binding == "#player_score"sv)
+            }
+            if (binding == "#player_score_sidebar"sv || binding == "#player_score"sv) {
+                reads.scores = true;
                 return set(json::Value(std::to_string(row.score)));
+            }
             return false;
         }
         if (collection != "hotbar_items"sv || index < 0 || index >= 9)
@@ -503,6 +516,7 @@ namespace perlin::ui {
     std::vector<FactoryItem> HudData::Factory(const std::string& name) const {
         std::vector<FactoryItem> items;
         if (name == "chat_item_factory") {
+            reads.chat = true;
             if (!s.visible)
                 return items;
             items.reserve(s.rawChat.size());
@@ -515,6 +529,7 @@ namespace perlin::ui {
             }
         } else if (name == "player_list_factory" || name == "player_score_factory") {
             const bool players = name == "player_list_factory";
+            items.reserve(s.sidebar.size());
             for (size_t i = 0; i < s.sidebar.size(); i++)
                 items.push_back({players ? "scoreboard_sidebar_player" : "scoreboard_sidebar_score",
                                  {},
@@ -570,10 +585,14 @@ namespace perlin::ui {
         return items;
     }
 
-    HudSignatures ComputeHudSignatures(const HudState& s) {
-        uint64_t h = 1469598103934665603ull;
+    HudSignatures ComputeHudSignatures(const HudState& s, const HudBindingReads* reads) {
+        constexpr uint64_t seed = 1469598103934665603ull;
+        const auto combine = [](uint64_t hash, uint64_t value) {
+            return (hash ^ value) * 1099511628211ull;
+        };
+        uint64_t h = seed;
         const auto mix = [&](uint64_t v) {
-            h = (h ^ v) * 1099511628211ull;
+            h = combine(h, v);
         };
         const auto mixf = [&](float v) {
             mix(static_cast<uint64_t>(static_cast<int64_t>(std::lround(v * 256.0f))));
@@ -599,55 +618,33 @@ namespace perlin::ui {
                 mix(tail);
             }
         };
-        // Hash HudData's bindings, collections and factories first. The scene
-        // continues from this prefix so chat and inventory are read only once.
+        // A collection size change can introduce new controls and new bindings.
         mix(i18n::Lang::Get().Version());
         mix(s.paperDoll);
         mix(s.bossBars.size());
-        for (const auto& bar : s.bossBars) {
-            mixs(bar.title);
-            mixf(bar.progress);
-            mix(static_cast<uint64_t>(bar.color));
-            mix(static_cast<uint64_t>(bar.overlay));
-        }
         mix(s.sidebarVisible);
         mix(static_cast<uint64_t>(s.style));
-        mixs(s.sidebarTitle);
         mix(s.sidebar.size());
-        for (const HudSidebarRow& r : s.sidebar) {
-            mixs(r.name);
-            mix(static_cast<uint64_t>(static_cast<int64_t>(r.score)));
-        }
+        mix(s.rawChat.size());
         mix(s.visible);
         mix(static_cast<uint64_t>(s.mode));
         mix(std::bit_cast<uint32_t>(s.xpProgress));
         mix(s.locatorActive);
-        mix(s.aimsAtEntity);
         mix(s.betaWorld);
         mix(s.armor > 0);
         mix(!s.effects.empty());
         mix(static_cast<uint64_t>(s.xpLevel));
         mix(static_cast<uint64_t>(s.selectedSlot));
-        const auto mixItem = [&](const HudItem& it) {
-            mixs(it.name);
-            mix(static_cast<uint64_t>(DialFrame(it.name) + 1));
+        // Hotbar bindings expose occupancy, count and durability. The native
+        // item renderer selects the actual icon, including ticking dials.
+        const auto mixStack = [&](const HudItem& it) {
+            mix(it.Empty());
             mix(static_cast<uint64_t>(it.count));
             mix(static_cast<uint64_t>(it.aux));
             mix(static_cast<uint64_t>(it.maxDamage));
-            mix(it.blockRuntimeId);
-            mix(it.enchanted);
-            mix(it.hasColor);
-            mix(static_cast<uint64_t>(static_cast<uint32_t>(it.color)));
-            mixs(it.customName);
-            mixs(it.headTexture);
         };
         for (const auto& item : s.hotbar)
-            mixItem(item);
-        mix(s.rawChat.size());
-        for (const auto& message : s.rawChat) {
-            mix(message.id);
-            mixs(message.text);
-        }
+            mixStack(item);
         mixs(s.itemName);
         mixq(s.itemNameAlpha);
         mix(s.itemNameSerial);
@@ -667,15 +664,67 @@ namespace perlin::ui {
 
         // Isolated fades keep their usual redraw cadence. If something else
         // triggers a redraw, bindings must see the exact sampled values.
-        const auto prefix = h;
+        auto scene = h;
         mix(std::bit_cast<uint32_t>(s.itemNameAlpha));
         mix(std::bit_cast<uint32_t>(s.actionBarAlpha));
         mix(std::bit_cast<uint32_t>(s.titleAlpha));
-        for (const auto& bar : s.bossBars)
-            mix(std::bit_cast<uint32_t>(bar.progress));
-        const auto layout = std::exchange(h, prefix);
+        if (!reads || reads->bossProgress)
+            for (const auto& bar : s.bossBars)
+                mix(std::bit_cast<uint32_t>(bar.progress));
+        auto layout = h;
 
+        // Hash each column once. The full scene always follows the server data
+        // (including the native Java sidebar), but only a binding needs layout.
+        const auto column = [&](bool bound, const auto& append) {
+            h = seed;
+            append();
+            scene = combine(scene, h);
+            if (bound)
+                layout = combine(layout, h);
+        };
+        column(!reads || reads->helper, [&] {
+            mix(s.aimsAtEntity);
+        });
+        column(!reads || reads->bossNames, [&] {
+            for (const auto& bar : s.bossBars)
+                mixs(bar.title);
+        });
+        column(!reads || reads->sidebarTitle, [&] {
+            mixs(s.sidebarTitle);
+        });
+        column(!reads || reads->playerNames, [&] {
+            for (const auto& row : s.sidebar)
+                mixs(row.name);
+        });
+        column(!reads || reads->scores, [&] {
+            for (const auto& row : s.sidebar)
+                mix(static_cast<uint64_t>(static_cast<int64_t>(row.score)));
+        });
+        column(!reads || reads->chat, [&] {
+            for (const auto& message : s.rawChat) {
+                mix(message.id);
+                mixs(message.text);
+            }
+        });
+        h = scene;
+        for (const auto& bar : s.bossBars) {
+            mixf(bar.progress);
+            mix(static_cast<uint64_t>(bar.color));
+            mix(static_cast<uint64_t>(bar.overlay));
+        }
         // Native renderers read these directly when emitting the scene.
+        const auto mixIcon = [&](const HudItem& it) {
+            mixs(it.name);
+            mix(static_cast<uint64_t>(DialFrame(it.name) + 1));
+            mix(it.blockRuntimeId);
+            mix(it.enchanted);
+            mix(it.hasColor);
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(it.color)));
+            mixs(it.customName);
+            mixs(it.headTexture);
+        };
+        for (const auto& item : s.hotbar)
+            mixIcon(item);
         mix(s.hardcore);
         mix(s.fpsCounter);
         mix(s.hudOpacity);
@@ -706,7 +755,8 @@ namespace perlin::ui {
         mix(s.offhandRight);
         for (float cooldown : s.hotbarCooldown)
             mixf(cooldown);
-        mixItem(s.offhand);
+        mixStack(s.offhand);
+        mixIcon(s.offhand);
         mix(s.slotOverlays.size());
         for (const auto& overlay : s.slotOverlays) {
             mix(static_cast<uint64_t>(overlay.slot));

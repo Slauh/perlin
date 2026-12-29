@@ -52,6 +52,36 @@ TEST(FormatCodes, PacksOverrideColors) {
     EXPECT_EQ(Spans("\xC2\xA7ox"), "[italic]x[/]");
 }
 
+TEST(FormatCodes, SceneLabelsPreservePlainTextAndSampleFormattingOnEachDraw) {
+    EXPECT_TRUE(ParseFormatRuns("", "").empty());
+    const std::string plain = "  Lobby \u00bb \ue100  ";
+    const auto runs = ParseFormatRuns(plain, "");
+    ASSERT_EQ(runs.size(), 1u);
+    EXPECT_EQ(runs[0].text, plain);
+    EXPECT_TRUE(runs[0].color.empty());
+    EXPECT_TRUE(runs[0].colored.empty());
+    const auto score = ParseFormatRuns("102", "#ff5555");
+    ASSERT_EQ(score.size(), 1u);
+    EXPECT_EQ(score[0].color, "#ff5555");
+    EXPECT_EQ(score[0].colored, "1");
+
+    const std::string label = "A\r\n\u00a7i\u00a7lLobby";
+    SetFormatColorOverrides({{'i', 0x0010ff}});
+    const auto custom = ParseFormatRuns(label, "#ffffff", 0.5f, true);
+    SetFormatColorOverrides({});
+    ASSERT_EQ(custom.size(), 3u);
+    EXPECT_EQ(custom[0].text, "A");
+    EXPECT_EQ(custom[1].text, "\n");
+    EXPECT_EQ(custom[1].color, "#ffffff");
+    EXPECT_EQ(custom[2].text, "Lobby");
+    EXPECT_EQ(custom[2].color, "#0010ff80");
+    EXPECT_EQ(custom[2].weight, "bold");
+    const auto normal = ParseFormatRuns(label, "", 1.f);
+    ASSERT_EQ(normal.size(), 2u);
+    EXPECT_EQ(normal[0].text, "A ");
+    EXPECT_EQ(normal[1].color, "#cecacaff");
+}
+
 TEST(FormatCodes, StripsCodes) {
     EXPECT_EQ(StripFormatCodes("\xC2\xA7\xC3\xA9x"), "x") << "multibyte code strip";
     EXPECT_EQ(Spans("\xC2\xA7\xC3\xA9x"), "x") << "multibyte code";
