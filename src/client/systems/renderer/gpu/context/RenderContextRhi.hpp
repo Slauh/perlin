@@ -659,7 +659,7 @@ namespace perlin {
         gpu::TerrainReplay::Action SelectTerrainReplay(const Frustum& frustum);
         bool PrepareReplayDraw(DrawCall& resolve);
         bool PrepareReplayTarget(const ViewData& world);
-        void CaptureTerrain(size_t first, const DrawCall& resolve);
+        bool CaptureTerrain(size_t first, const DrawCall& resolve);
         void DestroyStationaryTerrainTargets();
         bool CanCacheStockTerrain() const;
         bool DrawCachedTerrainSurface();
@@ -908,7 +908,7 @@ namespace perlin {
         void DrawClouds();
         void DrawScreenTint();
         void DrawLayer(RenderLayer layer, Program program, View view, bool late = false);
-        bool SplitForOcclusion();
+        bool SplitForOcclusion(View early);
         bool OcclusionTarget(uint32_t& w, uint32_t& h) const;
         DrawState PassState(RenderLayer layer) const;
         conduit::cull_mode cullMode = conduit::cull_mode::back;

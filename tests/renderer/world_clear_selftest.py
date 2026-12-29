@@ -86,7 +86,22 @@ assert "desc.blend.targets[0].write_mask = conduit::color_mask::none;" in reset
 
 # The occlusion split must preserve the clear in the first pass and load the
 # attachments in the continuation, and parallel recording must clear once.
-assert "rest.clearColor = rest.clearDepth = false;" in world
+split = function(world, "bool RenderContext_rhi::SplitForOcclusion(", "static bool CanAllocateTerrainImages(")
+assert "std::ranges::find(stage.views, early)" in split
+assert "Stage rest = stage;" in split
+assert "rest.views.insert(rest.views.begin(), View::WorldLate);" in split
+assert "rest.clearColor = rest.clearDepth = false;" in split
+# During a capture, both opaque passes must finish on the cache attachment.
+# The sky belongs to the resolved world and must never leak into the cache.
+capture = function(world, "bool RenderContext_rhi::CaptureTerrain(", "bool RenderContext_rhi::DrawCachedTerrainSurface(")
+assert "std::ranges::all_of(late, ready)" in capture
+assert "stage.target = surfaceCache.target;" in capture
+assert "stage.views = {View::TerrainSurface};" in capture
+opaque = function(world, "const bool late = gpuCullFrame && terrain.Occluding();", "DrawSky(true, !depthSky);")
+assert opaque.index("View::WorldLate, true)") < opaque.index("captured = CaptureTerrain(")
+assert "SplitForOcclusion(captured ? View::TerrainSurface : View::World)" in opaque
+assert "skyView = late && !captured ? View::WorldLate : View::World;" in opaque
+assert "terrain.RecordLate(*list, passDepth);" in frame
 parallel = function(recording, "bool RenderContext_rhi::RecordParallelDraws(", "bool RenderContext_rhi::RecordParallelStages(")
 assert "const auto rd = StageDesc(stage);" in parallel
 assert "if (i) pass.colors[c].load = conduit::load_op::load;" in parallel
