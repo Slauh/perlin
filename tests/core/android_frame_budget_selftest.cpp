@@ -156,3 +156,21 @@ TEST(AndroidFrameBudget, UploadBudget) {
     EXPECT_EQ(CustomBlockBudgetMs(true), 8);
     EXPECT_EQ(CustomBlockBudgetMs(false), 2);
 }
+
+TEST(AndroidFrameBudget, OptInThermalResponse) {
+    perlin::platform::AndroidFrameBudget budget;
+    const auto run = [&](int status, int threshold, int frames) {
+        int scale = 100;
+        while (frames-- > 0)
+            scale = budget.Update(true, .01f, 0, 100, status, threshold);
+        return scale;
+    };
+    EXPECT_EQ(run(4, 0, 500), 100);
+    EXPECT_EQ(run(-1, 2, 500), 100);
+    EXPECT_EQ(run(1, 2, 500), 100);
+    EXPECT_EQ(run(2, 2, 500), 85);
+    EXPECT_EQ(run(3, 2, 500), 70);
+    EXPECT_EQ(run(0, 2, 150), 70);
+    EXPECT_EQ(run(0, 2, 1000), 100);
+    EXPECT_EQ(budget.Update(false, .01f, 0, 100, 4, 1), 100);
+}

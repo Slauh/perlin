@@ -102,12 +102,10 @@ public class PerlinActivity extends SDLActivity {
     private Display.Mode preferredMode(Display display) {
         Display.Mode current = display.getMode();
         Display.Mode best = current;
-        boolean battery = gameSignals.batteryMode();
         for (Display.Mode mode : display.getSupportedModes()) {
             if (mode.getPhysicalWidth() == current.getPhysicalWidth()
                     && mode.getPhysicalHeight() == current.getPhysicalHeight()
-                    && (battery ? Math.abs(mode.getRefreshRate() - 60f) < Math.abs(best.getRefreshRate() - 60f)
-                                : mode.getRefreshRate() > best.getRefreshRate()))
+                    && mode.getRefreshRate() > best.getRefreshRate())
                 best = mode;
         }
         return best;

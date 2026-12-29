@@ -10,6 +10,12 @@ using namespace perlin::bench;
 
 namespace {
 
+    TEST(Benchmark, TailAndVariance) {
+        const Stats s = Compute({1, 2, 3, 4, 5});
+        EXPECT_NEAR(s.p999Ms, 4.996, 1e-9);
+        EXPECT_DOUBLE_EQ(s.varianceMs2, 2.0);
+    }
+
     TEST(Benchmark, FrameRates) {
         std::vector<double> ms(990, 10.0);
         ms.insert(ms.end(), 10, 40.0);

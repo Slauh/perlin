@@ -135,6 +135,7 @@ namespace perlin {
             {
                 std::lock_guard lock(switchMutex);
                 request.swap(requestedSwitch);
+                switchingApi = !request.empty();
             }
 
             static const int rebuildEvery = [] {
@@ -144,12 +145,20 @@ namespace perlin {
             static int rebuildCountdown = rebuildEvery;
 
             static const bool rebuildOnce = std::getenv("PERLIN_DEV_REBUILD_ONCE") != nullptr;
-            if (rebuildEvery > 0 && --rebuildCountdown <= 0) {
+            if (!request.empty()) {
+                struct FinishSwitch {
+                    RenderContext_rhi& context;
+                    ~FinishSwitch() {
+                        std::lock_guard lock(context.switchMutex);
+                        context.switchingApi = false;
+                    }
+                } finish{*this};
+                ApplySwitchTo(request);
+            } else if (rebuildEvery > 0 && --rebuildCountdown <= 0) {
                 rebuildCountdown = rebuildOnce ? INT32_MAX : rebuildEvery;
                 if (!RebuildDevice(conduit::api_id(gpu.Api())))
                     Log("render", "developer rebuild did not run (frame open: {})", frameOpen);
-            } else if (!request.empty())
-                ApplySwitchTo(request);
+            }
         }
         if (!initialized)
             throw gpu::DeviceLost{};
@@ -271,8 +280,16 @@ namespace perlin {
             frameAcquireEarly =
                 !offscreen && (gpu.Api() == conduit::api::vulkan || gpu.Api() == conduit::api::webgpu);
             frameImage = {};
-            frameImageReady = !params.holdPicture && frameSurfaceReady &&
-                              (!frameAcquireEarly || gpu.AcquireImage(frameImage));
+            frameImageReady = !params.holdPicture && frameSurfaceReady;
+            deviceBeginMs = gpu.deviceBeginMs;
+            imageAcquireMs = 0;
+            if (frameImageReady && frameAcquireEarly) {
+                const auto start = params.measureFrameStages ? StageClock::now() : StageClock::time_point{};
+                frameImageReady = gpu.AcquireImage(frameImage);
+                if (params.measureFrameStages)
+                    imageAcquireMs =
+                        std::chrono::duration<double, std::milli>(StageClock::now() - start).count();
+            }
         }
         beginAcquireMs =
             timeAcquire ? std::chrono::duration<double, std::milli>(StageClock::now() - begin).count() : 0;
@@ -603,8 +620,10 @@ namespace perlin {
             const auto acquire = frame.measureFrameStages ? StageClock::now() : StageClock::time_point{};
             frame::ProfileScope profile(frame::Profiler::FrameAcquire);
             acquired = !(!offscreen && surface && surface->WindowMinimized()) && gpu.AcquireImage(image);
-            if (frame.measureFrameStages)
-                beginAcquireMs += StageMs(StageClock::now() - acquire).count();
+            if (frame.measureFrameStages) {
+                imageAcquireMs = StageMs(StageClock::now() - acquire).count();
+                beginAcquireMs += imageAcquireMs;
+            }
         }
         if (!acquired) {
             InvalidatePresentedHistory();
@@ -1179,6 +1198,8 @@ namespace perlin {
             gpu.PresentImage();
         }
         if (frame.measureFrameStages) {
+            lastGpuWork.deviceBeginMs = deviceBeginMs;
+            lastGpuWork.imageAcquireMs = imageAcquireMs;
             lastGpuWork.beginAcquireMs = beginAcquireMs;
             lastGpuWork.selectionMs = selectionMs;
             lastGpuWork.submitMs = submitMs;

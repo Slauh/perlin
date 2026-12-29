@@ -215,6 +215,9 @@ namespace perlin {
             std::vector<std::string> emoteSlots{"wave"};
             std::map<std::string, std::map<std::string, double>> inactiveShaderSettings{};
             WardrobePreferences wardrobe{};
+            float paperDollX = 0.f, paperDollY = 0.f;
+            float hotbarScale = 1.f;
+            int androidThermalThreshold = 0;
         };
     }
 
@@ -491,6 +494,7 @@ namespace perlin {
         o.sound = stored.sound;
         o.menuBlur = std::clamp(stored.menuBlur, 0, 10);
         o.developer = stored.developer;
+        o.developer.statsSeconds = std::clamp(o.developer.statsSeconds, 1, 300);
         o.renderer = stored.renderer == "d3d12" || stored.renderer == "d3d11" ||
                              stored.renderer == "vulkan" || stored.renderer == "metal" ||
                              stored.renderer == "webgpu"
@@ -644,6 +648,11 @@ namespace perlin {
         o.showPerlinBadge = stored.showPerlinBadge;
         o.joinOlderServers = stored.joinOlderServers;
         o.backgroundFps = std::clamp(stored.backgroundFps, 0, 240);
+        o.paperDollX = std::clamp(stored.paperDollX, 0.f, 1.f);
+        o.paperDollY = std::clamp(stored.paperDollY, 0.f, 1.f);
+        o.androidThermalThreshold = std::clamp(stored.androidThermalThreshold, 0, 3);
+        o.hotbarScale = std::clamp(stored.hotbarScale, .5f, 2.f);
+        o.chat.scrollSpeed = std::clamp(o.chat.scrollSpeed, 1, 12);
         o.paperDollScale = std::clamp(stored.paperDollScale, 0.5f, 2.5f);
         o.glintSpeed = std::clamp(stored.glintSpeed, 0.0f, 1.0f);
         o.glintStrength = std::clamp(stored.glintStrength, 0.0f, 1.0f);
@@ -776,6 +785,10 @@ namespace perlin {
         stored.joinOlderServers = joinOlderServers;
         stored.backgroundFps = backgroundFps;
         stored.emoteSlots = emotes::SavePages(emotePages);
+        stored.paperDollX = paperDollX;
+        stored.paperDollY = paperDollY;
+        stored.androidThermalThreshold = androidThermalThreshold;
+        stored.hotbarScale = hotbarScale;
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;
         stored.glintStrength = glintStrength;

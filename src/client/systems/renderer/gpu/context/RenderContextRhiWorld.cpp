@@ -1503,8 +1503,9 @@ namespace perlin {
             const bool stockD3D = gpu.Api() == conduit::api::d3d12 && !nativeRay && !packActive &&
                                   !features.On(gpu::GpuFeatures::Occlusion) &&
                                   gpu.Caps().features.timestamp_queries && features.TimingAvailable() &&
-                                  !frame.frameGenRequested && !PERLIN_ENV("PERLIN_NO_TERRAIN_PREPASS");
+                                  !frame.frameGenRequested;
             const bool supported =
+                !PERLIN_ENV("PERLIN_NO_TERRAIN_PREPASS") &&
                 (nativeRay || stockD3D || (gpu.Api() == conduit::api::vulkan && !packActive)) &&
                 !javaActive && !PackRunning() && ProgramIndex(Program::TerrainDepth) >= 0 &&
                 gpu::SafeModeLevel().load() == 0;
@@ -1520,8 +1521,12 @@ namespace perlin {
                 tuner.BeginFrame(canMeasure ? TunerSceneKey() : 0, canMeasure);
                 tuner.Choose(gpu::Tunable::TerrainReplay, false, false);
             }
-            terrainPrepass = tuner.Choose(gpu::Tunable::TerrainPrepass, supported,
-                                          !stockD3D && !gpu::GpuFeatures::TileBased(profile));
+            // CPU Vulkan has to transform and rasterize every solid twice
+            // with a prepass. Prefer one pass until timing proves otherwise.
+            const bool softwareRaster = adapter.type == conduit::adapter_type::cpu;
+            terrainPrepass = tuner.Choose(gpu::Tunable::TerrainPrepass,
+                                          supported,
+                                          !stockD3D && !softwareRaster && !gpu::GpuFeatures::TileBased(profile));
             tunerSample = tuner.Sample();
         }
 

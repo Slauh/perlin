@@ -69,6 +69,7 @@ namespace perlin {
         // paper doll, the way Bedrock shows it on phones and tablets, which is where it starts on
         // Android and iOS.
         bool bottom = !platform::kMobile;
+        int scrollSpeed = 3;
     };
 
     struct SkinParts {
@@ -96,13 +97,15 @@ namespace perlin {
         bool profileViews = false;
         bool frameStats = false;
         bool gpuMarkers = false;
+        int statsSeconds = 5;
         bool operator==(const DeveloperSettings&) const = default;
     };
 
     struct Options {
         bool webTuned = false;
-        static constexpr int kDefaultFpsCap = platform::kDesktop ? 0 : 120;
-        static constexpr bool kDefaultVsync = !platform::kDesktop;
+        static constexpr int kDefaultFpsCap =
+            (platform::kDesktop || platform::kOs == platform::Os::Android) ? 0 : 120;
+        static constexpr bool kDefaultVsync = !platform::kDesktop && platform::kOs != platform::Os::Android;
         int maxFps = kDefaultFpsCap;
         bool vsync = kDefaultVsync;
         bool fullscreen = false;
@@ -241,6 +244,9 @@ namespace perlin {
         bool paperDollAlways = false;
         // Size of the HUD paper doll, 0.5x to 2.5x.
         float paperDollScale = 1.0f;
+        float paperDollX = 0.f, paperDollY = 0.f;
+        float hotbarScale = 1.f;
+        int androidThermalThreshold = 0;
         float glintSpeed = 1.0f, glintStrength = 1.0f;
         std::string renderer = "auto";
         DeveloperSettings developer;

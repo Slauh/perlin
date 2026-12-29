@@ -360,6 +360,7 @@ namespace perlin {
             bool nearFirst = false;
             uint32_t parallelDrawPasses = 0;
             uint64_t parallelDrawCommands = 0;
+            double deviceBeginMs = 0, imageAcquireMs = 0;
             double beginAcquireMs = 0, selectionMs = 0, submitMs = 0, presentMs = 0;
             bool replayedTerrain = false;
         };

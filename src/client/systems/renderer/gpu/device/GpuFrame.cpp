@@ -276,7 +276,9 @@ namespace perlin::gpu {
             const auto start = std::chrono::steady_clock::now();
             device->begin_frame();
             constexpr auto longWait = std::chrono::milliseconds(20);
-            if (std::chrono::steady_clock::now() - start >= longWait)
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            deviceBeginMs = std::chrono::duration<double, std::milli>(elapsed).count();
+            if (elapsed >= longWait)
                 frame::Profiler::Get().Explain("the driver had " + driverWork.Describe());
         }
         driverWork.NextFrame();

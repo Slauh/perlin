@@ -272,7 +272,7 @@ namespace perlin {
         if (dev != appliedDeveloper) {
             appliedDeveloper = dev;
             diagnostics::SetDeveloperProfile(dev.profiling || dev.liveRenderer, dev.profileViews,
-                                             dev.frameStats, dev.gpuMarkers);
+                                             dev.frameStats, dev.gpuMarkers, dev.statsSeconds);
             frame::Profiler::Get().RefreshSettings();
             const auto profile = diagnostics::Profile();
             Log("diagnostics", "profile={} views={} stats={} markers={} live_switch={}", profile.enabled,
@@ -288,7 +288,9 @@ namespace perlin {
                 runningRenderer = requested;
             else if (options.renderer == requested)
                 options.renderer = notifiedRenderer = runningRenderer;
-            Log("render", "requested={} active={} restored={}", requested, active, !ok);
+            const auto elapsed = std::chrono::steady_clock::now() - rendererSwitchStarted;
+            Log("render", "requested={} active={} matched={} elapsed_ms={}", requested, active, ok,
+                std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
             chat.AddMessage(ok ? "Graphics API: " + active : "Switch failed. Active API: " + active,
                             hudAnim.ticks);
             options.Save();
@@ -301,6 +303,7 @@ namespace perlin {
             if (replayStudio.Exporting() || renderer->ShaderSwitchHolding() ||
                 !renderer->ShaderSwitchCaptured())
                 return;
+            rendererSwitchStarted = std::chrono::steady_clock::now();
             if (renderer->RequestRendererSwitch(options.renderer)) {
                 switchingRenderer = notifiedRenderer = options.renderer;
                 return;

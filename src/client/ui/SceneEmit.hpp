@@ -95,6 +95,7 @@ namespace perlin::ui {
         void SetTransform(const SceneTransform& next) {
             transform = next;
         }
+        SceneTransform hudSpace;
         void Translate(float dx, float dy) {
             ox -= dx;
             oy -= dy;

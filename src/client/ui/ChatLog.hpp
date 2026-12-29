@@ -34,6 +34,7 @@ namespace perlin::ui {
             float scale = 1.0f;
             int lineHeight = 9;
             int focusedLines = 20;
+            int scrollSpeed = 1;
             int unfocusedLines = 10;
             float textAlpha = 1.0f;
             float backgroundAlpha = 0.5f;

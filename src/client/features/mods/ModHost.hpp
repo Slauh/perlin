@@ -465,6 +465,7 @@ namespace perlin {
         uint64_t modTextureRevision = 0, modLayerRevision = 0;
         std::vector<mods::GfxLayer> modGfxLayerSnapshot;
         std::vector<size_t> modDrawOrder;
+        size_t modHudEnd = 0;
         // References to map elements survive rehash. Rebuild after every sweep.
         std::vector<ModGfxCached*> modLayerSlots;
         int modLastDim = 0, modLastSlot = -1;

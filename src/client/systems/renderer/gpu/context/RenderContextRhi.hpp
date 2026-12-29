@@ -935,6 +935,7 @@ namespace perlin {
         bool TimeThisFrameForLog();
         uint64_t TunerSceneKey() const;
         double terrainPreparationMs = 0;
+        double deviceBeginMs = 0, imageAcquireMs = 0;
         double beginAcquireMs = 0, selectionMs = 0;
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;
@@ -986,6 +987,7 @@ namespace perlin {
         std::string rendererName, adapterName;
         uint64_t nativeWindow = 0, nativeDisplay = 0;
         std::string requestedSwitch;
+        bool switchingApi = false;
         mutable std::mutex switchMutex;
         conduit::api AutoApi();
         std::vector<uint8_t> packData;

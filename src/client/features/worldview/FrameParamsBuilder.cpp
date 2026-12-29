@@ -140,8 +140,7 @@ namespace perlin::worldview {
                         cameraBob = entity::bedrock::CameraBob(distance, amount, camera.pitch);
                 }
             }
-            const float pitch =
-                jump_tilt::Angle(options.BetaAnimations() || options.jumpTilt, bob.oPitch, bob.pitch, alpha);
+            const float pitch = jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, alpha);
             jumpMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1, 0, 0));
         }
         const glm::mat4 hurtMatrix =
@@ -528,7 +527,8 @@ namespace perlin::worldview {
         const bool adaptive = f.live && !exporting && !stage.loop.previewLevel && options.androidAdaptive &&
                               platform::AndroidFrameBudget::Available(percent, options.upscalerUserSelected,
                                                                       !options.shaderPack.empty());
-        percent = androidBudget.Update(adaptive, f.javaSimulationDt, options.maxFps, percent);
+        percent = androidBudget.Update(adaptive, f.javaSimulationDt, options.maxFps, percent, screen.thermal,
+                                       options.androidThermalThreshold);
         // Without terrain the scale alone would force an offscreen pass and a full-screen copy.
         if (!f.live && !stage.loop.previewLevel && !options.upscalerUserSelected)
             percent = 100;

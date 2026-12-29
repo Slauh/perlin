@@ -298,7 +298,9 @@ namespace perlin {
         LaunchArgs args;
         AppPlatform* platform = nullptr;
         Options options;
+        double benchmarkModGfxMs = 0;
         std::string runningRenderer, notifiedRenderer, switchingRenderer;
+        std::chrono::steady_clock::time_point rendererSwitchStarted{};
         DeveloperSettings appliedDeveloper{};
         Input input;
         InputManager inputManager{input, options};

@@ -135,7 +135,7 @@ namespace perlin {
         appliedDeveloper = options.developer;
         const auto& dev = appliedDeveloper;
         diagnostics::SetDeveloperProfile(dev.profiling || dev.liveRenderer, dev.profileViews, dev.frameStats,
-                                         dev.gpuMarkers);
+                                         dev.gpuMarkers, dev.statsSeconds);
         update::Start(options.autoUpdate && !std::getenv("PERLIN_NO_UPDATE") && !args.hidden);
 #ifdef __EMSCRIPTEN__
         if (char* relay = perlin_js_auth_relay()) {

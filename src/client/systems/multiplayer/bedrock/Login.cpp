@@ -246,12 +246,7 @@ namespace perlin {
                          : "transport failed during login; retrying once with a fresh peer");
             ResetForTransfer();
             // Let the proxy retire the previous peer. Never sleep the render thread.
-            for (int step = 0; step < (uncached ? 30 : 10); ++step) {
-                if (game.Connection().Cancelled())
-                    return false;
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            }
-            if (game.Connection().Cancelled())
+            if (connection.WaitForCancel(std::chrono::milliseconds(uncached ? 1500 : 500)))
                 return false;
             if (realm) {
                 if (!RefreshRealm(destination, destinationPort))
@@ -632,7 +627,7 @@ namespace perlin {
             if (net && net->SupportsReceiveWait())
                 net->WaitForData(std::chrono::milliseconds(10));
             else
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                game.Connection().WaitForCancel(std::chrono::milliseconds(10));
         }
         return !game.Connection().Cancelled() && game.Connection().InGame();
     }
@@ -689,7 +684,8 @@ namespace perlin {
                         return true;
                     }
                     Log("auth", "early sign-in attempt {} failed: {}", attempt, error);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(800 * attempt));
+                    if (attempt < 3)
+                        std::this_thread::sleep_for(std::chrono::milliseconds(800 * attempt));
                 }
                 return false;
             }).share();

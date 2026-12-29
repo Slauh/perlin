@@ -302,6 +302,7 @@ namespace perlin::gpu {
         void SavePipelineCache();
 
         void WaitForInputSlot();
+        double deviceBeginMs = 0;
         void BeginFrame();
         void EndFrame();
 

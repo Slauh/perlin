@@ -146,9 +146,11 @@ namespace perlin::screen {
 
     void HudScreen::FillHudChat(ui::HudState& s) {
         ui::ChatLog::Layout layout = ui::ChatLayoutFor(options.chat);
-        if (lastGuiW > 0)
+        if (lastGuiW > 0) {
+            const float gutter = chat.IsOpen() ? ui::kChatGutter : 0.f;
             layout.width =
-                std::min(layout.width, std::max(40, static_cast<int>((lastGuiW - 8) / layout.scale)));
+                std::min(layout.width, std::max(1, static_cast<int>(lastGuiW - gutter - 8 * layout.scale)));
+        }
         if (hud)
             chat.SetChatPresentation(hud->ChatVisibilityExpressions(), hud->ChatRows(chat.IsOpen()));
         else
@@ -210,6 +212,7 @@ namespace perlin::screen {
 
     void HudScreen::FillHudInventory(ui::HudState& s, GameSession* live) {
         const Equipment& equipment = player.Equipped();
+        s.hotbarScale = options.hotbarScale;
         s.selectedSlot = equipment.selected;
         for (size_t i = 0; i < equipment.hotbar.size(); ++i) {
             const ui::HudItem& item = equipment.hotbar[i];
@@ -649,7 +652,8 @@ namespace perlin::screen {
         if (!hudState.paperDoll)
             return;
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
-        const auto placement = ui::PlacePaperDoll(guiW, guiH, scale, options.paperDollScale);
+        const auto placement = ui::PlacePaperDoll(guiW, guiH, scale, options.paperDollScale,
+                                                  options.paperDollX, options.paperDollY);
         const entity::Entity& doll = *dollSelf;
         const auto din = dollFrame(f, doll.pos);
         const int clip[4] = {0, 0, fbW, fbH};

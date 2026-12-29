@@ -50,10 +50,25 @@ TEST(UiCanvas, PopupsScale) {
         const auto doll = PlacePaperDoll(320, 180, scale, 1.f);
         const float baseline = 16.5f * .9f * scale;
         EXPECT_NEAR(doll.pixelsPerBlock, baseline, .0001f) << "100% equals previous 90%";
-        EXPECT_LT(std::abs(doll.centerX - .55f * baseline - 3.f * scale - 22.5f), .0001f)
-            << "pose independent horizontal anchor";
-        EXPECT_LT(std::abs(doll.feetY - 2.05f * baseline - 3.f * scale - 22.5f), .0001f)
-            << "constant vertical inset";
+        EXPECT_NEAR(doll.centerX, .6f * baseline + 3.f * scale, .0001f);
+        EXPECT_NEAR(doll.feetY, 2.05f * baseline + 3.f * scale, .0001f);
+    }
+}
+
+TEST(UiCanvas, PaperDollTravel) {
+    for (int scale : {1, 2, 4, 6}) {
+        for (float size : {.5f, 1.f, 2.5f}) {
+            const auto start = PlacePaperDoll(320, 180, scale, size, 0, 0);
+            const auto end = PlacePaperDoll(320, 180, scale, size, 1, 1);
+            const auto mid = PlacePaperDoll(320, 180, scale, size, .5f, .5f);
+            EXPECT_NEAR(mid.centerX, 160.f * scale, .001f);
+            EXPECT_NEAR(mid.feetY, (start.feetY + end.feetY) / 2, .001f);
+            EXPECT_NEAR(end.centerX, 320.f * scale - start.centerX, .001f);
+            EXPECT_NEAR(end.feetY, 177.f * scale, .001f);
+            const auto corner = PlacePaperDoll(320, 180, scale, size, -1, 2);
+            EXPECT_FLOAT_EQ(corner.centerX, start.centerX);
+            EXPECT_FLOAT_EQ(corner.feetY, end.feetY);
+        }
     }
 }
 
@@ -365,4 +380,11 @@ TEST(UiCanvas, BuiltInFormKeepsItsOwnButtonLayers) {
     RenderScene(scene, {}, source, 320, 240, out);
     ASSERT_EQ(out.batches.size(), 1u);
     EXPECT_EQ(out.batches.front().vertices.back().abgr, PackPremultiplied(Rgb(0x6f6f6f)));
+}
+
+TEST(UiCanvas, HotbarScaleFitsSmallScreens) {
+    EXPECT_FLOAT_EQ(HotbarScale(320, 1), 1);
+    EXPECT_FLOAT_EQ(HotbarScale(320, 2) * 236, 320);
+    EXPECT_FLOAT_EQ(HotbarScale(640, 2), 2);
+    EXPECT_FLOAT_EQ(HotbarScale(640, .2f), .5f);
 }

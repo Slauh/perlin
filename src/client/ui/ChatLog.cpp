@@ -23,9 +23,9 @@ namespace perlin::ui {
         constexpr float kChatBottomInset = 60.0f;
 
         bool NamesCommand(const CommandInfo& command, const std::string& lowerName) {
-            return str::Lower(command.name) == lowerName ||
+            return str::CompareFolded(command.name, lowerName) == 0 ||
                    std::ranges::any_of(command.aliases, [&](const auto& alias) {
-                       return str::Lower(alias) == lowerName;
+                       return str::CompareFolded(alias, lowerName) == 0;
                    });
         }
 
@@ -518,12 +518,12 @@ namespace perlin::ui {
             return context;
         }
 
-        bool Matches(const std::string& candidateLower, const std::string& prefixLower) {
-            if (candidateLower.starts_with(prefixLower))
+        bool Matches(std::string_view candidate, std::string_view prefix) {
+            if (mentions::StartsWith(candidate, prefix))
                 return true;
-            const size_t colon = candidateLower.find(':');
-            return colon != std::string::npos &&
-                   candidateLower.compare(colon + 1, prefixLower.size(), prefixLower) == 0;
+            const size_t colon = candidate.find(':');
+            return colon != std::string_view::npos &&
+                   mentions::StartsWith(candidate.substr(colon + 1), prefix);
         }
     }
 
@@ -558,10 +558,10 @@ namespace perlin::ui {
         std::vector<std::string> found;
         if (wordStart == 1) {
             for (const CommandInfo& command : commands) {
-                if (Matches(str::Lower(command.name), prefix))
+                if (Matches(command.name, prefix))
                     found.push_back(command.name);
                 for (const auto& alias : command.aliases)
-                    if (Matches(str::Lower(alias), prefix))
+                    if (Matches(alias, prefix))
                         found.push_back(alias);
             }
         } else {
@@ -571,7 +571,7 @@ namespace perlin::ui {
             const auto name = str::Lower(std::string(context.name));
             std::set<std::string> seen;
             const auto offer = [&](const std::string& value) {
-                if (Matches(str::Lower(value), prefix) && seen.insert(value).second)
+                if (Matches(value, prefix) && seen.insert(value).second)
                     found.push_back(value);
             };
             for (const CommandInfo& command : commands) {
@@ -595,15 +595,15 @@ namespace perlin::ui {
             }
         }
         std::ranges::sort(found, [&](const std::string& a, const std::string& b) {
-            const bool directA = str::Lower(a).starts_with(prefix);
-            const bool directB = str::Lower(b).starts_with(prefix);
+            const bool directA = mentions::StartsWith(a, prefix);
+            const bool directB = mentions::StartsWith(b, prefix);
             if (directA != directB)
                 return directA;
-            return str::Lower(a) < str::Lower(b);
+            return str::CompareFolded(a, b) < 0;
         });
         if (found.size() > kMaxCommandSuggestions)
             found.resize(kMaxCommandSuggestions);
-        if (found.size() == 1 && str::Lower(found[0]) == prefix)
+        if (found.size() == 1 && str::CompareFolded(found[0], prefix) == 0)
             found.clear();
         suggestions = std::move(found);
         if (!suggestions.empty())
@@ -686,9 +686,10 @@ namespace perlin::ui {
 
     ChatLog::Result ChatLog::Type(const std::vector<InputManager::Typed>& typed, float wheel) {
         Result r;
-        if (wheel != 0.0f) {
-            const int step =
-                static_cast<int>(std::lround(wheel > 0 ? std::max(1.0f, wheel) : std::min(-1.0f, wheel)));
+        if (std::isfinite(wheel) && wheel != 0.0f) {
+            const int step = static_cast<int>(std::copysign(
+                std::clamp(std::round(std::abs(wheel) * std::clamp(layout.scrollSpeed, 1, 12)), 1.f, 10000.f),
+                wheel));
             scroll = std::clamp(scroll + step, 0, std::max(0, static_cast<int>(lines.size()) - PageLines()));
         }
         for (const auto& t : typed) {
@@ -897,7 +898,9 @@ namespace perlin::ui {
         if (!open || y <= 0 || row >= scroll + PageLines() || row >= total)
             return nullptr;
         const Line& line = lines[static_cast<size_t>(total - 1 - row)];
-        const float x = pointerX / layout.scale - 4.0f - TextOffset(line);
+        const float x =
+            (pointerX - (static_cast<int>(lines.size()) > PageLines() ? kChatGutter : 0.f)) / layout.scale -
+            4.0f - TextOffset(line);
         const auto found = std::ranges::find_if(line.actions, [&](const auto& action) {
             return x >= font.Width(line.text.substr(0, action.begin)) &&
                    x < font.Width(line.text.substr(0, action.end));
@@ -935,8 +938,7 @@ namespace perlin::ui {
             hud.chatSuggestMore[1] = first + window < suggestions.size();
             const std::string typed = input.substr(suggestWordStart, caret - suggestWordStart);
             const std::string& chosen = suggestions[suggestIndex];
-            if (chosen.size() > typed.size() &&
-                str::Lower(chosen.substr(0, typed.size())) == str::Lower(typed) && caret == input.size())
+            if (chosen.size() > typed.size() && mentions::StartsWith(chosen, typed) && caret == input.size())
                 hud.chatGhost = chosen.substr(typed.size());
             hud.chatSuggestSelected = static_cast<int>(suggestIndex - first);
         }

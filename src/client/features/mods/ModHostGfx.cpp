@@ -85,6 +85,9 @@ namespace perlin {
             const auto az = modGfxLayerSnapshot[a].z, bz = modGfxLayerSnapshot[b].z;
             return az == bz ? a < b : az < bz;
         });
+        modHudEnd = static_cast<size_t>(std::ranges::partition_point(modDrawOrder, [this](size_t i) {
+            return modGfxLayerSnapshot[i].z < abi::kGfxScreenZ;
+        }) - modDrawOrder.begin());
         for (auto it = modGfxCache.begin(); it != modGfxCache.end();) {
             if (it->second.seen != revision) {
                 if (it->second.mesh)
@@ -115,9 +118,11 @@ namespace perlin {
                 data.swap(scratch);
             std::remove_reference_t<decltype(data)>().swap(data);
         };
-        for (size_t i : modDrawOrder) {
+        const size_t end = hudBand ? modHudEnd : modDrawOrder.size();
+        for (size_t pos = hudBand ? 0 : modHudEnd; pos < end; ++pos) {
+            const size_t i = modDrawOrder[pos];
             const auto& layer = modGfxLayerSnapshot[i];
-            if ((layer.z < abi::kGfxScreenZ) != hudBand || !layer.visible || !layer.data)
+            if (!layer.visible || !layer.data)
                 continue;
             auto& cached = *modLayerSlots[i];
             if (cached.serial != layer.serial || cached.streaming != layer.streaming) {

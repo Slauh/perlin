@@ -23,6 +23,17 @@ namespace perlin::str {
         return c >= 'a' && c <= 'z' ? static_cast<char>(c - ('a' - 'A')) : c;
     }
 
+    // Match std::string ordering after ASCII folding, including non-ASCII UTF-8 bytes.
+    constexpr int CompareFolded(std::string_view a, std::string_view b) noexcept {
+        for (size_t i = 0; i < a.size() && i < b.size(); ++i) {
+            const auto x = static_cast<unsigned char>(AsciiLower(a[i]));
+            const auto y = static_cast<unsigned char>(AsciiLower(b[i]));
+            if (x != y)
+                return int(x) - int(y);
+        }
+        return (a.size() > b.size()) - (a.size() < b.size());
+    }
+
     inline std::string Lower(std::string s) {
         for (char& c : s)
             c = AsciiLower(c);

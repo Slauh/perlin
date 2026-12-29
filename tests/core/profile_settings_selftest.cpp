@@ -127,6 +127,10 @@ TEST(ProfileSettings, DeveloperOverridesPreserveLaunchSettings) {
     SetDeveloperProfile(false, false, true, false);
     EXPECT_FALSE(Profile().enabled);
     EXPECT_EQ(Profile().statsSeconds, 5);
+    SetDeveloperProfile(false, false, true, false, 17);
+    EXPECT_EQ(Profile().statsSeconds, 17);
+    SetDeveloperProfile(false, false, true, false, 999);
+    EXPECT_EQ(Profile().statsSeconds, 300);
     SetDeveloperProfile(false, true, false, true);
     EXPECT_TRUE(Profile().enabled);
     EXPECT_TRUE(Profile().views);

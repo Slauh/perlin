@@ -45,7 +45,21 @@ namespace {
 }
 
 void AppPlatform_SDL::RenewRenderSurface() {
-    if (!window)
+    // Own both HWNDs on the SDL event thread. A child created by the
+    // renderer otherwise relies on a thread with no Win32 message pump.
+    if (!SDL_IsMainThread()) {
+        surfaceRequest.store(SurfaceRequest::Pending);
+        while (surfaceRequest.load() != SurfaceRequest::Idle) {
+            // Shutdown can stop the event pump while the render thread
+            // is waiting. Cancel only if the UI thread has not started.
+            auto pending = SurfaceRequest::Pending;
+            if (!isRunning && surfaceRequest.compare_exchange_strong(pending, SurfaceRequest::Idle))
+                break;
+            SDL_Delay(1);
+        }
+        return;
+    }
+    if (!window || !isRunning)
         return;
     HWND parent = static_cast<HWND>(
         SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));

@@ -273,6 +273,7 @@ namespace perlin {
         frameParams.BuildFrameParams(
             f, stage(),
             {.frameGen = fgActive,
+             .thermal = gameSignals.thermal,
              .menuScale = !cleanShot && pause.IsOpen() && hud ? std::max(1, hud->OverlayScale()) : 0});
         f.params.holdPicture = holdPicture;
         const bool recording = benchmark && benchmark->Current().Current() == bench::Phase::Recording;
@@ -295,7 +296,16 @@ namespace perlin {
         if (startupTrace)
             Log("render", "first game frame: scene rendering");
 #endif
+        const bool migrating = !switchingRenderer.empty() && renderer->RendererSwitchPending();
         levelPass.RenderLevel(f, stage());
+        if (migrating && !renderer->RendererSwitchPending()) {
+            // Don't replay accumulated look and wheel motion in the new
+            // renderer. Preserve button releases, text and held keys.
+            float dx, dy;
+            input.TakeMouseDelta(dx, dy);
+            input.TakeWheel();
+            loop->paceDeadline = {};
+        }
         if (previewScene.capture(f, stage()))
             platform->isRunning = false;
         const bool showsSelf =
@@ -316,6 +326,7 @@ namespace perlin {
             Log("render", "first game frame: HUD initialization");
 #endif
         const auto hudStart = f.params.measureFrameStages ? Clock::now() : Clock::time_point{};
+        benchmarkModGfxMs = 0;
         const auto gfxBefore = modHost.SubmittedGfxRanges();
         if (cleanShot)
             captureScreenshotPng();
@@ -380,6 +391,9 @@ namespace perlin {
                 benchmarkTelemetry.sceneEmptyFrames += f.sceneDrawn == 0;
             }
             const auto work = renderer->LastGpuWork();
+            benchmarkTelemetry.deviceBeginMs += work.deviceBeginMs;
+            benchmarkTelemetry.imageAcquireMs += work.imageAcquireMs;
+            benchmarkTelemetry.modGfxMs += benchmarkModGfxMs;
             benchmarkTelemetry.beginAcquireMs += work.beginAcquireMs;
             benchmarkTelemetry.selectionMs += work.selectionMs;
             benchmarkTelemetry.submitMs += work.submitMs;

@@ -50,6 +50,7 @@ namespace perlin::worldview {
 
         struct ScreenState {
             int frameGen = 1;
+            int thermal = -1;
             // The scale of the open pause menu, or zero.
             int menuScale = 0;
         };

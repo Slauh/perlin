@@ -237,8 +237,19 @@ namespace perlin::screen {
                      });
 #ifdef __ANDROID__
             if (platform::AndroidFrameBudget::Available(percent, options.upscalerUserSelected,
-                                                        !options.shaderPack.empty()))
+                                                        !options.shaderPack.empty())) {
                 m.Toggle("Adaptive Render Scale", options.androidAdaptive);
+                if (options.androidAdaptive) {
+                    static constexpr const char* levels[] = {"Off", "Light", "Moderate", "Severe"};
+                    m.Slider("Thermal Scale Trigger", levels[options.androidThermalThreshold],
+                             options.androidThermalThreshold / 3.f, [&options](float f) {
+                                 options.androidThermalThreshold =
+                                     static_cast<int>(std::lround(std::clamp(f, 0.f, 1.f) * 3));
+                             });
+                    if (m.panel)
+                        m.rows.back().stops = 4;
+                }
+            }
 #endif
             m.Group(settings::Page::Quality, "Image Quality");
             const int aa = antialiasing::Clamp(options.antiAliasing);

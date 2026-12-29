@@ -632,13 +632,17 @@ namespace perlin::gpu {
         slot.used = needed;
         for (const auto& g : groups)
             bufferStates[g.after.buffer.value] = g.after.after;
-        std::erase_if(bufferWrites, [&](const BufferWrite& w) {
-            const auto it = std::lower_bound(groups.begin(), groups.end(), w.buffer.value,
-                                             [](const Group& g, uint32_t id) {
-                                                 return g.after.buffer.value < id;
-                                             });
-            return it != groups.end() && it->after.buffer == w.buffer;
-        });
+        if (copies.size() == bufferWrites.size()) {
+            bufferWrites.clear();
+        } else if (!copies.empty()) {
+            std::erase_if(bufferWrites, [&](const BufferWrite& w) {
+                const auto it = std::lower_bound(groups.begin(), groups.end(), w.buffer.value,
+                                                 [](const Group& g, uint32_t id) {
+                                                     return g.after.buffer.value < id;
+                                                 });
+                return it != groups.end() && it->after.buffer == w.buffer;
+            });
+        }
     }
 
     command_list* Gpu::AcquireTerrainCompute(std::span<const buffer_handle> resources, uint32_t workItems) {

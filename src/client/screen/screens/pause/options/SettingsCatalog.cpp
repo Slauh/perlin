@@ -684,6 +684,7 @@ namespace perlin::screen {
             o.renderResolution = saved.renderResolution;
 
             o.androidAdaptive = saved.androidAdaptive;
+            o.androidThermalThreshold = saved.androidThermalThreshold;
             o.upscalerUserSelected = saved.upscalerUserSelected;
             o.upscaler = saved.upscaler;
             o.upscaleTargetFps = saved.upscaleTargetFps;
@@ -754,7 +755,10 @@ namespace perlin::screen {
             o.showPerlinBadge = saved.showPerlinBadge;
             o.paperDoll = saved.paperDoll;
             o.paperDollAlways = saved.paperDollAlways;
+            o.hotbarScale = saved.hotbarScale;
             o.paperDollScale = saved.paperDollScale;
+            o.paperDollY = saved.paperDollY;
+            o.paperDollX = saved.paperDollX;
             o.hudPreferences = saved.hudPreferences;
             o.showHud = saved.showHud;
             break;

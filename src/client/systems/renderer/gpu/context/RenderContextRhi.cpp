@@ -733,13 +733,15 @@ namespace perlin {
         if (!initialized || offscreen)
             return false;
         std::lock_guard lock(switchMutex);
+        if (switchingApi || !requestedSwitch.empty())
+            return false;
         requestedSwitch = id;
         return true;
     }
 
     bool RenderContext_rhi::RendererSwitchPending() const {
         std::lock_guard lock(switchMutex);
-        return !requestedSwitch.empty();
+        return switchingApi || !requestedSwitch.empty();
     }
 
     conduit::api RenderContext_rhi::AutoApi() {
@@ -810,7 +812,6 @@ namespace perlin {
         jpackReady = false;
         jpackRetryFrames = 0;
 
-        const std::vector<gpu::PipelineKey> warmKeys = gpu.PipelineKeys();
         gpu::ChunkMeshStore::Backup chunkBackup = meshes.Save();
         std::vector<gpu::Gpu::BufferSource> uiSources;
         for (UiPage& p : uiPages) {
@@ -924,8 +925,8 @@ namespace perlin {
 
         cam = CameraHistory{};
         frameOpen = false;
-        for (const gpu::PipelineKey& key : warmKeys)
-            gpu.Pipeline(key);
+        // Pipeline() creates on demand. Old keys include transient screens
+        // and passes the new adapter may never draw.
         meshes.Load(std::move(chunkBackup));
         size_t blob = 0;
         for (UiPage& p : uiPages) {

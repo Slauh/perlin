@@ -142,6 +142,7 @@ namespace perlin::ui {
             float scale = 1.0f;
             float alpha = 1.0f;
         } hotbarSelection;
+        float hotbarScale = 1.f;
         HudItem hotbar[9];
         float hotbarCooldown[9]{};
         HudItem offhand;

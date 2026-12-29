@@ -19,6 +19,7 @@ namespace perlin {
         bool riding = false;
         bool editing = false;
         int hudScale = 0;
+        float hotbarScale = 1.f;
         float scale = 1.0f;
         float opacity = 0.85f;
         bool dpad = true;

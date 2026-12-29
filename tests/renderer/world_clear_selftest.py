@@ -122,11 +122,13 @@ world = " ".join(world.split())
 gate = function(world, "const bool stockD3D =", "const bool supported =")
 for condition in ("gpu.Api() == conduit::api::d3d12", "!nativeRay", "!packActive",
                   "!features.On(gpu::GpuFeatures::Occlusion)", "gpu.Caps().features.timestamp_queries",
-                  "!frame.frameGenRequested", '!PERLIN_ENV("PERLIN_NO_TERRAIN_PREPASS")'):
+                  "!frame.frameGenRequested"):
     assert condition in gate
-assert "supported, !stockD3D && !gpu::GpuFeatures::TileBased(profile)" in " ".join(world.split())
-assert "gpu::SafeModeLevel().load() == 0" in function(world, "const bool supported = (nativeRay", "const bool canMeasure =")
+assert "const bool softwareRaster = adapter.type == conduit::adapter_type::cpu;" in world
+assert "supported, !stockD3D && !softwareRaster && !gpu::GpuFeatures::TileBased(profile)" in world
+assert '!PERLIN_ENV("PERLIN_NO_TERRAIN_PREPASS")' in function(world, "const bool supported =", "const bool canMeasure =")
+assert "gpu::SafeModeLevel().load() == 0" in function(world, "const bool supported =", "const bool canMeasure =")
 assert re.search(r"const bool nativeRay =\s*softwareRayTracing && \(gpu\.Api\(\) == conduit::api::d3d12 \|\| gpu\.Api\(\) == conduit::api::vulkan\);", world)
-assert re.search(r"const bool supported = \(nativeRay \|\| stockD3D \|\| \(gpu\.Api\(\) == conduit::api::vulkan && !packActive\)\) &&\s*!javaActive && !PackRunning\(\)", world)
+assert re.search(r"const bool supported = .*?\(nativeRay \|\| stockD3D \|\| \(gpu\.Api\(\) == conduit::api::vulkan && !packActive\)\) &&\s*!javaActive && !PackRunning\(\)", world)
 assert "const bool canMeasure = supported &&" in " ".join(world.split())
 print("world_clear_selftest: direct, offscreen, empty, split and parallel clear contracts OK")

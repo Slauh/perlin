@@ -585,6 +585,10 @@ namespace perlin::screen {
                  (c.scale - 0.1f) / (kChatMaxScale - 0.1f), [&c](float f) {
                      c.scale = 0.1f + Snap(f, (kChatMaxScale - 0.1f) * 100.0f) * (kChatMaxScale - 0.1f);
                  });
+        m.Slider("Scroll Speed", std::to_string(c.scrollSpeed) + (c.scrollSpeed == 1 ? " line" : " lines"),
+                 (c.scrollSpeed - 1) / 11.f, [&c](float f) {
+                     c.scrollSpeed = 1 + static_cast<int>(std::lround(std::clamp(f, 0.f, 1.f) * 11));
+                 });
         fraction("options.chat.line_spacing", "Line Spacing", c.lineSpacing, Percent(c.lineSpacing));
         const auto pixels = [&](const char* key, const char* fallback, float& ref, float range, float min,
                                 float maxFraction) {
@@ -649,7 +653,10 @@ namespace perlin::screen {
                 m.Choice("Graphics API", services.options.renderer, std::move(apis));
                 m.rows.back().keywords = "backend renderer directx vulkan opengl";
                 if (services.renderer)
-                    m.rows.back().description = "Active API: " + services.renderer->ActiveRendererId();
+                    m.rows.back().description =
+                        "Active API: " + services.renderer->ActiveRendererId() +
+                        " / Requested: " + services.options.renderer +
+                        (services.renderer->RendererSwitchPending() ? " (switching)" : "");
                 if (!dev.liveRenderer)
                     m.rows.back().note = "Restart to apply.";
 #endif
@@ -662,8 +669,14 @@ namespace perlin::screen {
                 m.Toggle("Per-View GPU Timings", dev.profileViews);
                 m.rows.back().description = "Profile individual passes. This can lower FPS.";
                 m.Toggle("Frame Statistics", dev.frameStats);
-                m.rows.back().description =
-                    "Log FPS and frame time percentiles every five seconds by default.";
+                m.rows.back().description = "Log FPS and frame time percentiles at the selected interval.";
+                m.Slider(i18n::TrOr("perlin.developer.statsInterval", "Frame Statistics Interval"),
+                         std::to_string(dev.statsSeconds) + " s", (dev.statsSeconds - 1) / 299.0f,
+                         [&dev](float f) {
+                             dev.statsSeconds =
+                                 1 + static_cast<int>(std::lround(std::clamp(f, 0.f, 1.f) * 299));
+                         });
+                m.rows.back().description = "Seconds between reports. Launch settings take priority.";
                 m.Toggle("GPU Debug Markers", dev.gpuMarkers);
                 m.rows.back().description = "Label draw calls for graphics capture tools.";
                 m.Nav("View Logs...", options_page::kLogs);
