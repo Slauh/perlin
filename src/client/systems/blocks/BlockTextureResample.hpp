@@ -18,6 +18,7 @@ namespace perlin {
         }
         if (w <= size || h <= size) {
             const size_t bytes = static_cast<size_t>(size) * 4;
+            const int repeat = w > 0 && size % w == 0 ? size / w : 0;
             for (int y = 0; y < size; ++y) {
                 const auto sy = static_cast<size_t>(static_cast<int64_t>(y) * h / size);
                 auto* dst = out + static_cast<size_t>(y) * bytes;
@@ -28,6 +29,17 @@ namespace perlin {
                 const auto* row = data + sy * stride * 4;
                 if (w == size) {
                     std::memcpy(dst, row, bytes);
+                    continue;
+                }
+                // Blended 16px tiles in a 32px or 64px atlas are enlarged every animation tick.
+                if (repeat == 2 || repeat == 4) {
+                    for (int x = 0; x < w; ++x) {
+                        auto* pixel = dst + static_cast<size_t>(x) * repeat * 4;
+                        std::memcpy(pixel, row + x * 4, 4);
+                        std::memcpy(pixel + 4, row + x * 4, 4);
+                        if (repeat == 4)
+                            std::memcpy(pixel + 8, pixel, 8);
+                    }
                     continue;
                 }
                 for (int x = 0; x < size; ++x) {

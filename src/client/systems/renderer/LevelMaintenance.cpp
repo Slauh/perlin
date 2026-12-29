@@ -3,8 +3,10 @@
 #include "util/RenderWorkerBudget.hpp"
 #include "util/Env.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
+#include <span>
 #include <thread>
 
 namespace perlin {
@@ -152,8 +154,17 @@ namespace perlin {
     void LevelRenderer::TickAnimation(uint64_t step) {
         if (!atlasUploaded)
             return;
+        // Keep the usual tick on the stack, flushing larger resource packs in order.
+        std::array<RenderContext::AtlasUpdate, 128> updates;
+        size_t count = 0;
         blocks->PollAnimation(step, [&](int tile, const uint8_t* rgba) {
-            context.UpdateAtlasRegion(tile, rgba);
+            updates[count++] = {tile, rgba};
+            if (count == updates.size()) {
+                context.UpdateAtlasRegions(updates, workers);
+                count = 0;
+            }
         });
+        if (count)
+            context.UpdateAtlasRegions(std::span(updates).first(count), workers);
     }
 }

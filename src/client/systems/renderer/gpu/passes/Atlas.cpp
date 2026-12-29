@@ -18,6 +18,9 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <optional>
+#include <span>
+#include <utility>
 #include <cstdio>
 #include "util/Log.hpp"
 #include "util/AndroidPerformance.hpp"
@@ -58,35 +61,31 @@ namespace perlin {
                 n++;
             return n;
         }
+    }
 
-        std::vector<std::vector<uint8_t>> BuildTileMips(int tile, const uint8_t* rgba, size_t stride) {
+    namespace gpu {
+        TileMips BuildTileMips(int tile, const uint8_t* rgba, TileBase base) {
             const int count = MipCount(tile);
-            std::vector<std::vector<uint8_t>> mips;
+            TileMips mips;
             mips.reserve(static_cast<size_t>(count));
-            std::vector<uint8_t> level(static_cast<size_t>(tile) * tile * 4);
+            const size_t bytes = static_cast<size_t>(tile) * tile * 4;
             bool anyClear = false;
             bool allCovered = true;
-            for (int y = 0; y < tile; y++) {
-                std::memcpy(level.data() + static_cast<size_t>(y) * tile * 4,
-                            rgba + static_cast<size_t>(y) * stride, static_cast<size_t>(tile) * 4);
-                if (!anyClear) {
-                    const auto* row = level.data() + static_cast<size_t>(y) * tile * 4;
-                    for (int x = 0; x < tile; ++x) {
-                        const uint8_t alpha = row[x * 4 + 3];
-                        allCovered &= alpha > 128;
-                        if (!alpha) {
-                            anyClear = true;
-                            break;
-                        }
-                    }
+            for (size_t i = 3; i < bytes; i += 4) {
+                allCovered &= rgba[i] > 128;
+                if (!rgba[i]) {
+                    anyClear = true;
+                    break;
                 }
             }
+            auto& first = mips.emplace_back();
+            if (anyClear || base == TileBase::Copy)
+                first.assign(rgba, rgba + bytes);
             if (anyClear) {
-                std::vector<uint8_t> bled = level;
                 for (int y = 0; y < tile; y++)
                     for (int x = 0; x < tile; x++) {
-                        uint8_t* px = bled.data() + (static_cast<size_t>(y) * tile + x) * 4;
-                        if (level[(static_cast<size_t>(y) * tile + x) * 4 + 3] != 0)
+                        uint8_t* px = first.data() + (static_cast<size_t>(y) * tile + x) * 4;
+                        if (px[3] != 0)
                             continue;
                         unsigned sum[3] = {0, 0, 0}, n = 0;
                         for (int dy = -1; dy <= 1; dy++)
@@ -94,7 +93,7 @@ namespace perlin {
                                 const int nx = x + dx, ny = y + dy;
                                 if (nx < 0 || ny < 0 || nx >= tile || ny >= tile)
                                     continue;
-                                const uint8_t* q = level.data() + (static_cast<size_t>(ny) * tile + nx) * 4;
+                                const uint8_t* q = rgba + (static_cast<size_t>(ny) * tile + nx) * 4;
                                 if (!q[3])
                                     continue;
                                 sum[0] += q[0];
@@ -108,16 +107,12 @@ namespace perlin {
                             px[2] = static_cast<uint8_t>(sum[2] / n);
                         }
                     }
-                level = std::move(bled);
             }
-            for (int l = 0; l < count; l++) {
+            const uint8_t* level = anyClear ? first.data() : rgba;
+            for (int l = 0; l + 1 < count; l++) {
                 const int w = std::max(1, tile >> l);
-                if (l + 1 == count) {
-                    mips.push_back(std::move(level));
-                    break;
-                }
                 const int h = std::max(1, w >> 1);
-                std::vector<uint8_t> next(static_cast<size_t>(h) * h * 4);
+                auto& next = mips.emplace_back(static_cast<size_t>(h) * h * 4);
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < h; x++) {
                         const size_t idx[4] = {
@@ -135,15 +130,13 @@ namespace perlin {
                                                                level[idx[2] + c] + level[idx[3] + c] + 2) /
                                                               4);
                         } else {
-                            DownsampleAlphaAware(level.data(), idx, dst);
+                            DownsampleAlphaAware(level, idx, dst);
                         }
                     }
-                mips.push_back(std::move(level));
-                level = std::move(next);
+                level = next.data();
             }
             return mips;
         }
-
     }
 
     namespace {
@@ -154,7 +147,6 @@ namespace perlin {
         void BuildMipsBounded(const uint8_t* rgba, int tilePx, int first, int count, Consume&& consume) {
             if (count <= 0)
                 return;
-            const size_t stride = static_cast<size_t>(tilePx) * 4;
             const size_t tileBytes = static_cast<size_t>(tilePx) * tilePx * 4;
             size_t budget = 8u << 20;
             unsigned workers = std::min(8u, HardwareThreads());
@@ -181,8 +173,9 @@ namespace perlin {
                 const size_t n = std::min(batch, static_cast<size_t>(count) - offset);
                 built.resize(n);
                 const auto build = [&](size_t i) {
-                    built[i] = BuildTileMips(
-                        tilePx, rgba + tileBytes * (static_cast<size_t>(first) + offset + i), stride);
+                    built[i] = gpu::BuildTileMips(
+                        tilePx, rgba + tileBytes * (static_cast<size_t>(first) + offset + i),
+                        gpu::TileBase::Copy);
                 };
                 if (pool)
                     pool->ParallelFor(n, build);
@@ -388,7 +381,21 @@ namespace perlin {
     }
 
     namespace {
-        bool SameAlphaCoverage(const gpu::TileMips& before, const gpu::TileMips& after) {
+        struct AnimationMips {
+            const gpu::TileMips& levels;
+            std::span<const uint8_t> source;
+
+            size_t size() const {
+                return levels.size();
+            }
+            std::span<const uint8_t> operator[](size_t mip) const {
+                if (mip == 0 && levels.front().empty())
+                    return source;
+                return levels[mip];
+            }
+        };
+
+        bool SameAlphaCoverage(const AnimationMips& before, const AnimationMips& after) {
             if (before.size() != after.size())
                 return false;
             bool identical = true, alwaysOpaque = true, alwaysTransparent = true;
@@ -408,39 +415,93 @@ namespace perlin {
         }
     }
 
+    bool RenderContext_rhi::ValidAtlasUpdate(AtlasUpdate update) {
+        if (!initialized || !atlas.used || !update.rgba || update.tile < 0 ||
+            update.tile / kAtlasPageTiles >= kAtlasMaxPages)
+            return false;
+        const TexRec& page = AtlasPage(update.tile / kAtlasPageTiles);
+        return page.used && update.tile % kAtlasPageTiles < AtlasPageRoom(page);
+    }
+
     void RenderContext_rhi::UpdateAtlasRegion(int tile, const uint8_t* rgba) {
-        if (!initialized || !atlas.used || !rgba || tile < 0)
+        if (!ValidAtlasUpdate({tile, rgba}))
             return;
-        const int pageIndex = tile / kAtlasPageTiles;
-        if (pageIndex >= kAtlasMaxPages)
-            return;
-        const TexRec& page = AtlasPage(pageIndex);
-        const int index = tile % kAtlasPageTiles;
-        if (!page.used || index >= AtlasPageRoom(page))
-            return;
-        const AtlasCell cell = AtlasCellOf(index, atlasGrid);
         const size_t tileBytes = static_cast<size_t>(tileSize) * tileSize * 4;
         const uint64_t key = gpu::TileMipKey(rgba, tileBytes, static_cast<uint32_t>(tileSize));
-        const auto& mips = animatedTiles.Get(key, [&] {
-            return BuildTileMips(tileSize, rgba, static_cast<size_t>(tileSize) * 4);
+        ApplyAtlasUpdate({tile, rgba}, key, {});
+    }
+
+    void RenderContext_rhi::UpdateAtlasRegions(std::span<const AtlasUpdate> updates, ThreadPool& workers) {
+        const size_t tileBytes = static_cast<size_t>(tileSize) * tileSize * 4;
+        // Keep small ticks inline. Allow one helper per eight 64px tiles' worth of input.
+        constexpr size_t bytesPerHelper = 128u << 10;
+        constexpr size_t mipBudget = 2u << 20;
+        const size_t batch = gpu::MipBatchSize(tileBytes, updates.size(), mipBudget);
+        if (!workers.Size() || batch < 2 || batch * tileBytes < bytesPerHelper) {
+            RenderContext::UpdateAtlasRegions(updates, workers);
+            return;
+        }
+        struct Pending {
+            AtlasUpdate update;
+            uint64_t key = 0;
+            gpu::TileMips built;
+        };
+        std::vector<Pending> pending;
+        pending.reserve(batch);
+        while (!updates.empty()) {
+            const auto part = updates.first(std::min(batch, updates.size()));
+            pending.clear();
+            for (const auto& update : part)
+                if (ValidAtlasUpdate(update))
+                    pending.push_back({update, 0, {}});
+            // Only read the cache until all workers have joined. The render thread
+            // owns LRU eviction, revision counters, and all GPU writes.
+            workers.ParallelFor(
+                pending.size(),
+                [&](size_t i) {
+                    auto& job = pending[i];
+                    job.key = gpu::TileMipKey(job.update.rgba, tileBytes, static_cast<uint32_t>(tileSize));
+                    if (!animatedTiles.Find(job.key))
+                        job.built =
+                            gpu::BuildTileMips(tileSize, job.update.rgba, gpu::TileBase::BorrowUnchanged);
+                },
+                pending.size() * tileBytes / bytesPerHelper);
+            for (auto& job : pending)
+                ApplyAtlasUpdate(job.update, job.key, std::move(job.built));
+            updates = updates.subspan(part.size());
+        }
+    }
+
+    void RenderContext_rhi::ApplyAtlasUpdate(AtlasUpdate update, uint64_t key, gpu::TileMips prepared) {
+        const auto [tile, rgba] = update;
+        const TexRec& page = AtlasPage(tile / kAtlasPageTiles);
+        const AtlasCell cell = AtlasCellOf(tile % kAtlasPageTiles, atlasGrid);
+        const size_t tileBytes = static_cast<size_t>(tileSize) * tileSize * 4;
+        const auto& levels = animatedTiles.Get(key, [&] {
+            if (!prepared.empty())
+                return std::move(prepared);
+            // A hit during preparation may have been evicted by an earlier tile.
+            return gpu::BuildTileMips(tileSize, rgba, gpu::TileBase::BorrowUnchanged);
         });
-        if (mips.empty() || mips[0].size() != tileBytes)
+        const AnimationMips mips{levels, {rgba, tileBytes}};
+        if (levels.empty() || mips[0].size() != tileBytes)
             return;
         const size_t offset = static_cast<size_t>(tile) * tileBytes;
         const bool backed =
             tile < atlasTiles && offset <= atlasSource.size() && tileBytes <= atlasSource.size() - offset;
-        const gpu::TileMips* previous = nullptr;
+        std::optional<AnimationMips> previous;
         if (backed) {
             if (const auto it = uploadedAnimationKeys.find(tile); it != uploadedAnimationKeys.end()) {
                 const auto* old = animatedTiles.Find(it->second);
-                if (old && !old->empty() && old->front().size() == tileBytes &&
-                    std::memcmp(old->front().data(), atlasSource.data() + offset, tileBytes) == 0)
-                    previous = old;
+                const std::span<const uint8_t> uploaded{atlasSource.data() + offset, tileBytes};
+                if (old && old->size() == levels.size() &&
+                    (old->front().empty() || std::ranges::equal(old->front(), uploaded)))
+                    previous.emplace(AnimationMips{*old, uploaded});
             }
         }
         // Cache eviction or a rebuilt page deliberately falls back to all uploads.
-        // Compare bytes, not fingerprints, before eliding any texture writes.
-        if (previous && *previous == mips)
+        // The entire chain is generated from the final (colour-bled) base bytes.
+        if (previous && std::ranges::equal((*previous)[0], mips[0]))
             return;
         ++atlasShadowRevision;
         const bool trackCoverage = gpu.Api() == conduit::api::metal;
@@ -459,10 +520,6 @@ namespace perlin {
                 }
             }
         }
-        if (backed) {
-            std::memcpy(atlasSource.data() + offset, mips[0].data(), tileBytes);
-            uploadedAnimationKeys[tile] = key;
-        }
         if (jpack)
             jpack->UpdateTile(tile, mips[0].data(), &key);
         for (size_t l = 0; l < mips.size(); l++) {
@@ -477,6 +534,11 @@ namespace perlin {
             // of one copy per mip and layer. Falls back to a copy when unsupported.
             gpu.ScatterTexture(page.handle, cell.layer, cell.x * w + rect.x, cell.y * w + rect.y, rect.width,
                                rect.height, pixels, w * 4, static_cast<uint32_t>(l));
+        }
+        // A borrowed previous base points into atlasSource until the dirty checks finish.
+        if (backed) {
+            std::memcpy(atlasSource.data() + offset, mips[0].data(), tileBytes);
+            uploadedAnimationKeys[tile] = key;
         }
     }
 

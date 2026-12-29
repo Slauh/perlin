@@ -54,7 +54,7 @@ TEST(BlockTextureResample, MatchesTheReference) {
     int cases = 0;
     for (int w : {1, 7, 16, 32, 64})
         for (int h : {1, 9, 16, 32, 64})
-            for (int size : {4, 16, 32})
+            for (int size : {4, 16, 32, 64})
                 for (int pad : {0, 5}) {
                     const int stride = w + pad;
                     std::vector<unsigned char> src(static_cast<size_t>(stride) * h * 4);

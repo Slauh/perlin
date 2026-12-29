@@ -2,6 +2,7 @@
 #include "client/systems/renderer/gpu/terrain/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/pack/PackVisibilityPolicy.hpp"
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
+#include "client/systems/renderer/gpu/passes/DepthClearPolicy.hpp"
 #include "client/systems/renderer/gpu/device/SafeMode.hpp"
 #include "client/systems/renderer/SoftwareRayVolume.hpp"
 #include "client/systems/blocks/RayMaterials.hpp"
@@ -34,6 +35,7 @@
 
 namespace perlin {
     void RenderContext_rhi::DropQueuedDraws() {
+        terrainReplay.Invalidate();
         for (ViewData& v : views)
             v.draws.clear();
     }
@@ -261,7 +263,8 @@ namespace perlin {
                 !ordered && filterFaces && gpu::GpuTerrain::Handles(layer) ? frame.cameraPosition : nullptr;
             runs = meshes.CollectRunsView(layer, ordered, runScratch, faceCamera);
         }
-        if (javaActive && PERLIN_ENV("PERLIN_JAVA_DBG")) {
+        const bool traceJava = javaActive && PERLIN_ENV("PERLIN_JAVA_DBG");
+        if (traceJava) {
             static int m = 0;
             if (m++ < 10)
                 std::fprintf(stderr, "[javadbg] runs layer=%d count=%zu\n", static_cast<int>(layer),
@@ -351,10 +354,12 @@ namespace perlin {
                     }
                 }
                 valid[packed] = Prepare(view, colour, templates[packed]);
+                if (!valid[packed] && !ordered)
+                    terrainReplay.Invalidate();
             }
             return valid[packed] ? &templates[packed] : nullptr;
         };
-        if (javaActive && PERLIN_ENV("PERLIN_JAVA_DBG")) {
+        if (traceJava) {
             static int n = 0;
             if (n++ % 300 == 0)
                 std::fprintf(stderr, "[javadbg] draw layer=%d prog=%d runs=%zu pid=%d\n",
@@ -428,13 +433,26 @@ namespace perlin {
             constexpr uint32_t bytesPerLayer = (platform::kDesktop ? 8u : 2u) << 20;
             gathered = meshes.GatherDirectTerrain(layer, runs, bytesPerLayer / sizeof(uint32_t));
         }
-        bool tryLocal = androidGl && stock && !PERLIN_ENV("PERLIN_NO_CPU_LOCAL_INDICES");
-        // Bound transient index uploads to 32 KiB per layer on mobile.
-        const bool transientGather = canGather && stock && (androidGl || gpu.Api() == conduit::api::metal);
-        uint32_t budget = transientGather ? (androidGl ? 8192u : 32768u) : 0;
+        const bool allowLocal = !PERLIN_ENV("PERLIN_NO_CPU_LOCAL_INDICES");
+        const bool glesLocal =
+            androidGl && stock && gpu::GlesBaseVertex(gpu.Caps().adapter.api_version) && allowLocal;
+        bool tryLocal = glesLocal;
+        // Moving views miss the persistent index cache. All three native desktop
+        // backends support base vertex on direct draws, independently of MDI.
+        const bool desktopGather = platform::kDesktop && nativeBlend && stock && runs.size() >= 3 &&
+                                   !meshes.UnderMemoryPressure() && (!multi || allowLocal);
+        const bool gatherLocal = glesLocal || (desktopGather && allowLocal);
+        const bool transientGather =
+            desktopGather || (canGather && stock && (androidGl || api == conduit::api::metal));
+        const bool directOffsets = desktopGather && NormalizeDirectOffsets();
+        const bool smallDirect = desktopGather && UseSmallDirectDraws();
+        const uint32_t indirectLimit = desktopGather && multi ? gpu.Caps().limits.max_indirect_draw_count : 0;
+        uint32_t budgetBytes = transientGather ? (androidGl ? 32u : 128u) << 10 : 0;
         const auto gatherable = [&](size_t i, size_t end) {
-            return budget &&
-                   gpu::GatherableRuns(runs.subspan(i, end - i), meshes.PatternIndices(), budget).runs >= 3;
+            // Only the first three runs decide whether to stop extending a direct batch.
+            const auto prefix = runs.subspan(i, std::min<size_t>(3, end - i));
+            const uint32_t capacity = budgetBytes / (gatherLocal ? 2u : 4u);
+            return capacity && gpu::GatherableRuns(prefix, meshes.PatternIndices(), capacity).runs >= 3;
         };
         const auto fitsLocal = [&](size_t i) {
             return gpu::CanUseLocalCpuRun(runs[i].first, runs[i].count);
@@ -473,25 +491,42 @@ namespace perlin {
             }
             const auto vb = meshes.Vertices(page);
             const auto ib = meshes.Indices(page, layer);
-            if (budget && vb && ib) {
+            if (budgetBytes && vb && ib && (!multi || j - i >= 3)) {
+                const bool indirect = gpu::BatchCpuTerrainRuns(j - i, multi, smallDirect, indirectLimit);
                 const auto batch =
-                    gpu::GatherableRuns(runs.subspan(i, end - i), meshes.PatternIndices(), budget);
-                if (batch.runs >= 3) {
-                    const auto slice = gpu.IndexRing(batch.indices * sizeof(uint32_t), 4);
+                    indirect
+                        ? gpu::PlanIndirectQuads(runs.subspan(i, j - i), meshes.PatternIndices(), budgetBytes,
+                                                 sizeof(conduit::draw_indexed_indirect_command))
+                        : gpu::PlanTransientQuads(runs.subspan(i, end - i), meshes.PatternIndices(),
+                                                  budgetBytes, gatherLocal);
+                if (batch.draw.runs >= 3) {
+                    const auto slice = gpu.IndexRing(batch.Bytes(), 4);
                     if (slice.data) {
-                        gpu::GatherQuadIndices(slice.data, runs.subspan(i, batch.runs));
                         DrawCall dc = *selected;
                         dc.vertices = vb;
                         dc.indices = slice.buffer;
                         dc.indexOffset = slice.offset;
-                        dc.indexType = conduit::index_type::u32;
-                        dc.count = batch.indices;
+                        // Keep the index ring bound across adjacent gathered pages.
+                        if (const auto first = batch.FirstIndex(slice.offset); directOffsets && first) {
+                            dc.first = *first;
+                            dc.indexOffset = 0;
+                        }
+                        const auto source = runs.subspan(i, batch.draw.runs);
+                        if (batch.local) {
+                            gpu::GatherLocalQuads(slice.data, source, batch.origin);
+                            dc.indexType = conduit::index_type::u16;
+                            dc.baseVertex = static_cast<int32_t>(gpu::LocalVertexBase(batch.origin));
+                        } else {
+                            gpu::GatherQuadIndices(slice.data, source);
+                            dc.indexType = conduit::index_type::u32;
+                        }
+                        dc.count = batch.draw.indices;
                         views[static_cast<size_t>(view)].draws.push_back(dc);
-                        budget -= batch.indices;
-                        i += batch.runs;
+                        budgetBytes -= batch.Bytes();
+                        i += batch.draw.runs;
                         continue;
                     }
-                    budget = 0;
+                    budgetBytes = 0;
                 }
             }
             if (tryLocal && gpu::LocalGlesTerrainRun(gpu.Caps().adapter.api_version, j - i, runs[i].first,
@@ -521,7 +556,7 @@ namespace perlin {
             draws.insert(draws.begin() + static_cast<std::ptrdiff_t>(drawsBegin), prepassScratch.begin(),
                          prepassScratch.end());
         }
-        if (javaActive && PERLIN_ENV("PERLIN_JAVA_DBG") && layer == RenderLayer::Solid && !runs.empty()) {
+        if (traceJava && layer == RenderLayer::Solid && !runs.empty()) {
             static int q = 0;
             if (q++ < 3) {
                 std::string msg = "[javadbg] solid runs=" + std::to_string(runs.size());
@@ -752,6 +787,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::DestroyStationaryTerrainTargets() {
+        terrainReplay.Invalidate();
         for (const auto texture : {surfaceCache.target.color, surfaceCache.target.color1,
                                    surfaceCache.target.depth, surfaceCache.bakedColor}) {
             std::erase(postTextures, texture);
@@ -861,6 +897,132 @@ namespace perlin {
 
     bool RenderContext_rhi::CanCacheStockTerrain() const {
         return !meshes.UnderMemoryPressure() && meshes.Chunks() >= 512 && gpu.Api() == conduit::api::metal;
+    }
+
+    bool RenderContext_rhi::PrepareReplayTarget(const ViewData& world) {
+        auto& dst = surfaceCache.target;
+        if (dst.color && dst.depth && dst.w == world.w && dst.h == world.h &&
+            dst.colorFormat == world.colorFormat)
+            return true;
+        // A resize or format change invalidates both attachments. Never
+        // sample a new, empty allocation as though it were the old image.
+        if (dst.color || dst.depth) {
+            DestroyStationaryTerrainTargets();
+            return false;
+        }
+        const auto color = gpu.Caps().format_support(world.colorFormat);
+        const auto depth = gpu.Caps().format_support(world.depthFormat);
+        if (!conduit::has(color, conduit::format_use::color_target) ||
+            !conduit::has(color, conduit::format_use::sampled) ||
+            !conduit::has(depth, conduit::format_use::depth_target) ||
+            !conduit::has(depth, conduit::format_use::sampled) ||
+            !CanAllocateTerrainImages(gpu, uint64_t{world.w} * world.h * 8))
+            return false;
+        conduit::texture_desc image;
+        image.width = dst.w = world.w;
+        image.height = dst.h = world.h;
+        image.format = dst.colorFormat = world.colorFormat;
+        image.usage = conduit::texture_usage::color_target | conduit::texture_usage::sampled;
+        image.name = "opaque terrain color";
+        dst.color = gpu.Dev().create_texture(image);
+        image.format = world.depthFormat;
+        image.usage = conduit::texture_usage::depth_target | conduit::texture_usage::sampled;
+        image.name = "opaque terrain depth";
+        gpu::SetOptimizedDepthClear(image, true);
+        dst.depth = gpu.Dev().create_texture(image);
+        if (!dst.color || !dst.depth) {
+            DestroyStationaryTerrainTargets();
+            return false;
+        }
+        return true;
+    }
+
+    gpu::TerrainReplay::Action RenderContext_rhi::SelectTerrainReplay(const Frustum& frustum) {
+        using Replay = gpu::TerrainReplay;
+        const auto& world = views[static_cast<size_t>(View::World)];
+        const auto api = gpu.Api();
+        const bool desktop =
+            platform::kDesktop &&
+            (api == conduit::api::d3d11 || api == conduit::api::d3d12 || api == conduit::api::vulkan);
+        // A full-resolution depth and color read is only useful for substantial
+        // geometry. Leave small views, moving lights and custom materials alone.
+        static const bool disabled = PERLIN_ENV("PERLIN_NO_TERRAIN_REPLAY") != nullptr;
+        const bool timed = gpu.Caps().features.timestamp_queries && api != conduit::api::d3d11;
+        if (!desktop || disabled || meshes.Chunks() < (timed ? 128u : 512u) || meshes.UnderMemoryPressure() ||
+            uint64_t{world.w} * world.h > meshes.Chunks() * 8192ull || javaActive || packActive ||
+            softwareRayTracing || spectatorCullGrace || plan.active || gpu::SafeModeLevel().load() != 0 ||
+            frame.frameGenRequested || frame.holdPicture || frame.rgss || (frame.dynCount && frame.dynMode) ||
+            shaderHold.requested || shaderHold.active || shadow.building || terrainCrossover.TrialActive() ||
+            !screenDepth || !screenTri || !world.reversedZ || world.colorCount != 1 ||
+            world.depthFormat != conduit::format::d32_float ||
+            (world.colorFormat != conduit::format::bgra8_unorm &&
+             world.colorFormat != conduit::format::rgba8_unorm) ||
+            world.w != screenDepthW || world.h != screenDepthH || world.x || world.y || world.w > 4096 ||
+            world.h > 4096 || ProgramIndex(Program::TerrainSurfaceCopy) < 0 ||
+            ProgramIndex(Program::TerrainCutout) < 0) {
+            terrainReplay.Invalidate();
+            return Replay::Action::Draw;
+        }
+        Replay::Scene scene;
+        std::copy_n(glm::value_ptr(world.proj), 16, scene.projection.begin());
+        std::copy_n(frame.cameraPosition, 3, scene.camera.begin());
+        std::memcpy(scene.planes.data(), frustum.planes, sizeof(frustum.planes));
+        scene.mesh = meshes.MeshEpoch();
+        scene.cave = meshes.CaveEpoch();
+        scene.radius = chunkCullRadius;
+        scene.cavesEnabled = caveCulling;
+        return terrainReplay.Select(
+            scene, {atlasShadowRevision,
+                    lightmapRevision,
+                    {frame.fogColor[0], frame.fogColor[1], frame.fogColor[2], frame.fogColor[3],
+                     frame.environmentalFogStart, frame.environmentalFogEnd, frame.renderDistanceFogStart,
+                     frame.renderDistanceFogEnd}});
+    }
+
+    bool RenderContext_rhi::PrepareReplayDraw(DrawCall& resolve) {
+        if (!PrepareReplayTarget(views[static_cast<size_t>(View::World)]))
+            return false;
+        const auto& dst = surfaceCache.target;
+        BindTexture("s_sceneColor", dst.color, gpu::SamplerKind::PointClamp);
+        BindTexture("s_sceneDepth", dst.depth, gpu::SamplerKind::PointClamp);
+        DrawState copy = Base(Program::TerrainSurfaceCopy, true, true, conduit::compare_op::less);
+        copy.layout = gpu::VertexLayout::Position;
+        copy.mask = conduit::color_mask::all;
+        const bool ready = Prepare(View::World, copy, resolve) &&
+                           gpu.Dev().get_pipeline_status(resolve.pipeline) == conduit::pipeline_status::ready;
+        ResetBindings();
+        if (!ready)
+            return false;
+        for (auto texture : {dst.color, dst.depth})
+            if (std::ranges::find(postTextures, texture) == postTextures.end())
+                postTextures.push_back(texture);
+        return true;
+    }
+
+    void RenderContext_rhi::CaptureTerrain(size_t first, const DrawCall& resolve) {
+        auto& world = views[static_cast<size_t>(View::World)];
+        auto& draws = world.draws;
+        const auto opaque = std::span(draws).subspan(first);
+        if (opaque.empty() || !terrainReplay.CanCapture() ||
+            !std::ranges::all_of(opaque, [&](const DrawCall& draw) {
+                return gpu.Dev().get_pipeline_status(draw.pipeline) == conduit::pipeline_status::ready;
+            })) {
+            terrainReplay.Invalidate();
+            return;
+        }
+        // Move only the opaque range to a matching attachment. This preserves
+        // the stock pipelines, hardware mip selection, rasterization and order.
+        auto& capture = views[static_cast<size_t>(View::TerrainSurface)];
+        capture.CopyStateFrom(world);
+        capture.draws.assign(opaque.begin(), opaque.end());
+        draws.resize(first);
+        Stage stage;
+        stage.target = surfaceCache.target;
+        stage.views = {View::TerrainSurface};
+        stage.clearColor = stage.clearDepth = true;
+        stages.insert(stages.begin(), std::move(stage));
+        Push(View::World, resolve, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
+        terrainReplay.Captured();
     }
 
     bool RenderContext_rhi::DrawCachedTerrainSurface() {
@@ -1171,7 +1333,32 @@ namespace perlin {
             !QueueVisibilityProbe(probeWidth, probeHeight, captureCutout))
             terrain.ResetDepthProbe();
         gpuCullFrame = fixedCullFrame = false;
-        if (wantGpu) {
+        DrawCall replayDraw;
+        const auto replay = SelectTerrainReplay(terrainFrustum);
+        // Measure the entire trade-off, including recaptures after lighting
+        // and animation ticks. Do not mix it with prepass or culling trials.
+        const bool tuneReplay = replay != gpu::TerrainReplay::Action::Draw;
+        bool useReplay = false;
+        if (tuneReplay) {
+            const auto& world = views[static_cast<size_t>(View::World)];
+            tuner.SetBucket(gpu::DeviceTuner::BucketFor(world.w, world.h));
+            const bool measure = canTime && !offscreen && !terrain.OcclusionTrialBusy();
+            tuner.BeginFrame(measure ? TunerSceneKey() : 0, measure);
+            useReplay = tuner.Choose(gpu::Tunable::TerrainReplay, true, true);
+            if (useReplay && !PrepareReplayDraw(replayDraw)) {
+                terrainReplay.Invalidate();
+                tuner.Choose(gpu::Tunable::TerrainReplay, false, false);
+                useReplay = false;
+            }
+            if (useReplay) {
+                tuner.Choose(gpu::Tunable::TerrainPrepass, false, false);
+                terrainPrepass = false;
+                tunerSample = tuner.Sample();
+            }
+        }
+        const bool reuse = useReplay && replay == gpu::TerrainReplay::Action::Replay;
+        const bool capture = useReplay && replay == gpu::TerrainReplay::Action::Capture;
+        if (wantGpu && !reuse) {
             gpu::GpuTerrain::FrameInput in;
             in.frustum = frustum;
             in.clipFromWorld = ReverseDepth(glm::make_mat4(frame.viewProjection));
@@ -1181,12 +1368,12 @@ namespace perlin {
             in.cullRadius = chunkCullRadius;
             in.caveCulling = caveCulling;
             uint32_t dw = 0, dh = 0;
-            in.occlusion =
-                !spectatorCullGrace && features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
+            in.occlusion = !capture && !spectatorCullGrace && features.On(gpu::GpuFeatures::Occlusion) &&
+                           OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                                     gpu.Caps().adapter.type == conduit::adapter_type::integrated) &&
                                    !PERLIN_ENV("PERLIN_OCCLUSION");
-            in.measureOcclusion = !terrainCrossover.TrialActive() && canTime &&
+            in.measureOcclusion = !tuneReplay && !terrainCrossover.TrialActive() && canTime &&
                                   !PERLIN_ENV("PERLIN_OCCLUSION") &&
                                   !PERLIN_ENV("PERLIN_NO_OCCLUSION_TUNING") && !frame.frameGenRequested &&
                                   !packActive && !javaActive && !plan.temporal;
@@ -1199,14 +1386,14 @@ namespace perlin {
                 gpuCullFrame = terrain.Prepare(in);
             }
         }
-        if (!gpuCullFrame && wantFixed) {
+        if (!reuse && !gpuCullFrame && wantFixed) {
             fixedCullFrame = fixedCull.Prepare(meshes, frustum, camX, camZ, chunkCullRadius, caveCulling);
         }
-        if (trialEligible && !cpuTerrain && !(wantGpu ? gpuCullFrame : fixedCullFrame)) {
+        if (!reuse && trialEligible && !cpuTerrain && !(wantGpu ? gpuCullFrame : fixedCullFrame)) {
             terrainCrossover.Reset();
             terrainTimingSample = {};
         }
-        if (!gpuCullFrame && !fixedCullFrame && (wantGpu || wantFixed))
+        if (!reuse && !gpuCullFrame && !fixedCullFrame && (wantGpu || wantFixed))
             selectTerrain(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
                           frame.timeSeconds);
         {
@@ -1217,7 +1404,7 @@ namespace perlin {
             lateView.draws.clear();
         }
         RenderShadows(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
-        {
+        if (!useReplay) {
             // Measure, per device, whether the opaque depth prepass pays off.
             // Default before a measurement: on for immediate-mode GPUs, off for
             // tile-based ones whose hidden-surface removal already avoids overdraw.
@@ -1242,19 +1429,28 @@ namespace perlin {
             const bool canMeasure =
                 supported && gpu.Caps().features.timestamp_queries && !terrainCrossover.TrialActive() &&
                 !(gpuCullFrame && terrain.OcclusionTrialBusy()) && !frame.frameGenRequested;
-            tuner.SetBucket((nativeRay ? 64u : 0u) |
-                            gpu::DeviceTuner::BucketFor(views[static_cast<size_t>(View::World)].w,
-                                                        views[static_cast<size_t>(View::World)].h));
-            tuner.BeginFrame(canMeasure ? TunerSceneKey() : 0, canMeasure);
+            if (!tuneReplay) {
+                tuner.SetBucket((nativeRay ? 64u : 0u) |
+                                gpu::DeviceTuner::BucketFor(views[static_cast<size_t>(View::World)].w,
+                                                            views[static_cast<size_t>(View::World)].h));
+                tuner.BeginFrame(canMeasure ? TunerSceneKey() : 0, canMeasure);
+                tuner.Choose(gpu::Tunable::TerrainReplay, false, false);
+            }
             terrainPrepass = tuner.Choose(gpu::Tunable::TerrainPrepass, supported,
                                           !stockD3D && !gpu::GpuFeatures::TileBased(profile));
             tunerSample = tuner.Sample();
         }
 
-        if (!probeTarget || !DrawCachedTerrainSurface()) {
+        if (reuse) {
+            Push(View::World, replayDraw, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
+            replayedTerrain = true;
+        } else if (!probeTarget || !DrawCachedTerrainSurface()) {
+            const auto first = views[static_cast<size_t>(View::World)].draws.size();
             DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::World);
             DrawLayer(RenderLayer::Cutout, Program::TerrainCutout, View::World);
             DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::World);
+            if (capture)
+                CaptureTerrain(first, replayDraw);
         }
         if (gpuCullFrame && terrain.Occluding()) {
             DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::WorldLate, true);

@@ -2,7 +2,9 @@
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/context/RenderContextRhi.hpp"
+#include "client/systems/renderer/gpu/transfer/AtlasMipCache.hpp"
 #include "client/systems/renderer/SoftwareRayVolume.hpp"
+#include "util/ThreadPool.hpp"
 
 #include "../support/ShaderPack.hpp"
 #include "../support/TempDirectory.hpp"
@@ -247,6 +249,7 @@ namespace {
     // for repeated coordinates, in every mip and after an animated tile is replaced.
     void PackedAtlasRegression(RenderContext_rhi& ctx) {
         constexpr int tilePx = 16, tileCount = 1400;
+        ThreadPool workers(2);
         constexpr float grid = static_cast<float>(BlockLibrary::kAtlasTiles);
         BlockLibrary::SetLiveTilePx(tilePx);
         std::vector<uint8_t> pixels(static_cast<size_t>(tileCount) * tilePx * tilePx * 4, 255);
@@ -282,7 +285,20 @@ namespace {
                     ctx.UploadAtlasPrefix(pixels.data(), tilePx, 700, tileCount);
                     EXPECT_TRUE(ctx.AppendAtlasTiles(pixels.data(), tilePx, 700, tileCount))
                         << "the second atlas batch is appended";
-                    ctx.UpdateAtlasRegion(shown[1], replacement.data());
+                    if (packed) {
+                        // Prime the previous base, then replace it in a worker batch.
+                        // Subsequent updates must compare against the pre-write pixels.
+                        constexpr size_t tileBytes = tilePx * tilePx * 4;
+                        ctx.UpdateAtlasRegion(shown[1], pixels.data() + tileBytes * shown[1]);
+                        std::vector<RenderContext::AtlasUpdate> updates;
+                        for (int i = 0; i < 128; ++i)
+                            updates.push_back({i, pixels.data() + tileBytes * i});
+                        updates.push_back({shown[1], replacement.data()});
+                        ctx.UpdateAtlasRegions(updates, workers);
+                        ctx.UpdateAtlasRegions(updates, workers);
+                    } else {
+                        ctx.UpdateAtlasRegion(shown[1], replacement.data());
+                    }
                     auto frame = MakeFrame({0, height, 0}, {0, 0, 0}, {0, 0, -1}, 128, 96);
                     frame.rgss = rgss;
                     uint32_t w = 0, h = 0;
@@ -345,6 +361,32 @@ TEST_F(IndexedAtlasPixels, MatchTheReferenceDraw) {
     IndexedAtlasRegression(ctx);
 }
 
+TEST(AtlasAnimation, CacheBorrowsOnlyUnmodifiedBasePixels) {
+    using namespace perlin::gpu;
+    std::vector<uint8_t> pixels(64 * 64 * 4, 255);
+    for (size_t i = 0; i < pixels.size(); i += 4) {
+        pixels[i] = static_cast<uint8_t>(i / 4);
+        pixels[i + 3] = static_cast<uint8_t>(1 + i % 255);
+    }
+    const auto full = BuildTileMips(64, pixels.data(), TileBase::Copy);
+    auto compact = BuildTileMips(64, pixels.data(), TileBase::BorrowUnchanged);
+    ASSERT_EQ(compact.size(), 7u);
+    EXPECT_TRUE(compact.front().empty());
+    EXPECT_LE(AnimatedMipCache::Payload(compact) + pixels.size(), AnimatedMipCache::Payload(full));
+    compact.front() = pixels;
+    EXPECT_EQ(compact, full);
+
+    // The transparent corner picks up colour from all three neighbours. Only two
+    // neighbours have enough coverage to contribute RGB to the smaller mip.
+    const std::vector<uint8_t> cutout{255, 0, 0, 0, 0, 30, 0, 128, 0, 0, 80, 129, 60, 0, 0, 255};
+    const auto bled = BuildTileMips(2, cutout.data(), TileBase::BorrowUnchanged);
+    ASSERT_EQ(bled.size(), 2u);
+    EXPECT_EQ(bled.front(),
+              (std::vector<uint8_t>{20, 10, 26, 0, 0, 30, 0, 128, 0, 0, 80, 129, 60, 0, 0, 255}));
+    EXPECT_EQ(bled.back(), (std::vector<uint8_t>{30, 0, 40, 128}));
+    EXPECT_EQ(bled, BuildTileMips(2, cutout.data(), TileBase::Copy));
+}
+
 TEST(GpuContext, TopFacesPointUp) {
     for (bool diagonal : {false, true}) {
         Tessellator tess;
@@ -397,6 +439,50 @@ TEST_F(GpuContextTest, UiTextureBecomesReadyAfterUpload) {
     EXPECT_EQ(ctx.UiTextureState(id), Status::Ready);
     ctx.UiDestroyTexture(id);
     EXPECT_EQ(ctx.UiTextureState(id), Status::Missing);
+}
+
+TEST_F(GpuContextTest, StationaryTerrainPreservesPixelsAndRespondsToEdits) {
+    if (settings.api != conduit::api::vulkan && settings.api != conduit::api::d3d11 &&
+        settings.api != conduit::api::d3d12)
+        GTEST_SKIP() << "desktop terrain replay";
+    Tessellator plane;
+    plane.Begin();
+    plane.EnterSection(0);
+    const float v[4][3] = {{-2, 0, -2}, {2, 0, -2}, {2, 0, 2}, {-2, 0, 2}};
+    const float c[4][3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    plane.AddQuad(v, c, uv, false, 15.0f, 15.0f);
+    plane.End();
+    // Keep the other columns outside the view and above the culling
+    // crossover's trial range. Only the center quad covers the target.
+    ASSERT_TRUE(ctx.UpdateChunkMesh(0, 0, plane, 1));
+    for (int i = 0; i < 1024; ++i)
+        ASSERT_TRUE(ctx.UpdateChunkMesh(32 + i % 32, 32 + i / 32, plane, 1));
+    auto f = MakeFrame({0, 3, 0}, {0, 0, 0}, {0, 0, -1}, 128, 96);
+    ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
+    ASSERT_TRUE(Red(At(rgba, w, w / 2, h / 2)));
+    ASSERT_TRUE(Background(At(rgba, w, 1, 1)));
+    const auto expected = rgba;
+    for (int i = 0; i < 32 && !ctx.LastGpuWork().replayedTerrain; ++i) {
+        ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
+        ASSERT_EQ(rgba, expected) << "frame " << i;
+    }
+    if (!ctx.LastGpuWork().replayedTerrain)
+        GTEST_SKIP() << "cached terrain unavailable on this device or shader pack";
+    for (size_t i = 0; i < tile.size(); i += 4)
+        std::swap(tile[i], tile[i + 1]);
+    ctx.UpdateAtlasRegion(0, tile.data());
+    ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
+    ASSERT_FALSE(ctx.LastGpuWork().replayedTerrain);
+    EXPECT_GT(At(rgba, w, w / 2, h / 2).g, 150);
+    for (int i = 0; i < 8 && !ctx.LastGpuWork().replayedTerrain; ++i)
+        ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
+    ASSERT_TRUE(ctx.LastGpuWork().replayedTerrain);
+    EXPECT_GT(At(rgba, w, w / 2, h / 2).g, 150);
+    ctx.RemoveChunkMesh(0, 0);
+    ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
+    EXPECT_FALSE(ctx.LastGpuWork().replayedTerrain);
+    EXPECT_TRUE(Background(At(rgba, w, w / 2, h / 2)));
 }
 
 TEST_F(GpuContextTest, DrawsRebuildsAndPostProcesses) {

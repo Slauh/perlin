@@ -2,6 +2,7 @@
 #include "client/systems/renderer/gpu/passes/DepthClearPolicy.hpp"
 #include "client/systems/renderer/gpu/terrain/DrawPartition.hpp"
 #include "client/systems/renderer/gpu/passes/PassFusionSearch.hpp"
+#include "client/systems/renderer/gpu/passes/ScreenPassPolicy.hpp"
 #include "client/systems/renderer/gpu/passes/FrameGenQuality.hpp"
 #include "client/systems/renderer/gpu/context/RenderContextRhi.hpp"
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
@@ -272,40 +273,48 @@ fragment float4 overlayDepthFragment() {
     }
 
     bool RenderContext_rhi::TryFuseScreenOverlay(conduit::command_list& list,
-                                                 const gpu::ModGpu::Screen& modScreen) {
-        if (stages.size() < 2)
+                                                 const gpu::ModGpu::Screen& modScreen, size_t stageIndex) {
+        if (stageIndex + 1 >= stages.size())
             return false;
-        const Stage& world = stages[0];
-        const Stage& overlay = stages[1];
-        if (world.kind != Stage::Kind::Pass || world.views.empty() || world.views.front() != View::World ||
-            !world.clearColor || !world.clearDepth || !world.toScreen || world.reuseDepth ||
-            overlay.kind != Stage::Kind::Pass || overlay.views.empty() ||
+        const Stage& base = stages[stageIndex];
+        const Stage& overlay = stages[stageIndex + 1];
+        const bool postOutput = gpu.Api() == conduit::api::gles && gpu::ScreenPostOutput(base);
+        const bool direct = !base.views.empty() && base.views.front() == View::World && base.clearColor;
+        if (base.kind != Stage::Kind::Pass || (!direct && !postOutput) || !base.clearDepth ||
+            !base.toScreen || base.reuseDepth || overlay.kind != Stage::Kind::Pass || overlay.views.empty() ||
             overlay.views.front() != View::Hand || overlay.clearColor || !overlay.clearDepth ||
             !overlay.toScreen || overlay.overwrite || overlay.reuseDepth || !screenDepth ||
-            world.target.depth != screenDepth || overlay.target.depth != screenDepth ||
+            base.target.depth != screenDepth || overlay.target.depth != screenDepth ||
             !StageReversed(overlay) || std::ranges::none_of(overlay.views, [&](View view) {
                 return !views[static_cast<size_t>(view)].draws.empty();
             }))
             return false;
-        const bool overlayUsesDepth = std::ranges::any_of(overlay.views, [&](View view) {
+        const auto usesDepth = [&](View view) {
             return std::ranges::any_of(views[static_cast<size_t>(view)].draws, &DrawCall::usesDepth);
-        });
-        const bool splitDepthRange = overlayUsesDepth && !modScreen.worldDepth && !surfaceCache.target.depth;
-        if (overlayUsesDepth && !splitDepthRange && !EnsureOverlayDepthReset(world.target.colorFormat))
+        };
+        if (postOutput &&
+            (views[static_cast<size_t>(base.views.front())].draws.empty() || usesDepth(base.views.front())))
+            return false;
+        const bool resetDepth = direct && std::ranges::any_of(overlay.views, usesDepth);
+        if (gpu.Api() == conduit::api::gles &&
+            !gpu::CanShareGlesDepth(postOutput, resetDepth, overlay.discardDepth))
+            return false;
+        const bool splitDepthRange = resetDepth && !modScreen.worldDepth && !surfaceCache.target.depth;
+        if (resetDepth && !splitDepthRange && !EnsureOverlayDepthReset(base.target.colorFormat))
             return false;
 
-        features.Mark(list, ViewName(View::World));
+        features.Mark(list, ViewName(base.views.front()));
         static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
-        CollectStageTransitions(world, transitions);
-        auto desc = StageDesc(world);
+        CollectStageTransitions(base, transitions);
+        auto desc = StageDesc(base);
         gpu.TransitionBatch(list, transitions);
         if (!overlay.discardDepth)
             desc.depth.store = conduit::store_op::store;
         list.begin_rendering(desc);
-        RecordStageViews(list, world, 0.0f, splitDepthRange ? 0.5f : 1.0f);
+        RecordStageViews(list, base, 0.0f, splitDepthRange ? 0.5f : 1.0f);
 
         // Take the UnderHud snapshot at its usual boundary. A layer published
-        // during world recording still gets its own encoder before the HUD.
+        // during scene recording still gets its own encoder before the HUD.
         if (modGpu->Record(list, gpu::ModStage::UnderHud, &modScreen, [](conduit::command_list& cmd) {
                 cmd.end_rendering();
             })) {
@@ -314,11 +323,11 @@ fragment float4 overlayDepthFragment() {
             return true;
         }
 
-        if (overlayUsesDepth && !splitDepthRange) {
+        if (resetDepth && !splitDepthRange) {
             // Match the reversed-Z D32 load clear without writing any color.
-            list.set_viewport({0.0f, 0.0f, static_cast<float>(world.target.w),
-                               static_cast<float>(world.target.h), 0.0f, 1.0f});
-            list.set_scissor({0, 0, world.target.w, world.target.h});
+            list.set_viewport({0.0f, 0.0f, static_cast<float>(base.target.w),
+                               static_cast<float>(base.target.h), 0.0f, 1.0f});
+            list.set_scissor({0, 0, base.target.w, base.target.h});
             list.set_pipeline(overlayDepthReset);
             list.draw(3, 1, 0, 0);
         }

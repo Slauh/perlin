@@ -1,5 +1,7 @@
 #include "client/systems/resources/TextureAnimation.hpp"
+#include "client/systems/resources/AnimationFrame.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
+#include "client/systems/blocks/BlockTextureResample.hpp"
 #include "client/screen/screens/forms/FormImages.hpp"
 #include "util/FileIo.hpp"
 #include "util/PackPath.hpp"
@@ -141,6 +143,67 @@ TEST_F(TexturePackTest, ReadsTheAnimationOfAJavaTexture) {
     EXPECT_EQ(probe.animation->steps.back().end, 12u);
     ASSERT_TRUE(pack.Load("textures/blocks/dirt.png", probe));
     EXPECT_EQ(probe.animation, nullptr);
+}
+
+TEST(BlockAnimation, BlendingBeforeEnlargementMatchesEveryAtlasByteAndNotification) {
+    constexpr int tilePx = 64;
+    constexpr size_t tileBytes = tilePx * tilePx * 4;
+    for (const int side : {16, 21, 32, 64, 128}) {
+        for (const bool java : {false, true}) {
+            SCOPED_TRACE(testing::Message() << "side " << side << ", Java " << java);
+            BlockLibrary lib;
+            lib.tilePx = tilePx;
+            lib.ready = true;
+            Texture sheet;
+            sheet.width = java ? side * 2 : side;
+            sheet.height = java ? side : side * 2;
+            sheet.pixels.resize(static_cast<size_t>(sheet.width) * sheet.height * 4);
+            for (size_t i = 0; i < sheet.pixels.size(); ++i)
+                sheet.pixels[i] = static_cast<uint8_t>(i * 13 + i / 17);
+            BlockLibrary::Flipbook flipbook;
+            flipbook.atlasTile = "example";
+            flipbook.ticksPerFrame = 5;
+            flipbook.order = {1, 0, 0};
+            if (java) {
+                sheet.animation = ParseTextureAnimation(
+                    R"({"animation":{"interpolate":true,"frametime":5,"frames":[1,{"index":0,"time":7},0]}})",
+                    sheet.width, sheet.height);
+                ASSERT_NE(sheet.animation, nullptr);
+            }
+            const int tile = lib.StoreTile("example", sheet, java ? nullptr : &flipbook);
+            ASSERT_GT(tile, 0);
+            const auto& animation = lib.animByTile.at(tile);
+            const int storedSide = std::min(side, tilePx);
+            EXPECT_EQ(animation.pixels.size(), static_cast<size_t>(storedSide) * storedSide * 4 * 2);
+
+            // Reference order: resample the whole sheet first, then blend at the atlas resolution.
+            std::vector<uint8_t> frames[2];
+            for (int i = 0; i < 2; ++i) {
+                frames[i].resize(tileBytes);
+                const size_t offset = static_cast<size_t>(i) * side * (java ? 1 : side) * 4;
+                ResampleFrame(sheet.pixels.data() + offset, side, side, sheet.width, tilePx,
+                              frames[i].data());
+            }
+            auto expected = frames[1];
+            for (const uint64_t tick : {0, 1, 1, 4, 5, 6, 12, 14, 15, 17, 74, 0}) {
+                SCOPED_TRACE(tick);
+                const auto sample = animation.At(tick);
+                const bool changed = UpdateAnimationFrame(expected.data(), frames[sample.current].data(),
+                                                          frames[sample.next].data(), tileBytes, sample.ticks,
+                                                          sample.subframe);
+                int updates = 0;
+                lib.PollAnimation(tick, [&](int updated, const uint8_t* pixels) {
+                    ++updates;
+                    EXPECT_EQ(updated, tile);
+                    EXPECT_EQ(pixels, lib.AtlasPixels().data() + tileBytes * tile);
+                });
+                EXPECT_EQ(updates, changed ? 1 : 0);
+                std::vector<uint8_t> actual;
+                ASSERT_TRUE(lib.TilePixels(tile, actual));
+                EXPECT_EQ(actual, expected);
+            }
+        }
+    }
 }
 
 TEST_F(TexturePackTest, OpensArchives) {

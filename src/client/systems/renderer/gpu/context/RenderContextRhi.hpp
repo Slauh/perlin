@@ -8,6 +8,7 @@
 #include "client/systems/gfx/SkyGeometry.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/terrain/ChunkMeshStore.hpp"
+#include "client/systems/renderer/gpu/terrain/TerrainReplay.hpp"
 #include "client/systems/renderer/gpu/terrain/GpuTerrain.hpp"
 #include "client/systems/renderer/gpu/terrain/GpuChunkCull.hpp"
 #include "client/systems/renderer/gpu/device/GpuFeatures.hpp"
@@ -211,6 +212,7 @@ namespace perlin {
             atlasLayerLimit = layers;
         }
         void UpdateAtlasRegion(int tile, const uint8_t* rgba) override;
+        void UpdateAtlasRegions(std::span<const AtlasUpdate> updates, ThreadPool& workers) override;
 
         uint32_t UiCreateTextureMipped(int width, int height,
                                        const std::vector<const uint8_t*>& levels) override;
@@ -424,6 +426,9 @@ namespace perlin {
                              conduit::buffer_handle indexBuffer, conduit::buffer_handle localIndices,
                              std::span<const gpu::ChunkMeshStore::Run> runs, bool multi);
         bool UseMultiDraw() const;
+        bool UseSmallDirectDraws() const;
+        bool NormalizeDirectOffsets() const;
+        bool AllowPassFusion() const;
         void SavePipelineCache() override;
 
         struct DrawState {
@@ -644,6 +649,12 @@ namespace perlin {
             uint32_t bakeFrames = 0;
             bool baked = false;
         } surfaceCache;
+        gpu::TerrainReplay terrainReplay;
+        bool replayedTerrain = false;
+        gpu::TerrainReplay::Action SelectTerrainReplay(const Frustum& frustum);
+        bool PrepareReplayDraw(DrawCall& resolve);
+        bool PrepareReplayTarget(const ViewData& world);
+        void CaptureTerrain(size_t first, const DrawCall& resolve);
         void DestroyStationaryTerrainTargets();
         bool CanCacheStockTerrain() const;
         bool DrawCachedTerrainSurface();
@@ -734,7 +745,9 @@ namespace perlin {
         void RunStage(conduit::command_list& list, const Stage& stage);
         void RecordStageViews(conduit::command_list& list, const Stage& stage, float depthMin = 0.0f,
                               float depthMax = 1.0f);
-        bool TryFuseScreenOverlay(conduit::command_list& list, const gpu::ModGpu::Screen& modScreen);
+        bool CanFuseGlesScreen() const;
+        bool TryFuseScreenOverlay(conduit::command_list& list, const gpu::ModGpu::Screen& modScreen,
+                                  size_t stageIndex);
         bool EnsureOverlayDepthReset(conduit::format color);
         conduit::pipeline_handle overlayDepthReset;
         conduit::format overlayDepthResetFormat = conduit::format::unknown;
@@ -944,6 +957,8 @@ namespace perlin {
             return static_cast<int>(page.layers) * atlasGrid * atlasGrid;
         }
         void WriteAtlasTile(const TexRec& page, int index, const gpu::TileMips& mips);
+        bool ValidAtlasUpdate(AtlasUpdate update);
+        void ApplyAtlasUpdate(AtlasUpdate update, uint64_t key, gpu::TileMips prepared);
         bool MakeAtlasPage(int page, int tiles, int tilePx);
         bool GrowAtlasPage(int page, int tiles);
         void FreeAtlas();

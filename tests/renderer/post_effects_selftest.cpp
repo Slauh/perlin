@@ -1,9 +1,11 @@
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
+#include "client/systems/renderer/gpu/passes/ScreenPassPolicy.hpp"
 
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <vector>
 
 using namespace perlin::gpu;
 
@@ -18,6 +20,48 @@ namespace {
     // Pin the persisted IDs independently of the production filter constants.
     constexpr int temporalFilter = 3;
     constexpr int bilinearFilter = 4;
+
+    TEST(PostEffects, AndroidGlesScreenFusionRequiresHardwareAndUnorm) {
+        using perlin::platform::Os;
+        using conduit::api;
+        using conduit::format;
+        EXPECT_TRUE(AndroidScreenPasses(Os::Android, api::gles, format::rgba8_unorm, false, false));
+        EXPECT_FALSE(AndroidScreenPasses(Os::Web, api::gles, format::rgba8_unorm, false, false));
+        EXPECT_FALSE(AndroidScreenPasses(Os::Android, api::vulkan, format::rgba8_unorm, false, false));
+        EXPECT_FALSE(AndroidScreenPasses(Os::Android, api::gles, format::rgba16_float, false, false));
+        EXPECT_FALSE(AndroidScreenPasses(Os::Android, api::gles, format::rgba8_unorm, true, false));
+        EXPECT_FALSE(AndroidScreenPasses(Os::Android, api::gles, format::rgba8_unorm, false, true));
+    }
+
+    TEST(PostEffects, OnlyFinalColorOverwritesCanShareTheHandClear) {
+        using perlin::View;
+        struct Stage {
+            enum class Kind { Pass, Copy, Occlusion } kind = Kind::Pass;
+            bool toScreen = true, overwrite = true, clearColor = false, reuseDepth = false;
+            std::vector<View> views{View::BlurOut};
+        };
+        for (auto view : {View::BlurOut, View::Up0, View::Up1})
+            EXPECT_TRUE(ScreenPostOutput(Stage{.views = {view}}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.views = {}}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.views = {View::World}}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.views = {View::ReplayPreview}}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.views = {View::Up1, View::Gui}}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.kind = Stage::Kind::Copy}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.kind = Stage::Kind::Occlusion}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.toScreen = false}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.overwrite = false}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.clearColor = true}));
+        EXPECT_FALSE(ScreenPostOutput(Stage{.reuseDepth = true}));
+    }
+
+    TEST(PostEffects, DirectWorldCannotLeakDepthIntoTheHandOrFollowingPasses) {
+        for (bool discard : {false, true}) {
+            EXPECT_TRUE(CanShareGlesDepth(true, true, discard));
+            EXPECT_TRUE(CanShareGlesDepth(true, false, discard));
+            EXPECT_FALSE(CanShareGlesDepth(false, true, discard));
+            EXPECT_EQ(CanShareGlesDepth(false, false, discard), discard);
+        }
+    }
 
     float RefHalton(uint32_t index, uint32_t base) {
         float fraction = 1.0f, result = 0.0f;

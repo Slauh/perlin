@@ -37,6 +37,25 @@ namespace {
     };
 }
 
+TEST(DeviceTuner, TerrainReplayCanLoseWithoutChangingPrepass) {
+    DeviceTuner t;
+    t.SetDevice("gpu");
+    t.Load("gpu|0|terrain-prepass=1\n");
+    for (int i = 0; i < 500; ++i) {
+        t.BeginFrame(1, true);
+        const bool replay = t.Choose(Tunable::TerrainReplay, true, true);
+        if (const auto sample = t.Sample())
+            t.Observe(sample, replay ? 2.5 : 1.0);
+    }
+    ASSERT_TRUE(t.Decided(Tunable::TerrainReplay));
+    EXPECT_FALSE(t.Value(Tunable::TerrainReplay));
+    DeviceTuner fresh;
+    fresh.SetDevice("gpu");
+    fresh.Load(t.Save());
+    EXPECT_TRUE(fresh.Choose(Tunable::TerrainPrepass, true, false));
+    EXPECT_FALSE(fresh.Choose(Tunable::TerrainReplay, true, true));
+}
+
 TEST(DeviceTuner, PicksTheFasterPath) {
     // The alternative is clearly faster: two agreeing trials switch to it.
     Sim s;

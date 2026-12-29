@@ -7,6 +7,7 @@ root = Path(__file__).resolve().parents[2]
 gpu = root / "src/client/systems/renderer/gpu"
 recording = (gpu / "passes/StageRecording.cpp").read_text(encoding="utf-8")
 post = (gpu / "context/RenderContextRhiPost.cpp").read_text(encoding="utf-8")
+effects = (gpu / "passes/PostEffects.cpp").read_text(encoding="utf-8")
 world = (gpu / "context/RenderContextRhiWorld.cpp").read_text(encoding="utf-8")
 frame = (gpu / "context/RenderContextRhi.cpp").read_text(encoding="utf-8")
 frame += (gpu / "passes/Frame.cpp").read_text(encoding="utf-8")
@@ -39,6 +40,27 @@ assert "rd.depth.clear_depth = gpu::DepthClearValue(StageReversed(stage));" in d
 # depth clear whose result survives the pass (a discarded depth has no consumer).
 run = function(recording, "void RenderContext_rhi::RunStage(", "void RenderContext_rhi::RecordStageDraws(")
 assert "if (!draws && !stage.clearColor && (!stage.clearDepth || (stage.discardDepth && !stage.overwrite)))" in run
+
+# The Android screen pass can clear hand depth early only when its output
+# pipeline also declares the depth attachment and leaves it untouched.
+plan = function(post, "void RenderContext_rhi::PlanPost(", "bool RenderContext_rhi::PlanPackUpscale(")
+assert "CanFuseGlesScreen()" in plan and "gpu::ScreenPostOutput(stages.back())" in plan
+assert "output.useScreenDepth = output.clearDepth = true;" in plan
+assert "views[static_cast<size_t>(output.views.front())].depthFormat = conduit::format::d32_float;" in plan
+fullscreen = function(effects, "void RenderContext_rhi::FullscreenPass(", "void RenderContext_rhi::RecordBloom(")
+assert "!gpu::PostOutputView(view)" in fullscreen
+assert "Base(program, false, false, conduit::compare_op::always)" in fullscreen
+split = function(post, "void RenderContext_rhi::SplitOverlayStages(", "void RenderContext_rhi::PlanDirectFrame(")
+assert "gpu::ScreenPostOutput(s) && views[static_cast<size_t>(s.views.front())].draws.empty()) continue;" in split
+
+# Mod layers must still observe the scene before the hand. A layer published
+# during recording closes the shared pass and forces a normal overlay clear.
+overlay = function(recording, "bool RenderContext_rhi::TryFuseScreenOverlay(",
+                   "bool RenderContext_rhi::RecordParallelDraws(")
+assert "gpu::CanShareGlesDepth(" in overlay
+assert overlay.index("RecordStageViews(list, base,") < overlay.index("gpu::ModStage::UnderHud")
+assert overlay.index("gpu::ModStage::UnderHud") < overlay.index("cmd.end_rendering();") < \
+    overlay.index("RunStage(list, overlay);") < overlay.index("return true;") < overlay.index("RecordStageViews(list, overlay,")
 
 # The occlusion split must preserve the clear in the first pass and load the
 # attachments in the continuation, and parallel recording must clear once.

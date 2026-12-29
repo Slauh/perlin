@@ -232,6 +232,8 @@ namespace perlin {
         bool VanillaIsOpaque(const std::vector<std::string>& candidates, const std::string& vanillaRpRoot);
         struct AnimSrc {
             std::vector<uint8_t> pixels;
+            int framePx = 0;
+            std::vector<uint8_t> unscaledFrame;
             std::vector<int> order;
             int ticksPerFrame = 4;
             bool blendFrames = false;

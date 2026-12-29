@@ -39,8 +39,7 @@ namespace perlin::gpu {
 
     void ChunkMeshStore::PrefetchTerrain() {
         if (!gpu || extBytes || trimFrames || memoryPressure || SafeModeLevel().load() ||
-            gpu->Settings().validation ||
-            PERLIN_ENV("PERLIN_NO_TERRAIN_PREFETCH"))
+            gpu->Settings().validation || PERLIN_ENV("PERLIN_NO_TERRAIN_PREFETCH"))
             return;
         const bool vulkan = gpu->Api() == conduit::api::vulkan;
         if (!vulkan && (gpu->Api() != conduit::api::d3d12 ||
@@ -56,9 +55,9 @@ namespace perlin::gpu {
         const auto budget = device->query_memory_budget();
         if (!TerrainPrefetchBudget(budget.valid, budget.device_budget, budget.device_usage))
             return;
-        const uint64_t bytes = vulkan ? std::clamp<uint64_t>(gpu->Settings().terrainPageBytes,
-                                                             kMinBlockBytes, 64ull << 20)
-                                      : SharedTerrainPageBytes(kBlockBytes);
+        const uint64_t bytes =
+            vulkan ? std::clamp<uint64_t>(gpu->Settings().terrainPageBytes, kMinBlockBytes, 64ull << 20)
+                   : SharedTerrainPageBytes(kBlockBytes);
         if (budget.device_budget - budget.device_usage < 4 * bytes)
             return;
         // Only device resource creation runs on workers. Publication, transitions,
@@ -210,12 +209,7 @@ namespace perlin::gpu {
             next.Destroy(gpu->Dev());
             return false;
         }
-        for (uint32_t q = 0; q < kLocalQuadCount; ++q) {
-            const uint16_t b = static_cast<uint16_t>(q * 4);
-            const uint16_t indices[6] = {b, uint16_t(b + 1), uint16_t(b + 2),
-                                         b, uint16_t(b + 2), uint16_t(b + 3)};
-            std::memcpy(dst + size_t{q} * sizeof(indices), indices, sizeof(indices));
-        }
+        WriteLocalQuads(dst, 0, kLocalQuadCount);
         localPattern = std::move(next);
         return true;
     }

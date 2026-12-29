@@ -241,7 +241,14 @@ namespace perlin::gpu {
             UploadCave();
         // Estimate visible work, not the entire resident terrain (which may
         // mostly be behind the camera). Amortize the CPU probe across frames.
-        if (in.adaptiveOcclusion && in.occlusion) {
+        // A sparse lobby on a discrete GPU can pay for a full depth
+        // pyramid and a second terrain pass just to reject a few faces.
+        // Bound the CPU probe to small scenes and require working timing
+        // queries. Explicit overrides and large discrete scenes stay as-is.
+        const bool probeDiscrete = !in.adaptiveOcclusion && in.measureOcclusion && liveRecords <= 2048 &&
+                                   (api == conduit::api::vulkan || api == conduit::api::d3d12);
+        const bool probe = in.adaptiveOcclusion || probeDiscrete;
+        if (probe && in.occlusion) {
             TerrainProbeKey key;
             std::memcpy(key.planes.data(), in.frustum.planes, sizeof(in.frustum.planes));
             std::copy_n(in.camera, 3, key.camera.begin());
@@ -255,8 +262,8 @@ namespace perlin::gpu {
         } else
             occlusionProbe.Reset();
         const bool worthwhile =
-            !in.adaptiveOcclusion || TerrainOcclusionWorthwhile(true, heuristicOcclusion, candidateIndices,
-                                                                in.depthWidth, in.depthHeight);
+            !probe || TerrainOcclusionWorthwhile(in.adaptiveOcclusion, heuristicOcclusion, candidateIndices,
+                                                 in.depthWidth, in.depthHeight);
         heuristicOcclusion = worthwhile;
         const bool eligible = in.occlusion && in.depthWidth >= 8 && in.depthHeight >= 8;
         OcclusionScene scene;
@@ -270,13 +277,13 @@ namespace perlin::gpu {
             scene.width = in.depthWidth;
             scene.height = in.depthHeight;
             scene.radius = in.cullRadius;
-            scene.work = in.adaptiveOcclusion ? candidateIndices : liveRecords;
-            scene.adaptive = in.adaptiveOcclusion;
+            scene.work = probe ? candidateIndices : liveRecords;
+            scene.adaptive = probe;
             scene.faces = in.faceCull;
             scene.cave = in.caveCulling;
         }
-        const bool selected =
-            occlusionTuner.Select(scene, eligible && in.measureOcclusion && worthwhile, worthwhile);
+        const bool selected = occlusionTuner.Select(
+            scene, eligible && in.measureOcclusion && (worthwhile || probeDiscrete), worthwhile);
         occluding = eligible && selected && EnsureHiz(in.depthWidth, in.depthHeight);
         if (eligible && selected && !occluding)
             occlusionTuner.Reset();

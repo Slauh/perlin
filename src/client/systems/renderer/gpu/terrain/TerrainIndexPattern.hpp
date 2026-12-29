@@ -4,6 +4,8 @@
 #include <span>
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
+#include <optional>
 #include <vector>
 
 namespace perlin::gpu {
@@ -32,13 +34,16 @@ namespace perlin::gpu {
     }
     // ES 3.2 guarantees base-vertex drawing. Keep indirect commands unchanged
     // because some ES multi-draw extensions reserve the base-vertex field.
-    constexpr bool LocalGlesTerrainRun(uint32_t version, size_t runs, uint32_t first, uint32_t count) {
+    constexpr bool GlesBaseVertex(uint32_t version) {
         const auto major = (version >> 22) & 127u;
         const auto minor = (version >> 12) & 1023u;
-        return runs == 1 && (major > 3 || (major == 3 && minor >= 2)) && CanUseLocalCpuRun(first, count);
+        return major > 3 || (major == 3 && minor >= 2);
     }
-    // Without native multi-draw, gather only small runs in submission
-    // order, with a bounded upload. Never include the gaps between visible runs.
+    constexpr bool LocalGlesTerrainRun(uint32_t version, size_t runs, uint32_t first, uint32_t count) {
+        return runs == 1 && GlesBaseVertex(version) && CanUseLocalCpuRun(first, count);
+    }
+    // Gather only small runs in submission order, with a bounded upload.
+    // Never include the gaps between visible runs.
     struct QuadBatch {
         size_t runs = 0;
         uint32_t indices = 0;
@@ -62,6 +67,80 @@ namespace perlin::gpu {
         for (const auto& run : runs) {
             WriteQuadSuffix(dst, run.first / kIndicesPerQuad, (run.first + run.count) / kIndicesPerQuad);
             dst += run.count * sizeof(uint32_t);
+        }
+    }
+
+    struct TransientQuadBatch {
+        QuadBatch draw;
+        uint32_t origin = 0;
+        bool local = false;
+
+        constexpr uint32_t IndexBytes() const {
+            return local ? 2u : 4u;
+        }
+        constexpr uint32_t Bytes() const {
+            return draw.indices * IndexBytes();
+        }
+        constexpr std::optional<uint32_t> FirstIndex(uint64_t byteOffset) const {
+            const auto first = byteOffset / IndexBytes();
+            if (byteOffset % IndexBytes() || first > UINT32_MAX - draw.indices)
+                return {};
+            return static_cast<uint32_t>(first);
+        }
+    };
+
+    // Include gaps and backwards runs when checking the vertex span.
+    template <class Run>
+    constexpr TransientQuadBatch PlanLocalQuads(std::span<const Run> runs, QuadBatch group) {
+        uint32_t first = UINT32_MAX, end = 0;
+        for (const auto& run : runs.first(group.runs)) {
+            first = std::min(first, run.first);
+            end = std::max(end, run.first + run.count);
+        }
+        if (CanUseLocalCpuRun(first, end - first))
+            return {group, first, true};
+        return {};
+    }
+
+    // Never split one draw into several just to use smaller indices.
+    template <class Run>
+    constexpr TransientQuadBatch PlanTransientQuads(std::span<const Run> runs, uint32_t patternSize,
+                                                    uint32_t byteBudget, bool allowLocal) {
+        if (allowLocal) {
+            const auto group = GatherableRuns(runs, patternSize, byteBudget / sizeof(uint16_t));
+            if (group.runs < 3)
+                return {};
+            if (const auto batch = PlanLocalQuads(runs, group); batch.local)
+                return batch;
+        }
+        return {GatherableRuns(runs, patternSize, byteBudget / sizeof(uint32_t))};
+    }
+
+    // Replace one CPU-written indirect batch only as a whole. A partial gather
+    // would need another draw and a second index binding for its tail.
+    template <class Run>
+    constexpr TransientQuadBatch PlanIndirectQuads(std::span<const Run> runs, uint32_t patternSize,
+                                                   uint32_t byteBudget, uint32_t commandBytes) {
+        if (runs.size() < 3 || runs.size() > byteBudget / (kIndicesPerQuad * sizeof(uint16_t)))
+            return {};
+        const auto bytes = std::min<uint64_t>(byteBudget, uint64_t{commandBytes} * runs.size());
+        const auto group = GatherableRuns(runs, patternSize, static_cast<uint32_t>(bytes / sizeof(uint16_t)));
+        return group.runs == runs.size() ? PlanLocalQuads(runs, group) : TransientQuadBatch{};
+    }
+
+    inline void WriteLocalQuads(uint8_t* dst, uint32_t firstQuad, uint32_t quads) {
+        for (uint32_t q = 0; q < quads; ++q) {
+            const uint16_t b = static_cast<uint16_t>((firstQuad + q) * kVerticesPerQuad);
+            const uint16_t indices[kIndicesPerQuad] = {b, uint16_t(b + 1), uint16_t(b + 2),
+                                                       b, uint16_t(b + 2), uint16_t(b + 3)};
+            std::memcpy(dst + size_t{q} * sizeof(indices), indices, sizeof(indices));
+        }
+    }
+
+    template <class Run> void GatherLocalQuads(uint8_t* dst, std::span<const Run> runs, uint32_t origin) {
+        for (const auto& run : runs) {
+            WriteLocalQuads(dst, (run.first - origin) / kIndicesPerQuad, run.count / kIndicesPerQuad);
+            dst += run.count * sizeof(uint16_t);
         }
     }
 

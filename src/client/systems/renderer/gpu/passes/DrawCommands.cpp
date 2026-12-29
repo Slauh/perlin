@@ -270,6 +270,17 @@ namespace perlin {
         return name.find("llvmpipe") != std::string::npos || name.find("lavapipe") != std::string::npos;
     }
 
+    bool RenderContext_rhi::UseSmallDirectDraws() const {
+        return gpu.Api() == conduit::api::d3d12 && !javaActive && !packActive && !PackRunning() &&
+               !PERLIN_ENV("PERLIN_NO_SMALL_DIRECT_DRAWS");
+    }
+
+    bool RenderContext_rhi::NormalizeDirectOffsets() const {
+        const auto api = gpu.Api();
+        return api != conduit::api::gles && api != conduit::api::opengl &&
+               !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS");
+    }
+
     bool RenderContext_rhi::UseMultiDraw() const {
         static const bool off = PERLIN_ENV("PERLIN_NO_MDI") != nullptr;
         return !off && gpu.Caps().features.multi_draw_indirect &&
@@ -308,6 +319,19 @@ namespace perlin {
                 r.count, 1, local ? 0u : r.first,
                 local ? static_cast<int32_t>(gpu::LocalVertexBase(r.first)) : 0, 0};
         };
+        const auto direct = [&](const auto& r) {
+            const auto c = command(r);
+            dc.first = c.first_index;
+            dc.count = c.index_count;
+            dc.baseVertex = c.vertex_offset;
+            draws.push_back(dc);
+        };
+        // Ordered translucent terrain can change vertex page every run.
+        // A singleton fits in the draw itself, without a second run stream.
+        if (runs.size() == 1) {
+            direct(runs.front());
+            return;
+        }
         if (!multi) {
             dc.firstRun = static_cast<uint32_t>(terrainRuns.size());
             dc.runCount = static_cast<uint32_t>(runs.size());
@@ -319,8 +343,7 @@ namespace perlin {
             draws.push_back(dc);
             return;
         }
-        const bool dx12 = gpu.Api() == conduit::api::d3d12 && !javaActive && !packActive && !PackRunning() &&
-                          !PERLIN_ENV("PERLIN_NO_SMALL_DIRECT_DRAWS");
+        const bool dx12 = UseSmallDirectDraws();
         if (gpu::BatchCpuTerrainRuns(runs.size(), multi, dx12, gpu.Caps().limits.max_indirect_draw_count)) {
             const gpu::RingSlice slice =
                 gpu.Ring(runs.size() * sizeof(conduit::draw_indexed_indirect_command), 16);
@@ -335,13 +358,8 @@ namespace perlin {
                 return;
             }
         }
-        for (const auto& r : runs) {
-            const auto c = command(r);
-            dc.first = c.first_index;
-            dc.count = c.index_count;
-            dc.baseVertex = c.vertex_offset;
-            draws.push_back(dc);
-        }
+        for (const auto& r : runs)
+            direct(r);
     }
 
     bool RenderContext_rhi::EnsureUiCull() {
@@ -484,25 +502,7 @@ namespace perlin {
 
     void RenderContext_rhi::CoalesceUiInstances(View view, bool preserveCull) {
         auto& draws = views[static_cast<size_t>(view)].draws;
-        size_t written = 0;
-        for (size_t i = 0; i < draws.size(); ++i) {
-            const DrawCall& next = draws[i];
-            if (written) {
-                DrawCall& a = draws[written - 1];
-                if (gpu::CanCoalesceBuiltinInstances(a, next, sizeof(gpu::UiInstance), preserveCull)) {
-                    a.instanceCount += next.instanceCount;
-                    // Preserve the original sphere test only for byte-identical
-                    // bounds. Otherwise coalescing is used without GPU culling.
-                    if (!preserveCull)
-                        a.cullable = false;
-                    continue;
-                }
-            }
-            if (written != i)
-                draws[written] = std::move(draws[i]);
-            ++written;
-        }
-        draws.resize(written);
+        draws.resize(gpu::CoalesceBuiltinInstances(std::span(draws), sizeof(gpu::UiInstance), preserveCull));
     }
 
     void RenderContext_rhi::BatchUiDraws(View view, bool cull) {
@@ -663,9 +663,7 @@ namespace perlin {
         static const char* skipPipe = std::getenv("PERLIN_SKIP_PIPE");
         static const bool gpuMarkers = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_MARKERS"));
         const char* activeMarker = nullptr;
-        const auto api = gpu.Api();
-        const bool normalizeOffsets = !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS") &&
-                                      api != conduit::api::gles && api != conduit::api::opengl;
+        const bool normalizeOffsets = NormalizeDirectOffsets();
         for (size_t i = 0; i < draws.size(); ++i) {
             const DrawCall& dc = draws[i];
             if (skipPipe && std::strcmp(gpu.PipelineName(dc.pipeline), skipPipe) == 0)

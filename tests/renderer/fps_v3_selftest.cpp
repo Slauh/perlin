@@ -139,6 +139,48 @@ TEST(FpsV3, InstancesCoalesce) {
     EXPECT_TRUE(gpu::CanCoalesceBuiltinInstances(x, y, 160, true));
 }
 
+TEST(FpsV3, DirectInstancingPreservesOrderAndStateBoundaries) {
+    constexpr uint64_t stride = 128;
+    std::array<Draw, 256> draws{};
+    for (size_t i = 0; i < draws.size(); ++i) {
+        draws[i].instanceOffset = (i + 1) * stride;
+        draws[i].textures = (i / 64) % 2 + 1;
+        draws[i].cullable = true;
+        draws[i].bounds[0] = static_cast<float>(i);
+    }
+    const auto input = draws;
+    EXPECT_EQ(gpu::CoalesceBuiltinInstances(std::span<Draw>(draws), stride, true), draws.size());
+    const auto count = gpu::CoalesceBuiltinInstances(std::span<Draw>(draws), stride, false);
+    ASSERT_EQ(count, 4u);
+    size_t original = 0;
+    for (const Draw& draw : std::span(draws).first(count)) {
+        EXPECT_FALSE(draw.cullable);
+        ASSERT_EQ(draw.instanceCount, 64u);
+        for (uint32_t i = 0; i < draw.instanceCount; ++i) {
+            EXPECT_EQ(draw.instanceOffset + i * stride, input[original].instanceOffset);
+            EXPECT_EQ(draw.textures, input[original].textures);
+            ++original;
+        }
+    }
+    EXPECT_EQ(original, input.size());
+}
+
+TEST(FpsV3, DirectInstancingDoesNotCrossHolesOrIndirectAndCustomDraws) {
+    constexpr uint64_t stride = 128;
+    std::array<Draw, 9> draws{};
+    for (size_t i = 0; i < draws.size(); ++i)
+        draws[i].instanceOffset = (i + (i >= 7)) * stride;
+    draws[1].builtinInstances = false;
+    draws[3].countBuffer = 1;
+    draws[5].compactParticles = true;
+    const auto count = gpu::CoalesceBuiltinInstances(std::span<Draw>(draws), stride, false);
+    ASSERT_EQ(count, 8u);
+    for (size_t i = 0; i < 7; ++i)
+        EXPECT_EQ(draws[i].instanceCount, 1u);
+    EXPECT_EQ(draws[7].instanceOffset, 8 * stride);
+    EXPECT_EQ(draws[7].instanceCount, 2u);
+}
+
 TEST(FpsV3, RandomRanges) {
     std::mt19937 rng(20261202);
     // Differential check of every output byte, including low-alpha handling,

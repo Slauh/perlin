@@ -357,6 +357,7 @@ namespace perlin {
             uint32_t parallelDrawPasses = 0;
             uint64_t parallelDrawCommands = 0;
             double beginAcquireMs = 0, selectionMs = 0, submitMs = 0, presentMs = 0;
+            bool replayedTerrain = false;
         };
         virtual GpuWork LastGpuWork() const {
             return {};
@@ -405,6 +406,15 @@ namespace perlin {
             return kAtlasPageTiles;
         }
         virtual void UpdateAtlasRegion(int tile, const uint8_t* rgba) = 0;
+        struct AtlasUpdate {
+            int tile;
+            const uint8_t* rgba;
+        };
+        // The caller owns the pixels until this batch returns. Apply writes in input order.
+        virtual void UpdateAtlasRegions(std::span<const AtlasUpdate> updates, ThreadPool&) {
+            for (const auto& update : updates)
+                UpdateAtlasRegion(update.tile, update.rgba);
+        }
 
         virtual uint32_t UiCreateTextureMipped(int width, int height,
                                                const std::vector<const uint8_t*>& levels) {

@@ -2,12 +2,111 @@
 #include "client/systems/renderer/gpu/terrain/TerrainVertexPacking.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainIndexPattern.hpp"
+#include "client/systems/renderer/gpu/terrain/TerrainReplay.hpp"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <limits>
 #include <random>
 using namespace perlin;
 using namespace perlin::gpu;
+TEST(TerrainWork, ReplayNeedsSubmittedMatchingColorAndDepth) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay::Scene scene;
+    TerrainReplay::Lighting light;
+    TerrainReplay replay;
+    auto warm = [&] {
+        for (int i = 0; i < 32; ++i) {
+            if (replay.Select(scene, light) == Action::Capture) {
+                replay.Captured();
+                return true;
+            }
+        }
+        return false;
+    };
+    ASSERT_TRUE(warm());
+    replay.EndFrame(false);
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    ASSERT_TRUE(warm());
+    replay.EndFrame(true);
+    EXPECT_EQ(replay.Select(scene, light), Action::Replay);
+    for (int i = 0; i < 64; ++i) {
+        ++light.atlas;
+        EXPECT_NE(replay.Select(scene, light), Action::Replay);
+    }
+    // Recover quickly after a tick. Continuously changing inputs never
+    // spend a pass capturing an image that can't be reused.
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    EXPECT_EQ(replay.Select(scene, light), Action::Capture);
+    replay.Captured();
+    replay.EndFrame(true);
+    const auto invalidate = [&](auto change) {
+        ASSERT_EQ(replay.Select(scene, light), Action::Replay);
+        change();
+        EXPECT_NE(replay.Select(scene, light), Action::Replay);
+        ASSERT_TRUE(warm());
+        replay.EndFrame(true);
+    };
+    invalidate([&] {
+        ++light.lightmap;
+    });
+    for (float& component : light.fog)
+        invalidate([&] {
+            component = std::nextafter(component, 1.0f);
+        });
+    invalidate([&] {
+        ++scene.mesh;
+    });
+    invalidate([&] {
+        ++scene.cave;
+    });
+    invalidate([&] {
+        ++scene.radius;
+    });
+    invalidate([&] {
+        scene.cavesEnabled = true;
+    });
+    invalidate([&] {
+        scene.planes[17] = 1.0f;
+    });
+    invalidate([&] {
+        scene.camera[0] = 0.00001f;
+    });
+    invalidate([&] {
+        scene.projection[11] = 0.00001f;
+    });
+    invalidate([&] {
+        replay.Invalidate();
+    });
+}
+
+TEST(TerrainWork, ReplayAvoidsRecapturingShortAnimationTicks) {
+    using Action = TerrainReplay::Action;
+    for (const int interval : {1, 2, 3, 4, 6, 12}) {
+        TerrainReplay replay;
+        TerrainReplay::Lighting light;
+        int captures = 0, hits = 0;
+        for (int i = 0; i < 600; ++i) {
+            light.atlas = i / interval;
+            const auto action = replay.Select({}, light);
+            if (action == Action::Capture) {
+                ++captures;
+                replay.Captured();
+            } else if (action == Action::Replay) {
+                EXPECT_NE(i % interval, 0);
+                ++hits;
+            }
+            replay.EndFrame(true);
+        }
+        if (interval <= 3) {
+            EXPECT_EQ(captures, 0);
+            EXPECT_EQ(hits, 0);
+        } else {
+            EXPECT_GT(hits, 2 * captures);
+        }
+    }
+}
+
 TEST(TerrainWork, GreedyRectanglesCoverEveryCell) {
     std::mt19937 random(8675309);
     unsigned long long baseline = 0, optimized = 0;
@@ -94,6 +193,16 @@ TEST(TerrainWork, HalfFloats) {
     EXPECT_TRUE(TerrainOcclusionWorthwhile(true, true, 240000, 1280, 720));
     EXPECT_FALSE(TerrainOcclusionWorthwhile(true, true, 200000, 1280, 720));
     EXPECT_FALSE(TerrainOcclusionWorthwhile(false, true, 5000000, 0, 720));
+}
+
+TEST(TerrainWork, SparseDiscreteViewsAvoidAnUnprofitableDepthPyramid) {
+    EXPECT_FALSE(TerrainOcclusionWorthwhile(false, false, 119999, 960, 540));
+    EXPECT_TRUE(TerrainOcclusionWorthwhile(false, false, 120000, 960, 540));
+    EXPECT_FALSE(TerrainOcclusionWorthwhile(false, false, 259199, 1920, 1080));
+    EXPECT_TRUE(TerrainOcclusionWorthwhile(false, false, 259200, 1920, 1080));
+    EXPECT_TRUE(TerrainOcclusionWorthwhile(false, true, 194400, 1920, 1080));
+    EXPECT_FALSE(TerrainOcclusionWorthwhile(false, true, 194399, 1920, 1080));
+    EXPECT_FALSE(TerrainOcclusionWorthwhile(false, true, 259200, 3840, 2160));
 }
 
 TEST(TerrainWork, LocalRunsMatchTheGlobalIndices) {
