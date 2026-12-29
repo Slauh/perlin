@@ -356,7 +356,11 @@ namespace perlin::interaction {
         click.target.use = blockuse::Use::Place;
         click.target.cell = {click.plan.cell[0], click.plan.cell[1], click.plan.cell[2]};
         click.target.buildDue = buildDue;
-        if (BuildsInto(click, physics::BoundingBox(body, player.Sneaking())) ||
+        const physics::Box standing = physics::BoundingBox(body, player.Sneaking());
+        // The aim is as old as the drawn position. A walking player would otherwise put a block on the one
+        // that was just left.
+        const glm::vec3 moved = player.TickDisplacement();
+        if (BuildsInto(click, standing) || BuildsInto(click, standing.Offset(-moved.x, 0, -moved.z)) ||
             (live && BuildsIntoEntity(click, live->Movement().RuntimeId())))
             click.target.use = blockuse::Use::Nothing;
         return click;
