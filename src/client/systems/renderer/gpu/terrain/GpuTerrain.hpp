@@ -49,6 +49,7 @@ namespace perlin::gpu {
             bool occlusion = false;
             bool faceCull = true;
             bool adaptiveOcclusion = false;
+            bool probeOcclusion = false;
             bool measureOcclusion = false;
             uint32_t depthWidth = 0, depthHeight = 0;
         };

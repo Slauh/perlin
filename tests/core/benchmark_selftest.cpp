@@ -141,7 +141,10 @@ namespace {
     }
 
     TEST(Benchmark, ReportFields) {
-        const std::string json = ToJson(Report{});
+        Report report;
+        report.telemetry.replayedTerrainFrames = 42;
+        const std::string json = ToJson(report);
+        EXPECT_THAT(json, testing::HasSubstr("\"replayed_terrain_frames\": 42"));
         EXPECT_THAT(json, testing::HasSubstr("\"frame_generation\"")) << "json frame generation fields";
         EXPECT_THAT(json, testing::HasSubstr("\"shown_fps\""));
         EXPECT_THAT(json, testing::HasSubstr("\"low_1_percent_fps\"")) << "json fields";

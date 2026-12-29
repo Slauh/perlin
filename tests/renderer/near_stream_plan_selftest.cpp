@@ -33,6 +33,36 @@ namespace {
     }
 }
 
+TEST(NearStreamPlan, IndirectBoundsTrackCameraAndKeepBorderlineColumns) {
+    using namespace perlin::gpu;
+    std::vector<Rec> records;
+    for (int i = -32; i < 32; ++i) {
+        const auto x = float(i * 16);
+        records.push_back({x, 0, 0, x + 16, 16, 16, 0});
+    }
+    const auto span = std::span<const Rec>(records);
+    const auto blocks = Blocks(span);
+    const auto perColumn = blocks.front().second.runs[0].commands;
+    const auto full = 64u * perColumn;
+    NearStreamPlan plan;
+    plan.Rebuild(blocks, span.size(), 3, 3, 0);
+    float planes[6][4] = {{1, 0, 0, -0.0001f}};
+    const float camera[3]{};
+    plan.Update(span, camera, true, planes, true);
+    // The column touching x=0 must be retained for rounding uncertainty.
+    EXPECT_EQ(plan.VisibleLimit(0, full), 33u * perColumn);
+    EXPECT_EQ(plan.VisibleLimit(0, perColumn), perColumn);
+    EXPECT_EQ(plan.VisibleLimit(1, full), full);
+    planes[0][3] = -511;
+    plan.Update(span, camera, true, planes, true);
+    EXPECT_EQ(plan.VisibleLimit(0, full), perColumn);
+    plan.Update(span, camera, true, planes, false);
+    EXPECT_EQ(plan.VisibleLimit(0, full), full);
+    plan.Update(span, camera, true, planes, true);
+    plan.BuildUncached(span, blocks, camera, 3, 3, 0, true);
+    EXPECT_EQ(plan.VisibleLimit(0, full), full);
+}
+
 TEST(NearStreamPlan, NeverSkipsAVisibleRecord) {
     std::mt19937 rng(11);
     std::uniform_real_distribution<float> pos(-200.0f, 200.0f);

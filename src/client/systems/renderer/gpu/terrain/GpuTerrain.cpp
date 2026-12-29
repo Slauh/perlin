@@ -470,6 +470,8 @@ namespace perlin::gpu {
         DepthPyramidPlan plan;
         if (!DepthPyramidPlan::Build(w, h, gpu->Caps().limits.max_buffer_size, plan))
             return false;
+        if (gpu->Api() == conduit::api::d3d12)
+            plan.LimitToTwoBatches();
         const uint32_t total = plan.floats;
         if (!hiz || total > hizFloats) {
             ReleaseHizGroup();

@@ -249,6 +249,26 @@ TEST(DeviceTuner, WideDepthPyramids) {
     }
 }
 
+TEST(DeviceTuner, TwoDepthBatchesCoverTheWholeViewport) {
+    using perlin::gpu::DepthPyramidPlan;
+    for (auto [w, h] : {std::pair{255u, 243u}, std::pair{1920u, 1080u}, std::pair{2560u, 1440u},
+                        std::pair{2048u, 2048u}, std::pair{2049u, 2048u}, std::pair{3840u, 2160u}}) {
+        DepthPyramidPlan plan;
+        ASSERT_TRUE(DepthPyramidPlan::Build(w, h, 128ull << 20, plan));
+        const auto full = plan;
+        plan.LimitToTwoBatches();
+        const auto cells = ((w + 255) / 256) * ((h + 255) / 256);
+        if (cells > 64 || full.levels <= 8) {
+            EXPECT_EQ(plan.levels, full.levels);
+            EXPECT_EQ(plan.floats, full.floats);
+        } else {
+            EXPECT_EQ(plan.levels, 8u);
+            EXPECT_EQ(plan.floats, plan.offsets[7] + cells);
+            EXPECT_LT(plan.floats, full.floats);
+        }
+    }
+}
+
 TEST(DeviceTuner, BadDepthPyramidsAreRejected) {
     using perlin::gpu::DepthPyramidPlan;
     DepthPyramidPlan rejected;
