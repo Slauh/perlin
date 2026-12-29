@@ -297,14 +297,6 @@ namespace perlin::interaction {
                     aimHit = below;
                 }
             }
-            // The eye of the reach does not follow the player down when sneaking.
-            if (!java && live && aimHit.kind == AimHit::Kind::Block) {
-                const auto& body = player.State();
-                const glm::dvec3 from =
-                    tickAim ? eye : glm::dvec3(body.x, body.y + physics::kStandEye, body.z);
-                if (!BlockInReach(from, {aimHit.bx, aimHit.by, aimHit.bz}, blockReach))
-                    aimHit = AimHit{};
-            }
         }
         if (PERLIN_ENV("PERLIN_AIM_DEBUG"))
             Log("aim", "kind {} block {},{},{} face {} dist {}", static_cast<int>(aimHit.kind), aimHit.bx,

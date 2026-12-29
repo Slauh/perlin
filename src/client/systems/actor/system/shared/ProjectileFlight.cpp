@@ -6,6 +6,16 @@
 #include <cmath>
 
 namespace perlin::entity {
+    namespace {
+        constexpr int kStreamGap = 5;         // ticks without a sample that a stream may have
+        constexpr double kStreamTrust = 0.15; // how much one of its samples changes
+
+        bool sameWay(const glm::dvec3& a, const glm::dvec3& b) {
+            const double lengths = std::sqrt(glm::dot(a, a) * glm::dot(b, b));
+            return lengths > 1e-8 && glm::dot(a, b) > 0.95 * lengths;
+        }
+    }
+
     bool predicted(const Velocity& velocity, const Projectile& projectile) {
         return projectile.heardFromServer || glm::dot(velocity.vel, velocity.vel) > 1e-8;
     }
@@ -85,10 +95,23 @@ namespace perlin::entity {
         const double dist2 = glm::dot(delta, delta);
         const int ticks = projectile.ticksSinceServer;
         const bool comparable = projectile.heardFromServer && ticks > 0 && !projectile.motionFresh;
-        if (comparable && !onGround && dist2 > 1e-10 && ticks <= motion::kMaxPredictionTicks) {
-            const auto end = motion::EndVelocity(delta, ticks, projectile.profile, projectile.waterTicks);
+        // Samples of several ticks can arrive together. They share the time since the ones before.
+        const bool bunched = projectile.heardFromServer && ticks == 0;
+        if (!bunched) {
+            projectile.fitFrom = projectile.lastServer;
+            projectile.fitTicks = projectile.heardFromServer ? ticks : 0;
+        }
+        const bool streamed = projectile.streamed && ticks <= kStreamGap;
+        projectile.streamed = bunched || (projectile.heardFromServer && ticks <= 2) || streamed;
+        const bool measurable = comparable || (bunched && projectile.fitTicks > 0 && !projectile.motionFresh);
+        if (measurable && !onGround && dist2 > 1e-10 && projectile.fitTicks <= motion::kMaxPredictionTicks) {
+            const auto end = motion::EndVelocity(pos - projectile.fitFrom, projectile.fitTicks,
+                                                 projectile.profile, projectile.waterTicks);
             if (glm::dot(end, end) < 4096.0) {
-                velocity.vel = end;
+                // One interval of a stream says more about the network than about the flight.
+                velocity.vel = streamed && sameWay(velocity.vel, end)
+                                   ? velocity.vel + (end - velocity.vel) * kStreamTrust
+                                   : end;
                 if (view.arrowShakeTicks == 0) {
                     view.arrowStopped = false;
                 }
@@ -108,6 +131,17 @@ namespace perlin::entity {
         view.projGrounded = onGround || stopped;
         if (view.projGrounded || view.arrowStopped) {
             velocity.vel = glm::dvec3(0.0);
+        }
+        // Early or late packets of a stream only shift the flight along its path. Follow that slowly.
+        if (streamed && !view.projGrounded && !view.arrowStopped && !wasBlocked) {
+            const double speed2 = glm::dot(velocity.vel, velocity.vel);
+            const double early = speed2 > 1e-8 ? glm::dot(jump, velocity.vel) / speed2 : 0.0;
+            const auto along = velocity.vel * early;
+            const auto aside = jump - along;
+            if (std::abs(early) <= kStreamGap && glm::dot(aside, aside) <= 4.0) {
+                projectile.correction = aside + along * kStreamTrust;
+                return;
+            }
         }
         // A large correction or an impact is final. A small one is eased in while it keeps flying.
         if (view.projGrounded || view.arrowStopped || wasBlocked || glm::dot(jump, jump) > 4.0) {

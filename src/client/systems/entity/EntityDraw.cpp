@@ -710,6 +710,8 @@ namespace perlin::entity {
         if (!assetsReady)
             return false;
         ChooseAnimations(in);
+        if (in.packHandsOnly)
+            animations.firstPerson = animations.thirdPerson = PlayerLook::Bedrock;
         const bool packPlayer = animations.firstPerson == PlayerLook::Bedrock && assets.PackMovesPlayer();
         packHands.reset();
         auto& slot = packPlayer ? handView : views[e.runtimeId];
@@ -751,14 +753,16 @@ namespace perlin::entity {
                     .rightShoulder = rig * v.armR * armPixels,
                     .leftShoulder = v.hasArmL ? std::optional(rig * v.armL * armPixels) : std::nullopt};
             }
-            fpModel = &m;
-            Draw(e, LookOf(e), v, layers, scale, in);
-            fpModel = nullptr;
+            if (!in.packHandsOnly) {
+                fpModel = &m;
+                Draw(e, LookOf(e), v, layers, scale, in);
+                fpModel = nullptr;
+            }
         }
         layers.clear();
         v.fp = false;
         fp = nullptr;
-        return built;
+        return built && !in.packHandsOnly;
     }
 
     void EntityRenderer::RenderDoll(const Entity& e, const FrameIn& in, float cx, float feetY,

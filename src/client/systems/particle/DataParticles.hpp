@@ -55,14 +55,17 @@ namespace perlin::particle {
     class DataParticles {
     public:
         // Each entry is the folder of a pack or a single particle file; later ones win.
-        void Configure(const std::vector<std::string>& packDirs);
+        // Effects that only the reserve defines answer to SpawnNamed alone.
+        void Configure(const std::vector<std::string>& packDirs, const std::string& reserve = {});
         void PollConfiguration();
         // Loads synchronously; for tools and tests that need the definitions now.
-        void ConfigureNow(const std::vector<std::string>& packDirs);
+        void ConfigureNow(const std::vector<std::string>& packDirs, const std::string& reserve = {});
         bool Has(const std::string& identifier) const;
 
         bool Spawn(const std::string& identifier, const glm::dvec3& at,
                    const std::string& molangVariables = {}, const std::string& preScript = {});
+        bool SpawnNamed(const std::string& identifier, const glm::dvec3& at,
+                        const std::string& molangVariables);
         bool SpawnBedrockEvent(int event, const glm::dvec3& at, int data);
         // False when no loaded pack defines the explosion smoke.
         bool SpawnBlockExplosion(const BlockExplosion& explosion);
@@ -169,6 +172,7 @@ namespace perlin::particle {
             bool hasGradient = false;
             bool lit = true;
             bool valid = false;
+            bool reserve = false;
             float fixedRadius = -1.0f;
             bool staticUv = false, staticTint = false;
             std::array<float, 4> insetUv{};
@@ -233,6 +237,7 @@ namespace perlin::particle {
         };
         std::future<Loaded> pending;
         std::vector<std::string> loadingDirs, requestedDirs;
+        std::string loadingReserve, requestedReserve;
         struct Group {
             std::vector<uint32_t> indices;
             std::vector<std::vector<double>> results;
@@ -264,7 +269,8 @@ namespace perlin::particle {
         bool EvaluateGroup(const Def& d, Group& group, std::span<const ExprPtr* const> exprs) const;
         Density density;
         bool SpawnEmitter(const std::string& identifier, const glm::dvec3& at,
-                          molang::VariableTable variables, const std::string& preScript = {});
+                          molang::VariableTable variables, const std::string& preScript = {},
+                          bool reserve = false);
         void EvictOldestEmitters();
         glm::vec4 GradientColor(const Def& d, float t, molang::Scope& scope) const;
         void SpawnOne(Live& live, int limit = 4096);

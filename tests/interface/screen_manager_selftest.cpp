@@ -360,3 +360,26 @@ TEST_F(ScreenManagerTest, ModsReplaceScreens) {
     EXPECT_TRUE(m.TookFrame(Id::Chat));
     EXPECT_EQ(chat.queries, 2);
 }
+
+TEST(ScreenFade, ScreensFadeInAndOut) {
+    using namespace std::chrono_literals;
+    using namespace perlin::ui;
+    EXPECT_TRUE(ScreenFades(Theme::Chest));
+    EXPECT_TRUE(ScreenFades(Theme::Hud)) << "the forms of a server";
+    EXPECT_FALSE(ScreenFades(Theme::Pause));
+    EXPECT_FALSE(ScreenFades(Theme::Title));
+    ScreenFade fade;
+    const auto start = ScreenFade::Clock::now();
+    fade.Open(start);
+    EXPECT_FLOAT_EQ(fade.Opacity(start), 0.0f);
+    EXPECT_NEAR(fade.Opacity(start + 100ms), 0.5f, 1e-4f);
+    EXPECT_FLOAT_EQ(fade.Opacity(start + 1s), 1.0f);
+    fade.Close(start + 1s);
+    EXPECT_FLOAT_EQ(fade.Opacity(start + 1s), 1.0f);
+    EXPECT_NEAR(fade.Opacity(start + 1050ms), 0.75f, 1e-4f);
+    // The next page of a server opens while the last one still leaves.
+    fade.Open(start + 1050ms);
+    EXPECT_NEAR(fade.Opacity(start + 1050ms), 0.75f, 1e-4f) << "no flash of the world in between";
+    fade.Close(start + 2s);
+    EXPECT_FLOAT_EQ(fade.Opacity(start + 3s), 0.0f);
+}

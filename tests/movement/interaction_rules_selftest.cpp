@@ -56,13 +56,15 @@ TEST(InteractionRules, EntitiesTakeUse) {
         {"minecraft:minecart", true, true, true},
         {"minecraft:chest_minecart", true, true, true},
         {"minecraft:hopper_minecart", true, true, true},
-        {"minecraft:tnt_minecart", true, false, true},
+        {"minecraft:tnt_minecart", true, false, false},
         {"custom:minecart", true, false, false},
         {"minecraft:villager", true, true, true},
         {"minecraft:horse", true, true, true},
         {"minecraft:cow", true, false, true},
-        {"minecraft:arrow", false, false, true},
-        {"minecraft:player", false, false, true},
+        {"minecraft:arrow", false, false, false},
+        {"minecraft:player", true, false, false},
+        {"minecraft:ender_crystal", true, false, false},
+        {"minecraft:zombie", true, false, false},
         {"", false, false, false},
     };
 

@@ -197,19 +197,25 @@ namespace perlin::particle {
         return k;
     }
 
-    void DataParticles::Configure(const std::vector<std::string>& dirs) {
+    void DataParticles::Configure(const std::vector<std::string>& dirs, const std::string& reserve) {
         requestedDirs = dirs;
+        requestedReserve = reserve;
         if (pending.valid()) {
             PollConfiguration();
             return;
         }
         loadingDirs = dirs;
-        pending = std::async(std::launch::async, [dirs, current = key] {
+        loadingReserve = reserve;
+        pending = std::async(std::launch::async, [dirs, reserve, current = key] {
             Loaded loaded;
-            loaded.key = PackKey(dirs);
+            loaded.key = PackKey(dirs) + '|' + reserve;
             if (loaded.key == current)
                 return loaded;
             loaded.changed = true;
+            if (!reserve.empty())
+                LoadDirectory(reserve, loaded.defs);
+            for (auto& [identifier, def] : loaded.defs)
+                def.reserve = true;
             for (const std::string& d : dirs)
                 LoadDirectory(d, loaded.defs);
             return loaded;
@@ -220,9 +226,9 @@ namespace perlin::particle {
         if (!pending.valid() || pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             return;
         Loaded loaded = pending.get();
-        if (loadingDirs != requestedDirs) {
+        if (loadingDirs != requestedDirs || loadingReserve != requestedReserve) {
             // The profile or server changed while the previous scan was in flight.
-            Configure(requestedDirs);
+            Configure(std::vector(requestedDirs), std::string(requestedReserve));
             return;
         }
         if (loaded.changed && loaded.key != key) {
@@ -234,8 +240,8 @@ namespace perlin::particle {
         }
     }
 
-    void DataParticles::ConfigureNow(const std::vector<std::string>& dirs) {
-        Configure(dirs);
+    void DataParticles::ConfigureNow(const std::vector<std::string>& dirs, const std::string& reserve) {
+        Configure(dirs, reserve);
         while (pending.valid()) {
             pending.wait();
             PollConfiguration();
@@ -731,7 +737,8 @@ namespace perlin::particle {
     }
 
     bool DataParticles::Has(const std::string& identifier) const {
-        return defs.find(identifier) != defs.end();
+        const auto it = defs.find(identifier);
+        return it != defs.end() && !it->second.reserve;
     }
 
     size_t DataParticles::Count() const {
@@ -1040,10 +1047,16 @@ namespace perlin::particle {
         return SpawnEmitter(identifier, at, ServerVariables(molangVariables), preScript);
     }
 
+    bool DataParticles::SpawnNamed(const std::string& identifier, const glm::dvec3& at,
+                                   const std::string& molangVariables) {
+        return SpawnEmitter(identifier, at, ServerVariables(molangVariables), {}, true);
+    }
+
     bool DataParticles::SpawnEmitter(const std::string& identifier, const glm::dvec3& at,
-                                     molang::VariableTable variables, const std::string& preScript) {
+                                     molang::VariableTable variables, const std::string& preScript,
+                                     bool reserve) {
         const auto it = defs.find(identifier);
-        if (it == defs.end())
+        if (it == defs.end() || (it->second.reserve && !reserve))
             return false;
         if (emitters.size() >= kMaxEmitters)
             EvictOldestEmitters();

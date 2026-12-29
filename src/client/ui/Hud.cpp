@@ -644,6 +644,7 @@ namespace perlin::ui {
             lastEmitSignature = signature;
             hudCursor.reset();
             ClearHudElementRects();
+            emitter.actionBarBackground = state.actionBarBackground;
             document = emitter.Emit(*evaluated, guiW, guiH);
             RecordCursorRect();
             document.scene.opacityPercent = state.hudOpacity;

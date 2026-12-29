@@ -88,6 +88,8 @@ namespace perlin::entity {
             ThreadPool* frameWorkers = nullptr;
             bool bedrockAnimations = false;
             bool betaAnimations = false;
+            // Only read for the first person: place its hands as the pack of the server does, but draw nothing.
+            bool packHandsOnly = false;
             bool damageTint = true;
             const float* HurtColor(float remaining, const float (&layerColor)[4]) const {
                 if (!damageTint || remaining <= 0.0f)
@@ -258,6 +260,9 @@ namespace perlin::entity {
         bool PackMovesPlayer() const {
             return assetsReady && assets.PackMovesPlayer();
         }
+        bool PackSwingsHand() const {
+            return assetsReady && assets.PackSwingsHand();
+        }
         enum class DollTarget { Overlay, PaperDoll, HudActor };
         void RenderDoll(const Entity& doll, const FrameIn& in, float cx, float feetY, float pxPerBlock,
                         const int clip[4], std::optional<float> facing = std::nullopt,
@@ -336,8 +341,10 @@ namespace perlin::entity {
         void ResolveRig(const Entity& e, View& v, bool builtinPlayer);
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale,
                    bool paperDoll = false, bool inUi = false);
+        // `poseBody` runs after the clips of the actor itself and before those a server plays over them.
         bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
-                           const attachable::Geometry* bindGeometry, bool nativePlayer);
+                           const attachable::Geometry* bindGeometry, bool nativePlayer, bool ownRig = false,
+                           const std::function<void()>& poseBody = {});
         void Draw(const Entity& e, const ActorLook& look, const View& v, std::span<const Layer> layers,
                   float scale, const FrameIn& in, const FrameIn::ModStyle* style = nullptr,
                   bool paperDoll = false);

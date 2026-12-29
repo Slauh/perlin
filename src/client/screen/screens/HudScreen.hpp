@@ -133,6 +133,14 @@ namespace perlin::screen {
         // A lying player is drawn higher in a menu, in GUI pixels.
         float dollLift(const entity::Entity& doll) const;
         void DrawPaperDoll(FrameContext& f, int fbW, int fbH);
+        // The models of the open screen, which fade out with it after it closes.
+        struct ScreenDoll {
+            entity::Entity entity;
+            float centerX = 0, feetY = 0, pixelsPerBlock = 0;
+            std::array<int, 4> clip{};
+        };
+        std::vector<ScreenDoll> screenDolls;
+        void DrawScreenDoll(const entity::EntityRenderer::FrameIn& in, ScreenDoll doll);
         // Actor displays in the HUD and pack screens, and the interactive local player preview.
         void DrawPackPlayer(FrameContext& f, int fbW, int fbH);
         // A preview the pointer turns starts slightly to the side, as in Bedrock's own screens.

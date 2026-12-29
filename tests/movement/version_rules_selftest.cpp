@@ -143,10 +143,10 @@ TEST(VersionRules, PickingPrefersBlocksOrEntities) {
     const auto& java1201 = javaRules(java::Version::Release1201);
 
     EXPECT_TRUE(bedrockRules.pick.entityNeedsLead) << "Bedrock prefers the block at the same distance";
-    EXPECT_FALSE(bedrockRules.pick.farEntityCoversBlock);
+    EXPECT_TRUE(bedrockRules.pick.farEntityCoversBlock)
+        << "an entity out of reach covers the block behind it";
     for (const auto* rules : {&java189, &java1122, &java1201}) {
-        EXPECT_TRUE(rules->pick.farEntityCoversBlock)
-            << "a Java entity out of reach covers the block behind it";
+        EXPECT_TRUE(rules->pick.farEntityCoversBlock);
         EXPECT_FALSE(rules->pick.entityNeedsLead);
         EXPECT_EQ(rules->pick.entityMargin("minecraft:fireball"), 1.0) << "a Java fireball is easy to hit";
     }

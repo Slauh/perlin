@@ -109,13 +109,15 @@ static int BackdropSelfTest() {
           "sound captions must have a background");
 
     // Exercise JSON layout and emission as well as the name predicate.
-    const auto layout = [&](const char* path, float expectedAlpha, bool show) {
+    const auto layout = [&](const char* path, float expectedAlpha, bool show,
+                            const char* name = "title_background",
+                            json::Value alpha = json::Value(std::string("@hud.anim_title_background"))) {
         Node node;
-        node.name = "title_background";
+        node.name = name;
         node.path = path;
         node.type = "custom";
         node.props.Set("renderer", json::Value(std::string("gradient_renderer")));
-        node.props.Set("alpha", json::Value(std::string("@hud.anim_title_background")));
+        node.props.Set("alpha", std::move(alpha));
         auto evaluated = EvaluateTree(node, data, services, state.guiW, state.guiH);
         check(evaluated && std::abs(evaluated->alpha - expectedAlpha) < 0.001f, "JSON HUD animation alpha");
         scene = emitter.Emit(*evaluated, state.guiW, state.guiH);
@@ -123,6 +125,14 @@ static int BackdropSelfTest() {
     };
     layout("hud/scoreboard/title_background", 1.0f, true);
     layout("hud/hud_title/title_background", 0.0f, false);
+    layout("hud/hud_actionbar_text/actionbar_background", 0.0f, false, "actionbar_background");
+    emitter.actionBarBackground = true;
+    layout("hud/hud_actionbar_text/actionbar_background", 0.0f, true, "actionbar_background");
+    layout("hud/hud_title/title_background", 0.0f, false);
+    emitter.actionBarBackground = false;
+    // A pack's own panel, as servers use to turn the action bar into a sidebar.
+    layout("hud/hud_actionbar_text/actionbar_background", 0.5f, true, "actionbar_background",
+           json::Value(0.5));
     {
         json::Value pack;
         std::string error;
@@ -311,6 +321,11 @@ int main(int argc, char** argv) {
         state.titleAlpha = 1;
         state.actionBar = "bar";
         state.actionBarAlpha = 1;
+    }
+    if (const char* t = std::getenv("HUD_SIDEBAR")) {
+        state.sidebarVisible = true;
+        state.sidebarTitle = t;
+        state.sidebar = {{"One", 3}, {"Longer two", 2}};
     }
     if (argc > 4)
         state.itemName = argv[4], state.itemNameAlpha = 1;

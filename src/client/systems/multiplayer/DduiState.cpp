@@ -44,7 +44,8 @@ namespace perlin::ui {
                 if (node->IsArray()) {
                     size_t i = 0;
                     const auto r = std::from_chars(key.data(), key.data() + key.size(), i);
-                    if (r.ec != std::errc{} || r.ptr != key.data() + key.size() || i >= node->ArrayOrEmpty().size())
+                    if (r.ec != std::errc{} || r.ptr != key.data() + key.size() ||
+                        i >= node->ArrayOrEmpty().size())
                         return nullptr;
                     node = &node->template As<json::Value::Array>()[i];
                 } else
@@ -59,7 +60,14 @@ namespace perlin::ui {
             return v.IsBool() || v.IsString() || (v.IsNumber() && std::isfinite(v.NumberOr()));
         }
         constexpr std::string_view kVariablePrefix = "minecraft.";
-        constexpr std::string_view kObjectMarker = ".__is_object";
+        // A field beside one of these markers holds its value as JSON text.
+        constexpr std::string_view kObjectMarker = ".__is_object", kArrayMarker = ".__is_array";
+        std::string_view MarkedField(std::string_view path) {
+            for (const auto marker : {kObjectMarker, kArrayMarker})
+                if (path.ends_with(marker))
+                    return path.substr(0, path.size() - marker.size());
+            return {};
+        }
         // "minecraft.custom_form_data_3.layout[0].toggled" -> store and path.
         bool SplitVariable(std::string_view variable, std::string_view& store, std::string_view& path) {
             if (!variable.starts_with(kVariablePrefix))
@@ -130,13 +138,14 @@ namespace perlin::ui {
             }
             return out;
         }
-        // A rawtext field arrives as its JSON text; screens read the object.
-        void ApplyRawText(json::Value& leaf) {
+        // Rawtext and option lists arrive as their JSON text; screens read the parsed value.
+        void ApplyJsonText(json::Value& leaf) {
             if (!leaf.IsString())
                 return;
             json::Value parsed;
             std::string error;
-            if (json::Value::Parse(leaf.StringOrEmpty(), parsed, error) && parsed.IsObject())
+            if (json::Value::Parse(leaf.StringOrEmpty(), parsed, error) &&
+                (parsed.IsObject() || parsed.IsArray()))
                 leaf = std::move(parsed);
         }
     }
@@ -249,20 +258,19 @@ namespace perlin::ui {
             return false;
         if (seen == p.paths.end() && p.paths.size() >= 16384)
             return false;
-        if (path.ends_with(kObjectMarker)) {
-            const auto field = path.substr(0, path.size() - kObjectMarker.size());
-            const bool object = value.IsBool() && value.BoolOr();
-            p.rawText[std::string(field)] = object;
-            if (object)
+        if (const auto field = MarkedField(path); !field.empty()) {
+            const bool json = value.IsBool() && value.BoolOr();
+            p.jsonText[std::string(field)] = json;
+            if (json)
                 if (auto* leaf = Locate(p.value, field))
-                    ApplyRawText(*leaf);
+                    ApplyJsonText(*leaf);
         } else {
             auto* leaf = Ensure(p.value, path);
             if (!leaf)
                 return false;
             *leaf = std::move(value);
-            if (const auto raw = p.rawText.find(path); raw != p.rawText.end() && raw->second)
-                ApplyRawText(*leaf);
+            if (const auto raw = p.jsonText.find(path); raw != p.jsonText.end() && raw->second)
+                ApplyJsonText(*leaf);
         }
         p.paths[std::string(path)] = count;
         ++revision;
@@ -277,8 +285,8 @@ namespace perlin::ui {
             return false;
         auto& p = it->second;
         p.paths.erase(std::string(path));
-        if (path.ends_with(kObjectMarker)) {
-            p.rawText.erase(std::string(path.substr(0, path.size() - kObjectMarker.size())));
+        if (const auto field = MarkedField(path); !field.empty()) {
+            p.jsonText.erase(std::string(field));
         } else {
             const size_t split = path.find_last_of(".[");
             json::Value* parent =
@@ -295,7 +303,7 @@ namespace perlin::ui {
         return true;
     }
     std::optional<uint32_t> DduiState::NextVariable(std::string_view store, std::string_view path,
-                                                  const json::Value& value) const {
+                                                    const json::Value& value) const {
         auto it = properties.find({std::string(store), std::string(kVariableProperty)});
         if (it == properties.end() || !Scalar(value))
             return std::nullopt;

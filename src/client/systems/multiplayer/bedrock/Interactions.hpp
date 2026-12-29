@@ -6,6 +6,7 @@
 #include "world/level/block/PlacementState.hpp"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <utility>
 
@@ -40,9 +41,13 @@ namespace perlin::bedrock {
         void QueueMotion(perlin::session::ServerMotion motion);
         // Tells the server what the player holds, when that is not what it heard last.
         bool ReportEquipment();
+        // A server that corrects the inventory after a use also selects the slot of that use again. True
+        // when the player has moved on since: the newer slot stays, and the server hears it again.
+        bool KeepsNewerSlot(int serverSlot);
         // The player that StartGame creates has not told the server anything yet.
         void ForgetReports() {
             reported = {};
+            lastUse = {};
         }
 
         bool SendMove(const movement::MoveInput& input) override;
@@ -77,7 +82,13 @@ namespace perlin::bedrock {
             proto::ItemV4 held, offhand;
         };
 
+        struct SlotOfUse {
+            int slot = -1;
+            std::chrono::steady_clock::time_point at;
+        };
+
         void ReportPointedEntity();
+        void NoteUse(int slot);
         bool SendEquipment(const proto::ItemV4& item, uint8_t slot, uint8_t selected, proto::WindowID window);
         bool ShowPrediction(int x, int y, int z, uint16_t id, uint16_t previous, uint64_t generation);
         void TickPredictionSync();
@@ -86,6 +97,7 @@ namespace perlin::bedrock {
         GameSession& game;
         Pointed pointed;
         Reports reported;
+        SlotOfUse lastUse;
         // Set while a predicted block may still wait for its answer.
         bool predicting = false;
     };

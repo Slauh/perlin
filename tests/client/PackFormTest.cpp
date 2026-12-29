@@ -1,4 +1,5 @@
 #include "TestEnvironment.hpp"
+#include "client/screen/screens/forms/FormValues.hpp"
 #include "client/screen/screens/forms/FormScreen.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "network/Stream.hpp"
@@ -261,6 +262,34 @@ TEST_F(PackForm, FiltersItsRowsWithTheTypedText) {
     EXPECT_TRUE(ui::SceneHasId(scene, "fb:0")) << "the next form starts with an empty box";
 }
 
+TEST(DataDrivenForm, ReadsButtonsThatCountTheirClicks) {
+    perlin::json::Value root;
+    std::string error;
+    ASSERT_TRUE(
+        perlin::json::Value::Parse(R"({"title":"T","top_close_button_visible":true,"layout":{"length":2,
+        "0":{"button_visible":true,"visible":true,"label":"Claim","onClick":3},
+        "1":{"row_visible":true,"visible":true,"layout":{"length":2,
+            "0":{"button_visible":true,"visible":true,"label":"One","onClick":0},
+            "1":{"button_visible":true,"visible":true,"label":"Two","onClick":0,"disabled":true}}}},
+        "closeButton":{"button_visible":true,"visible":true,"label":"Close","onClick":0}})",
+                                   root, error));
+    perlin::ui::FormModel model;
+    ASSERT_TRUE(perlin::ui::ParseDdui({"minecraft:custom_form", 1, std::nullopt}, root, model));
+    ASSERT_EQ(model.elements.size(), 4);
+    EXPECT_EQ(model.elements[0].text, "Claim");
+    EXPECT_EQ(perlin::ui::DduiClickValue(model.elements[0]).NumberOr(), 4);
+    EXPECT_FALSE(model.elements[1].disabled);
+    EXPECT_EQ(model.elements[1].wirePath, "layout[1].layout[0].onClick");
+    EXPECT_TRUE(model.elements[2].disabled);
+    EXPECT_EQ(model.elements[3].text, "Close");
+}
+
+TEST(FormNumbers, SliderLabelsPrintThePlainNumber) {
+    EXPECT_EQ(perlin::ui::FormSliderText(4), "4");
+    EXPECT_EQ(perlin::ui::FormSliderText(0.1), "0.1");
+    EXPECT_EQ(perlin::ui::FormatFormNumber(4), "4.0");
+}
+
 TEST_F(PackForm, DrawsTheItemBehindANumber) {
     constexpr int emerald = 512, data = 3;
     Open("Shop",
@@ -298,4 +327,15 @@ TEST_F(PackForm, DrawsTheItemOfAChestForm) {
         EXPECT_EQ(item->key, c.key) << c.packed;
         EXPECT_EQ(item->glint, c.glint) << c.packed;
     }
+}
+
+TEST_F(PackForm, LeavesAnEmptyChestSlotEmpty) {
+    Open("Chest", {{"Slot", "path", std::to_string(65536)}, {"", "", ""}});
+    const auto stone = [](int id) {
+        return id == 1 ? std::string("minecraft:stone") : std::string();
+    };
+    ui::NameFormItems(form, stone);
+    form.buttons[0] = {"", "", ""};
+    ASSERT_TRUE(Build()) << ui.Problem();
+    EXPECT_EQ(ItemIn(scene.scene.nodes), nullptr);
 }

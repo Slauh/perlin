@@ -858,7 +858,7 @@ namespace perlin::particle {
         }
     }
 
-    void ParticleSystem::AddJavaCrit(uint32_t entity, const glm::dvec3& feet, float width, float height,
+    void ParticleSystem::AddJavaCrit(uint64_t entity, const glm::dvec3& feet, float width, float height,
                                      bool enchanted) {
         if (criticalEmitters.size() >= 256 || width <= 0 || height <= 0)
             return;

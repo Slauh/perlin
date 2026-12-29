@@ -127,6 +127,8 @@ namespace perlin {
         PackKind packKind = PackKind::Auto;
         uint32_t firstIndex = 0, indexCount = 0; // GUI/Top: zero count means entire mesh
         float nametagOpacity = 1.0f;
+        // Fades a whole draw of the interface.
+        float opacity = 1.0f;
         bool particleBasis = false;
     };
 
@@ -145,6 +147,8 @@ namespace perlin {
         float renderDistanceFogEnd;
         float skyFogEnd;
         float cloudFogEnd;
+        // The effects that take the player's sight, from 0 to 1.
+        float blindness = 0.0f, darkness = 0.0f, darknessPulse = 0.0f;
         bool rgss = false;
         int antiAliasing = 0;
         SkyFrame sky;
@@ -479,6 +483,8 @@ namespace perlin {
             return 0;
         }
         virtual void UiSubmit(UiLayer layer, const UiDraw& draw) = 0;
+        // Fades the models of UiLayer::Doll together with the screen that shows them.
+        virtual void SetDollOpacity(float) {}
         // Optional fast path. On false, expand the same corners for the legacy/pack renderer.
         virtual bool UiSubmitParticleQuads(UiLayer, const UiDraw&, std::span<const ParticleQuadInstance>) {
             return false;

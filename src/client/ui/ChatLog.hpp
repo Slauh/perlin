@@ -117,6 +117,8 @@ namespace perlin::ui {
         struct Line {
             std::string text;
             uint64_t added;
+            // The time of its first picture, 0 before that.
+            mutable uint64_t shownMs = 0;
             std::vector<UrlSpan> urls;
             std::vector<java::ChatAction> actions;
             mutable uint32_t fontVersion = 0;
@@ -136,6 +138,7 @@ namespace perlin::ui {
         void Rewrap();
         void FillRawHistory(HudState& hud, uint64_t tick) const;
         void FillSuggestions(HudState& hud) const;
+        float Arrival(const Line& line, double ageTicks, uint64_t nowMs) const;
         void RebuildClickTargets(const Line& line) const;
         float TextOffset(const Line& line) const;
         void Recall(int direction);

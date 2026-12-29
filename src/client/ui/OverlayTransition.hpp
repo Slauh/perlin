@@ -1,5 +1,6 @@
 #pragma once
 #include "client/ui/Scene.hpp"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <utility>
@@ -33,5 +34,39 @@ namespace perlin::ui {
         bool Active(Clock::time_point now) const {
             return now < deadline;
         }
+    };
+
+    // The screens of a world that fade in and out: containers and the forms of a server.
+    constexpr bool ScreenFades(Theme theme) {
+        return theme == Theme::Inventory || theme == Theme::Creative || theme == Theme::Chest ||
+               theme == Theme::Form || theme == Theme::Hud;
+    }
+
+    // How visible the screen is. A screen that replaces another one goes on from where that one was.
+    class ScreenFade {
+    public:
+        using Clock = std::chrono::steady_clock;
+        static constexpr std::chrono::milliseconds kDuration{200};
+        void Open(Clock::time_point now) {
+            Turn(true, now);
+        }
+        void Close(Clock::time_point now) {
+            Turn(false, now);
+        }
+        float Opacity(Clock::time_point now) const {
+            const float passed = std::chrono::duration<float>(now - since).count() /
+                                 std::chrono::duration<float>(kDuration).count();
+            return std::clamp(opening ? from + passed : from - passed, 0.0f, 1.0f);
+        }
+
+    private:
+        void Turn(bool open, Clock::time_point now) {
+            from = Opacity(now);
+            opening = open;
+            since = now;
+        }
+        Clock::time_point since{};
+        float from = 0.0f;
+        bool opening = false;
     };
 }

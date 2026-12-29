@@ -160,7 +160,7 @@ namespace perlin::ui {
             case FormElement::Kind::Dropdown:
                 return e.text + ": " + e.options[static_cast<size_t>(e.index)];
             case FormElement::Kind::Slider:
-                return e.text + ": " + FormatFormNumber(e.number);
+                return e.text + ": " + FormSliderText(e.number);
             case FormElement::Kind::StepSlider:
                 return e.text + ": " + e.options[static_cast<size_t>(e.index)];
             case FormElement::Kind::Input: {
@@ -469,19 +469,9 @@ namespace perlin::ui {
                 KeepModelSizes(library, animCache, node);
             });
         services.animDef = [this](const std::string& ref, const std::string& ns) -> json::Value {
-            std::string full = ref;
-            if (!full.empty() && full[0] == '@')
-                full.erase(0, 1);
-            if (!full.contains('.'))
-                full = ns + "." + full;
-            if (auto cached = animCache.find(full); cached != animCache.end())
-                return cached->second;
-            BuildReport report;
-            json::Value props = json::Value::MakeObject();
-            if (auto node = BuildTree(library, full, EngineRootVariables(), report))
-                props = node->props;
-            animCache[full] = props;
-            return props;
+            if (screenFades && IsStockTransition(AnimationName(ref, ns)))
+                return json::Value::MakeObject();
+            return ResolveAnimation(library, animCache, ref, ns);
         };
         RegisterPlayerPreviews(emitter);
         emitter.Register("inventory_item_renderer", [this](const LNode& n, SceneWriter& w) {
@@ -489,6 +479,10 @@ namespace perlin::ui {
             if (!packed || !packed->IsNumber() || !shown)
                 return;
             const auto* texture = n.bag.Find("#form_button_texture");
+            // A slot without a picture is empty. The division in Chest-UI packs still gives it a number,
+            // which would be read as the item with that id.
+            if (texture && texture->IsString() && texture->StringOrEmpty().empty())
+                return;
             const auto button = texture && texture->IsString()
                                     ? PackedNumber(texture->StringOrEmpty().c_str())
                                     : std::nullopt;

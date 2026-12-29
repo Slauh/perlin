@@ -1,4 +1,5 @@
 #include "client/ui/SceneEmit.hpp"
+#include "client/ui/UiAnimation.hpp"
 #include "client/ui/FormRoutes.hpp"
 #include "client/ui/HudData.hpp"
 #include "client/systems/text/McFont.hpp"
@@ -644,4 +645,15 @@ TEST_F(FormEntranceTest, WaitsAndFadesAreEntrances) {
         scene = emitter.Emit(*layout, 320, 180, EmitLayout::Screen);
         EXPECT_EQ(CheckFormButtons(*layout, scene, anim), FormContentState::Present);
     }
+}
+
+TEST(FormTransition, OnlyStockScreenAnimationsGiveWayToTheFade) {
+    EXPECT_TRUE(IsStockTransition("common.screen_entrance_animation_push_offset"));
+    EXPECT_TRUE(IsStockTransition("common.screen_exit_animation_pop_fade"));
+    EXPECT_TRUE(IsStockTransition("common.container_screen_entrance_animation_push"));
+    EXPECT_FALSE(IsStockTransition("server_form.exit_wait"));
+    EXPECT_FALSE(IsStockTransition("shop.screen_entrance_animation_push"));
+    EXPECT_FALSE(IsStockTransition("common.flying_item_renderer"));
+    EXPECT_EQ(AnimationName("@fade", "shop"), "shop.fade");
+    EXPECT_EQ(AnimationName("@common.fade", "shop"), "common.fade");
 }

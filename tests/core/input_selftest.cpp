@@ -203,4 +203,35 @@ namespace {
         raining.rain = 0.0f;
         EXPECT_EQ(netherWet.fogColor, SampleEnvironment(raining).fogColor);
     }
+
+    TEST(Environment, EffectsTakeTheSight) {
+        const auto fogUnder = [](const EffectFog& effects) {
+            FogState fog;
+            fog.color = glm::vec4(0.8f, 0.6f, 0.4f, 1.0f);
+            fog.environmentalEnd = 1024.0f;
+            ApplyEffectFog(fog, effects, 128.0f);
+            return fog;
+        };
+        EXPECT_FLOAT_EQ(fogUnder({}).environmentalEnd, 1024.0f);
+
+        const FogState blind = fogUnder({.blindnessTicks = 200});
+        EXPECT_FLOAT_EQ(blind.environmentalStart, 1.25f);
+        EXPECT_FLOAT_EQ(blind.environmentalEnd, 5.0f);
+        EXPECT_FLOAT_EQ(blind.skyEnd, 4.0f);
+        EXPECT_EQ(blind.color, glm::vec4(0, 0, 0, 1));
+        EXPECT_FLOAT_EQ(fogUnder({.blindnessTicks = -1}).environmentalEnd, 5.0f) << "endless blindness";
+        const FogState ending = fogUnder({.blindnessTicks = 10});
+        EXPECT_FLOAT_EQ(ending.environmentalEnd, 66.5f) << "the sight returns in the last second";
+        EXPECT_FLOAT_EQ(ending.color.x, 0.2f);
+
+        const FogState dark = fogUnder({.darkness = 1.0f});
+        EXPECT_FLOAT_EQ(dark.environmentalStart, 11.25f);
+        EXPECT_FLOAT_EQ(dark.environmentalEnd, 15.0f);
+        EXPECT_FLOAT_EQ(fogUnder({.blindnessTicks = 200, .darkness = 1.0f}).environmentalEnd, 5.0f)
+            << "blindness hides more than darkness";
+
+        EXPECT_FLOAT_EQ(DarknessPulse(1.0f, 0.0), 0.45f);
+        EXPECT_FLOAT_EQ(DarknessPulse(1.0f, 40.0), 0.0f) << "the light comes back between two beats";
+        EXPECT_FLOAT_EQ(DarknessPulse(0.5f, 80.0), 0.225f);
+    }
 }

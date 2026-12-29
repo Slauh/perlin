@@ -55,7 +55,7 @@ namespace perlin {
                 if (busy) {
                     ServerboundDataDrivenScreenClosedPacket reply;
                     reply.formId = p.formId;
-                    reply.closeReason = "UserBusy";
+                    reply.closeReason = "userbusy";
                     game.Send(reply);
                 }
             });
@@ -64,14 +64,13 @@ namespace perlin {
                 auto& uiState = game.ServerUi();
 
                 if (p.formId) {
-                    game.CloseDduiScreen(*p.formId, "ProgrammaticClose");
+                    game.CloseDduiScreen(*p.formId, "programmaticclose");
                     return;
                 }
-                uiState.openDdui.clear();
-                uiState.pendingDdui.clear();
-                ServerboundDataDrivenScreenClosedPacket reply;
-                reply.closeReason = "ProgrammaticCloseAll";
-                game.Send(reply);
+                // The answer names one screen, so each open one gets its own.
+                const auto open = uiState.openDdui;
+                for (const auto id : open)
+                    game.CloseDduiScreen(id, "programmaticcloseall");
             });
         game.On<ClientboundDataDrivenUiReloadPacket>([&game](const ClientboundDataDrivenUiReloadPacket&) {
             auto& uiState = game.ServerUi();

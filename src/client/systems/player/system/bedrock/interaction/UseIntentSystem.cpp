@@ -22,10 +22,16 @@ namespace perlin::interaction {
             const bool again = throws || (due && (clock.beta || ready.has<UseFinished>(actor)));
             const bool clicksAgain = target.use == blockuse::Use::Place ||
                                      target.use == blockuse::Use::Brush ||
+                                     target.use == blockuse::Use::Spawn ||
                                      (target.use == blockuse::Use::Interact && target.buildDue);
-            requests.put(actor, {.click = input.pressed || clicksAgain || (clock.beta && due),
-                                 .inAir = (input.pressed || again) && aimsAtAir && !target.insidePlayer &&
-                                          clock.airUseReady() && !ready.has<UseNeedsRelease>(actor)});
+            // A press uses the item in the air as well, right after the click on the block, unless the
+            // block answered it. Servers hear the use of an item by that.
+            const bool usesItem =
+                input.pressed ? target.use != blockuse::Use::Interact && target.use != blockuse::Use::Brush
+                              : again && aimsAtAir;
+            requests.put(actor,
+                         {.click = input.pressed || clicksAgain || (clock.beta && due),
+                          .inAir = usesItem && clock.airUseReady() && !ready.has<UseNeedsRelease>(actor)});
         }
         answered.clear();
     }

@@ -125,7 +125,7 @@ namespace perlin::session {
                 return eyeHeight(pose, 1.62001f, 1.62001f - 0.35f);
             },
         .standingEye = 1.62001f,
-        .pick = {.entityMargin = bedrockEntityMargin, .entityNeedsLead = true},
+        .pick = {.entityMargin = bedrockEntityMargin, .farEntityCoversBlock = true, .entityNeedsLead = true},
         .playerModel = PlayerModel::Bedrock,
         .hud = ui::HudStyle::Bedrock,
         .dueTicks = dueBedrockTicks,

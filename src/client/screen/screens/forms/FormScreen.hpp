@@ -49,6 +49,8 @@ namespace perlin::ui {
         std::string text, placeholder, value, wirePath, description;
         bool visible = true, disabled = false;
         bool flag = false;
+        // This button reports a click by raising its number, not by setting a flag.
+        bool countsClicks = false;
         double number = 0, min = 0, max = 1, step = 1;
         int index = 0;
         std::vector<std::string> options;
@@ -137,6 +139,10 @@ namespace perlin::ui {
 
         bool Animating() const {
             return anim.animating;
+        }
+        // Forms fade by themselves, so the stock transitions of Bedrock are left out.
+        void SetScreenFades(bool enabled) {
+            screenFades = enabled;
         }
         bool SetWidgetInput(std::string path, bool pressed) {
             pressed = pressed && !path.empty();
@@ -240,7 +246,7 @@ namespace perlin::ui {
         const FormModel* shown = nullptr; // during Build and ScrollOnly
         std::string hoveredWidget;
         Vars widgetInput;
-        bool widgetPressed = false, skipEntrance = false;
+        bool widgetPressed = false, skipEntrance = false, screenFades = false;
         AnimHost anim;
         std::unordered_map<std::string, json::Value> animCache;
         FactoryTemplates factoryTemplates;

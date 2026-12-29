@@ -221,6 +221,17 @@ TEST_F(ParticleTest, EmittersStartAndStop) {
     system.Clear();
 }
 
+TEST_F(ParticleTest, ReservedEffectsAnswerToTheirNameOnly) {
+    perlin::particle::DataParticles system;
+    system.ConfigureNow({}, root.string());
+    EXPECT_FALSE(system.Has("test:burst"));
+    EXPECT_FALSE(system.Spawn("test:burst", {}));
+    EXPECT_FALSE(system.SpawnBedrockEvent(0x4014, {}, 0)) << "the client keeps its own look for events";
+    EXPECT_TRUE(system.SpawnNamed("test:burst", {}, {}));
+    system.ConfigureNow({root.string()}, root.string());
+    EXPECT_TRUE(system.Spawn("test:burst", {})) << "a pack that defines the effect replaces the reserve";
+}
+
 TEST_F(ParticleTest, ExplosionEventsSelectTheirEffects) {
     perlin::particle::DataParticles system;
     system.ConfigureNow({root.string()});

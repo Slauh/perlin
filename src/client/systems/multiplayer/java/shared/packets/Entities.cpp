@@ -81,7 +81,7 @@ namespace perlin {
                 world.SetSleeping(eid, false);
             } else if (rules.animatesCriticalHits && (action == 4 || action == 5)) {
                 perlin::session::ParticleEvent event;
-                event.javaCriticalTarget = eid;
+                event.criticalTarget = eid;
                 event.data = action;
                 game.Events().PushParticle(std::move(event));
             }

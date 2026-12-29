@@ -54,6 +54,17 @@ TEST(DduiState, ReadsOptions) {
     EXPECT_EQ(DduiOptionIndex({42, -7}, 0), -1);
 }
 
+TEST(DduiState, ReadsListsSentAsText) {
+    DduiState state;
+    const auto items = DduiState::VariableName("custom_form_data_1", "layout[0].items");
+    EXPECT_TRUE(state.SetVariable(items + ".__is_array", 1, json::Value(true)));
+    EXPECT_TRUE(state.SetVariable(items, 1,
+                                  json::Value(R"([{"label":"Easy","value":0},{"label":"Hard","value":1}])")));
+    const auto* root = state.Read("custom_form_data_1", DduiState::kVariableProperty);
+    ASSERT_NE(root, nullptr);
+    EXPECT_EQ(ReadDduiOptions(*DduiState::At(*root, "layout[0].items")).size(), 2);
+}
+
 TEST(DduiState, ReplacesWholeForms) {
     DduiScreen screen{"minecraft:custom_form", 7, 42};
     DduiState state;

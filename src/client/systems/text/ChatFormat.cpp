@@ -136,6 +136,12 @@ namespace perlin::ui {
             prefixLength += 3;
         const std::string prefix = key.substr(0, prefixLength);
         key = key.substr(prefixLength);
+        // Codes after the key colour what follows, such as the reset behind a coloured message.
+        size_t keyLength = key.size();
+        while (keyLength >= 3 && key.compare(keyLength - 3, 2, "\xC2\xA7") == 0)
+            keyLength -= 3;
+        const std::string suffix = key.substr(keyLength);
+        key.resize(keyLength);
         if (!key.empty() && key[0] == '%')
             key.erase(0, 1);
         std::vector<std::string> args;
@@ -144,17 +150,17 @@ namespace perlin::ui {
             args.push_back(TranslateParameter(a));
         std::string pattern;
         if (i18n::Lang::Get().Find(key, pattern))
-            return prefix + Substitute(pattern, args);
+            return prefix + Substitute(pattern, args) + suffix;
         const auto fallback = FallbackFor(key);
         if (fallback == MissingTranslation::DisplayName)
-            return prefix + DisplayNameFromKey(key);
+            return prefix + DisplayNameFromKey(key) + suffix;
         if (!parameters.empty() && !key.contains(' ') && fallback == MissingTranslation::AppendArguments) {
             std::string out = key;
             for (const std::string& a : args)
                 out += " " + a;
-            return prefix + out;
+            return prefix + out + suffix;
         }
-        return prefix + (args.empty() ? key : Substitute(key, args));
+        return prefix + (args.empty() ? key : Substitute(key, args)) + suffix;
     }
 
     std::string FormatLoreLine(const std::string& line) {

@@ -68,6 +68,9 @@ namespace perlin {
                 hudState.hudOpacity = prefs.opacity;
                 hudState.hudTextBackground = prefs.textBackground ? prefs.backgroundOpacity : 0;
                 hudState.hudContrast = prefs.highContrast;
+                hudState.actionBarBackground = options.actionBarBackground;
+                hudState.animateChat = options.betterUiAnimations;
+                hud->Overlay().SetScreenFades(options.betterUiAnimations);
             }
             hud->Update(hudState, fbW, fbH, replayStudio.GuiScaleOption(fbW, fbH));
             if (pause.optionsUi.touchEditing) {

@@ -686,7 +686,7 @@ namespace perlin {
             m = m * kMirrorX;
         Java189Use pose{
             .swordRaised = !pass.in.betaAnimations && SwordRaised(held),
-            .swingWhileBlocking = !anim::ClassicFirstPerson(pass.in.bedrockAnimations),
+            .swingWhileBlocking = !pass.in.Classic(),
         };
         std::optional<ui::HudItem> drawnItem;
         if (!pass.in.betaAnimations && InUse(held)) {
@@ -1084,14 +1084,26 @@ namespace perlin {
         return eatTicks > 0 ? static_cast<float>(eatTicks - 1) + partial : -1.0f;
     }
 
-    bool HandRenderer::WantsRig(bool bedrockAnimations, const HandSettings& settings, bool pack) const {
+    bool HandRenderer::HasOwnModel(const Hand& hand) {
+        if (hand.item.Empty())
+            return false;
+        attachables.Configure(uiAssets.VanillaRoot());
+        return attachables.HasOwnModel(hand.item.name);
+    }
+
+    bool HandRenderer::WantsRig(bool bedrockAnimations, const HandSettings& settings, bool pack,
+                                bool packSwings) {
         if (!renderer || !settings.show || firstTick || use.scoping || !settings.bedrockRig ||
             settings.leftHanded)
             return false;
         const Style style = chooseStyle(*rules, bedrockAnimations);
         // The game holds a map with its own arms.
+        const bool map = mainHand.look.kind == ItemKind::Map || offHand.look.kind == ItemKind::Map;
         if (pack && style == Style::Bedrock)
-            return mainHand.look.kind != ItemKind::Map && offHand.look.kind != ItemKind::Map;
+            return !map;
+        if (pack && style == Style::Java189WithNewItems)
+            return !map &&
+                   (packSwings || (settings.attachables && (HasOwnModel(mainHand) || HasOwnModel(offHand))));
         return style == Style::BedrockModdedArm && mainHand.item.Empty();
     }
 
@@ -1184,8 +1196,22 @@ namespace perlin {
     }
 
     void HandRenderer::DrawJavaHands(const Pass& pass, Swings swings, glm::vec2 equip) {
-        if (!pass.in.mainRigRendered)
-            DrawHand(pass, MainHeld(pass, swings.main, equip.x));
+        const attachable::RigHands* pack = pass.in.packSwings ? pass.in.packHands : nullptr;
+        if (!pack || !pack->hasRight)
+            restingPackHand.reset();
+        else if (swings.main <= 0.0f)
+            restingPackHand = pack->right;
+        if (!pass.in.mainRigRendered) {
+            if (pack && restingPackHand && swings.main > 0.0f && !HasOwnModel(mainHand)) {
+                // Java holds the item, and the pack moves it as far as its own hand moves.
+                Pass swung = pass;
+                swung.view = swung.view * pack->right * glm::inverse(*restingPackHand);
+                swung.armView = swung.view;
+                DrawHand(swung, MainHeld(swung, 0.0f, equip.x));
+            } else {
+                DrawHand(pass, MainHeld(pass, swings.main, equip.x));
+            }
+        }
         if (!pass.in.betaAnimations && (rules->twoHands || pass.settings.showOffhand))
             DrawHand(pass, OffHeld(pass, swings.off, equip.y));
     }
@@ -1234,7 +1260,7 @@ namespace perlin {
         const float yaw = Unwrap(in.yaw);
         if (!s.sway || in.betaAnimations)
             return;
-        if (!anim::ClassicFirstPerson(in.bedrockAnimations)) {
+        if (!in.Classic()) {
             in.viewEffect = in.viewEffect * turnSway.view();
             return;
         }
@@ -1255,8 +1281,7 @@ namespace perlin {
 
         const Style style = in.betaAnimations ? Style::Java189 : chooseStyle(*rules, in.bedrockAnimations);
         Pass pass{in, s, steps[static_cast<size_t>(style)], in.viewEffect, in.viewEffect};
-        if (s.viewBobbing && s.bobHand && !in.betaAnimations &&
-            !anim::ClassicFirstPerson(in.bedrockAnimations))
+        if (s.viewBobbing && s.bobHand && !in.betaAnimations && !in.Classic())
             pass.armView = glm::translate(
                 pass.view,
                 entity::bedrock::ArmWalk(in.walkDistance, stepStrength.value() * s.bobStrength, in.Slim()));

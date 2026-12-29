@@ -172,16 +172,11 @@ namespace perlin {
             }
             if (p.actionId == AnimatePacketActionId::CriticalHit ||
                 p.actionId == AnimatePacketActionId::MagicCriticalHit) {
-                entity::Entity e;
-                if (!game.Entities().Find(p.runtimeEntityId, e))
-                    return;
+                const bool magic = p.actionId == AnimatePacketActionId::MagicCriticalHit;
                 session::ParticleEvent pe;
-                pe.name = p.actionId == AnimatePacketActionId::CriticalHit
-                              ? "minecraft:critical_hit_emitter"
-                              : "minecraft:magic_critical_hit_emitter";
-                pe.x = e.pos.x;
-                pe.y = e.pos.y + 1.0;
-                pe.z = e.pos.z;
+                pe.name = magic ? "minecraft:magic_critical_hit_emitter" : "minecraft:critical_hit_emitter";
+                pe.data = magic ? session::kMagicCriticalHit : 0;
+                pe.criticalTarget = p.runtimeEntityId;
                 game.Events().PushParticle(std::move(pe));
             }
         });

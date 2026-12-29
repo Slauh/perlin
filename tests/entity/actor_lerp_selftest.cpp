@@ -519,6 +519,39 @@ TEST(ActorLerp, PearlsStartToFallAfterOneTick) {
     EXPECT_EQ(Get(t, 19).pos.y, 1.0f);
 }
 
+TEST(ActorLerp, PearlsStayEvenWhenEveryTickIsSent) {
+    using Kind = EntityTracker::MoveKind;
+    // PocketMine sends the place of a pearl every tick, with a gravity and drag of its own. The network
+    // delivers those packets unevenly, which must not show as a change of speed.
+    for (const bool motion : {false, true}) {
+        EntityTracker t;
+        glm::dvec3 pos(0, 200, 0), vel(1.4, 0.5, 0);
+        t.AddEntity(21, 21, "minecraft:ender_pearl", pos, 0, 0, 0, 0, 1, 0, 0, 0);
+        t.SetMotion(21, vel);
+        const int arrivals[] = {1, 0, 2, 1, 0, 0, 3, 1, 1, 0, 2, 0, 1, 2, 1, 0, 1, 2, 0, 1};
+        double slowest = 10, fastest = 0;
+        for (int tick = 0; tick < 60; ++tick) {
+            for (int i = 0; i < arrivals[tick % 20]; ++i) {
+                pos += vel;
+                vel = vel * 0.99 - glm::dvec3(0, 0.03, 0);
+                t.Move(21, pos, 0, 0, 0, false, Kind::Lerp);
+                if (motion)
+                    t.SetMotion(21, vel);
+            }
+            const double before = Get(t, 21).pos.x;
+            t.TickInterpolation();
+            const double step = (Get(t, 21).pos.x - before) / vel.x;
+            if (tick > 2) {
+                slowest = std::min(slowest, step);
+                fastest = std::max(fastest, step);
+            }
+        }
+        EXPECT_GT(slowest, 0.6) << motion;
+        EXPECT_LT(fastest, 1.4) << motion;
+        EXPECT_LT(glm::distance(Get(t, 21).pos, pos), 4.0) << motion;
+    }
+}
+
 TEST(ActorLerp, FlightWaitsForMissingTerrain) {
     // A later unavailable column must neither rewind flight nor count as an impact.
     for (const char* type : {"minecraft:tnt", "minecraft:snowball"}) {

@@ -447,9 +447,8 @@ namespace perlin::test {
             r.input.OnMouseDown(Mouse::Right);
             r.Frame();
             if (aimingAtPlayer) {
-                EXPECT_EQ(r.attempts, 1)
-                    << "throwing a snowball at a player sends only a click-air transaction";
-                EXPECT_EQ(r.entityUses, 0);
+                EXPECT_EQ(r.entityUses, 1) << "a click on a player is told to the server";
+                EXPECT_EQ(r.attempts, 1) << "a player takes no item, so the snowball is thrown";
             } else {
                 EXPECT_EQ(r.attempts, 0) << "using a snowball at a raft still interacts with it";
                 EXPECT_EQ(r.entityUses, 1);

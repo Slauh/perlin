@@ -41,6 +41,14 @@ namespace perlin {
     }
 
     bool bedrock::InventoryState::Open() {
+        // A screen now needs the window that a swap asked for.
+        openedForSwap = false;
+        if (!SwapWaitsForInventory())
+            offhandSwapSlot.reset();
+        return AskForInventory();
+    }
+
+    bool bedrock::InventoryState::AskForInventory() {
         InteractPacket packet;
         packet.actionId = InteractPacketActionId::OpenInventory;
         packet.targetEntityId = game.Movement().runtimeId;

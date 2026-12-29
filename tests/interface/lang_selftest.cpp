@@ -29,7 +29,8 @@ TEST(Lang, ChatFormatting) {
                              "chat.type.announcement=[%s] %s\n"
                              "perlin.chat.server=Server\n"
                              "status=%2$s %% %s %d\n"
-                             "name=Player\n");
+                             "name=Player\n"
+                             "changed=%s has changed their skin.\n");
 
     // Exercise the wire values independently of the generated enum.
     EXPECT_EQ(FormatTextPacket(1, true, "", "%name", {}), "%name");
@@ -42,6 +43,13 @@ TEST(Lang, ChatFormatting) {
         EXPECT_EQ(FormatTextPacket(type, false, "", raw, {}), "prefix B % A %d");
     EXPECT_EQ(FormatTextPacket(257, false, "A", "B", {}), "B");
     EXPECT_EQ(FormatTextPacket(-1, true, "", "%name", {}), "Player");
+    EXPECT_EQ(FormatTextPacket(2, true, "",
+                               "\xC2\xA7"
+                               "e%changed\xC2\xA7r",
+                               {"A"}),
+              "\xC2\xA7"
+              "eA has changed their skin.\xC2\xA7r")
+        << "the colour around a message is not part of its key";
     EXPECT_EQ(FormatRawText("[invalid"), "[invalid");
     EXPECT_EQ(FormatRawText(R"({"text":"A","score":{"name":"B"},"selector":"C"})"), "ABC");
 }

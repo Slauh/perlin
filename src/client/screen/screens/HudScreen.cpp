@@ -362,14 +362,17 @@ namespace perlin::screen {
         s.tipAge = s.tipVisible ? TitleTextState::Elapsed(text.tipAt, now) / 20.0 : 0.0;
         s.title = titleTicks > 0 ? std::move(text.title) : std::string{};
         s.recentTitles = std::move(text.recentTitles);
-        s.titleSerial = text.titleSerial;
-        s.titleAge = titleTicks > 0 ? TitleTextState::Elapsed(text.titleAt, now) / 20.0 : 0.0;
-        s.titleFadeIn = text.fadeIn;
-        s.titleStay = text.stay;
-        s.titleFadeOut = text.fadeOut;
+        const auto phase = text.ShownPhase();
+        const double phaseRemaining = std::max(0.0, phase.Total() - TitleTextState::Elapsed(phase.at, now));
+        const int phaseTicks = titleTicks > 0 ? static_cast<int>(std::ceil(phaseRemaining)) : 0;
+        s.titleSerial = phase.serial;
+        s.titleAge = titleTicks > 0 ? TitleTextState::Elapsed(phase.at, now) / 20.0 : 0.0;
+        s.titleFadeIn = phase.fadeIn;
+        s.titleStay = phase.stay;
+        s.titleFadeOut = phase.fadeOut;
         s.subtitle = titleTicks > 0 ? std::move(text.subtitle) : std::string{};
-        s.titleAlpha = ui::TitleAlpha({titleTicks, text.fadeIn, text.stay, text.fadeOut},
-                                      static_cast<float>(titleTicks - titleRemaining));
+        s.titleAlpha = ui::TitleAlpha({phaseTicks, phase.fadeIn, phase.stay, phase.fadeOut},
+                                      static_cast<float>(phaseTicks - phaseRemaining));
     }
 
     void HudScreen::FillHudPickNotice(ui::HudState& s, GameSession& live) {
@@ -643,6 +646,13 @@ namespace perlin::screen {
         return lying && !anim::ClassicThirdPerson(options.BedrockAnimations()) ? 20.0f : 0.0f;
     }
 
+    void HudScreen::DrawScreenDoll(const entity::EntityRenderer::FrameIn& in, ScreenDoll doll) {
+        entityRenderer.RenderDoll(doll.entity, in, doll.centerX, doll.feetY, doll.pixelsPerBlock,
+                                  doll.clip.data());
+        if (options.betterUiAnimations)
+            screenDolls.push_back(std::move(doll));
+    }
+
     void HudScreen::DrawPaperDoll(FrameContext& f, int fbW, int fbH) {
         if (!hudState.visible || !dollSelf || !hud || screens.AnyCoveringOpen() || pause.IsOpen() ||
             hudState.mode == ui::GameMode::Spectator)
@@ -719,8 +729,12 @@ namespace perlin::screen {
             const float unitsPerBlock = std::min(model.w, model.h);
             const float feetY =
                 actor.isPlayer ? model.y + model.h * 0.5f + eyesToFeet * unitsPerBlock : model.y + model.h;
-            entityRenderer.RenderDoll(actor, din, (model.x + model.w * 0.5f) * scale, feetY * scale,
-                                      unitsPerBlock * scale, clip.data(), std::nullopt, target);
+            const float centerX = (model.x + model.w * 0.5f) * scale;
+            if (overlay)
+                DrawScreenDoll(din, {actor, centerX, feetY * scale, unitsPerBlock * scale, clip});
+            else
+                entityRenderer.RenderDoll(actor, din, centerX, feetY * scale, unitsPerBlock * scale,
+                                          clip.data(), std::nullopt, target);
         }
         if (local == previews.end() || !dollSelf)
             return;
@@ -761,9 +775,9 @@ namespace perlin::screen {
             doll.yaw = doll.headYaw = static_cast<float>(std::fmod(time * degreesPerSecond, 360.0));
             doll.pitch = 0.0f;
         }
-        entityRenderer.RenderDoll(doll, din, centerX * scale,
-                                  (centerY + eyesToFeet * unitsPerBlock - dollLift(doll)) * scale,
-                                  unitsPerBlock * scale, clip.data());
+        DrawScreenDoll(din, {doll, centerX * scale,
+                             (centerY + eyesToFeet * unitsPerBlock - dollLift(doll)) * scale,
+                             unitsPerBlock * scale, clip});
     }
 
     bool HudScreen::HeldMap::Shows(const session::MapView& map, float x, float y, float scale) const {
@@ -955,6 +969,12 @@ namespace perlin::screen {
         DrawScreenAnimation(live, fbW, fbH);
         hud->Render();
         drawModGfx(fbW, fbH, false);
+        if (hud->Overlay().ScreenFadesOut())
+            for (const ScreenDoll& doll : screenDolls)
+                entityRenderer.RenderDoll(doll.entity, dollFrame(f, {0, 0, 0}), doll.centerX, doll.feetY,
+                                          doll.pixelsPerBlock, doll.clip.data());
+        else
+            screenDolls.clear();
         DrawPackPlayer(f, fbW, fbH);
         const bool creativeUi =
             hudState.mode == ui::GameMode::Creative || PERLIN_ENV("PERLIN_PREVIEW_CREATIVE");
@@ -982,13 +1002,12 @@ namespace perlin::screen {
             doll.isSelf = true;
             doll.flags &= ~entity::flag::Sneaking;
             const float dollScale = creativeDoll ? 20.0f : 30.0f;
-            const int clip[4] = {static_cast<int>((creativeDoll ? px + 73 : px + 26) * scale),
-                                 static_cast<int>((creativeDoll ? py + 6 : py + 8) * scale),
-                                 (creativeDoll ? 32 : 49) * scale, (creativeDoll ? 43 : 70) * scale};
-            entityRenderer.RenderDoll(doll, din, (creativeDoll ? px + 89.0f : px + 50.5f) * scale,
-                                      (centerY + (1.8f / 2.0f + 0.0625f) * dollScale - dollLift(doll)) *
-                                          scale,
-                                      dollScale * scale, clip);
+            const std::array clip = {static_cast<int>((creativeDoll ? px + 73 : px + 26) * scale),
+                                     static_cast<int>((creativeDoll ? py + 6 : py + 8) * scale),
+                                     (creativeDoll ? 32 : 49) * scale, (creativeDoll ? 43 : 70) * scale};
+            DrawScreenDoll(din, {doll, (creativeDoll ? px + 89.0f : px + 50.5f) * scale,
+                                 (centerY + (1.8f / 2.0f + 0.0625f) * dollScale - dollLift(doll)) * scale,
+                                 dollScale * scale, clip});
         }
         if (inventory.IsOpen() && inventory.ShowsMount() && live) {
             const int64_t mountRuntime = live->Carried().inventory.horseEntity;
@@ -1010,10 +1029,9 @@ namespace perlin::screen {
                 doll.headYaw = f * 40.0f;
                 doll.pitch = -g * 20.0f;
                 doll.moveSerial = 1;
-                const int clip[4] = {static_cast<int>((px + 26) * scale), static_cast<int>((py + 17) * scale),
-                                     52 * scale, 53 * scale};
-                entityRenderer.RenderDoll(doll, din, (px + 52.0f) * scale, (py + 65.0f) * scale,
-                                          22.0f * scale, clip);
+                const std::array clip = {static_cast<int>((px + 26) * scale),
+                                         static_cast<int>((py + 17) * scale), 52 * scale, 53 * scale};
+                DrawScreenDoll(din, {doll, (px + 52.0f) * scale, (py + 65.0f) * scale, 22.0f * scale, clip});
             }
         }
         ui::CursorLayers cursor;

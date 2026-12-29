@@ -151,6 +151,9 @@ namespace perlin::session {
         float controlValue = 0.0f, controlDuration = 0.0f;
     };
 
+    // The animation number of an enchanted critical hit in Minecraft Java.
+    constexpr int32_t kMagicCriticalHit = 5;
+
     struct ParticleEvent {
         int event = 0;
         double x = 0, y = 0, z = 0;
@@ -158,7 +161,8 @@ namespace perlin::session {
         std::string name;
         std::string molang;
         std::optional<java::ParticleBurst> javaBurst;
-        std::optional<uint32_t> javaCriticalTarget;
+        // The entity that took a critical hit. The name is the effect that shows it.
+        std::optional<uint64_t> criticalTarget;
         // The entity that was saved by a totem.
         std::optional<uint64_t> totemTarget;
         std::optional<particle::BlockExplosion> explosion;

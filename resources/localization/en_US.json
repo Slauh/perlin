@@ -349,6 +349,7 @@
   "perlin.options.thirdNametag": "Third Person Nametag",
   "perlin.options.nametagBackground": "Nametag Background",
   "perlin.options.nametagShadow": "Nametag Text Shadow",
+  "perlin.options.actionBarBackground": "Actionbar Background",
   "perlin.options.perlinBadges": "Perlin User Badges",
   "perlin.packs.variant": "Variant",
   "perlin.packs.reset": "Reset to Defaults",

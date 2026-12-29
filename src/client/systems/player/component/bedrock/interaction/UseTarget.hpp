@@ -11,6 +11,5 @@ namespace perlin::interaction {
         glm::ivec3 cell{};
         // Building has its own rhythm. It says whether the held button places a block now.
         std::optional<bool> buildDue;
-        bool insidePlayer = false;
     };
 }

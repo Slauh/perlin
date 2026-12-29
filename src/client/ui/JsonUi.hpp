@@ -13,7 +13,7 @@ namespace perlin::ui {
     using jsonui::engine::Substitute;
 
     // Whether any JSON UI file under these roots defines the hud_title_text control (as a key
-    // "hud_title_text" or "hud_title_text@base").
+    // "hud_title_text", "hud_title_text@base" or a path into it).
     bool DefinesTitleText(const std::vector<std::string>& roots);
     // Whether any JSON UI file under these roots draws pieces of the hotbar itself, or puts something of its
     // own at the bottom of the HUD.

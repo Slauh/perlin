@@ -3,18 +3,32 @@
 #include "client/ui/HudData.hpp"
 
 #include <chrono>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace perlin::ui {
     using AnimationCache = std::unordered_map<std::string, json::Value>;
 
+    inline std::string AnimationName(const std::string& ref, const std::string& ns) {
+        const std::string name = ref.starts_with('@') ? ref.substr(1) : ref;
+        return name.contains('.') ? name : ns + "." + name;
+    }
+
+    // The slide and fade that Bedrock gives every screen. Animations that a pack made have other names.
+    inline bool IsStockTransition(std::string_view name) {
+        constexpr std::string_view space = "common.", container = "container_";
+        if (!name.starts_with(space))
+            return false;
+        name.remove_prefix(space.size());
+        if (name.starts_with(container))
+            name.remove_prefix(container.size());
+        return name.starts_with("screen_entrance_") || name.starts_with("screen_exit_");
+    }
+
     inline json::Value ResolveAnimation(jsonui::engine::UiLibrary& library, AnimationCache& cache,
                                         const std::string& ref, const std::string& ns) {
-        std::string full = ref;
-        if (full.starts_with('@'))
-            full.erase(0, 1);
-        if (!full.contains('.'))
-            full = ns + "." + full;
+        const std::string full = AnimationName(ref, ns);
         if (auto cached = cache.find(full); cached != cache.end())
             return cached->second;
         BuildReport report;
@@ -67,10 +81,14 @@ namespace perlin::ui {
         using Clock = std::chrono::steady_clock;
         AnimHost host;
         AnimationCache definitions;
+        // Screens fade by themselves, so the stock transitions of Bedrock are left out.
+        bool screenFades = false;
 
         void Bind(UiServices& services, jsonui::engine::UiLibrary& library) {
             services.anim = &host;
             services.animDef = [this, &library](const std::string& ref, const std::string& ns) {
+                if (screenFades && IsStockTransition(AnimationName(ref, ns)))
+                    return json::Value::MakeObject();
                 return ResolveAnimation(library, definitions, ref, ns);
             };
         }

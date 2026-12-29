@@ -939,6 +939,9 @@ namespace perlin {
             return;
 
         const glm::mat4 modelMatrix = glm::make_mat4(draw.model);
+        const float opacity = layer == UiLayer::Doll ? draw.opacity * dollOpacity : draw.opacity;
+        if (opacity <= 0.0f)
+            return;
 
         const bool world = layer == UiLayer::World || layer == UiLayer::WorldLate;
         const bool entityView =
@@ -951,6 +954,12 @@ namespace perlin {
         DrawState state = Base(program, draw.depth && !glint, draw.depthWrite, ToRhi(draw.depthFunc));
         state.layout = gpu::VertexLayout::Ui;
         ApplyUiBlend(state, draw, glint);
+        if (opacity < 1.0f && !state.blend) {
+            state.blend = true;
+            state.srcColor = conduit::blend_factor::src_alpha;
+            state.dstColor = state.dstAlpha = conduit::blend_factor::inv_src_alpha;
+            state.srcAlpha = conduit::blend_factor::one;
+        }
         state.cull = ToRhi(draw.cull);
         state.alphaToCoverage = draw.alphaToCoverage;
 
@@ -976,16 +985,18 @@ namespace perlin {
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 4; c++)
                 inst.modelRows[r][c] = placement[c][r];
-        inst.params[0] = draw.alphaCutoff;
+        // The cutoff is compared with the faded alpha.
+        inst.params[0] = draw.alphaCutoff * opacity;
         inst.params[1] = glint ? 1.0f : 0.0f;
-        inst.params[2] = draw.glintStrength;
+        inst.params[2] = draw.glintStrength * opacity;
         inst.params[3] = static_cast<float>(draw.emissive);
         std::memcpy(inst.overlay, draw.overlay, sizeof(inst.overlay));
         std::memcpy(inst.glint, glint ? draw.glintMatrix : draw.overlayLight, sizeof(inst.glint));
         inst.material[0] = world && domain != DrawMaterial::Nametag ? 1.0f : 0.0f;
-        inst.material[1] = draw.glintOffset[0];
-        inst.material[2] = draw.glintOffset[1];
-        inst.material[3] = domain == DrawMaterial::Nametag ? draw.nametagOpacity : 1.0f;
+        // Premultiplied colors fade together with their alpha.
+        inst.material[1] = draw.premultiplied ? opacity : 1.0f;
+        inst.material[2] = 0.0f;
+        inst.material[3] = opacity * (domain == DrawMaterial::Nametag ? draw.nametagOpacity : 1.0f);
         float worldBounds[4] = {0, 0, 0, -1};
         // GUI, hand, doll and clipped draws never enter the world culler.
         if (world && !draw.scissor && mesh.bounds[3] >= 0.0f) {

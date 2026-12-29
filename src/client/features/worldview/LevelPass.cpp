@@ -180,14 +180,17 @@ namespace perlin::worldview {
                 handFrame.walkSpeed = player.Bob().bedrockSpeed;
             }
             handRenderer.Move(handFrame, settings);
-            const bool packPlayer = entityRenderer.PackMovesPlayer();
+            const bool packPlayer = entityRenderer.PackMovesPlayer() && !handFrame.betaAnimations;
+            const bool keepsJava = HandRenderer::KeepsJava(handFrame.bedrockAnimations);
+            const bool packSwings = packPlayer && keepsJava && entityRenderer.PackSwingsHand();
             if (fpSelf && (packPlayer || !fpSelf->serverAnimations.empty()) &&
-                handRenderer.WantsRig(handFrame.bedrockAnimations, settings, packPlayer)) {
+                handRenderer.WantsRig(handFrame.bedrockAnimations, settings, packPlayer, packSwings)) {
                 const HandRenderer::RigState rs = handRenderer.Rig(partial);
                 fpSelf->mainHand = rs.main;
                 fpSelf->offHand = settings.showOffhand ? rs.off : std::string();
                 entity::EntityRenderer::FrameIn fin;
                 fin.bedrockAnimations = handFrame.bedrockAnimations;
+                fin.packHandsOnly = packPlayer && keepsJava;
                 fin.bedrockStyle = options.BedrockRendering();
                 fin.damageTint = options.entityDamageTint;
                 fin.time = f.gameSeconds;
@@ -220,6 +223,7 @@ namespace perlin::worldview {
                 fps.light = handFrame.light;
                 handFrame.mainRigRendered = entityRenderer.RenderFirstPerson(*fpSelf, fin, fps);
                 handFrame.packHands = entityRenderer.PackHands();
+                handFrame.packSwings = packSwings;
             }
             {
                 frame::ProfileScope p(frame::Profiler::Hand);

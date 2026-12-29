@@ -101,7 +101,8 @@ namespace perlin::ui {
             static constexpr std::string_view kKey = "\"hud_title_text";
             for (size_t at = text.find(kKey); at != std::string::npos; at = text.find(kKey, at + 1)) {
                 const size_t next = at + kKey.size();
-                if (next >= text.size() || (text[next] != '"' && text[next] != '@'))
+                // "hud_title_text/title_frame/title" changes a control inside the original layout.
+                if (next >= text.size() || (text[next] != '"' && text[next] != '@' && text[next] != '/'))
                     continue;
                 size_t colon = text.find('"', next);
                 if (colon == std::string::npos)

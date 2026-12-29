@@ -1436,7 +1436,8 @@ namespace perlin::test {
             proto::InventoryTransactionPacket packet;
             if (proto::Read(stream, packet))
                 if (const auto* use =
-                        std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
+                        std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData);
+                    use && use->actionType == proto::TransactionUseItemActionType::ClickBlock)
                     placements.push_back(*use);
         });
         const auto frame = [&](int x) {
@@ -1530,6 +1531,7 @@ namespace perlin::test {
         };
         define(glowstoneName, 71);
         define(anchorName, 72);
+        define("minecraft:end_crystal", 73);
         session.InjectIncoming(registry.kId, net::Encode(registry));
         const auto hold = [&](const std::string& name, int16_t id, int32_t block) {
             proto::InventorySlotPacket slot;
@@ -1576,6 +1578,19 @@ namespace perlin::test {
         click(2);
         EXPECT_EQ(charge(2), 1) << "glowstone charges an anchor at once instead of being placed on it";
         EXPECT_EQ(level.GetBlock(2, 65, 2), 0);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63)
+            << "the server is told about the glowstone, or it resends the inventory and the slot";
+        const auto selectedByServer = [&](uint32_t slot) {
+            proto::PlayerHotbarPacket packet;
+            packet.selectedSlot = slot;
+            packet.selectSlot = true;
+            session.InjectIncoming(packet.kId, net::Encode(packet));
+            return session.Carried().inventory.selected;
+        };
+        session.Inventory().SelectHotbarSlot(4);
+        EXPECT_EQ(selectedByServer(0), 4) << "a late answer to the click does not undo a newer slot";
+        EXPECT_EQ(selectedByServer(3), 3) << "a server may still choose another slot";
+        session.Inventory().SelectHotbarSlot(0);
         server(2, charges[0]);
         EXPECT_EQ(charge(2), 0) << "a server that refuses the charge is followed immediately";
 
@@ -1602,6 +1617,66 @@ namespace perlin::test {
         click(6);
         EXPECT_EQ(charge(6), 4) << "a full anchor is used rather than overcharged";
         EXPECT_EQ(level.GetBlock(6, 65, 2), 0);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 64) << "nor does it take the glowstone";
+
+        const int32_t obsidian = BlockNetworkHash("minecraft:obsidian", {});
+        G().blockRegistry.LearnName(obsidian, "minecraft:obsidian");
+        level.SetBlock(8, 64, 2, G().blockRegistry.Intern(obsidian));
+        level.SetBlock(10, 64, 2, G().blockRegistry.Intern(charges[4]));
+        hold("minecraft:end_crystal", 73, 0);
+        std::vector<proto::TransactionUseItemActionType> uses;
+        session.Observers().SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id != proto::InventoryTransactionPacket::kId)
+                return;
+            net::ReadStream in(body.data(), body.size());
+            proto::InventoryTransactionPacket sent;
+            if (!proto::Read(in, sent))
+                return;
+            if (const auto* use = std::get_if<proto::TransactionUseItem>(&sent.transaction.transactionData))
+                uses.push_back(use->actionType);
+        });
+        using enum proto::TransactionUseItemActionType;
+        interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
+        click(8);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "a crystal on obsidian is spent";
+        EXPECT_EQ(uses, (std::vector{ClickBlock, ClickAir}))
+            << "the item is also used in the air after the click";
+        uses.clear();
+        interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
+        click(10);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "an anchor takes no crystal";
+        EXPECT_EQ(uses, std::vector{ClickBlock}) << "a block that answers the click leaves the item alone";
+        session.Observers().SetSentTap({});
+        palette.SetSequential(sequential);
+    }
+
+    TEST(PlayerInteraction, TheRayGoesThroughFire) {
+        InteractionRig r;
+        bedrock::GameSession session;
+        session.BeginReplayMode("fire", 1, kBedrockProtocol);
+        auto& palette = G().blockPalette;
+        const bool sequential = palette.Sequential();
+        palette.SetSequential(false);
+        auto& level = session.NetLevel();
+        level.EnsureChunk(0, 0);
+        const auto put = [&](int x, int y, const std::string& name, const StateList& states) {
+            const int32_t hash = BlockNetworkHash(name, states);
+            G().blockRegistry.LearnName(hash, name);
+            G().blockRegistry.LearnState(hash, name, states);
+            level.SetBlock(x, y, 2, G().blockRegistry.Intern(hash));
+        };
+        for (const char* fire : {"minecraft:fire", "minecraft:soul_fire"}) {
+            put(2, 64, "minecraft:obsidian", {});
+            put(2, 65, fire, {{"age", int32_t{0}}, {"a_newer_state", int32_t{1}}});
+            const auto hit = Raycast(level, nullptr, {},
+                                     [](const entity::Entity&) {
+                                         return glm::vec2(1.0f);
+                                     },
+                                     {2.5, 67, 2.5}, {0, -1, 0}, 5, 3, FluidAim::None,
+                                     session::bedrockRules.pick, 1.0, {}, {});
+            EXPECT_EQ(hit.kind, AimHit::Kind::Block);
+            EXPECT_EQ(hit.by, 64) << fire << " does not stand before the block below it";
+        }
         palette.SetSequential(sequential);
     }
 
@@ -1632,14 +1707,6 @@ namespace perlin::test {
                       return true;
                   }),
                   0u);
-    }
-
-    TEST(PlayerInteraction, ReachIsMeasuredToTheMiddleOfTheBlock) {
-        const glm::dvec3 eye{0.5, 65.62, 0.5};
-        const double survival = PickRange(false, 0);
-        EXPECT_TRUE(BlockInReach(eye, {0, 65, 6}, survival));
-        EXPECT_FALSE(BlockInReach(eye, {0, 65, 7}, survival)) << "only its side is in reach";
-        EXPECT_TRUE(BlockInReach(eye, {0, 65, 7}, PickRange(true, 0)));
     }
 
     TEST(PlayerInteraction, DroppingSwingsTheArm) {

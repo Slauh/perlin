@@ -407,9 +407,9 @@ namespace perlin {
         uni.Set("u_jscreenBrightness", &bright, 1);
         const float zero = 0.0f;
         uni.Set("u_jnightVision", &zero, 1);
-        uni.Set("u_jblindness", &zero, 1);
-        uni.Set("u_jdarknessFactor", &zero, 1);
-        uni.Set("u_jdarknessLightFactor", &zero, 1);
+        uni.Set("u_jblindness", &params.blindness, 1);
+        uni.Set("u_jdarknessFactor", &params.darkness, 1);
+        uni.Set("u_jdarknessLightFactor", &params.darknessPulse, 1);
         uni.Set("u_jplayerMood", &zero, 1);
         uni.Set("u_jnear", &params.cameraNear, 1);
         uni.Set("u_jfar", &params.cameraFar, 1);

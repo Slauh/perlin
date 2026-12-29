@@ -59,3 +59,36 @@ TEST(TitleTextState, TimesTitlesActionsAndTips) {
     EXPECT_EQ(s.Snapshot(t + 12s).TipRemaining(t + 12s), 0);
     EXPECT_EQ(s.Snapshot(t + 12s).tip, "geyseropt:cooldown:crs:8");
 }
+
+TEST(TitleTextState, TitlesThatCarryDataLeaveASubtitleItsOwnTime) {
+    constexpr auto own = TitleTextState::SubtitleTime::Own;
+    TitleTextState s;
+    const auto t = TitleTextState::Time{} + 10s;
+    s.SetSubtitle("Teleporting to arena...", t, own);
+    s.SetTitle("Match found", t, own);
+    const auto shown = s.ShownPhase();
+    for (int i = 1; i <= 49; ++i) {
+        const auto now = t + i * 100ms;
+        s.SetTitle("!data." + std::to_string(i), now, own);
+        EXPECT_EQ(s.subtitle, "Teleporting to arena...");
+        EXPECT_EQ(s.ShownPhase().serial, shown.serial) << "the same control stays up";
+        EXPECT_EQ(s.ShownPhase().at, shown.at) << "its fade does not restart";
+    }
+    s.SetTitle("!data.50", t + 5s, own);
+    EXPECT_TRUE(s.subtitle.empty());
+    EXPECT_EQ(s.title, "!data.50");
+    EXPECT_EQ(s.ShownPhase().serial, s.titleSerial);
+    EXPECT_EQ(s.ShownPhase().at, t + 5s);
+
+    s.SetSubtitle("late", t + 6s, own);
+    s.SetTitle("!data.51", t + 7s, own);
+    EXPECT_EQ(s.Snapshot(t + 9900ms).subtitle, "late");
+    EXPECT_TRUE(s.Snapshot(t + 10s).subtitle.empty());
+    EXPECT_EQ(s.Snapshot(t + 10s).title, "!data.51");
+
+    TitleTextState java;
+    java.SetSubtitle("kept", t);
+    for (int i = 0; i < 20; ++i)
+        java.SetTitle("frame", t + i * 1s);
+    EXPECT_EQ(java.subtitle, "kept") << "an animated Java title keeps its subtitle";
+}

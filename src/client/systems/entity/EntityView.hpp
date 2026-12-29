@@ -67,7 +67,7 @@ namespace perlin::entity {
         // The clips and controllers of the definition's animate list. Reloading the assets clears every view.
         struct {
             const void* def = nullptr;
-            bool classic = false;
+            bool classic = false, ownRig = false;
             uint64_t serial = 0;
             std::vector<attachable::Playable> animate;
         } routes;

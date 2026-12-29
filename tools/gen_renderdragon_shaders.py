@@ -215,8 +215,8 @@ vec4 rdLightmap(vec2 uv) {
     v_layerUv = vec4(glint0 * glintA.zw + vec2(glintA.x, 0.0), glint1 * glintA.zw + vec2(glintA.y, 0.0));
 '''
     for name, outputs, extra in (
-            ('vs_ui', UI_STAGE_IO, '    v_color0.rgb += i_data6.rgb;\n    v_fogAmount = rdFog(relative) * i_data7.x;\n'),
-            ('vs_flat_ui', UI_BASE, '    v_color0.a *= i_data7.w;\n'),
+            ('vs_ui', UI_STAGE_IO, '    v_color0.rgb += i_data6.rgb;\n    v_color0.a *= i_data7.w;\n    v_fogAmount = rdFog(relative) * i_data7.x;\n'),
+            ('vs_flat_ui', UI_BASE, '    v_color0 *= vec4(i_data7.yyy, i_data7.w);\n'),
             ('vs_glint', GLINT_IO, glint_vertex)):
         write(name + '.sc', ui_inputs + outputs + '\n' + COMMON + UI_UNIFORMS + ui_vertex + extra + '}\n')
     particle_varying = UI_VARYING.replace('vec2 a_texcoord0', 'vec4 a_texcoord0')

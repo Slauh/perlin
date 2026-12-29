@@ -372,7 +372,9 @@ namespace perlin::ui {
         recentLayouts.clear();
         evalCache.Reset();
         layout = nullptr;
+        const bool fades = animations.screenFades;
         animations = ContainerAnimations{};
+        animations.screenFades = fades;
         contextualTree.reset();
         contextualKey.clear();
         prewarmed = 0;

@@ -244,6 +244,28 @@ TEST(ChatMention, SessionHistory) {
     EXPECT_EQ(state.rawChat.front().text, "Server B");
 }
 
+TEST(ChatMention, NewLinesArrive) {
+    ChatLog chat;
+    HudState hud;
+    hud.animateChat = true;
+    chat.AddMessage("old", 10);
+    chat.AddMessage("new", 100);
+    chat.Fill(hud, 100, 5000);
+    ASSERT_EQ(hud.chatLines.size(), 2);
+    EXPECT_EQ(hud.chatLines[0].arrived, 0.0f);
+    EXPECT_EQ(hud.chatLines[1].arrived, 1.0f) << "an older line stays in its place";
+    chat.Fill(hud, 101, 5050);
+    const float early = hud.chatLines[0].arrived;
+    EXPECT_GT(early, 0.5f) << "fast at first";
+    EXPECT_LT(early, 1.0f);
+    chat.Fill(hud, 105, 5250);
+    EXPECT_EQ(hud.chatLines[0].arrived, 1.0f);
+    hud.animateChat = false;
+    chat.AddMessage("off", 200);
+    chat.Fill(hud, 200, 10000);
+    EXPECT_EQ(hud.chatLines[0].arrived, 1.0f);
+}
+
 TEST(ChatMention, ChatClocks) {
     ChatLog chat;
     HudState hud;
