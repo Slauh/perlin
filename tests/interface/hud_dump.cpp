@@ -74,7 +74,7 @@ static int BackdropSelfTest() {
             visit(visit, node);
         return result;
     };
-    state.chatLines = {{"Hello", 0.5f, 0, {}}};
+    state.chatLines = {{.text = "Hello", .alpha = 0.5f}};
     state.chatBackgroundAlpha = 0.5f;
     auto scene = render("chat_renderer");
     auto rects = backgrounds(scene);
