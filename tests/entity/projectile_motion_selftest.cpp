@@ -14,6 +14,12 @@ TEST(ProjectileMotion, KnowsTheProfiles) {
     EXPECT_NEAR(trident.liquidDrag, .99, 1e-9);
     EXPECT_NEAR(spit.gravity, .06, 1e-9);
     EXPECT_NEAR(Profile("minecraft:xp_bottle")->gravity, .05, 1e-9);
+    const auto hook = *Profile("minecraft:fishing_hook");
+    EXPECT_NEAR(hook.gravity, .05, 1e-9);
+    EXPECT_NEAR(hook.airDrag, .99, 1e-9);
+    EXPECT_NEAR(hook.liquidDrag, .6, 1e-9);
+    EXPECT_FLOAT_EQ(hook.width, 0.15f);
+    EXPECT_FLOAT_EQ(hook.height, 0.15f);
     EXPECT_NEAR(Profile("minecraft:wind_charge_projectile")->gravity, 0, 1e-9);
     EXPECT_FALSE(Profile("minecraft:tnt"));
     EXPECT_FALSE(Profile("minecraft:player"));
