@@ -122,7 +122,6 @@ namespace perlin::gfx {
             vertices_.clear();
             indices_.clear();
             commands_.clear();
-            narrow_ = true;
         }
 
         DrawList& reserve(size_t quads) {
@@ -155,7 +154,6 @@ namespace perlin::gfx {
                                          (commands_.empty() ? 0 : commands_.back().vertexOffset));
         }
         DrawList& triangle(uint32_t a, uint32_t b, uint32_t c) {
-            narrow_ &= (a | b | c) <= 0xFFFFu;
             indices_.push_back(a + base());
             indices_.push_back(b + base());
             indices_.push_back(c + base());
@@ -171,7 +169,6 @@ namespace perlin::gfx {
             vertices_.push_back({x1, y0, u1, v0, color});
             vertices_.push_back({x1, y1, u1, v1, color});
             vertices_.push_back({x0, y1, u0, v1, color});
-            narrow_ &= base <= 0xFFFFu - 3;
             const uint32_t quad[6] = {base, base + 1, base + 2, base, base + 2, base + 3};
             indices_.insert(indices_.end(), quad, quad + 6);
             if (!commands_.empty())
@@ -196,8 +193,6 @@ namespace perlin::gfx {
         bool empty() const { return commands_.empty(); }
 
     private:
-        friend bool fits_narrow(const DrawList&);
-        bool narrow_ = true;
         uint32_t base() const { return 0; }
         std::vector<Vertex> vertices_;
         std::vector<uint32_t> indices_;
@@ -265,7 +260,10 @@ namespace perlin::gfx {
     }
 
     inline bool fits_narrow(const DrawList& list) {
-        return list.narrow_;
+        uint32_t hi = 0;
+        for (const uint32_t i : list.indices())
+            hi = std::max(hi, i);
+        return hi <= 0xFFFFu;
     }
 
     inline Result<void> submit(std::string_view layer, int z, const DrawList& list) {
