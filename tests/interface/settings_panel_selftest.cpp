@@ -63,6 +63,58 @@ TEST(SettingsPanel, RenderDistanceStaysInThePanelUntilConfirmed) {
     }
 }
 
+TEST(SettingsPanel, FrameLimitsRequireConfirmationAndAcceptTypedRates) {
+    using namespace perlin::screen;
+    settings::State state;
+    OptionsModel model;
+    bool sync = false;
+    int fps = 0, away = 30;
+    model.panel = true;
+    const auto refresh = [&] {
+        model.rows.clear();
+        model.FrameRateControls(state, sync, fps, away, false);
+    };
+    refresh();
+    ASSERT_EQ(model.rows.size(), 4u);
+    model.rows[0].apply(0, true);
+    ASSERT_NE(model.rows[2].numericFraction, nullptr);
+    model.rows[2].apply(model.rows[2].numericFraction(60), false);
+    model.rows[3].apply(model.rows[3].numericFraction(0), false);
+    refresh();
+    EXPECT_EQ(model.rows[2].value, "60 fps");
+    EXPECT_EQ(model.rows[3].value, "Same as focused");
+    EXPECT_FALSE(sync);
+    EXPECT_EQ(fps, 0);
+    EXPECT_EQ(away, 30);
+
+    state.pendingLimits = {};
+    refresh();
+    EXPECT_EQ(model.rows[2].fraction, 1.f);
+    EXPECT_EQ(model.rows[3].value, "30 fps");
+    model.rows[0].apply(0, true);
+    model.rows[2].apply(model.rows[2].numericFraction(120), false);
+    away = 15;
+    state.pendingLimits.Apply(sync, fps, away);
+    EXPECT_TRUE(sync);
+    EXPECT_EQ(fps, 120);
+    EXPECT_EQ(away, 15);
+    EXPECT_FALSE(state.pendingLimits.foreground.has_value());
+
+    refresh();
+    model.rows[0].apply(0, true);
+    model.rows[2].apply(1.f, true);
+    state.pendingLimits.Apply(sync, fps, away);
+    EXPECT_FALSE(sync);
+    EXPECT_EQ(fps, 0);
+
+    model.panel = false;
+    refresh();
+    ASSERT_EQ(model.rows.size(), 3u);
+    model.rows[1].apply(model.rows[1].numericFraction(90), false);
+    EXPECT_EQ(fps, 90);
+    EXPECT_FALSE(state.pendingLimits.foreground.has_value());
+}
+
 TEST(SettingsPanel, FrameRateSlider) {
     using namespace perlin::screen::settings;
     for (int rate : {0, 5, 25, 50, 100, 125, 200}) {

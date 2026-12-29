@@ -151,7 +151,9 @@ namespace perlin::screen {
                 }
                 const bool done = button(l.right - l.button);
                 if (done || (panel.changed.any() && button(l.right - 2 * l.button - 4))) {
-                    panel.ApplyRenderDistance(services.options.renderDistance);
+                    auto& options = services.options;
+                    panel.pendingLimits.Apply(options.vsync, options.maxFps, options.backgroundFps);
+                    panel.ApplyRenderDistance(options.renderDistance);
                     CommitPanelPacks();
                     services.options.Save();
                     if (!done) {
@@ -173,6 +175,7 @@ namespace perlin::screen {
                     for (int i = 0; i < settings::count; ++i)
                         if (panel.changed.test(i))
                             RestorePanelPage(static_cast<Page>(i), *panelSaved, f);
+                    panel.pendingLimits = {};
                     panel.pendingRenderDistance.reset();
                     panel.changed.reset();
                     services.options.Save();

@@ -88,6 +88,23 @@ namespace perlin::screen::settings {
         }
         return true;
     }
+    // Only touched controls participate in Apply. An unrelated settings edit must
+    // not undo a change to the frame policy from a mod while the panel was open.
+    struct FrameLimits {
+        std::optional<bool> vsync;
+        std::optional<int> foreground, background;
+
+        void Apply(bool& sync, int& fps, int& away) {
+            if (vsync)
+                sync = *vsync;
+            if (foreground)
+                fps = *foreground;
+            if (background)
+                away = *background;
+            *this = {};
+        }
+    };
+
     struct State {
         Page page = Page::Video;
         std::string search;
@@ -170,6 +187,7 @@ namespace perlin::screen::settings {
         std::chrono::steady_clock::time_point scanResources{}, scanShaders{};
         std::string pendingShader;
         std::vector<std::string> pendingResources;
+        FrameLimits pendingLimits;
         std::optional<int> pendingRenderDistance;
         void ApplyRenderDistance(int& chunks) {
             if (pendingRenderDistance) {

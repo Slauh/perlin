@@ -125,8 +125,17 @@ namespace perlin::screen {
                         out = 0.0;
                     return true;
                 };
+                const auto commitValue = [&](float fraction) {
+                    m.rows[row].apply(fraction, false);
+                    if (redesigned)
+                        panel.changed.set(static_cast<size_t>(m.rows[row].category));
+                    else
+                        services.options.Save();
+                };
                 double low = 0.0, high = 0.0;
-                if (valueAt(0.0f, low) && valueAt(1.0f, high)) {
+                if (const auto position = m.rows[row].numericFraction) {
+                    commitValue(position(target));
+                } else if (valueAt(0.0f, low) && valueAt(1.0f, high)) {
                     const bool rising = high >= low;
                     float lo = 0.0f, hi = 1.0f;
                     for (int step = 0; step < 32; step++) {
@@ -142,11 +151,7 @@ namespace perlin::screen {
                     valueAt(lo, vLo);
                     valueAt(hi, vHi);
                     const float best = std::abs(vHi - target) <= std::abs(vLo - target) ? hi : lo;
-                    m.rows[row].apply(best, false);
-                    if (redesigned)
-                        panel.changed.set(static_cast<size_t>(m.rows[row].category));
-                    else
-                        services.options.Save();
+                    commitValue(best);
                 } else {
                     m.rows[row].apply(original, false);
                 }

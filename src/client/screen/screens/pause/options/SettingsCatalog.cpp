@@ -690,9 +690,7 @@ namespace perlin::screen {
             o.frameGen = saved.frameGen;
             o.fullscreenMode = saved.fullscreenMode;
             o.fullscreen = saved.fullscreen;
-            o.vsync = saved.vsync;
-            o.maxFps = saved.maxFps;
-            o.backgroundFps = saved.backgroundFps;
+            panel.pendingLimits = {saved.vsync, saved.maxFps, saved.backgroundFps};
             o.guiScale = saved.guiScale;
             o.gamma = saved.gamma;
             o.fov = saved.fov;

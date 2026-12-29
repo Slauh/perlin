@@ -10,47 +10,20 @@
 #include "client/screen/screens/pause/options/OptionsModel.hpp"
 #include "client/systems/config/RenderResolution.hpp"
 #include "util/AndroidFrameBudget.hpp"
-#include "util/AndroidFramePacing.hpp"
 #include "client/systems/config/AntiAliasing.hpp"
 
 namespace perlin::screen {
     using namespace options_detail;
 
     namespace {
-        void AddVideoDisplay(OptionsModel& m, Options& options) {
+        void AddVideoDisplay(OptionsModel& m, Options& options, settings::State& panel) {
             if (!m.panel)
                 m.Header("Display");
 #ifndef PERLIN_MOBILE
             m.Toggle(i18n::TrOr("options.fullscreen", "Fullscreen"), options.fullscreen);
 #endif
-            const auto vsyncLabel = i18n::TrOr("options.vsync", "VSync");
-            m.Toggle(vsyncLabel, options.vsync);
-            m.Group(settings::Page::Video, "Display");
-            m.Slider(options.frameGen != "off" ? "Max Real Framerate"
-                                               : i18n::TrOr("options.framerateLimit", "Max Framerate"),
-                     options.maxFps > 0 ? std::to_string(options.maxFps) + " fps"
-                     : options.vsync    ? vsyncLabel
-                                        : i18n::TrOr("options.framerateLimit.max", "Unlimited"),
-#ifdef __ANDROID__
-                     platform::AndroidFrameCapPosition(options.maxFps), [&options](float f) {
-                         options.maxFps = platform::AndroidFrameCap(f);
-                     });
-#else
-                     options.maxFps == 0 ? 1.0f : static_cast<float>(options.maxFps - 10) / 250.0f,
-                     [&options](float f) {
-                         const int steps = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 25.0f));
-                         options.maxFps = steps >= 25 ? 0 : 10 + steps * 10;
-                     });
-#endif
-            m.Slider("Background FPS",
-                     options.backgroundFps == 0 ? std::string("Same as focused")
-                                                : std::to_string(options.backgroundFps) + " fps",
-                     options.backgroundFps == 0 ? 1.0f
-                                                : static_cast<float>(options.backgroundFps - 5) / 115.0f,
-                     [&options](float f) {
-                         const int steps = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 23.0f));
-                         options.backgroundFps = steps >= 23 ? 0 : 5 + steps * 5;
-                     });
+            m.FrameRateControls(panel, options.vsync, options.maxFps, options.backgroundFps,
+                                options.frameGen != "off");
             m.Group(settings::Page::Video, "World & Camera");
             if (m.panel) {
                 m.Slider("GUI Scale",
@@ -376,7 +349,7 @@ namespace perlin::screen {
             m.rows.back().wide = true;
             m.rows.back().numericInput = false;
         }
-        AddVideoDisplay(m, services.options);
+        AddVideoDisplay(m, services.options, panel);
         AddVideoWorld(m, services.options, live, panel);
         AddVideoLighting(m, services.options);
         AddVideoCamera(m, services.options);
