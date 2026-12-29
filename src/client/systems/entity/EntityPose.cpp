@@ -193,12 +193,53 @@ namespace perlin::entity {
             std::vector<std::string_view> materials, controllers;
             // The bones of the last layer before any was hidden, and their skeleton.
             std::vector<glm::mat4> worlds;
+            BoundedVectorPool<glm::mat4, 128 * 1024, 16> layerBones;
             const attachable::Geometry* posed = nullptr;
         };
     }
 
+    void EntityRenderer::ResolveRig(const Entity& e, View& v, bool builtinPlayer) {
+        const uint64_t serial = e.isPlayer && e.skin ? e.skin->serial : 0;
+        if (v.rig.serial == serial && v.rig.isPlayer == e.isPlayer && v.rig.builtin == builtinPlayer)
+            return;
+        View::Rig resolved;
+        resolved.serial = serial;
+        resolved.builtin = builtinPlayer;
+        resolved.isPlayer = e.isPlayer;
+        if (e.isPlayer && e.skin) {
+            const SkinData& s = *e.skin;
+            static const std::string slim = "geometry.humanoid.customSlim";
+            const std::string& name = s.geometryName.empty() && s.slim ? slim : s.geometryName;
+            GeometryEntry<attachable::GeometryLibrary>* entry = nullptr;
+            {
+                std::lock_guard lock(sharedMutex);
+                skinOwners[s.serial] = e.skin;
+                if (!s.geometryJson.empty() && !s.legacyUpgraded)
+                    entry = &skinGeometry[s.serial];
+            }
+            if (entry) {
+                std::call_once(entry->ready, [&] {
+                    entry->value.Load(s.geometryJson);
+                });
+                resolved.library = &entry->value;
+                resolved.player = resolved.library->Find(name);
+            }
+            if (!resolved.player && !name.empty())
+                resolved.player = assets.Geometry(name, builtinPlayer);
+            if (s.legacyUpgraded && resolved.player && resolved.player->textureHeight == 32)
+                resolved.player = nullptr;
+        }
+        v.rig = std::move(resolved);
+    }
+
     bool EntityRenderer::Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers,
                                float& outScale, bool paperDoll, bool inUi) {
+        thread_local Scratch scratch;
+        // The last pose has been consumed. Recycle its matrix storage on this
+        // worker, keeping the new layers independent until the next rebuild.
+        for (auto& layer : layers | std::views::reverse)
+            scratch.layerBones.Release(std::move(layer.bones));
+        layers.clear();
         const AnimationRules& rules = animations.For(e);
         const PlayerLook look = v.fp ? animations.firstPerson : animations.thirdPerson;
         const bool javaLook = animations.thirdPerson == PlayerLook::Java;
@@ -309,7 +350,6 @@ namespace perlin::entity {
         host.day = std::floor(in.worldTicks / 24000.0);
         // Native poses only need a fresh render scope. Keep any pack variables
         // and script initialization in the persistent scope for the other mode.
-        thread_local Scratch scratch;
         if (builtinPlayer)
             scratch.player = bedrock::PlayerRenderScope(host, v.fp && fp ? fp->attackTime : v.attackTime,
                                                         paperDoll, std::move(scratch.player.variables));
@@ -501,32 +541,10 @@ namespace perlin::entity {
             }
         }
 
-        // Resolve the actual network skin before any bone queries, animations or
-        // attachment transforms. Stock skeletons are not a valid bind pose for
-        // arbitrary player geometry.
-        const attachable::Geometry* playerGeometry = nullptr;
-        GeometryEntry<attachable::GeometryLibrary>* library = nullptr;
-        if (e.isPlayer && e.skin) {
-            const SkinData& s = *e.skin;
-            const std::string name =
-                s.geometryName.empty() && s.slim ? "geometry.humanoid.customSlim" : s.geometryName;
-            {
-                std::lock_guard lock(sharedMutex);
-                skinOwners[s.serial] = e.skin;
-                if (!s.geometryJson.empty() && !s.legacyUpgraded)
-                    library = &skinGeometry[s.serial];
-            }
-            if (library) {
-                std::call_once(library->ready, [&] {
-                    library->value.Load(s.geometryJson);
-                });
-                playerGeometry = library->value.Find(name);
-            }
-            if (!playerGeometry && !name.empty())
-                playerGeometry = assets.Geometry(name, builtinPlayer);
-            if (s.legacyUpgraded && playerGeometry && playerGeometry->textureHeight == 32)
-                playerGeometry = nullptr;
-        }
+        ResolveRig(e, v, builtinPlayer);
+        auto& rig = v.rig;
+        const auto* library = rig.library;
+        const auto* playerGeometry = rig.player;
         const attachable::Geometry* bindGeometry = playerGeometry;
         for (const auto& rcRef : def->renderControllers) {
             if (bindGeometry)
@@ -558,7 +576,11 @@ namespace perlin::entity {
                 }
             return false;
         };
-        const bool classicRig = ClassicRig(e, bindGeometry);
+        if (rig.bind != bindGeometry) {
+            rig.bind = bindGeometry;
+            rig.classic = ClassicRig(e, bindGeometry);
+        }
+        const bool classicRig = rig.classic;
         v.isolatedRightArm = v.fp && classicRig && e.mainHand.empty() && e.offHand.empty();
         const bool nativePlayer =
             builtinPlayer || (e.isPlayer && classicRig && look == PlayerLook::BedrockPosesOnly);
@@ -786,29 +808,32 @@ namespace perlin::entity {
             bool voxelizedSkin = false;
             if (in.skins3d && classicRig && geometry == bindGeometry && e.skin && texKey == "default" &&
                 !e.skin->skinRgba.empty() && geometry && glm::distance(e.pos, in.playerPos) < 16.0) {
-                GeometryEntry<attachable::Geometry>* voxel;
-                {
-                    std::lock_guard lock(sharedMutex);
-                    voxel = &voxelGeometry[from.builtin][e.skin->serial];
+                auto& voxel = rig.voxels[from.builtin];
+                if (!voxel) {
+                    GeometryEntry<attachable::Geometry>* entry;
+                    {
+                        std::lock_guard lock(sharedMutex);
+                        entry = &voxelGeometry[from.builtin][e.skin->serial];
+                    }
+                    std::call_once(entry->ready, [&] {
+                        entry->value = attachable::VoxelizeSkinLayers(*geometry, e.skin->skinRgba.data(),
+                                                                      e.skin->skinWidth, e.skin->skinHeight);
+                    });
+                    voxel = &entry->value;
                 }
-                std::call_once(voxel->ready, [&] {
-                    voxel->value = attachable::VoxelizeSkinLayers(*geometry, e.skin->skinRgba.data(),
-                                                                  e.skin->skinWidth, e.skin->skinHeight);
-                });
-                geometry = &voxel->value;
+                geometry = voxel;
                 voxelizedSkin = true;
             }
             bool physicsCape = false;
             if (controllerId == "controller.render.player.cape" && e.isPlayer && in.capePhysics > 0) {
-                std::lock_guard lock(sharedMutex);
-                if (!capeGeometriesTried) {
-                    capeGeometriesTried = true;
+                std::call_once(capeGeometriesReady, [&] {
                     std::string capeError;
                     if (!LoadCapeGeometries(capeGeometries, capeError))
                         Log("entity", "cape geometry unavailable: {}", capeError);
-                }
-                if (const attachable::Geometry* physics = capeGeometries.Find(
-                        in.capePhysics == 2 ? kCapeGeometryShoulderId : kCapeGeometryPlainId)) {
+                    plainCape = capeGeometries.Find(kCapeGeometryPlainId);
+                    shoulderCape = capeGeometries.Find(kCapeGeometryShoulderId);
+                });
+                if (const auto* physics = in.capePhysics == 2 ? shoulderCape : plainCape) {
                     geometry = physics;
                     physicsCape = true;
                 }
@@ -986,6 +1011,16 @@ namespace perlin::entity {
                 layer.uvAnim = true;
             }
             const bool single = groups.size() == 1;
+            // A controller may split one skin into several material groups.
+            // Keep the primary mesh on the view to avoid a locked lookup every pose.
+            const bool body = geometry == bindGeometry || voxelizedSkin;
+            std::shared_ptr<SkinCache> extra;
+            auto& skin = body ? rig.skin : extra;
+            if (body && (rig.body != geometry || rig.bedrockStyle != in.bedrockStyle)) {
+                rig.body = geometry;
+                rig.bedrockStyle = in.bedrockStyle;
+                skin.reset();
+            }
             for (const std::string_view group : groups) {
                 const auto shownInGroup = [&](const std::string& bone) {
                     return materialOf(bone) == group && (everyBone || shown(bone));
@@ -995,10 +1030,12 @@ namespace perlin::entity {
                                                       : everyBone ? attachable::BoneFilter()
                                                                   : attachable::BoneFilter(std::cref(shown));
                 // Every group masks a copy, never the shared unmasked skeleton.
-                std::vector<glm::mat4> bones = layerWorlds;
+                auto bones = scratch.layerBones.Acquire();
+                bones = layerWorlds;
                 if (!attachable::MaskSkinBones(*geometry, filter, bones))
                     continue;
-                std::shared_ptr<SkinCache> skin = SkinFor(*geometry, in.bedrockStyle);
+                if (!skin)
+                    skin = SkinFor(*geometry, in.bedrockStyle);
                 if (skin->vertices.empty())
                     continue;
                 Layer& copy = layers.emplace_back(single ? std::move(layer) : layer);
@@ -1007,7 +1044,7 @@ namespace perlin::entity {
                     named != from.def.materials.end() ? named->second : std::string(group), from.builtin);
                 if (copy.material.colorMask)
                     copy.maskRgb = DyeColorRgb(e.color);
-                copy.skin = std::move(skin);
+                copy.skin = skin;
                 copy.bones = std::move(bones);
             }
         };
@@ -1033,12 +1070,13 @@ namespace perlin::entity {
                 return layer.texture == "#skin";
             })) {
             const auto& face = *e.skin->face;
-            const auto* geometry = library->value.Find(face.geometry);
+            const auto* geometry = library->Find(face.geometry);
             if (geometry && geometry != playerGeometry) {
                 Layer layer;
                 layer.texture = "#persona_face";
                 layer.material =
                     assets.Material(e.spectator ? "entity_alphablend" : "entity_alphatest", builtinPlayer);
+                layer.bones = scratch.layerBones.Acquire();
                 attachable::ComputeBoneMatrices(*geometry, pose, nullptr, nullptr, layer.bones, &v.boneMemo);
                 const auto visible = [&](const std::string& bone) {
                     return !e.spectator || bone == "head" || bone == "hat";
@@ -1155,7 +1193,7 @@ namespace perlin::entity {
                 const std::string& texture = baby ? baby->texture : memo.texture;
                 const attachable::Geometry* geometry = assets.Geometry(geometryId, nativeArmor);
                 if (!geometry && !nativeArmor && library)
-                    geometry = library->value.Find(geometryId);
+                    geometry = library->Find(geometryId);
                 if (!geometry) {
                     if (WarnOnce("armor:" + geometryId))
                         Log("entity", "armour geometry {} not found", geometryId);
@@ -1207,7 +1245,7 @@ namespace perlin::entity {
                     elytraPose["right_wing"] = wing;
                     meshPose = &elytraPose;
                 }
-                std::vector<glm::mat4> bones;
+                auto bones = scratch.layerBones.Acquire();
                 const size_t shownBones = armorPose.Skin(*geometry, *meshPose, fit, bones, elytraRoot);
                 std::shared_ptr<SkinCache> skin = SkinFor(*geometry, in.bedrockStyle);
                 if (!shownBones || skin->vertices.empty())

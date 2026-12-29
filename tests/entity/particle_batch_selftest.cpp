@@ -2,6 +2,7 @@
 // The reference definition is identical except for a random call that adds
 // nothing to the result but disables batching for that definition.
 #include "../support/TempDirectory.hpp"
+#include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/particle/DataParticles.hpp"
 
 #include <gtest/gtest.h>
@@ -10,6 +11,7 @@
 #include <bit>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -157,6 +159,98 @@ TEST(ParticleBatch, InstanceSizeAndCpuFallbackAgree) {
                 EXPECT_EQ(actual[k], expected[k]);
         }
     }
+}
+
+TEST(ParticleBatch, DirectBatchesMatchOrderedQuadsAcrossMaterialsAndViews) {
+    using namespace perlin::particle;
+    const perlin::test::TempDirectory temp;
+    const auto dir = temp.Path() / "particles";
+    fs::create_directories(dir);
+    std::ofstream(dir / "curve.json") << Effect("test:curve", "");
+    const auto write = [&](const char* id, const char* texture) {
+        std::ofstream(dir / (std::string(id) + ".json"))
+            << R"({"particle_effect":{"description":{"identifier":"test:)" << id
+            << R"(","basic_render_parameters":{"material":"particles_add","texture":")" << texture
+            << R"("}},"components":{
+              "minecraft:emitter_rate_instant":{"num_particles":8},
+              "minecraft:particle_appearance_billboard":{
+                "size":["0.05 + v.particle_random_1*0.05","0.05 + v.particle_random_1*0.05"],
+                "uv":{"texture_width":64,"texture_height":32,"flipbook":{
+                  "base_UV":[1,2],"size_UV":[8,6],"step_UV":[8,0],"max_frame":6,"frames_per_second":20}}},
+              "minecraft:particle_appearance_tinting":{"color":[0.25,0.5,0.75,0.4]}}}})";
+    };
+    write("add", "textures/particle/test");
+    write("other", "textures/particle/other");
+    DataParticles particles;
+    particles.ConfigureNow({temp.Path().string()});
+    const glm::dvec3 base(16777216, 64, -16777216);
+    int emitter = 0;
+    for (const char* id : {"test:add", "test:add", "test:curve", "test:other", "test:add"})
+        ASSERT_TRUE(particles.Spawn(id, base + glm::dvec3(++emitter + 0.125, 0.25, -0.5)));
+    DataWorld world;
+    particles.Update(0.075f, world);
+    CameraView view;
+    view.right = {0, 0, -1};
+    using Key = std::pair<std::string, int>;
+    std::map<Key, std::vector<perlin::ParticleQuadInstance>> batches;
+    int lookups = 0;
+    const auto batchFor = [&](const std::string& texture, int blend) -> auto& {
+        ++lookups;
+        return batches[{texture, blend}];
+    };
+    for (bool levels : {false, true}) {
+        world.light = [](const glm::dvec3&) {
+            return glm::vec3(0.25f, 0.75f, 1);
+        };
+        if (levels)
+            world.lightLevels = [](const glm::dvec3&) {
+                return glm::ivec2(6, 12);
+            };
+        std::vector<CustomQuad> reference;
+        view.instanceBasis = true;
+        particles.Collect(view, world, reference);
+        view.instanceBasis = false;
+        lookups = 0;
+        batches.clear();
+        particles.CollectInstances(view, world, base, batchFor);
+        EXPECT_EQ(lookups, 4);
+        ASSERT_EQ(batches.size(), 3u);
+        ASSERT_EQ(reference.size(), 332u);
+        std::map<Key, size_t> offsets;
+        for (const auto& q : reference) {
+            const Key key{q.texture, q.blend};
+            const auto& batch = batches.at(key);
+            const size_t row = offsets[key]++;
+            ASSERT_LT(row, batch.size());
+            const auto& instance = batch[row];
+            const auto& g = instance.geometry;
+            const glm::vec3 centre(q.centre - base);
+            for (int k = 0; k < 3; ++k) {
+                EXPECT_EQ(g.positions[0][k], centre[k]);
+                EXPECT_EQ(g.positions[1][k], q.right[k]);
+                EXPECT_EQ(g.positions[2][k], q.up[k]);
+                EXPECT_EQ(g.positions[3][k], q.drawScale[k]);
+            }
+            EXPECT_EQ(g.uv[0], q.u0);
+            EXPECT_EQ(g.uv[1], q.v0);
+            EXPECT_EQ(g.uv[2], q.u1);
+            EXPECT_EQ(g.uv[3], q.v1);
+            EXPECT_EQ(g.abgr, q.abgr);
+            EXPECT_EQ(instance.blockLight, q.blockLight);
+            EXPECT_EQ(instance.skyLight, q.skyLight);
+        }
+        for (const auto& [key, batch] : batches)
+            EXPECT_EQ(batch.size(), offsets[key]);
+    }
+    perlin::Frustum outside{};
+    outside.planes[0][1] = 1;
+    outside.planes[0][3] = -10000;
+    outside.Refresh();
+    view.frustum = &outside;
+    lookups = 0;
+    particles.CollectInstances(view, world, base, batchFor);
+    EXPECT_EQ(lookups, 0);
+    EXPECT_EQ(particles.Count(), 332u);
 }
 
 TEST(ParticleBatch, CollisionExpressionAndParametricAngle) {

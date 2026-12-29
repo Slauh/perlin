@@ -1,4 +1,5 @@
 #include "client/systems/entity/EntityView.hpp"
+#include "client/systems/entity/ActorJobs.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/actor/EntityMotion.hpp"
 #include "client/systems/actor/ProjectileMotion.hpp"
@@ -412,7 +413,6 @@ namespace perlin::entity {
     uint32_t EntityRenderer::TextureFor(const Entity& e, const std::string& key) {
         if (e.isPlayer && e.skin) {
             const SkinData& s = *e.skin;
-            skinOwners[s.serial] = e.skin;
             if (key == "default" && s.skinWidth > 0) {
                 auto& id = skinTextures[s.serial];
                 if (!id)
@@ -801,21 +801,26 @@ namespace perlin::entity {
         return reuseFor > 0.0 && age < reuseFor;
     }
 
-    void EntityRenderer::PrebuildActor(const Entity& e, const PreparedActor& actor, const FrameIn& in) {
-        if ((actor.hidden && !actor.equipment) || actor.visibility.tooFar ||
-            actor.visibility.outsideFrustum || e.isItem || actor.look->model != ActorModel::Rig)
-            return;
+    bool EntityRenderer::AdvanceActor(const Entity& e, PreparedActor& actor, const FrameIn& in) {
         View& v = *actor.view;
-        if (in.modStyle)
-            if (const FrameIn::ModStyle* style = in.modStyle(e); style && style->hidden)
-                return;
-        if (PoseReusable(e, *actor.look, v, in, actor.visibility.distanceSquared))
-            return;
-        v.cachedLayers.clear();
-        float scale = 1.0f;
+        AdvanceView(e, v, in);
+        actor.visibility = CheckActorVisibility(e, v, in);
+        if ((actor.hidden && !actor.equipment) || actor.visibility.tooFar ||
+            actor.visibility.outsideFrustum || e.isItem || actor.look->model != ActorModel::Rig ||
+            (actor.style && actor.style->hidden))
+            return false;
+        if (!PoseReusable(e, *actor.look, v, in, actor.visibility.distanceSquared))
+            return true;
+        actor.pose = PreparedActor::Pose::Reuse;
+        return false;
+    }
+
+    void EntityRenderer::PrebuildActor(const Entity& e, PreparedActor& actor, const FrameIn& in) {
+        View& v = *actor.view;
         const bool timed = EntityProfileEnabled();
         const auto start = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-        v.prebuiltOk = Build(e, v, in, v.cachedLayers, scale);
+        actor.pose = Build(e, v, in, v.cachedLayers, actor.scale) ? PreparedActor::Pose::Built
+                                                                  : PreparedActor::Pose::Failed;
         if (!skinUnsupported && !renderer->JavaPackDrawing())
             for (const Layer& layer : v.cachedLayers)
                 if (layer.skin && !layer.bones.empty())
@@ -827,31 +832,25 @@ namespace perlin::entity {
                               std::memory_order_relaxed);
             gPoseBuilds.fetch_add(1, std::memory_order_relaxed);
         }
-        v.prebuiltScale = scale;
-        v.prebuiltFrame = frameSerial;
     }
 
-    void EntityRenderer::DrawModelEntity(const Entity& e, const ActorLook& look, View& v,
-                                         const FrameIn::ModStyle* style, double distanceSquared,
+    void EntityRenderer::DrawModelEntity(const Entity& e, const PreparedActor& actor, double distanceSquared,
                                          const FrameIn& in) {
+        const ActorLook& look = *actor.look;
+        View& v = *actor.view;
+        auto& layers = v.cachedLayers;
+        if (actor.pose == PreparedActor::Pose::Reuse ||
+            (actor.pose == PreparedActor::Pose::Unchecked && PoseReusable(e, look, v, in, distanceSquared))) {
+            DrawStyledLayers(e, look, v, layers, v.cachedScale, actor.style, in);
+            drawn++;
+            return;
+        }
         const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
         const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
         const bool builtinPlayer = e.isPlayer && in.bedrockAnimations && !classic;
-        auto& layers = v.cachedLayers;
-        float scale = 1.0f;
-        bool built;
-        if (v.prebuiltFrame == frameSerial && frameSerial != 0) {
-            v.prebuiltFrame = 0;
-            built = v.prebuiltOk;
-            scale = v.prebuiltScale;
-        } else {
-            if (PoseReusable(e, look, v, in, distanceSquared)) {
-                DrawStyledLayers(e, look, v, v.cachedLayers, v.cachedScale, style, in);
-                drawn++;
-                return;
-            }
-            // Keep the per-entity vector capacity between pose evaluations.
-            layers.clear();
+        float scale = actor.scale;
+        bool built = actor.pose == PreparedActor::Pose::Built;
+        if (actor.pose == PreparedActor::Pose::Unchecked) {
             EntityProfileScope profile(0);
             built = Build(e, v, in, layers, scale);
         }
@@ -865,7 +864,7 @@ namespace perlin::entity {
             }
             return;
         }
-        DrawStyledLayers(e, look, v, layers, scale, style, in);
+        DrawStyledLayers(e, look, v, layers, scale, actor.style, in);
         v.crowdPose.valid = false;
         if (e.isPlayer && v.attackTime == 0 && !v.usingSince && CrowdEligible(e, look, in))
             v.crowdPose.Capture(e, in.capePhysics);
@@ -906,7 +905,7 @@ namespace perlin::entity {
         auto& slot = views[e.runtimeId];
         if (!slot)
             slot = std::make_unique<View>();
-        return {slot.get(), &look, modelHidden, equipmentVisible};
+        return {slot.get(), &look, modelHidden, equipmentVisible, in.modStyle ? in.modStyle(e) : nullptr};
     }
 
     void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in, const PreparedActor& actor,
@@ -938,7 +937,7 @@ namespace perlin::entity {
             v.hurtTimer = 0.0f;
             return;
         }
-        const FrameIn::ModStyle* style = in.modStyle ? in.modStyle(e) : nullptr;
+        const FrameIn::ModStyle* style = actor.style;
         if (style && style->hidden)
             return;
         if (e.dying && v.deathTime >= v.deathSeconds)
@@ -962,7 +961,7 @@ namespace perlin::entity {
         } else if (look.model == ActorModel::ExperienceOrb)
             DrawExperienceOrb(e, look, v, in);
         else {
-            DrawModelEntity(e, look, v, style, visibility.distanceSquared, in);
+            DrawModelEntity(e, actor, visibility.distanceSquared, in);
             DrawCargo(e, look, v, in);
         }
     }
@@ -1019,11 +1018,7 @@ namespace perlin::entity {
             };
             // Diagnostics: PERLIN_SERIAL_ENTITIES compares against the single-threaded pass.
             static const bool serialOnly = PERLIN_ENV("PERLIN_SERIAL_ENTITIES") != nullptr;
-            // A pose costs tens of microseconds (controllers, MoLang, bone matrices): a few actors
-            // already pay for waking the frame workers. Typical servers show 10-100 entities, so a
-            // high threshold left every pose of a normal scene on the render thread.
-            constexpr size_t kParallelActors = 8;
-            if (!in.frameWorkers || in.paused || actors.size() < kParallelActors || serialOnly) {
+            if (!in.frameWorkers || in.paused || actors.size() < kPosesPerHelper || serialOnly) {
                 for (const Entity& e : actors)
                     RenderEntity(e, in, prepare(e), false);
                 return;
@@ -1031,44 +1026,53 @@ namespace perlin::entity {
             // Resolve and allocate views before dispatch. A duplicate runtime ID
             // needs the original sequential update/draw order for the whole span.
             ++trackingBatch;
-            preparedActors.resize(actors.size());
+            preparedActors.clear();
+            preparedActors.reserve(actors.size());
+            actorJobs.clear();
+            actorJobs.reserve(actors.size());
             bool unique = true;
-            size_t eligible = 0;
             const auto parallel = [&](size_t i) {
                 return preparedActors[i].view && !actors[i].isSelf && !actors[i].dying;
             };
             for (size_t i = 0; i < actors.size(); ++i) {
-                auto& actor = preparedActors[i];
-                actor = prepare(actors[i]);
+                auto& actor = preparedActors.emplace_back(prepare(actors[i]));
                 if (actor.view) {
                     if (actor.view->trackingBatch == trackingBatch)
                         unique = false;
                     actor.view->trackingBatch = trackingBatch;
-                    eligible += parallel(i);
+                    if (parallel(i))
+                        actorJobs.push_back(i);
                 }
             }
-            const bool advance = unique && eligible >= kParallelActors;
+            // Smaller groups used to run entirely in draw order. Only move native
+            // players ahead of that pass: no section cull or scripted particle cues.
+            constexpr size_t kParallelActors = 8;
+            const auto nativePlayersOnly = [&] {
+                if (animations.thirdPerson != PlayerLook::Bedrock || assets.PackMovesPlayer() ||
+                    assets.PlayerExtras())
+                    return false;
+                return std::ranges::all_of(actorJobs, [&](size_t i) {
+                    return actors[i].isPlayer && actors[i].serverAnimations.empty() &&
+                           !actors[i].Has(flag::SpinAttack);
+                });
+            };
+            const bool advance = unique && actorJobs.size() >= kPosesPerHelper &&
+                                 (actorJobs.size() >= kParallelActors || nativePlayersOnly());
             if (advance) {
-                // Tracking and pose evaluation (animation controllers, MoLang,
-                // render controllers, bone matrices) are isolated per view and run
-                // on the frame workers; draws are then submitted in actor order.
                 frame::ProfileScope poseScope(frame::Profiler::EntityPoses);
                 EntityProfileScope pose(6);
-                in.frameWorkers->ParallelFor(
-                    actors.size(),
+                RunActorJobs(
+                    *in.frameWorkers, actorJobs,
                     [&](size_t i) {
-                        if (!parallel(i))
-                            return;
-                        const Entity& e = actors[i];
-                        auto& actor = preparedActors[i];
-                        AdvanceView(e, *actor.view, in);
-                        actor.visibility = CheckActorVisibility(e, *actor.view, in);
-                        PrebuildActor(e, actor, in);
+                        return AdvanceActor(actors[i], preparedActors[i], in);
                     },
-                    (eligible + 3) / 4); // at least four poses per helper; the pool caps helpers
+                    [&](size_t i) {
+                        PrebuildActor(actors[i], preparedActors[i], in);
+                    });
             }
             for (size_t i = 0; i < actors.size(); ++i)
                 RenderEntity(actors[i], in, preparedActors[i], advance && parallel(i));
+            preparedActors.clear();
         };
         // Isolate actor work before tracking, pose evaluation, skinning and labels.
         const bool actorsEnabled = !PERLIN_ENV("PERLIN_NO_ACTORS");
