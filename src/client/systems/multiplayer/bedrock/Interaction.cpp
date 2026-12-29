@@ -96,11 +96,7 @@ namespace perlin {
                 return held == "minecraft:glowstone" && name == "minecraft:respawn_anchor" && charge >= 0 &&
                        charge < blockuse::kMaxAnchorCharge;
             }
-            if (use != static_cast<int>(blockuse::Use::Nothing) || held != "minecraft:end_crystal" ||
-                (name != "minecraft:obsidian" && name != "minecraft:bedrock"))
-                return false;
-            const uint16_t above = level.GetBlock(clicked[0], clicked[1] + 1, clicked[2], loaded);
-            return loaded && above == BlockRegistry::kAir;
+            return use == static_cast<int>(blockuse::Use::Spawn);
         }
 
         bool isWaterSource(uint16_t block) {
@@ -264,6 +260,7 @@ namespace perlin {
                 (brushing   ? "brush"
                  : use == 2 ? "place"
                  : use == 1 ? "interact"
+                 : use == 4 ? "spawn"
                             : "nothing"),
                 dest[0], dest[1], dest[2], repeat ? "held-repeat" : "press", game.Movement().LastAuthTick());
         }

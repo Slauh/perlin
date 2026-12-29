@@ -1436,7 +1436,8 @@ namespace perlin::test {
             proto::InventoryTransactionPacket packet;
             if (proto::Read(stream, packet))
                 if (const auto* use =
-                        std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
+                        std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData);
+                    use && use->actionType == proto::TransactionUseItemActionType::ClickBlock)
                     placements.push_back(*use);
         });
         const auto frame = [&](int x) {
@@ -1623,10 +1624,59 @@ namespace perlin::test {
         level.SetBlock(8, 64, 2, G().blockRegistry.Intern(obsidian));
         level.SetBlock(10, 64, 2, G().blockRegistry.Intern(charges[4]));
         hold("minecraft:end_crystal", 73, 0);
+        std::vector<proto::TransactionUseItemActionType> uses;
+        session.Observers().SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id != proto::InventoryTransactionPacket::kId)
+                return;
+            net::ReadStream in(body.data(), body.size());
+            proto::InventoryTransactionPacket sent;
+            if (!proto::Read(in, sent))
+                return;
+            if (const auto* use = std::get_if<proto::TransactionUseItem>(&sent.transaction.transactionData))
+                uses.push_back(use->actionType);
+        });
+        using enum proto::TransactionUseItemActionType;
+        interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
         click(8);
         EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "a crystal on obsidian is spent";
+        EXPECT_EQ(uses, (std::vector{ClickBlock, ClickAir}))
+            << "the item is also used in the air after the click";
+        uses.clear();
+        interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
         click(10);
         EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "an anchor takes no crystal";
+        EXPECT_EQ(uses, std::vector{ClickBlock}) << "a block that answers the click leaves the item alone";
+        session.Observers().SetSentTap({});
+        palette.SetSequential(sequential);
+    }
+
+    TEST(PlayerInteraction, TheRayGoesThroughFire) {
+        InteractionRig r;
+        bedrock::GameSession session;
+        session.BeginReplayMode("fire", 1, kBedrockProtocol);
+        auto& palette = G().blockPalette;
+        const bool sequential = palette.Sequential();
+        palette.SetSequential(false);
+        auto& level = session.NetLevel();
+        level.EnsureChunk(0, 0);
+        const auto put = [&](int x, int y, const std::string& name, const StateList& states) {
+            const int32_t hash = BlockNetworkHash(name, states);
+            G().blockRegistry.LearnName(hash, name);
+            G().blockRegistry.LearnState(hash, name, states);
+            level.SetBlock(x, y, 2, G().blockRegistry.Intern(hash));
+        };
+        for (const char* fire : {"minecraft:fire", "minecraft:soul_fire"}) {
+            put(2, 64, "minecraft:obsidian", {});
+            put(2, 65, fire, {{"age", int32_t{0}}, {"a_newer_state", int32_t{1}}});
+            const auto hit = Raycast(level, nullptr, {},
+                                     [](const entity::Entity&) {
+                                         return glm::vec2(1.0f);
+                                     },
+                                     {2.5, 67, 2.5}, {0, -1, 0}, 5, 3, FluidAim::None,
+                                     session::bedrockRules.pick, 1.0, {}, {});
+            EXPECT_EQ(hit.kind, AimHit::Kind::Block);
+            EXPECT_EQ(hit.by, 64) << fire << " does not stand before the block below it";
+        }
         palette.SetSequential(sequential);
     }
 

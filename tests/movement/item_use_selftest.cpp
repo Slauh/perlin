@@ -272,6 +272,7 @@ namespace {
 
         Hands builder;
         builder.player.remove<StartsOnPress>();
+        builder.throwable = true; // a block or a crystal does not stay in use
         builder.player.get<UseTarget>() = {.use = blockuse::Use::Place, .buildDue = false};
         builder.frame(true, true);
         builder.holdFor(20);
@@ -279,18 +280,19 @@ namespace {
         builder.player.get<UseTarget>().buildDue = true;
         builder.holdFor(3);
         EXPECT_EQ(builder.clicks, 4) << "a due block is placed in every frame";
-        builder.player.get<UseTarget>().use = blockuse::Use::Nothing;
-        builder.player.get<UseTarget>().insidePlayer = true;
-        builder.frame(true, true);
-        EXPECT_EQ(builder.airUses, 0) << "a block that would hit the player is not used in the air";
+        EXPECT_EQ(builder.airUses, 1) << "the press also uses the block in the air, held clicks do not";
 
         Hands crystals;
         crystals.player.remove<StartsOnPress>();
-        crystals.player.get<UseTarget>().placesEntity = true;
-        crystals.player.get<UseTarget>().insidePlayer = true; // a crystal has no use in the air
+        crystals.throwable = true;
+        crystals.player.get<UseTarget>() = {.use = blockuse::Use::Spawn, .buildDue = false};
         crystals.frame(true, true);
+        EXPECT_EQ(crystals.airUses, 1) << "servers hear of a crystal by the use that follows the click";
         crystals.holdFor(8);
-        EXPECT_EQ(crystals.clicks, 3) << "a held button keeps placing crystals every 200 ms";
+        EXPECT_EQ(crystals.clicks, 1);
+        crystals.player.get<UseTarget>().buildDue = true;
+        crystals.holdFor(1);
+        EXPECT_EQ(crystals.clicks, 2) << "a held button places the next crystal when it is due";
     }
 
     TEST(ItemUse, Brushing) {

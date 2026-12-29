@@ -190,6 +190,7 @@ namespace perlin::interaction {
         bool MayPlaceOn(const GameSession& live, const ui::HudItem& held, const std::string& clicked) const;
         bool BuildsInto(const Click& click, const physics::Box& body) const;
         bool BuildsIntoEntity(const Click& click, uint64_t self) const;
+        bool EntityStandsOn(const GameSession* live, glm::ivec3 cell) const;
         void AnswerUse(GameSession* live, const ui::HudItem& held, const Click& click, UseRequest request);
         bool InteractWithEntity(GameSession& live, const ui::HudItem& held, const AimHit& aim);
         void UseOnBlock(GameSession* live, const ui::HudItem& held, const Click& click);

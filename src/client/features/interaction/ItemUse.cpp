@@ -285,7 +285,8 @@ namespace perlin::interaction {
         auto& registry = blockPalette.Registry();
         Click click;
         click.block = block;
-        click.aim = holdsBlock ? AimToBuild(f, creative, buildDue) : aimHit;
+        const bool holdsCrystal = held.name == "minecraft:end_crystal";
+        click.aim = holdsBlock || holdsCrystal ? AimToBuild(f, creative, buildDue) : aimHit;
         const auto point = PointInBlock(click.aim);
         const auto buildPoint = heldBuild.ClickPoint(
             point, holdsBlock && std::ranges::any_of(registry.States(block), [](const auto& state) {
@@ -320,10 +321,13 @@ namespace perlin::interaction {
                                live && held.name == "minecraft:brush" && !live->HeldItemUseOnCooldown());
         click.target.use = result.use;
         click.target.cell = {result.dest[0], result.dest[1], result.dest[2]};
-        click.target.placesEntity =
-            result.use == blockuse::Use::Nothing && held.name == "minecraft:end_crystal" &&
+        if (result.use == blockuse::Use::Nothing && holdsCrystal &&
             (clickedName == "minecraft:obsidian" || clickedName == "minecraft:bedrock") &&
-            nameAt(cell + glm::ivec3{0, 1, 0}) == "minecraft:air";
+            nameAt(cell + glm::ivec3{0, 1, 0}) == "minecraft:air" &&
+            nameAt(cell + glm::ivec3{0, 2, 0}) == "minecraft:air" && !EntityStandsOn(live, cell)) {
+            click.target.use = blockuse::Use::Spawn;
+            click.target.buildDue = buildDue;
+        }
         if (holdsBlock && result.use == blockuse::Use::Interact)
             click.target.buildDue = buildDue;
         if (!holdsBlock || result.use != blockuse::Use::Nothing || (again && !heldBuild.MayBuild()) ||
@@ -348,12 +352,9 @@ namespace perlin::interaction {
         click.target.use = blockuse::Use::Place;
         click.target.cell = {click.plan.cell[0], click.plan.cell[1], click.plan.cell[2]};
         click.target.buildDue = buildDue;
-        if (BuildsInto(click, physics::BoundingBox(body, player.Sneaking()))) {
+        if (BuildsInto(click, physics::BoundingBox(body, player.Sneaking())) ||
+            (live && BuildsIntoEntity(click, live->Movement().RuntimeId())))
             click.target.use = blockuse::Use::Nothing;
-            click.target.insidePlayer = true;
-        } else if (live && BuildsIntoEntity(click, live->Movement().RuntimeId())) {
-            click.target.use = blockuse::Use::Nothing;
-        }
         return click;
     }
 
@@ -405,11 +406,33 @@ namespace perlin::interaction {
                });
     }
 
+    // An end crystal needs two free cells, which no entity may touch.
+    bool Player::EntityStandsOn(const GameSession* live, glm::ivec3 cell) const {
+        const glm::dvec3 low = glm::dvec3(cell) + glm::dvec3(0, 1, 0);
+        const physics::Box room{low.x, low.y, low.z, low.x + 1, low.y + 2, low.z + 1};
+        if (physics::BoundingBox(player.State(), player.Sneaking()).Intersects(room))
+            return true;
+        const uint64_t self = live ? live->Movement().RuntimeId() : 0;
+        return view.entities && std::ranges::any_of(*view.entities, [&](const entity::Entity& e) {
+                   if (e.runtimeId == self || e.localOnly || e.spectator)
+                       return false;
+                   const auto [width, height] = entityRenderer.HitBox(e);
+                   const double half = width / 2;
+                   const double feet = e.pos.y - entity::motion::VehicleHeight(e);
+                   return room.Intersects(
+                       {e.pos.x - half, feet, e.pos.z - half, e.pos.x + half, feet + height, e.pos.z + half});
+               });
+    }
+
     void Player::AnswerUse(GameSession* live, const ui::HudItem& held, const Click& click,
                            UseRequest request) {
-        const bool entityAnswered = live && player.Actor().get<UseInput>().pressed &&
-                                    click.aim.kind == AimHit::Kind::Entity &&
-                                    InteractWithEntity(*live, held, click.aim);
+        const auto actor = player.Actor();
+        // An attack or a use holds the next interaction back, but never a click on a block.
+        const bool entityAnswered =
+            live && actor.get<UseInput>().pressed && click.aim.kind == AimHit::Kind::Entity &&
+            actor.get<UseClock>().airUseReady() && InteractWithEntity(*live, held, click.aim);
+        if (entityAnswered)
+            actor.get<UseClock>().delayAirUse();
         if (request.click && !entityAnswered)
             UseOnBlock(live, held, click);
         if (request.inAir && !entityAnswered && live && !held.Empty() &&
@@ -425,10 +448,13 @@ namespace perlin::interaction {
             return false;
         const float click[3] = {static_cast<float>(aim.point.x), static_cast<float>(aim.point.y),
                                 static_cast<float>(aim.point.z)};
-        SwingHand();
-        live.Actions().SendSwingArm("interact");
+        const bool answers = frame::InteractionTakesUse(target.type, ui::IsFood(held.name));
+        if (answers) {
+            SwingHand();
+            live.Actions().SendSwingArm("interact");
+        }
         live.Actions().SendInteractEntity(aim.entity, EyeOf(camera).data(), click);
-        return frame::InteractionTakesUse(target.type, ui::IsFood(held.name));
+        return answers;
     }
 
     void Player::UseOnBlock(GameSession* live, const ui::HudItem& held, const Click& click) {
@@ -437,7 +463,7 @@ namespace perlin::interaction {
         const bool pressed = player.Actor().get<UseInput>().pressed;
         const bool holdsBlock = block != BlockRegistry::kAir;
         const bool eatsInstead = use == blockuse::Use::Nothing && !held.Empty() && ui::IsFood(held.name);
-        if (aim.kind != AimHit::Kind::Block || target.insidePlayer || eatsInstead ||
+        if (aim.kind != AimHit::Kind::Block || eatsInstead ||
             dispatchModInteract(abi::InteractKind::UseOnBlock, aim.bx, aim.by, aim.bz, aim.face, 0))
             return;
         const auto local = PointInBlock(aim);
@@ -468,7 +494,10 @@ namespace perlin::interaction {
                                 held.name, std::vector<physics::Box>(shape.boxes.begin(), shape.boxes.end())),
                             BuildTime(), !pressed, local);
         }
-        if (places || use == blockuse::Use::Interact || target.placesEntity) {
+        const bool spawns = use == blockuse::Use::Spawn;
+        if (spawns)
+            heldBuild.Built(target.cell, false, BuildTime(), !pressed, local);
+        if (places || use == blockuse::Use::Interact || spawns) {
             if (player.Actor().get<HeldItem>().hand == Hand::Off)
                 handRenderer.SwingOffhand();
             else

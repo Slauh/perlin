@@ -52,7 +52,34 @@ namespace perlin::frame {
         for (std::string_view target : kUseTargets)
             if (type == target)
                 return true;
-        return food && type.starts_with("minecraft:");
+        // Animals are fed. Nobody else keeps the food from being eaten.
+        static constexpr std::string_view kFed[] = {"minecraft:armadillo",
+                                                    "minecraft:axolotl",
+                                                    "minecraft:bee",
+                                                    "minecraft:cat",
+                                                    "minecraft:chicken",
+                                                    "minecraft:cow",
+                                                    "minecraft:dolphin",
+                                                    "minecraft:fox",
+                                                    "minecraft:frog",
+                                                    "minecraft:goat",
+                                                    "minecraft:happy_ghast",
+                                                    "minecraft:hoglin",
+                                                    "minecraft:llama",
+                                                    "minecraft:mooshroom",
+                                                    "minecraft:nautilus",
+                                                    "minecraft:ocelot",
+                                                    "minecraft:panda",
+                                                    "minecraft:parrot",
+                                                    "minecraft:rabbit",
+                                                    "minecraft:sheep",
+                                                    "minecraft:sniffer",
+                                                    "minecraft:trader_llama",
+                                                    "minecraft:turtle",
+                                                    "minecraft:wolf",
+                                                    "minecraft:zombie_villager",
+                                                    "minecraft:zombie_villager_v2"};
+        return food && std::ranges::contains(kFed, type);
     }
 
     inline bool IsInteractable(std::string_view type) {
@@ -76,6 +103,6 @@ namespace perlin::frame {
         for (std::string_view inert : kInert)
             if (type == inert)
                 return false;
-        return !type.empty() && type != "minecraft:player";
+        return !type.empty();
     }
 }
