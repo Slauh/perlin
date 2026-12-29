@@ -254,7 +254,8 @@ namespace perlin {
             ResetSkinScratch();
         }
         using StageClock = std::chrono::steady_clock;
-        const auto begin = params.measureFrameStages ? StageClock::now() : StageClock::time_point{};
+        const bool timeAcquire = params.measureFrameStages || terrainReplay.WaitingForCapture();
+        const auto begin = timeAcquire ? StageClock::now() : StageClock::time_point{};
         {
             frame::ProfileScope profile(frame::Profiler::FrameAcquire);
             gpu.BeginFrame();
@@ -268,9 +269,8 @@ namespace perlin {
             frameImageReady = !params.holdPicture && frameSurfaceReady &&
                               (!frameAcquireEarly || gpu.AcquireImage(frameImage));
         }
-        beginAcquireMs = params.measureFrameStages
-                             ? std::chrono::duration<double, std::milli>(StageClock::now() - begin).count()
-                             : 0;
+        beginAcquireMs =
+            timeAcquire ? std::chrono::duration<double, std::milli>(StageClock::now() - begin).count() : 0;
         selectionMs = 0;
         width = static_cast<int>(gpu.TargetWidth());
         height = static_cast<int>(gpu.TargetHeight());
@@ -1104,7 +1104,9 @@ namespace perlin {
         }
         const double submitMs = timeSubmit ? StageMs(StageClock::now() - submit).count() : 0;
         if (timeCapture)
-            terrainReplay.ObserveGpuSubmit(submitMs);
+            terrainReplay.ObserveGpuSubmit(submitMs, gpu.Frames());
+        else if (replayedTerrain)
+            terrainReplay.ObserveReplay(beginAcquireMs);
         CommitSkinFrame();
         if (gpuCullFrame)
             terrain.CommitFrame();

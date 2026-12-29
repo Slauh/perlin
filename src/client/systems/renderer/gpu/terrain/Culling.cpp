@@ -31,6 +31,7 @@ namespace perlin::gpu {
     namespace {
         constexpr uint32_t kFlagLod = 1u;
         constexpr uint32_t kOptFaces = 1u, kOptCave = 2u, kOptHiz = 4u, kOptReuseCoarse = 32u;
+        constexpr uint32_t kOptFineDepth = 128u;
         constexpr float kFaceMargin = 0.5f;
         bool BucketFrustumEnabled() {
             static const bool enabled = !PERLIN_ENV("PERLIN_NO_BUCKET_FRUSTUM");
@@ -355,7 +356,7 @@ namespace perlin::gpu {
         p.options = (in.faceCull ? kOptFaces : 0u) | (in.caveCulling ? kOptCave : 0u) |
                     (occluding ? kOptHiz : 0u) | (localIndices ? kOptLocalIndices : 0u) |
                     (nearFirst ? kOptNearFirst : 0u) | (reuseCoarse ? kOptReuseCoarse : 0u) |
-                    (tilesValid ? 64u : 0u);
+                    (tilesValid ? 64u : 0u) | (occluding && api == conduit::api::d3d12 ? kOptFineDepth : 0u);
         std::memcpy(p.hizOffsets, hizOffsets.data(), sizeof(p.hizOffsets));
         static_assert(sizeof(p) == sizeof(currentCull.params));
         std::memcpy(currentCull.params.data(), &p, sizeof(p));

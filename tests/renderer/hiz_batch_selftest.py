@@ -17,6 +17,7 @@ def check_footprints():
     build = (shaders / "hiz_build.slang").read_text()
     assert 'int2(lo * size) - 1' in cull and 'int2(hi * size) + 1' in cull
     assert 'firstbithigh(uint(max(extent - 1, 1)))' in cull
+    assert 'level -= min(level - 1u, 2u)' in cull
     assert 'storeBase(id.xy)' in build and 'tile[lane] = d' in build
     # Exhaust both endpoints on one axis. Combining axes takes the larger
     # extent, so the other axis can only increase the shift.
@@ -26,6 +27,14 @@ def check_footprints():
                 p0, p1 = max(lo - 1, 0), min(hi + 1, size - 1)
                 shift = max(1, p1 - p0).bit_length()
                 assert 0 <= p0 >> shift <= p1 >> shift <= (size - 1) >> shift
+                fine = min(shift, max(2, shift - 2))
+                # The refined cells still cover every projected pixel.
+                # Their union is a subset of the coarse footprint.
+                first, last = p0 >> fine, p1 >> fine
+                assert last - first < 5
+                assert (p0 >> shift) << shift <= first << fine <= p0
+                assert p1 < (last + 1) << fine <= ((p1 >> shift) + 1) << shift
+                assert fine >= 2 or fine == shift
                 if shift == 1:
                     for texel in range(p0 >> 1, (p1 >> 1) + 1):
                         assert stored(texel, (size + 1) // 2)

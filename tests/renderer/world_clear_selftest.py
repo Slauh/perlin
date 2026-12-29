@@ -102,6 +102,12 @@ assert opaque.index("View::WorldLate, true)") < opaque.index("captured = Capture
 assert "SplitForOcclusion(captured ? View::TerrainSurface : View::World)" in opaque
 assert "skyView = late && !captured ? View::WorldLate : View::World;" in opaque
 assert "terrain.RecordLate(*list, passDepth);" in frame
+# Spectators cannot rely on connectivity or a previous view inside solid
+# terrain. Only the stock D3D12 current-frame depth test may stay active.
+assert "caveCulling = caveCullingEnabled && !spectatorCullGrace;" in frame
+assert "softwareRayTracing || spectatorCullGrace" in world
+assert "currentDepth = dx12 && !pack && !packActive && !javaActive && !softwareRayTracing" in world
+assert "(!spectatorCullGrace || currentDepth)" in world
 parallel = function(recording, "bool RenderContext_rhi::RecordParallelDraws(", "bool RenderContext_rhi::RecordParallelStages(")
 assert "const auto rd = StageDesc(stage);" in parallel
 assert "if (i) pass.colors[c].load = conduit::load_op::load;" in parallel
