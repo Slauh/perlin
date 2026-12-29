@@ -39,7 +39,7 @@ elseif(PERLIN_UWP)
 elseif(WIN32)
     enable_language(RC)
     set(PERLIN_ICON_RC "${CMAKE_CURRENT_BINARY_DIR}/perlin_icon.rc")
-    file(WRITE "${PERLIN_ICON_RC}" "101 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/platforms/windows/perlin.ico\"\n")
+    file(CONFIGURE OUTPUT "${PERLIN_ICON_RC}" CONTENT "101 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/platforms/windows/perlin.ico\"\n")
     set_source_files_properties("${PERLIN_ICON_RC}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/platforms/windows/perlin.ico")
     add_executable(Perlin WIN32 ${PERLIN_SOURCES} ${PERLIN_EMBED_SOURCE} ${PERLIN_EMBED_NAMES_SOURCE} "${PERLIN_ICON_RC}")
     # Merged into the linker's manifest: UTF-8 becomes the process code page, so narrow paths are lossless.

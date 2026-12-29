@@ -3,7 +3,7 @@ run-name: ${{ inputs['windows-fast'] && 'windows-fast' || inputs.stable_before &
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -52,13 +52,10 @@ env:
 
 jobs:
   windows-fast:
-    if: github.event_name == 'workflow_dispatch' && inputs['windows-fast']
+    if: ${{ (github.event_name == 'push' && !github.event.deleted) || (github.event_name == 'workflow_dispatch' && inputs['windows-fast']) }}
     runs-on: windows-latest
     permissions:
       contents: read
-    concurrency:
-      group: windows-fast-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/dependency-cache
@@ -67,10 +64,6 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: windows-fast-x64
-          max-size: 2G
       - name: Identify dependency versions
         shell: pwsh
         run: |
@@ -96,16 +89,41 @@ jobs:
           & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install openssl:x64-windows --x-install-root="$PWD/fast-sdk/vcpkg"
           if ($LASTEXITCODE) { throw 'OpenSSL installation failed' }
           Remove-Item fast-sdk/vcpkg/x64-windows/debug -Recurse -Force -ErrorAction SilentlyContinue
+      - name: Identify compatible Ninja builds
+        id: toolchain
+        shell: pwsh
+        run: |
+          $llvm = "$env:VCINSTALLDIR/Tools/Llvm/x64/bin"
+          if (!(Test-Path "$llvm/clang-cl.exe")) { $llvm = "$env:ProgramFiles/LLVM/bin" }
+          "FAST_LLVM=$llvm" >> $env:GITHUB_ENV
+          $identity = @(
+            "$PWD", $llvm, $env:VCToolsInstallDir, $env:WindowsSDKVersion,
+            $env:INCLUDE, $env:LIB, $env:SDK_KEY, $env:DEPS_CACHE_VERSION,
+            (Get-FileHash "$llvm/clang-cl.exe").Hash, (Get-FileHash "$llvm/lld-link.exe").Hash,
+            (cmake --version), (ninja --version), (Get-Command python).Source, (python --version)
+          ) -join "`n"
+          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity)))
+          "prefix=win-fast-ninja-v1-$hash-" >> $env:GITHUB_OUTPUT
+      # A new immutable snapshot per commit, with the most recent compatible
+      # build as the starting point. Save only after the staged client passes.
+      - name: Restore incremental build
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: ${{ steps.toolchain.outputs.prefix }}${{ github.sha }}
+          restore-keys: |
+            ${{ steps.toolchain.outputs.prefix }}
+      - name: Reconcile checkout and build timestamps
+        run: python tools/ci/windows_fast_cache.py restore
       - name: Configure fast x64 client
         shell: pwsh
         run: |
           $version = $env:SDL_REF -replace '^release-', ''
           $ssl = "$PWD/fast-sdk/vcpkg/x64-windows"
-          $llvm = "$env:VCINSTALLDIR/Tools/Llvm/x64/bin"
-          if (!(Test-Path "$llvm/clang-cl.exe")) { $llvm = "$env:ProgramFiles/LLVM/bin" }
+          $llvm = $env:FAST_LLVM
           python tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             "-DCMAKE_C_COMPILER=$llvm/clang-cl.exe" "-DCMAKE_CXX_COMPILER=$llvm/clang-cl.exe" "-DCMAKE_LINKER=$llvm/lld-link.exe" `
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
+            -DPERLIN_COMPILER_CACHE=OFF `
             "-DCMAKE_C_FLAGS_RELEASE=/Od /DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=/Od /DNDEBUG" `
             -DPERLIN_WINDOWS_FAST=ON -DPERLIN_MAX_OPT=OFF -DPERLIN_LTO=OFF `
             -DPERLIN_LIBAV=OFF -DPERLIN_SPIRV_OPT=OFF -DPERLIN_BUILD_TESTS=OFF `
@@ -114,7 +132,7 @@ jobs:
             "-DOPENSSL_SSL_LIBRARY=$ssl/lib/libssl.lib" "-DOPENSSL_CRYPTO_LIBRARY=$ssl/lib/libcrypto.lib"
           exit $LASTEXITCODE
       - name: Build only the client and its dependencies
-        run: cmake --build build --target Perlin --parallel
+        run: cmake --build build --target Perlin --parallel -- -d stats
       - name: Stage client and app-local DLLs
         shell: pwsh
         run: |
@@ -134,6 +152,9 @@ jobs:
           Get-ChildItem dist/*.dll
       - name: Test the staged executable
         run: python tools/ci/windows_boot_smoke.py dist/Perlin.exe
+      - name: Record incremental build inputs
+        run: python tools/ci/windows_fast_cache.py save
+      # Keep the artifact name extensionless so the release glob Perlin*.* excludes it.
       # The Actions download wraps dist itself in Perlin-windows-x64.zip.
       - uses: actions/upload-artifact@v4
         with:
@@ -143,8 +164,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Only main pushes enter the existing build and release pipeline.
   publication:
-    if: ${{ !inputs['windows-fast'] && (github.event_name != 'push' || !github.event.deleted) }}
+    if: ${{ !inputs['windows-fast'] && (github.event_name != 'push' || (github.ref == 'refs/heads/main' && !github.event.deleted)) }}
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.version.outputs.tag }}
