@@ -59,7 +59,8 @@ namespace perlin {
         bool Scoping() const {
             return use.scoping;
         }
-        void RenderScope(int width, int height, float partial, bool bedrockAnimations);
+        void RenderScope(int width, int height, float partial, bool bedrockAnimations,
+                         bool packMoves = false);
         // `frame` is the flame texture of this tick: a square of RGBA pixels.
         void RenderFire(const hand::ScreenFire& fire, int side, const std::vector<uint8_t>& frame);
         void Tick(const TickIn& in, const HandSettings& settings);
@@ -106,6 +107,11 @@ namespace perlin {
             const attachable::RigHands* packHands = nullptr;
             bool bedrockAnimations = false;
             bool betaAnimations = false;
+            // The hands follow that pack even when the player chose Java's animations.
+            bool packMoves = false;
+            bool Classic() const {
+                return !packMoves && anim::ClassicFirstPerson(bedrockAnimations);
+            }
             const float* armHurtColor = nullptr;
             bool spinAttack = false;
             bool mainRigRendered = false;
@@ -201,7 +207,8 @@ namespace perlin {
         float RangedUseTicks(float partial) const;
         float ConsumeTicks(float partial) const;
         // `pack`: a pack of the server moves the player.
-        bool WantsRig(bool bedrockAnimations, const HandSettings& settings, bool pack = false) const;
+        bool WantsRig(bool bedrockAnimations, const HandSettings& settings, bool pack = false,
+                      bool packMoves = false) const;
 
         bool ArmorAttachable(const std::string& identifier, std::string& geometry, std::string& texture,
                              entity::ExprPtr& parentSetup, bool vanillaOnly = false);
