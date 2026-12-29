@@ -33,6 +33,11 @@ namespace perlin::session {
     struct ServerForm {
         uint32_t id = 0;
         std::string json;
+        bool local = false; // made by a plugin, the server knows nothing of it
+    };
+    struct LocalFormAnswer {
+        uint32_t id = 0;
+        std::optional<std::string> json; // empty when the player closed the form
     };
 
     struct BossBar {

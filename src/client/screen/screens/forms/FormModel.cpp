@@ -21,6 +21,7 @@
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/SceneKit.hpp"
+#include "client/ui/UiSprite.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/ui/TextEdit.hpp"
 #include "client/ui/AssetServices.hpp"
@@ -248,7 +249,7 @@ namespace perlin::ui {
         return false;
     }
 
-    bool ParseForm(uint32_t id, const std::string& json, FormModel& out) {
+    bool ParseForm(uint32_t id, const std::string& json, FormModel& out, bool local) {
         json::Value root;
         std::string error;
         if (!json::Value::Parse(json, root, error) || !root.IsObject())
@@ -256,6 +257,13 @@ namespace perlin::ui {
         out = FormModel{};
         out.id = id;
         out.title = Str(root.Find("title"));
+        out.local = local;
+        if (local) {
+            out.showClose = Flag(root.Find("canClose"), true);
+            out.packLayout = Flag(root.Find("packLayout"), true);
+            if (const auto* rows = root.Find("rows"))
+                out.slotRows = std::clamp(static_cast<int>(rows->NumberOr(0)), 0, 6);
+        }
         const std::string type = Str(root.Find("type"));
         if (type == "modal") {
             out.type = FormModel::Type::Modal;
@@ -575,8 +583,45 @@ namespace perlin::ui {
                              contentHeight, scroll, contentHeight - viewHeight);
     }
 
+    // A form of slots on the chest window's artwork, without the player's inventory.
+    static SceneDoc BuildChestForm(const FormModel& form, int guiW, int guiH) {
+        constexpr int panelW = 176, slotSize = 18, slotsTop = 17, rim = 7;
+        const int slotsBottom = slotsTop + form.slotRows * slotSize;
+        const int panelH = slotsBottom + rim;
+        SceneDoc doc;
+        doc.scene.theme = Theme::Form;
+        SceneBuilder b(doc.scene.nodes);
+        kit::Box(b, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "bg", "bg", "1");
+        kit::Begin(b, static_cast<float>((guiW - panelW) / 2), static_cast<float>((guiH - panelH) / 2),
+                   panelW, static_cast<float>(panelH), {}, {}, "2");
+        AddSprite(b, "ui_chest.png", 0, 0, panelW, slotsBottom, 0, 0);
+        AddSprite(b, "ui_chest.png", 0, 222 - rim, panelW, rim, 0, slotsBottom);
+        kit::Label(b, 8, 6, panelW - 16, "ink", ParseFormatLines(form.title, "#404040"), "4").h = 9;
+        const size_t slots = std::min(form.buttons.size(), static_cast<size_t>(form.slotRows) * 9);
+        for (size_t i = 0; i < slots; ++i) {
+            const FormButton& cell = form.buttons[i];
+            const bool filled = !cell.imageData.empty() || !cell.text.empty();
+            kit::Begin(b, static_cast<float>(8 + i % 9 * slotSize),
+                       static_cast<float>(slotsTop + 1 + i / 9 * slotSize), 16, 16, "slot",
+                       filled ? "b:" + std::to_string(i) : std::string(), "5");
+            if (cell.imageType == "item")
+                kit::Item(b, 0, 0, 16, 16, cell.imageData, "6");
+            else if (const std::string src = ImageSource(cell); !src.empty())
+                kit::Image(b, 0, 0, 16, 16, src, "6");
+            if (!cell.text.empty())
+                kit::Label(b, 0, 9, 17, "t r", ParseFormatLines(cell.text, ""), "7").h = 9;
+            b.End();
+        }
+        b.End();
+        return doc;
+    }
+
     SceneDoc BuildFormScene(const FormModel& form, int guiW, int guiH, float scroll, float& contentHeight,
                             float& viewHeight) {
+        if (form.slotRows) {
+            contentHeight = viewHeight = 0.0f;
+            return BuildChestForm(form, guiW, guiH);
+        }
         const float panelW = static_cast<float>(std::min(guiW - 16, 260));
         const float inner = panelW - 20;
         const int perLine = std::max(8, static_cast<int>(inner / 5.2f));

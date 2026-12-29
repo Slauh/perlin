@@ -61,6 +61,15 @@ namespace perlin::session {
         void OpenSignForm(const BlockEntityStore& blocks, const SignEditRequest& sign);
         std::optional<SignEditRequest> TakeSignForm(uint32_t id);
 
+        // Forms of plugins wait with those of the server, but their answers stay in the client.
+        static constexpr uint32_t kFirstLocalForm = 0xD0000000u;
+        void OpenLocalForm(uint32_t id, std::string json);
+        // Takes a form off the screen or out of the queue without an answer.
+        void CloseLocalForm(uint32_t id);
+        bool TakeClosedLocalForm(uint32_t id);
+        bool AnswerLocalForm(uint32_t id, const std::string* json);
+        bool TakeLocalAnswer(LocalFormAnswer& out);
+
         bool TakeBook(book::Document& out, uint64_t worldSerial);
         bool BookOpen(uint64_t token, uint64_t worldSerial) const;
         void CancelBook(uint64_t token);
@@ -75,6 +84,8 @@ namespace perlin::session {
         std::map<int64_t, MapView> maps;
         std::map<int64_t, std::chrono::steady_clock::time_point> mapRequests;
         std::deque<ServerForm> pendingForms;
+        std::set<uint32_t> localForms, closedLocalForms;
+        std::deque<LocalFormAnswer> localAnswers;
         struct OpenBookState {
             book::Document original;
             java::BookState javaBook;

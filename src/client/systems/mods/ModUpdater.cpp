@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "client/systems/mods/ModManager.hpp"
-#include "core/json/Json.hpp"
-#include "core/log/Logger.hpp"
+#include "util/JsonValue.hpp"
+#include "util/Log.hpp"
 #include "network/http/Http.hpp"
 
 #include "host/PluginUpdate.hpp"
@@ -63,7 +63,7 @@ namespace perlin::mods {
                 fs::rename(entry.path(), target, renameEc);
             }
             if (!renameEc)
-                Log::Info("mods", "Applied pending update for " + target.filename().string());
+                Log("mods", "applied pending update for {}", target.filename().string());
         }
     }
 
@@ -145,7 +145,7 @@ namespace perlin::mods {
             const auto res = http::GetUrl(mod.updateUrl, headers, 15);
             if (res.status != 200 || res.body.empty()) {
                 if (res.status == 403 || res.status == 429)
-                    Log::Warn("mods", "Update check rate-limited for " + mod.name);
+                    Log("mods", "update check rate-limited for {}", mod.name);
                 continue;
             }
 
@@ -231,9 +231,8 @@ namespace perlin::mods {
             return false;
         }
 
-        const fs::path target = entry.targetPath.empty()
-                                    ? fs::path(modsDir_) / (entry.modId + ".perlinmod")
-                                    : fs::path(entry.targetPath);
+        const fs::path target = entry.targetPath.empty() ? fs::path(modsDir_) / (entry.modId + ".perlinmod")
+                                                         : fs::path(entry.targetPath);
         std::error_code renameEc;
         fs::rename(tmpPath, target, renameEc);
         if (renameEc) {

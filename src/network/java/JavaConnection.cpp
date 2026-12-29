@@ -219,41 +219,35 @@ namespace perlin::java {
 
     bool Connection::SendInjected(uint32_t id, std::span<const uint8_t> body) {
         std::lock_guard lock(sendMutex);
-        return !replay && state == State::Play && SendFrame(id, body, true);
+        return !replay && state == State::Play && SendFrame(id, body);
     }
-    bool Connection::SendFrame(uint32_t id, std::span<const uint8_t> body, bool injected) {
-        bool valid = false;
+    bool Connection::Valid(uint32_t id, std::span<const uint8_t> body) const {
         switch (state.load()) {
         case State::Opening:
-            valid = ValidateHandshake(id, body, version);
-            break;
+            return ValidateHandshake(id, body, version);
 
         case State::Login:
-            valid = version == Version::Release1201 ? ValidateModernLogin(id, body)
+            return version == Version::Release1201 ? ValidateModernLogin(id, body)
                                                     : ValidateServerboundLogin(id, body);
-            break;
 
         case State::Status:
-            valid = ValidateStatus(id, body, false);
-            break;
+            return ValidateStatus(id, body, false);
 
         case State::Play:
             if (version == Version::Release1201)
-                valid = RegisteredPlay(version, id, false);
-            else if (version == Version::Release1122)
-                valid = v1122::ValidateServerbound(id, body);
-            else
-                valid = ValidateServerboundPlay(id, body);
-            break;
+                return RegisteredPlay(version, id, false);
+            if (version == Version::Release1122)
+                return v1122::ValidateServerbound(id, body);
+            return ValidateServerboundPlay(id, body);
 
         default:
             return false;
         }
+    }
 
-        if (!valid)
+    bool Connection::SendFrame(uint32_t id, std::span<const uint8_t> body) {
+        if (!Valid(id, body))
             return false;
-        if (!injected && state == State::Play && playFilter && playFilter(id, body))
-            return true;
         if (sink)
             return sink(id, body);
         if (beta173) {
@@ -286,6 +280,9 @@ namespace perlin::java {
         if (replay && sink)
             return SendFrame(id, body);
         if (replay)
+            return true;
+        // Outside the lock, because the filter may send other packets in place of this one.
+        if (state == State::Play && playFilter && Valid(id, body) && playFilter(id, body))
             return true;
         std::lock_guard lock(sendMutex);
         return SendFrame(id, body);

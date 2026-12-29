@@ -109,9 +109,11 @@ namespace perlin::gpu {
     }
 
     inline Result<void> write_buffer(uint32_t id, uint64_t offset, std::span<const uint8_t> data) {
-        abi::Writer args(16 + data.size());
-        args.write(id, offset).bytes(data.data(), data.size());
-        return detail::call_void(abi::Op::GpuBufferWrite, args);
+        abi::GpuBufferWriteRequest r;
+        r.id = id;
+        r.offset = offset;
+        r.data.assign(data.begin(), data.end());
+        return call<abi::Op::GpuBufferWrite>(r);
     }
 
     template <class T> Result<void> write_buffer(uint32_t id, uint64_t offset, std::span<const T> data) {
@@ -163,9 +165,16 @@ namespace perlin::gpu {
 
     inline Result<void> write_texture(uint32_t id, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                                       std::span<const uint8_t> data, uint32_t layer = 0, uint32_t mip = 0) {
-        abi::Writer args(32 + data.size());
-        args.write(id, layer, mip, x, y, width, height).bytes(data.data(), data.size());
-        return detail::call_void(abi::Op::GpuTextureWrite, args);
+        abi::GpuTextureWriteRequest r;
+        r.id = id;
+        r.layer = layer;
+        r.mip = mip;
+        r.x = x;
+        r.y = y;
+        r.width = width;
+        r.height = height;
+        r.data.assign(data.begin(), data.end());
+        return call<abi::Op::GpuTextureWrite>(r);
     }
 
     inline Result<uint32_t> create_sampler(abi::GpuSamplerRequest request = {}) {
@@ -440,10 +449,14 @@ namespace perlin::gpu {
         uint32_t size() const { return w_.commands(); }
 
         Result<void> submit(std::string layer, GpuStage stage = GpuStage::Overlay, int z = 0, bool once = false) {
+            abi::GpuSubmitRequest r;
+            r.layer = std::move(layer);
+            r.stage = stage;
+            r.z = z;
+            r.once = once;
             const auto bytes = w_.finish();
-            abi::Writer args(14 + layer.size() + bytes.size());
-            args.write(layer, stage, static_cast<int32_t>(z), once).bytes(bytes.data(), bytes.size());
-            return detail::call_void(abi::Op::GpuSubmit, args);
+            r.stream.assign(bytes.begin(), bytes.end());
+            return call<abi::Op::GpuSubmit>(r);
         }
 
     private:

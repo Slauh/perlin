@@ -69,6 +69,9 @@ namespace perlin::ui {
         // Of the items that buttons show in place of an image, by their number on this server.
         std::unordered_map<int, std::string> itemNames;
         bool ddui = false, showClose = true;
+        // Forms of plugins only: never answered to the server, whether packs lay it out, and the rows of a grid of slots.
+        bool local = false, packLayout = true;
+        int slotRows = 0;
         int focus = -1;
         int openDropdown = -1;
     };
@@ -263,7 +266,7 @@ namespace perlin::ui {
     uint32_t FormImageVersion();
     bool FormDrag(FormModel& form, int index, float guiX);
     int FormSliderAt(const std::string& hoverId);
-    bool ParseForm(uint32_t id, const std::string& json, FormModel& out);
+    bool ParseForm(uint32_t id, const std::string& json, FormModel& out, bool local = false);
     SceneDoc BuildFormScene(const FormModel& form, int guiW, int guiH, float scroll, float& contentHeight,
                             float& viewHeight);
     bool FormClick(FormModel& form, const std::string& id, std::string& response);

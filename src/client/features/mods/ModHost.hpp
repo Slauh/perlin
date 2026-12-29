@@ -47,6 +47,10 @@ namespace perlin::gpu {
     class ModGpuHub;
 }
 
+namespace perlin::mods {
+    struct PacketAccess;
+}
+
 namespace perlin {
     class PackChoices;
     class TexturePack;
@@ -230,6 +234,13 @@ namespace perlin {
         void PumpModHooks(GameSession* live);
         void SetupModExtra();
         void HandTickHook(abi::Event event);
+        void SetupModPackets();
+        void PumpModPackets(GameSession* live);
+        void DropModPackets(const std::string& plugin);
+        void SetupModForms();
+        void PumpModForms(GameSession* live);
+        void DropModForms(const std::string& plugin);
+        bool DispatchFormShown(uint64_t token, uint32_t id, uint32_t kind, const std::string& title);
         void SetupModRev2();
         void PumpModRev2();
         void DropModRev2(const std::string& plugin);
@@ -294,6 +305,18 @@ namespace perlin {
             std::array<float, 16> viewProjection{};
             std::vector<entity::EntityRenderer::FrameIn::ModLine> frameLines;
         } modAdv;
+        // Shared with the packet filter of the connection, which can outlive this host.
+        std::shared_ptr<mods::PacketAccess> modPackets;
+        // Under modMutex.
+        struct ModForms {
+            struct Open {
+                std::string plugin;
+                abi::LocalForm form;
+            };
+            GameSession* session = nullptr;
+            uint32_t serial = 0;
+            std::map<uint32_t, Open> open;
+        } modForms;
         struct ModRev2 {
             std::mutex mutex;
             std::string detachPlugin;

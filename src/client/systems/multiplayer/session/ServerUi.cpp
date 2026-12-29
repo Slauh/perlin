@@ -16,6 +16,8 @@ namespace perlin {
     }
 
     bool GameSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
+        if (ServerUi().AnswerLocalForm(id, data))
+            return true;
         if (!session::ServerUiState::IsSignForm(id))
             return AnswerForm(id, data, busy);
         const auto request = ServerUi().TakeSignForm(id);

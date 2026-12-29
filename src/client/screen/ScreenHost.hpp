@@ -36,5 +36,7 @@ namespace perlin::screen {
         ui::McFont* bookFont = nullptr;
         TexturePack* bookPack = nullptr;
         ServerPacks* bookServerPacks = nullptr;
+        // Before a form of the server opens. True answers it as closed.
+        std::function<bool(uint64_t token, uint32_t id, uint32_t kind, const std::string& title)> formShown{};
     };
 }

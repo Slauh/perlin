@@ -2,6 +2,8 @@ perlin_test_program(perlin_mods_tests SOURCES
     tests/mods/mod_support_selftest.cpp
     tests/mods/mod_timing_selftest.cpp
     tests/mods/packet_capture_selftest.cpp
+    tests/mods/packet_rules_selftest.cpp
+    tests/mods/local_forms_selftest.cpp
     tests/mods/mod_slots_test.cpp
     tests/mods/mod_target_selftest.cpp
     tests/mods/mod_selftest.cpp
