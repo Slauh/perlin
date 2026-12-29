@@ -15,10 +15,13 @@ namespace perlin::session {
     struct PacketObservers {
         using SentTap = std::function<void(uint32_t id, const std::vector<uint8_t>& body)>;
         using RecordTap = recording::Tap;
+        // True when it took the packet, and delivers whatever it wants in its place itself.
+        using Filter = std::function<bool(uint32_t id, bool outgoing, std::span<const uint8_t> body)>;
         PacketCapture capture;
         bool Intercept(uint32_t id, bool outgoing, std::span<const uint8_t> body) {
-            return capture.Hold(id, outgoing, body);
+            return capture.Hold(id, outgoing, body) || RunFilter(id, outgoing, body);
         }
+        void SetFilter(Filter wanted);
 
         void SetDroppedPackets(std::vector<uint32_t> ids);
         void SetDroppedOutgoing(std::vector<uint32_t> ids);
@@ -26,6 +29,8 @@ namespace perlin::session {
         void SetSentTap(SentTap tap);
         void TakeReplayClientEvents(std::vector<ReplayClientEvent>& out);
 
+        std::shared_ptr<const Filter> filter;
+        std::atomic<bool> filterActive{false};
         RecordTap recordTap;
         SentTap sentTap;
         std::atomic<bool> sentTapActive{false};
@@ -44,5 +49,8 @@ namespace perlin::session {
         net::PacketDispatcher replayClientDispatcher;
         bool replayClientReady = false;
         std::vector<ReplayClientEvent> replayClientEvents;
+
+    private:
+        bool RunFilter(uint32_t id, bool outgoing, std::span<const uint8_t> body);
     };
 }

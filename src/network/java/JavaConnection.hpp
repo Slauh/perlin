@@ -75,7 +75,8 @@ namespace perlin::java {
         bool HandleLogin(uint32_t id, Reader& in);
         bool SetCompression(Reader& in);
         bool Encryption(Reader& in);
-        bool SendFrame(uint32_t id, std::span<const uint8_t> body, bool injected = false);
+        bool Valid(uint32_t id, std::span<const uint8_t> body) const;
+        bool SendFrame(uint32_t id, std::span<const uint8_t> body);
         bool Handshake();
         void Fail(std::string reason);
         util::SocketSet socket;
