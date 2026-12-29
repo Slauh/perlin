@@ -248,9 +248,11 @@ namespace perlin::worldview {
                 const FogMedium m = fogDefs.Resolve(fogStack, f.fogType, f.biomeFog);
                 const float distance = static_cast<float>(fogInput.renderDistanceChunks * 16);
                 if (m.start && m.end) {
+                    const float start = m.relative ? std::clamp(*m.start, 0.0f, 1.0f) : *m.start;
+                    const float end = m.relative ? std::clamp(*m.end, 0.0f, 1.0f) : *m.end;
                     const float scale = m.relative ? distance : 1.0f;
-                    fog.environmentalStart = *m.start * scale;
-                    fog.environmentalEnd = std::max(*m.end * scale, fog.environmentalStart + 0.01f);
+                    fog.environmentalStart = start * scale;
+                    fog.environmentalEnd = std::max(end * scale, fog.environmentalStart + 0.01f);
                     fog.skyEnd = std::min(fog.skyEnd, std::max(fog.environmentalEnd, 1.0f));
                 }
                 if (m.color)
