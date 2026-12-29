@@ -1,16 +1,12 @@
 #pragma once
 
+#include "client/systems/hud/HotbarScale.hpp"
 #include <algorithm>
 
 namespace perlin::ui {
     constexpr int ScaledGuiExtent(int pixels, int scale) {
         const int divisor = std::max(1, scale);
         return pixels > 0 ? pixels / divisor + (pixels % divisor != 0) : 0;
-    }
-
-    // Include the offhand slot and mobile inventory button in the fit.
-    constexpr float HotbarScale(float width, float requested) {
-        return std::min(std::clamp(requested, .5f, 2.f), std::max(1.f, width / 236.f));
     }
 
     struct PaperDollPlacement {

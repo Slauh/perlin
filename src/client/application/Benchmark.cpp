@@ -93,7 +93,7 @@ namespace perlin {
         bench::Driver::Action action;
         // An initialized session can still be drawing only the loading screen.
         // Keep the camera at spawn until terrain and the gameplay HUD can draw.
-        const bool gameplayRun = !scene && !PERLIN_ENV("PERLIN_BENCHMARK_WORLD");
+        const bool gameplayRun = !scene && !benchmark->WorldOnlyRequested();
         if (gameplayRun && !benchmark->Current().HasSpawn()) {
             seen.worldReady = seen.worldReady && !worldCovered() && levelRenderer &&
                               levelRenderer->UploadedChunks() > 0 && (!options.showHud || hudState.visible);

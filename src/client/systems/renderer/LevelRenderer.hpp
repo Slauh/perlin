@@ -7,6 +7,7 @@
 #include "client/systems/renderer/StreamingPacer.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
+#include "client/systems/renderer/chunk/MeshJobLease.hpp"
 #include "client/systems/blocks/BiomeTints.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "util/ThreadPool.hpp"
@@ -284,7 +285,7 @@ namespace perlin {
         // token is released when its closure is destroyed, so dropped jobs
         // also count down. Custom block building mutates the live library and
         // may only run while this is zero.
-        std::shared_ptr<std::atomic<int>> meshJobsOutstanding = std::make_shared<std::atomic<int>>(0);
+        std::shared_ptr<MeshJobCounter> meshJobsOutstanding = std::make_shared<MeshJobCounter>();
         bool customBuildDraining = false;
         PosSet shown;
         PosMap<ChunkInfo> info;

@@ -1034,10 +1034,12 @@ namespace perlin {
         const bool directMetal =
             gpu.Api() == conduit::api::metal && !plan.active && frame.renderScale == 1.0f;
         const bool androidGl = CanFuseGlesScreen();
-        const bool fuseOverlay = passFusion && (directMetal || androidGl) && !offscreen && !editorFit &&
-                                 !frame.frameGenRequested && !generate && !shaderHold.requested &&
-                                 !shaderHold.active && pendingSinks.empty() && pendingShots.empty() &&
-                                 !diagnostics::Profile().enabled && !lastGpuWork.safeMode;
+        const bool postD3D12 = gpu.Api() == conduit::api::d3d12 && plan.active;
+        const bool fuseOverlay = passFusion && (postD3D12 || ((directMetal || androidGl) && !offscreen)) &&
+                                 !editorFit && !frame.frameGenRequested && !generate &&
+                                 !shaderHold.requested && !shaderHold.active && pendingSinks.empty() &&
+                                 pendingShots.empty() && !diagnostics::Profile().enabled &&
+                                 !lastGpuWork.safeMode;
         for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
             if (stageIndex == releaseAt) {
                 if (auto* next = dev.acquire_command_list(conduit::queue_type::graphics)) {
@@ -1148,7 +1150,8 @@ namespace perlin {
         // indirect draws in the CPU duration of a terrain refresh.
         const bool timeCapture = gpuCullFrame && terrainReplay.CapturePending() &&
                                  gpu.Api() == conduit::api::d3d12 && !features.TimingAvailable();
-        const bool timeSubmit = frame.measureFrameStages || timeCapture;
+        const bool timeSubmit =
+            frame.measureFrameStages || timeCapture || (replayedTerrain && terrainReplay.WaitingForCapture());
         const auto submit = timeSubmit ? StageClock::now() : StageClock::time_point{};
         {
             frame::ProfileScope profile(frame::Profiler::FrameSubmit);
@@ -1164,7 +1167,7 @@ namespace perlin {
         if (timeCapture)
             terrainReplay.ObserveGpuSubmit(submitMs, gpu.Frames());
         else if (replayedTerrain)
-            terrainReplay.ObserveReplay(beginAcquireMs);
+            terrainReplay.ObserveReplay(beginAcquireMs, submitMs);
         CommitSkinFrame();
         if (gpuCullFrame)
             terrain.CommitFrame();

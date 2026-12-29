@@ -1,5 +1,5 @@
 #include "client/systems/input/TouchControls.hpp"
-#include "client/ui/GuiScale.hpp"
+#include "client/systems/hud/HotbarScale.hpp"
 
 #include "client/systems/input/Input.hpp"
 #include "client/systems/bindings/Keys.hpp"
