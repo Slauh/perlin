@@ -1086,7 +1086,12 @@ namespace perlin {
         features.GpuEnd(*list, trialCpuMs);
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
         recording.reset();
-        const auto submit = frame.measureFrameStages ? StageClock::now() : StageClock::time_point{};
+        // Drivers without usable GPU timestamps can still expose blocking
+        // indirect draws in the CPU duration of a terrain refresh.
+        const bool timeCapture = gpuCullFrame && terrainReplay.CapturePending() &&
+                                 gpu.Api() == conduit::api::d3d12 && !features.TimingAvailable();
+        const bool timeSubmit = frame.measureFrameStages || timeCapture;
+        const auto submit = timeSubmit ? StageClock::now() : StageClock::time_point{};
         {
             frame::ProfileScope profile(frame::Profiler::FrameSubmit);
             gpu.FlushRings();
@@ -1097,7 +1102,9 @@ namespace perlin {
                 gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
             }
         }
-        const double submitMs = frame.measureFrameStages ? StageMs(StageClock::now() - submit).count() : 0;
+        const double submitMs = timeSubmit ? StageMs(StageClock::now() - submit).count() : 0;
+        if (timeCapture)
+            terrainReplay.ObserveGpuSubmit(submitMs);
         CommitSkinFrame();
         if (gpuCullFrame)
             terrain.CommitFrame();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstdint>
 
 namespace perlin::gpu {
@@ -80,6 +81,7 @@ namespace perlin::gpu {
 
         void Invalidate() {
             stable_ = unchanged_ = 0;
+            slowSubmits_ = 0;
             ready_ = pending_ = periodic_ = false;
         }
         bool CanCapture() const {
@@ -90,6 +92,19 @@ namespace perlin::gpu {
         }
         void Captured() {
             pending_ = true;
+        }
+        bool CapturePending() const {
+            return pending_;
+        }
+        // An infrequent indirect submission can block on the driver even
+        // when replay is cheap. Require three stalls in the last 64 captures
+        // before switching selection for this view. A camera move resets it.
+        void ObserveGpuSubmit(double ms) {
+            if (pending_)
+                slowSubmits_ = (slowSubmits_ << 1) | static_cast<uint64_t>(ms >= 6.0);
+        }
+        bool PreferCpuCapture() const {
+            return CanCapture() && std::popcount(slowSubmits_) >= 3;
         }
         void EndFrame(bool submitted) {
             if (!submitted)
@@ -104,6 +119,7 @@ namespace perlin::gpu {
         static constexpr unsigned minInterval = 4;
         Scene scene_{};
         Lighting lighting_{};
+        uint64_t slowSubmits_ = 0;
         unsigned stable_ = 0, unchanged_ = 0;
         bool ready_ = false, pending_ = false, periodic_ = false;
     };
