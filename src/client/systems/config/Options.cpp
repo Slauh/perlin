@@ -77,7 +77,10 @@ namespace perlin {
             std::map<std::string, bool> autoModels;
         };
         // The same object in the file. One struct can have no more than 128 members for Glaze.
-        struct StoredTouch {
+        struct StoredExtra {
+            int androidThermalThreshold = 0;
+            int androidThermalFps = 45;
+            motion::Settings uiMotion{};
             float touchSensitivity = 1.0f;
             float touchScale = 1.0f;
             float touchOpacity = 0.85f;
@@ -219,14 +222,11 @@ namespace perlin {
             WardrobePreferences wardrobe{};
             float paperDollX = 0.f, paperDollY = 0.f;
             float hotbarScale = 1.f;
-            int androidThermalThreshold = 0;
-            int androidThermalFps = 45;
-            motion::Settings uiMotion{};
         };
     }
 
     using stored::Stored;
-    using stored::StoredTouch;
+    using stored::StoredExtra;
 
     namespace {
         std::mutex settingsMutex;
@@ -351,7 +351,7 @@ namespace perlin {
                       o.renderer,
                       o.capePhysics,
                       o.developer};
-        StoredTouch touch;
+        StoredExtra extra;
         {
             std::lock_guard lock(settingsMutex);
             const auto load = [&](const std::string& path) {
@@ -360,9 +360,9 @@ namespace perlin {
                     return false;
                 // Start each attempt from platform defaults. Failed reads may modify a prefix.
                 auto candidate = stored;
-                auto candidateTouch = touch;
+                auto candidateExtra = extra;
                 if (glz::read<glz::opts{.error_on_unknown_keys = false}>(candidate, text) ||
-                    glz::read<glz::opts{.error_on_unknown_keys = false}>(candidateTouch, text))
+                    glz::read<glz::opts{.error_on_unknown_keys = false}>(candidateExtra, text))
                     return false;
                 if (text.find("\"wardrobeFavorites\"") != std::string::npos ||
                     text.find("\"wardrobeAuto\"") != std::string::npos) {
@@ -373,7 +373,7 @@ namespace perlin {
                     }
                 }
                 stored = std::move(candidate);
-                touch = std::move(candidateTouch);
+                extra = std::move(candidateExtra);
                 return true;
             };
             const auto path = SettingsPath();
@@ -591,26 +591,26 @@ namespace perlin {
         o.padDeadzone = std::clamp(stored.padDeadzone, 0.0f, 0.6f);
         o.padInvertY = stored.padInvertY;
         o.padVibration = stored.padVibration;
-        o.touchSensitivity = std::clamp(touch.touchSensitivity, 0.1f, 4.0f);
-        o.touchScale = std::clamp(touch.touchScale, 0.5f, 1.8f);
-        o.touchOpacity = std::clamp(touch.touchOpacity, 0.2f, 1.0f);
-        o.touchDpad = touch.touchDpad;
-        o.touchAutoSprint = touch.touchAutoSprint;
-        o.touchFloatingStick = touch.touchFloatingStick;
-        o.touchInteraction = touch.touchInteraction == 1 ? 1 : 0;
-        if (touch.touchInteraction == 2)
+        o.touchSensitivity = std::clamp(extra.touchSensitivity, 0.1f, 4.0f);
+        o.touchScale = std::clamp(extra.touchScale, 0.5f, 1.8f);
+        o.touchOpacity = std::clamp(extra.touchOpacity, 0.2f, 1.0f);
+        o.touchDpad = extra.touchDpad;
+        o.touchAutoSprint = extra.touchAutoSprint;
+        o.touchFloatingStick = extra.touchFloatingStick;
+        o.touchInteraction = extra.touchInteraction == 1 ? 1 : 0;
+        if (extra.touchInteraction == 2)
             o.touchDpad = true;
         o.touchCircleSize =
-            std::isfinite(touch.touchCircleSize) ? std::clamp(touch.touchCircleSize, 0.3f, 3.0f) : 1.0f;
+            std::isfinite(extra.touchCircleSize) ? std::clamp(extra.touchCircleSize, 0.3f, 3.0f) : 1.0f;
         o.touchHoldDelay =
-            std::isfinite(touch.touchHoldDelay) ? std::clamp(touch.touchHoldDelay, 0.1f, 1.0f) : 0.3f;
+            std::isfinite(extra.touchHoldDelay) ? std::clamp(extra.touchHoldDelay, 0.1f, 1.0f) : 0.3f;
         o.touchDpadGap =
-            std::isfinite(touch.touchDpadGap) ? std::clamp(touch.touchDpadGap, 0.0f, 0.5f) : 0.12f;
-        o.touchDebugButtons = touch.touchDebugButtons;
-        o.touchLeftHanded = touch.touchLeftHanded;
-        o.touchInvertY = touch.touchInvertY;
-        o.touchCircle = touch.touchCircle;
-        o.touchLayout = touch.touchLayout;
+            std::isfinite(extra.touchDpadGap) ? std::clamp(extra.touchDpadGap, 0.0f, 0.5f) : 0.12f;
+        o.touchDebugButtons = extra.touchDebugButtons;
+        o.touchLeftHanded = extra.touchLeftHanded;
+        o.touchInvertY = extra.touchInvertY;
+        o.touchCircle = extra.touchCircle;
+        o.touchLayout = extra.touchLayout;
         o.fullscreen = stored.fullscreen;
         o.fullscreenMode = display::Normalize(stored.fullscreenMode);
         o.chat = stored.chat;
@@ -635,9 +635,9 @@ namespace perlin {
         o.nametagShadow = stored.nametagShadow;
         o.actionBarBackground = stored.actionBarBackground;
         o.betterUiAnimations = stored.betterUiAnimations;
-        o.uiMotion = stored.uiMotion;
+        o.uiMotion = extra.uiMotion;
         o.uiMotion.Validate();
-        o.androidThermalFps = std::clamp(stored.androidThermalFps, 15, 120);
+        o.androidThermalFps = std::clamp(extra.androidThermalFps, 15, 120);
         o.customSkies = stored.customSkies;
         o.renderingStyle = stored.renderingStyle == "beta-1.7.3" ? "beta-1.7.3"
                            : stored.renderingStyle == "bedrock"  ? "bedrock"
@@ -659,7 +659,7 @@ namespace perlin {
         o.backgroundFps = std::clamp(stored.backgroundFps, 0, 240);
         o.paperDollX = std::clamp(stored.paperDollX, 0.f, 1.f);
         o.paperDollY = std::clamp(stored.paperDollY, 0.f, 1.f);
-        o.androidThermalThreshold = std::clamp(stored.androidThermalThreshold, 0, 3);
+        o.androidThermalThreshold = std::clamp(extra.androidThermalThreshold, 0, 3);
         o.hotbarScale = std::clamp(stored.hotbarScale, .5f, 2.f);
         o.chat.scrollSpeed = std::clamp(o.chat.scrollSpeed, 1, 12);
         o.paperDollScale = std::clamp(stored.paperDollScale, 0.5f, 2.5f);
@@ -748,23 +748,23 @@ namespace perlin {
         stored.padDeadzone = padDeadzone;
         stored.padInvertY = padInvertY;
         stored.padVibration = padVibration;
-        StoredTouch touch;
-        touch.touchSensitivity = touchSensitivity;
-        touch.touchScale = touchScale;
-        touch.touchOpacity = touchOpacity;
-        touch.touchDpad = touchDpad;
-        touch.touchAutoSprint = touchAutoSprint;
-        touch.touchFloatingStick = touchFloatingStick;
-        touch.touchInteraction = touchInteraction;
-        touch.touchCircleSize = touchCircleSize;
-        touch.touchHoldDelay = touchHoldDelay;
-        touch.touchDpadGap = touchDpadGap;
-        touch.touchDebugButtons = touchDebugButtons;
-        touch.touchLeftHanded = touchLeftHanded;
-        touch.touchInvertY = touchInvertY;
-        touch.touchCircle = touchCircle;
+        StoredExtra extra;
+        extra.touchSensitivity = touchSensitivity;
+        extra.touchScale = touchScale;
+        extra.touchOpacity = touchOpacity;
+        extra.touchDpad = touchDpad;
+        extra.touchAutoSprint = touchAutoSprint;
+        extra.touchFloatingStick = touchFloatingStick;
+        extra.touchInteraction = touchInteraction;
+        extra.touchCircleSize = touchCircleSize;
+        extra.touchHoldDelay = touchHoldDelay;
+        extra.touchDpadGap = touchDpadGap;
+        extra.touchDebugButtons = touchDebugButtons;
+        extra.touchLeftHanded = touchLeftHanded;
+        extra.touchInvertY = touchInvertY;
+        extra.touchCircle = touchCircle;
         stored.mobileTune = mobileTune;
-        touch.touchLayout = touchLayout;
+        extra.touchLayout = touchLayout;
         stored.fullscreen = fullscreen;
         stored.fullscreenMode = display::Normalize(fullscreenMode);
         stored.centerCursor = centerCursor;
@@ -780,8 +780,8 @@ namespace perlin {
         stored.nametagShadow = nametagShadow;
         stored.actionBarBackground = actionBarBackground;
         stored.betterUiAnimations = betterUiAnimations;
-        stored.uiMotion = uiMotion;
-        stored.androidThermalFps = androidThermalFps;
+        extra.uiMotion = uiMotion;
+        extra.androidThermalFps = androidThermalFps;
         stored.customSkies = customSkies;
         stored.renderingStyle = renderingStyle;
         stored.bedrockBetterGrass = bedrockBetterGrass;
@@ -800,7 +800,7 @@ namespace perlin {
         stored.emoteSlots = emotes::SavePages(emotePages);
         stored.paperDollX = paperDollX;
         stored.paperDollY = paperDollY;
-        stored.androidThermalThreshold = androidThermalThreshold;
+        extra.androidThermalThreshold = androidThermalThreshold;
         stored.hotbarScale = hotbarScale;
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;
@@ -822,7 +822,7 @@ namespace perlin {
         stored.packParticles = packParticles;
 
         std::string out;
-        if (glz::write<glz::opts{.prettify = true}>(glz::merge{stored, touch}, out))
+        if (glz::write<glz::opts{.prettify = true}>(glz::merge{stored, extra}, out))
             return;
         paths::EnsureDir(paths::DataDir());
         std::lock_guard lock(settingsMutex);

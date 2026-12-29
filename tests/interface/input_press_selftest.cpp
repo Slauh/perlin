@@ -148,8 +148,17 @@ namespace {
         EXPECT_EQ(options.renderingStyle, "java");
         EXPECT_FALSE(options.BedrockLighting());
         options.renderingStyle = "bedrock";
+        options.androidThermalThreshold = 2;
+        options.androidThermalFps = 75;
+        options.uiMotion.chat.Select(2);
+        options.uiMotion.panels[0].enabled = false;
+        options.uiMotion.profiles[1] = options.uiMotion.chat;
+        options.uiMotion.saved[1] = true;
         options.Save();
         const auto styled = Options::Load();
+        EXPECT_EQ(styled.androidThermalThreshold, 2);
+        EXPECT_EQ(styled.androidThermalFps, 75);
+        EXPECT_EQ(styled.uiMotion, options.uiMotion);
         EXPECT_TRUE(styled.BedrockRendering());
         EXPECT_TRUE(styled.BedrockLighting());
         EXPECT_FALSE(options.ActiveBetterGrass());
@@ -207,6 +216,8 @@ namespace {
         const auto defaults = Options{};
         EXPECT_TRUE(file::Write(mainFile, R"({"lightingStyle":"bedrock"})"));
         const auto legacy = Options::Load();
+        EXPECT_EQ(legacy.androidThermalFps, defaults.androidThermalFps);
+        EXPECT_EQ(legacy.uiMotion, defaults.uiMotion);
         EXPECT_EQ(legacy.renderingStyle, "java");
         EXPECT_FALSE(legacy.BedrockLighting());
         EXPECT_TRUE(file::Write(mainFile, R"({"renderingStyle":"unknown"})"));
