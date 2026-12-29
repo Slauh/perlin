@@ -32,7 +32,7 @@
 
 namespace perlin {
     int ClientApplication::effectiveFrameLimit() {
-        return gameSignals.Limit(modHost.ModFrameLimit(options.EffectiveFpsCap()));
+        return modHost.ModFrameLimit(options.EffectiveFpsCap());
     }
 
     int ClientApplication::frameGenMultiplier() {
@@ -302,7 +302,6 @@ namespace perlin {
                         std::min(target, Clock::now() + std::chrono::milliseconds(5)));
             }
         }
-        // Android Battery mode is temporary and never writes the user's options.
         const int fpsCap = effectiveFrameLimit();
 #ifdef __ANDROID__
         static thread_local platform::AndroidFramePacer displayPacer;

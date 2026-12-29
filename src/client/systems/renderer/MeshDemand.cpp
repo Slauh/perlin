@@ -131,7 +131,8 @@ namespace perlin {
                 return;
             if (!added)
                 it->second = request;
-            queueForce = true;
+            if (!inFlight.contains(pos))
+                queueForce = true;
         }
     }
 

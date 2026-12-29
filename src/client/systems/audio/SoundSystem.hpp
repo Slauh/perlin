@@ -87,6 +87,22 @@ namespace perlin::audio {
         void CancelPending() {
             pendingVoices.clear();
         }
+        // Sounds for a recording must not start late, so nothing is decoded in the background meanwhile.
+        void BeginCapture() {
+            CancelPending();
+            capturing = true;
+            engine.BeginCapture();
+        }
+        void Capture(float* interleavedStereo, int frames) {
+            engine.Capture(interleavedStereo, frames);
+        }
+        void EndCapture() {
+            capturing = false;
+            engine.EndCapture();
+        }
+        int SampleRate() const {
+            return engine.SampleRate();
+        }
         void Stop(const std::string& name) {
             std::erase_if(pendingVoices, [&](const auto& pending) {
                 return pending.definition == name;
@@ -119,7 +135,7 @@ namespace perlin::audio {
         PackAssets localAssets;
         // The application pack callbacks read a generation-checked singleton.
         // Workers never capture this, the engine, or a pointer into a catalog.
-        bool background;
+        bool background, capturing = false;
         TaskGroup decodeLane{1};
         static PcmPtr ResolveSound(const std::string& file, bool javaFile, const std::string& root,
                                    const std::vector<std::string>& packRoots, const PackAssets& localAssets);

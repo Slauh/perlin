@@ -1,6 +1,8 @@
 #include "TestEnvironment.hpp"
 #include "client/screen/screens/forms/FormValues.hpp"
 #include "client/screen/screens/forms/FormScreen.hpp"
+#include "client/systems/multiplayer/bedrock/GameSession.hpp"
+#include "network/Stream.hpp"
 #include "util/FileIo.hpp"
 
 #include <gtest/gtest.h>
@@ -15,13 +17,21 @@ namespace {
         "third_party_server_screen": {"type": "screen", "controls": [{"server_form_factory": {"type": "factory",
             "control_ids": {"long_form": "@server_form.menu"}}}]},
         "custom_form": {"type": "panel", "controls": [
+            {"fields": {"type": "stack_panel", "size": [100, "100%c"], "collection_name": "custom_form",
+                "factory": {"name": "buttons", "control_ids": {"toggle": "@server_form.field"}}}},
             {"submit": {"type": "button", "size": [100, 20], "button_mappings": [
                 {"to_button_id": "button.submit_custom_form", "mapping_type": "pressed"}]}}]},
+        "field": {"type": "stack_panel", "size": [100, "100%c"], "collection_name": "artwork",
+            "property_bag": {"#collection_length": ["switch"]},
+            "factory": {"name": "artwork_factory", "control_ids": {"switch": "@server_form.switch"}}},
+        "switch": {"type": "toggle", "size": [30, 18], "toggle_name": "custom_toggle",
+            "bindings": [{"binding_type": "collection", "binding_collection_name": "custom_form",
+                "binding_name": "#custom_toggle_state", "binding_name_override": "#toggle_state"}]},
         "menu": {"type": "panel", "controls": [
             {"close": {"type": "button", "size": [10, 10], "anchor_from": "top_right", "anchor_to": "top_right",
                 "button_mappings": [{"to_button_id": "button.menu_exit", "mapping_type": "pressed"}]}},
             {"help@server_form.help": {}}, {"friends@server_form.friends": {}}, {"shop@server_form.shop": {}},
-            {"chest@server_form.chest": {}}]},
+            {"chest@server_form.chest": {}}, {"store@server_form.store": {}}]},
         "titled": {"type": "panel", "$is|default": "", "bindings": [{"binding_name": "#title_text"},
             {"binding_type": "view", "source_property_name": "(#title_text = $is)",
              "target_property_name": "#visible"}]},
@@ -35,6 +45,20 @@ namespace {
                 "factory": {"name": "buttons", "control_ids": {"button": "@server_form.friend"}}}}]},
         "row_button": {"type": "button", "size": [100, 20], "button_mappings": [
             {"to_button_id": "button.form_button_click", "mapping_type": "pressed"}]},
+        "store@server_form.titled": {"$is": "Store", "controls": [
+            {"sections": {"type": "stack_panel", "size": [100, "100%c"], "collection_name": "form_buttons",
+                "property_bag": {"#collection_length": 2},
+                "factory": {"name": "button_list_factory", "control_name": "server_form.section"}}}]},
+        "section": {"type": "stack_panel", "size": [100, "100%c"], "collection_name": "lazy",
+            "property_bag": {"#collection_length": ["entry"]},
+            "factory": {"name": "lazy_factory", "control_ids": {"entry": "@server_form.entry"}}},
+        "entry": {"type": "stack_panel", "size": [100, "100%c"], "controls": [
+            {"open@server_form.row_button": {"bindings": [
+                {"binding_type": "collection_details", "binding_collection_name": "form_buttons"}]}},
+            {"wishlist@server_form.row_button": {"bindings": [
+                {"binding_type": "collection_details", "binding_collection_name": "form_buttons"},
+                {"binding_type": "view", "source_property_name": "(#index + 2)",
+                 "target_property_name": "#collection_index"}]}}]},
         "friend@server_form.row_button": {"bindings": [
             {"binding_type": "collection", "binding_collection_name": "form_buttons",
              "binding_name": "#form_button_text"},
@@ -126,6 +150,92 @@ TEST_F(PackForm, AnActionMenuOverrideKeepsTheSettingsForm) {
     form.type = ui::FormModel::Type::Custom;
     ASSERT_TRUE(Build()) << ui.Problem();
     EXPECT_TRUE(ui::SceneHasId(scene, "submit"));
+}
+
+TEST_F(PackForm, StoreSectionsKeepTheirRowsAndCanRedirectAnAction) {
+    Open("Store", {{"First"}, {"Second"}, {"Save first"}, {"Save second"}});
+    ASSERT_TRUE(Build()) << ui.Problem();
+    for (int i = 0; i < 4; ++i) {
+        const auto id = "fb:" + std::to_string(i);
+        EXPECT_TRUE(ui::SceneHasId(scene, id)) << id;
+        std::string answer;
+        EXPECT_TRUE(ui::FormClick(form, id, answer));
+        EXPECT_EQ(answer, std::to_string(i));
+    }
+}
+
+TEST_F(PackForm, NestedSwitchesEditTheCorrectSetting) {
+    ASSERT_TRUE(ui::ParseForm(18, R"({"type":"custom_form","title":"Social","content":[
+        {"type":"toggle","text":"Appear Offline","default":false},
+        {"type":"label","text":"Invites"},
+        {"type":"toggle","text":"Friend Invites","default":true}]})",
+                              form));
+    ui.BeginForm();
+    ASSERT_TRUE(Build()) << ui.Problem();
+    EXPECT_TRUE(ui::SceneHasId(scene, "t:0"));
+    EXPECT_TRUE(ui::SceneHasId(scene, "t:2"));
+    EXPECT_TRUE(ui::SceneHasId(scene, "submit"));
+    std::string answer;
+    EXPECT_FALSE(ui::FormClick(form, "t:2", answer));
+    ASSERT_TRUE(Build()) << ui.Problem();
+    ASSERT_TRUE(ui::FormClick(form, "submit", answer));
+    EXPECT_EQ(answer, "[false,null,false]");
+}
+
+TEST(ServerForm, SocialSettingsAndStoreChoicesReachTheWire) {
+    std::vector<proto::ModalFormResponsePacket> replies;
+    bedrock::GameSession session;
+    session.BeginReplayMode("forms", 7, kBedrockProtocol);
+    session.Observers().SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+        if (id != proto::ModalFormResponsePacket::kId)
+            return;
+        net::ReadStream stream(bytes.data(), bytes.size());
+        ASSERT_TRUE(proto::Read(stream, replies.emplace_back()));
+        EXPECT_EQ(stream.remaining(), 0u);
+    });
+    ui::FormModel model;
+    std::string answer;
+    ASSERT_TRUE(ui::ParseForm(18, R"({
+        "type":"custom_form","title":"Social","content":[
+            {"type":"toggle","text":"Appear Offline","default":false},
+            {"type":"label","text":"Invites"},
+            {"type":"toggle","text":"Friend Invites","default":true},
+            {"type":"new_control","default":7},
+            {"type":"toggle","text":"Party Invites","default":1},
+            {"type":"multiselect","options":["A","B","C"],"default":[2,0]}]})",
+                              model));
+    EXPECT_FALSE(ui::FormClick(model, "t:0", answer));
+    EXPECT_FALSE(ui::FormClick(model, "t:2", answer));
+    EXPECT_FALSE(ui::FormClick(model, "d:5", answer));
+    EXPECT_FALSE(ui::FormClick(model, "r:1", answer));
+    EXPECT_FALSE(ui::FormClick(model, "r:2", answer));
+    EXPECT_FALSE(ui::FormDismissDropdown(model, "submit"));
+    ASSERT_TRUE(ui::FormClick(model, "submit", answer));
+    EXPECT_TRUE(session.SendFormResponse(model.id, &answer, false));
+
+    ASSERT_TRUE(ui::ParseForm(19, R"({"type":"form","buttons":[
+        {"text":"First","type":"label"},{"text":"Second"}]})",
+                              model));
+    ASSERT_TRUE(ui::FormClick(model, "fb:1", answer));
+    EXPECT_TRUE(session.SendFormResponse(model.id, &answer, false));
+    ASSERT_TRUE(ui::ParseForm(20, R"({"type":"form","elements":[
+        {"text":"Title","type":"header"},{"text":"First","type":"button"}]})",
+                              model));
+    EXPECT_FALSE(ui::FormClick(model, "fb:0", answer));
+    ASSERT_TRUE(ui::FormClick(model, "fb:1", answer));
+    answer += '\n';
+    EXPECT_TRUE(session.SendFormResponse(model.id, &answer, false));
+    EXPECT_TRUE(session.SendFormResponse(21, nullptr, false));
+    session.Observers().SetSentTap({});
+
+    ASSERT_EQ(replies.size(), 4u);
+    EXPECT_EQ(replies[0].formId, 18u);
+    EXPECT_EQ(replies[0].data, "[true,null,false,7,true,[0,1]]\n");
+    EXPECT_EQ(replies[1].data, "1\n");
+    EXPECT_EQ(replies[2].data, "0\n");
+    EXPECT_FALSE(replies[3].data);
+    EXPECT_TRUE(replies[3].hasCancelReason);
+    EXPECT_EQ(replies[3].cancelReason, proto::ModalFormResponsePacketCancelReason::Closed);
 }
 
 TEST_F(PackForm, FiltersItsRowsWithTheTypedText) {

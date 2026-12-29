@@ -11,16 +11,25 @@
 namespace perlin::sky {
     namespace {
         constexpr int kMaxSkySide = 5120;
+        constexpr int kMaxCubemapSide = 1024;
 
-        void Shrink(Texture& t, const std::string& name) {
+        void Shrink(Texture& t, const std::string& name, int maxSide = kMaxSkySide, bool grid3x2 = true) {
             int factor = 1;
-            while (std::max(t.width, t.height) / factor > kMaxSkySide)
+            while (std::max(t.width, t.height) / factor > maxSide)
                 factor++;
-            for (int f = factor; f < factor * 2; f++)
-                if ((t.width / 3) % f == 0 && (t.height / 2) % f == 0) {
-                    factor = f;
-                    break;
-                }
+            if (grid3x2) {
+                for (int f = factor; f < factor * 2; f++)
+                    if ((t.width / 3) % f == 0 && (t.height / 2) % f == 0) {
+                        factor = f;
+                        break;
+                    }
+            } else {
+                for (int f = factor; f < factor * 2; f++)
+                    if (t.width % f == 0 && t.height % f == 0) {
+                        factor = f;
+                        break;
+                    }
+            }
             if (factor == 1 || t.pixels.size() < static_cast<size_t>(t.width) * t.height * 4)
                 return;
             const int w = t.width / factor, h = t.height / factor;
@@ -59,6 +68,8 @@ namespace perlin::sky {
             for (int i = 0; i < 6; i++)
                 if (!face(i, faces[i]) || faces[i].width <= 0 || faces[i].height <= 0)
                     return false;
+            for (int i = 0; i < 6; i++)
+                Shrink(faces[i], "cubemap_" + std::to_string(i), kMaxCubemapSide, false);
             Layer l;
             l.cubemap = true;
             l.rotate = false;

@@ -113,8 +113,16 @@ namespace perlin::weather_visuals {
         double nextGaussian = 0.0;
     };
 
+    inline uint32_t RainPhase(int x, int z) {
+        const uint32_t columnX = static_cast<uint32_t>(x), columnZ = static_cast<uint32_t>(z);
+        const uint32_t phase =
+            columnX * columnX * 3121u + columnX * 45238971u + columnZ * columnZ * 418711u + columnZ * 13761u;
+        return phase & 255u;
+    }
+
     struct ColumnMotion {
         float rainSpeed = 0.0f;
+        uint32_t rainPhase = 0;
         double u = 0.0, uDrift = 0.0, v = 0.0, vDrift = 0.0;
     };
     inline ColumnMotion SampleMotion(int x, int z, bool snow) {
@@ -128,18 +136,19 @@ namespace perlin::weather_visuals {
             motion.vDrift = random.NextGaussian();
         } else {
             motion.rainSpeed = random.NextFloat();
+            motion.rainPhase = RainPhase(x, z);
         }
         return motion;
     }
-    inline float RainScroll(int64_t tick, float partial, int x, int z, float random) {
-        const uint32_t columnX = static_cast<uint32_t>(x), columnZ = static_cast<uint32_t>(z);
-        const uint32_t phase =
-            columnX * columnX * 3121u + columnX * 45238971u + columnZ * columnZ * 418711u + columnZ * 13761u;
+    inline float RainScroll(int64_t tick, float partial, uint32_t phase, float random) {
         // Preserve continuous scrolling between ticks. Reducing time modulo
         // 32 *before* multiplying by the random speed causes visible jumps.
         const float time =
-            static_cast<float>((static_cast<uint32_t>(tick) & ScrollTickMask) + (phase & 255u)) + partial;
+            static_cast<float>((static_cast<uint32_t>(tick) & ScrollTickMask) + phase) + partial;
         return std::fmod(-time / 32.0f * (3.0f + random), 32.0f);
+    }
+    inline float RainScroll(int64_t tick, float partial, int x, int z, float random) {
+        return RainScroll(tick, partial, RainPhase(x, z), random);
     }
     // Rain density follows unmodified sky exposure, not time-of-day light or
     // block light. Covered caves should not inherit the surface rain fog.

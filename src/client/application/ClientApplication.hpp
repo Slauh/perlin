@@ -298,7 +298,10 @@ namespace perlin {
         LaunchArgs args;
         AppPlatform* platform = nullptr;
         Options options;
-        std::string runningRenderer, notifiedRenderer;
+        double benchmarkModGfxMs = 0;
+        std::string runningRenderer, notifiedRenderer, switchingRenderer;
+        std::chrono::steady_clock::time_point rendererSwitchStarted{};
+        DeveloperSettings appliedDeveloper{};
         Input input;
         InputManager inputManager{input, options};
         ControlBridge controlBridge;
@@ -367,7 +370,6 @@ namespace perlin {
         debug::Overlay CreateDebugOverlay();
         debug::Overlay debugOverlay = CreateDebugOverlay();
         TimePoint playersAt;
-        bool chatLeftDown = false;
 
         entity::EntityTracker previewEntities;
         std::optional<entity::Entity> dollSelf;
@@ -487,6 +489,7 @@ namespace perlin {
         bool onlineThisRun = false;
         std::atomic<bool> sessionReady{false};
         std::atomic<uint64_t> connectGeneration{0};
+        bool retireCancelledJoin = false;
         std::atomic<int> connectsInFlight{0};
         std::mutex connectWorkMutex;
         ModWindow modWindow{platform};

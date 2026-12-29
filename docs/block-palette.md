@@ -23,6 +23,11 @@ components to those states. Keep them in the sequential palette regardless of
 whether StartGame announces their definitions. With no announced definitions,
 the 1.26.70 palette has andesite at 3,379 and air at 18,571.
 
+The three states of the calcite pillar are native too: the game registers block
+1525 right after the calcite wall, 1524. The pillar sorts after air, so a correct
+air ID does not prove it is counted. Without it, lime terracotta reads as a cherry
+fence gate. With no announced definitions, lime terracotta is 23,284.
+
 The complete 1.26.50 palette contains 22,091 states with air at 17,025.
 Excluding its 98 data-driven definitions leaves 20,674 states with air at
 15,844. Lifeboat uses the latter air ID. Its StartGame reports sequential IDs,

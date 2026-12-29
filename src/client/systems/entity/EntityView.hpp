@@ -72,6 +72,20 @@ namespace perlin::entity {
             std::vector<attachable::Playable> animate;
         } routes;
         ServerAnimationPlayer serverAnimations;
+        // A published skin has an immutable serial. Its library and voxel meshes
+        // survive while the skin is live, and a pack reload clears every view.
+        struct Rig {
+            uint64_t serial = 0;
+            bool isPlayer = false, builtin = false;
+            const attachable::GeometryLibrary* library = nullptr;
+            const attachable::Geometry* player = nullptr;
+            std::array<const attachable::Geometry*, 2> voxels{};
+            const attachable::Geometry* bind = nullptr;
+            bool classic = false;
+            const attachable::Geometry* body = nullptr;
+            bool bedrockStyle = false;
+            std::shared_ptr<SkinCache> skin;
+        } rig;
         std::vector<EntityRenderer::Layer> cachedLayers;
         uint64_t spawnSerial = 0, cachedSkinSerial = 0;
         int cachedVariant = 0, cachedMarkVariant = 0;
@@ -81,7 +95,6 @@ namespace perlin::entity {
         float cachedScale = 1.0f;
         glm::vec3 axisScale{1.0f};
         double cacheTime = -1e9;
-        // Layers built on a frame worker for this frame; the draw pass consumes them.
         struct ArmorMemo {
             std::string item, geometryId, texture;
             ExprPtr parentSetup;
@@ -89,9 +102,6 @@ namespace perlin::entity {
             bool builtinPlayer = false, isPlayer = false, native = false, found = false, valid = false;
         };
         std::array<ArmorMemo, 4> armorMemo;
-        uint64_t prebuiltFrame = 0;
-        bool prebuiltOk = false;
-        float prebuiltScale = 1.0f;
         glm::mat4 armR{1.0f}, armL{1.0f};
         bool hasArmR = false, hasArmL = false, isolatedRightArm = false;
         java::PlayerBodyClock body;

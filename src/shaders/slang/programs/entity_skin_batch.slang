@@ -8,5 +8,5 @@ void csMain(uint3 id : SV_DispatchThreadID)
     uint first = id.x * kSkinCorners;
     if (first >= tail.x)
         return;
-    skinVertex(first, loadSkinParams(id.y, tail));
+    skinVertex(first, loadSkinParams(id.y, tail), 0u);
 }

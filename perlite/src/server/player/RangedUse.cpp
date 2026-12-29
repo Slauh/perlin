@@ -19,6 +19,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <string_view>
 
 namespace perlin::server {
     namespace {
@@ -31,21 +32,25 @@ namespace perlin::server {
             float raise = 0.0f; // degrees above the aim
         };
 
-        std::optional<Thrown> ThrownBy(const std::string& item) {
-            if (item == "minecraft:snowball")
-                return Thrown{Type::Snowball};
-            if (item == "minecraft:egg" || item == "minecraft:blue_egg" || item == "minecraft:brown_egg")
-                return Thrown{Type::Egg};
-            if (item == "minecraft:ender_pearl")
-                return Thrown{Type::EnderPearl};
-            if (item == "minecraft:experience_bottle")
-                return Thrown{Type::XpBottle, 0.5, 20.0f};
-            if (item == "minecraft:wind_charge")
-                return Thrown{Type::WindCharge, projectile_rules::WindPower};
-            if (item == "minecraft:splash_potion")
-                return Thrown{Type::SplashPotion, 0.5, 20.0f};
-            if (item == "minecraft:lingering_potion")
-                return Thrown{Type::LingeringPotion, 0.5, 20.0f};
+        std::optional<Thrown> ThrownBy(std::string_view item) {
+            struct Entry {
+                std::string_view name;
+                Thrown projectile;
+            };
+            static constexpr Entry items[] = {
+                {"minecraft:snowball", {Type::Snowball}},
+                {"minecraft:egg", {Type::Egg}},
+                {"minecraft:blue_egg", {Type::Egg}},
+                {"minecraft:brown_egg", {Type::Egg}},
+                {"minecraft:ender_pearl", {Type::EnderPearl}},
+                {"minecraft:experience_bottle", {Type::XpBottle, 0.5, 20.0f}},
+                {"minecraft:wind_charge", {Type::WindCharge, projectile_rules::WindPower}},
+                {"minecraft:splash_potion", {Type::SplashPotion, 0.5, 20.0f}},
+                {"minecraft:lingering_potion", {Type::LingeringPotion, 0.5, 20.0f}},
+            };
+            for (const auto& entry : items)
+                if (entry.name == item)
+                    return entry.projectile;
             return std::nullopt;
         }
 

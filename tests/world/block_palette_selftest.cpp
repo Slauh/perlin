@@ -109,12 +109,15 @@ TEST_F(BlockPaletteTest, FollowsTheProtocolVersion) {
     palette.SetSequential(true);
     palette.UseProtocol(2259);
     EXPECT_EQ(palette.SequentialAir(), 18571) << "the current protocol lost its native IDs";
-    EXPECT_EQ(palette.SequenceCount(), 23401) << "the sequential palette omitted native wall states";
+    EXPECT_EQ(palette.SequenceCount(), 23404) << "the sequential palette omitted native states";
     EXPECT_EQ(palette.InternRuntime(18571), 0) << "1.26.70 air rendered as a block";
     EXPECT_EQ(registry.Name(palette.InternRuntime(3379)), "minecraft:andesite")
         << "the native wall states shifted the andesite ID";
     EXPECT_EQ(registry.Name(palette.InternRuntime(4147)), "minecraft:calcite_wall")
         << "the server must not need to announce native calcite walls";
+    EXPECT_EQ(registry.Name(palette.InternRuntime(23284)), "minecraft:lime_terracotta")
+        << "the server must not need to announce native calcite pillars";
+    EXPECT_EQ(registry.Name(palette.InternRuntime(23285)), "minecraft:cherry_fence_gate");
     EXPECT_EQ(fireStates(), 512) << "1.26.70 fire should have 512 states";
     palette.UseProtocol(2225);
     EXPECT_EQ(palette.SequentialAir(), 17713) << "1.26.60 air is not where a 1.26.60 server puts it";

@@ -2,6 +2,7 @@
 #include "client/systems/renderer/gpu/passes/DepthClearPolicy.hpp"
 #include "client/systems/renderer/gpu/terrain/DrawPartition.hpp"
 #include "client/systems/renderer/gpu/passes/PassFusionSearch.hpp"
+#include "client/systems/renderer/gpu/passes/ScreenPassPolicy.hpp"
 #include "client/systems/renderer/gpu/passes/FrameGenQuality.hpp"
 #include "client/systems/renderer/gpu/context/RenderContextRhi.hpp"
 #include "client/systems/renderer/gpu/passes/PostEffectPlan.hpp"
@@ -201,9 +202,8 @@ namespace perlin {
         list.end_rendering();
     }
 
-    void RenderContext_rhi::RecordStageViews(conduit::command_list& list, const Stage& stage, float depthMin,
-                                             float depthMax) {
-        static const bool viewMarks = diagnostics::Profile().views;
+    void RenderContext_rhi::RecordStageViews(conduit::command_list& list, const Stage& stage) {
+        const bool viewMarks = diagnostics::Profile().views;
         bool first = true;
         for (View v : stage.views) {
             ViewData& vd = views[static_cast<size_t>(v)];
@@ -213,7 +213,7 @@ namespace perlin {
                 features.Mark(list, ViewName(v));
             first = false;
             list.set_viewport({static_cast<float>(vd.x), static_cast<float>(vd.y), static_cast<float>(vd.w),
-                               static_cast<float>(vd.h), depthMin, depthMax});
+                               static_cast<float>(vd.h), 0.0f, 1.0f});
             list.set_scissor({static_cast<int32_t>(vd.x), static_cast<int32_t>(vd.y), vd.w, vd.h});
             Replay(list, vd.draws);
         }
@@ -271,60 +271,108 @@ fragment float4 overlayDepthFragment() {
                dev.get_pipeline_status(overlayDepthReset) == conduit::pipeline_status::ready;
     }
 
-    bool RenderContext_rhi::TryFuseScreenOverlay(conduit::command_list& list,
-                                                 const gpu::ModGpu::Screen& modScreen) {
-        if (stages.size() < 2)
-            return false;
-        const Stage& world = stages[0];
-        const Stage& overlay = stages[1];
-        if (world.kind != Stage::Kind::Pass || world.views.empty() || world.views.front() != View::World ||
-            !world.clearColor || !world.clearDepth || !world.toScreen || world.reuseDepth ||
-            overlay.kind != Stage::Kind::Pass || overlay.views.empty() ||
-            overlay.views.front() != View::Hand || overlay.clearColor || !overlay.clearDepth ||
-            !overlay.toScreen || overlay.overwrite || overlay.reuseDepth || !screenDepth ||
-            world.target.depth != screenDepth || overlay.target.depth != screenDepth ||
-            !StageReversed(overlay) || std::ranges::none_of(overlay.views, [&](View view) {
-                return !views[static_cast<size_t>(view)].draws.empty();
-            }))
-            return false;
-        const bool overlayUsesDepth = std::ranges::any_of(overlay.views, [&](View view) {
-            return std::ranges::any_of(views[static_cast<size_t>(view)].draws, &DrawCall::usesDepth);
-        });
-        const bool splitDepthRange = overlayUsesDepth && !modScreen.worldDepth && !surfaceCache.target.depth;
-        if (overlayUsesDepth && !splitDepthRange && !EnsureOverlayDepthReset(world.target.colorFormat))
-            return false;
+    size_t RenderContext_rhi::TryFuseScreenOverlay(conduit::command_list& list,
+                                                   const gpu::ModGpu::Screen& modScreen, size_t stageIndex) {
+        if (!screenDepth || stageIndex + 1 >= stages.size())
+            return 0;
+        const Stage& base = stages[stageIndex];
+        const auto api = gpu.Api();
+        const bool metal = api == conduit::api::metal;
+        const bool afterOcclusion =
+            metal && stageIndex && stages[stageIndex - 1].kind == Stage::Kind::Occlusion;
+        const bool postOutput =
+            !metal && base.useScreenDepth && base.clearDepth && gpu::ScreenPostOutput(base);
+        // Only a planned output pass can provide a fresh hand depth buffer on D3D12.
+        if (api == conduit::api::d3d12 && !postOutput)
+            return 0;
+        if (base.target.depth != screenDepth ||
+            (!postOutput && !gpu::DirectScreenWorld(base, afterOcclusion)))
+            return 0;
 
-        features.Mark(list, ViewName(View::World));
+        const auto following = std::span<const Stage>(stages).subspan(stageIndex + 1);
+        const Stage& overlay = following.front();
+        const size_t count = gpu::ScreenOverlayCount(following, api);
+        const auto drawsFor = [&](View view) -> const auto& {
+            return views[static_cast<size_t>(view)].draws;
+        };
+        const auto hasDraws = [&](const Stage& pass) {
+            return std::ranges::any_of(pass.views, [&](View view) {
+                return !drawsFor(view).empty();
+            });
+        };
+        if (!count || std::ranges::none_of(following.first(count), hasDraws))
+            return 0;
+        const bool baseDraws = hasDraws(base);
+        if (!baseDraws && !base.clearColor)
+            return 0;
+
+        const conduit::rect full{0, 0, base.target.w, base.target.h};
+        std::array<conduit::rect, gpu::kScreenOverlays.size()> resets;
+        resets.fill({0, 0, 0, 0});
+        bool depthUsed = baseDraws;
+        bool needsReset = false;
+        for (size_t i = 0; i < count; ++i) {
+            const Stage& pass = following[i];
+            if (pass.target.depth != screenDepth || pass.target.color != base.target.color ||
+                !StageReversed(pass))
+                return 0;
+            if (!metal)
+                continue;
+            const auto area = gpu::OverlayDepthReset(pass, full, drawsFor);
+            if (!area.width)
+                continue;
+            // A clear-only scene leaves clean depth until the first 3-D overlay.
+            if (depthUsed) {
+                resets[i] = area;
+                needsReset = true;
+            }
+            depthUsed = true;
+        }
+        if (needsReset && !EnsureOverlayDepthReset(base.target.colorFormat))
+            return 0;
+        if (!metal) {
+            const auto usesDepth = [&](View view) {
+                return std::ranges::any_of(drawsFor(view), &DrawCall::usesDepth);
+            };
+            if ((postOutput && usesDepth(base.views.front())) ||
+                !gpu::CanShareGlesDepth(postOutput, std::ranges::any_of(overlay.views, usesDepth),
+                                        overlay.discardDepth))
+                return 0;
+        }
+
+        features.Mark(list, ViewName(base.views.front()));
         static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
-        CollectStageTransitions(world, transitions);
-        auto desc = StageDesc(world);
+        CollectStageTransitions(base, transitions);
+        auto desc = StageDesc(base);
         gpu.TransitionBatch(list, transitions);
         if (!overlay.discardDepth)
             desc.depth.store = conduit::store_op::store;
         list.begin_rendering(desc);
-        RecordStageViews(list, world, 0.0f, splitDepthRange ? 0.5f : 1.0f);
+        RecordStageViews(list, base);
 
         // Take the UnderHud snapshot at its usual boundary. A layer published
-        // during world recording still gets its own encoder before the HUD.
+        // during scene recording still gets its own encoder before the HUD.
         if (modGpu->Record(list, gpu::ModStage::UnderHud, &modScreen, [](conduit::command_list& cmd) {
                 cmd.end_rendering();
             })) {
             features.Mark(list, ViewName(View::Hand));
             RunStage(list, overlay);
-            return true;
+            return 1;
         }
 
-        if (overlayUsesDepth && !splitDepthRange) {
-            // Match the reversed-Z D32 load clear without writing any color.
-            list.set_viewport({0.0f, 0.0f, static_cast<float>(world.target.w),
-                               static_cast<float>(world.target.h), 0.0f, 1.0f});
-            list.set_scissor({0, 0, world.target.w, world.target.h});
-            list.set_pipeline(overlayDepthReset);
-            list.draw(3, 1, 0, 0);
+        for (size_t i = 0; i < count; ++i) {
+            if (resets[i].width) {
+                // Match a reversed-Z D32 clear without remapping either projection.
+                list.set_viewport({0.0f, 0.0f, static_cast<float>(base.target.w),
+                                   static_cast<float>(base.target.h), 0.0f, 1.0f});
+                list.set_scissor(resets[i]);
+                list.set_pipeline(overlayDepthReset);
+                list.draw(3, 1, 0, 0);
+            }
+            RecordStageViews(list, following[i]);
         }
-        RecordStageViews(list, overlay, splitDepthRange ? 0.5f : 0.0f, 1.0f);
         list.end_rendering();
-        return true;
+        return count;
     }
 
     bool RenderContext_rhi::RecordParallelDraws(const Stage& stage, conduit::command_list*& list,
@@ -334,25 +382,25 @@ fragment float4 overlayDepthFragment() {
         // here. Multiple lists form one ordered graphics submission.
         if (gpu.Api() != conduit::api::d3d12 || !gpu.Settings().parallelSceneRecording ||
             stage.kind != Stage::Kind::Pass || diagnostics::Profile().views || PackRunning() || javaActive ||
-            packActive || CountedIndirect() || gpu.Dev().stats().pipelines_pending || stage.views.empty() ||
-            PERLIN_ENV("PERLIN_SKIP_PIPE"))
+            packActive || stage.views.empty() || PERLIN_ENV("PERLIN_SKIP_PIPE"))
             return false;
         size_t total = 0;
         for (View v : stage.views)
             total += views[static_cast<size_t>(v)].draws.size();
         std::array<gpu::DrawRange, 4> ranges{};
-        const size_t count = gpu::PartitionDraws(total, ranges);
-        if (!count)
+        const size_t budget = std::min<size_t>(ranges.size(), 1 + gpu.Settings().recordingWorkers);
+        const size_t count =
+            gpu::PartitionDraws(total, std::span(ranges).first(budget), budget == 2 ? 256 : 128);
+        if (!count || CountedIndirect() || gpu.Dev().stats().pipelines_pending)
             return false;
-        // Avoid all HUD hooks and per-draw scissor transitions, whose state
-        // across range boundaries would require additional replay metadata.
-        if (std::ranges::any_of(stage.views, [&](View v) {
-                return v == View::Hand || v == View::Gui ||
-                       std::ranges::any_of(views[static_cast<size_t>(v)].draws, [](const DrawCall& d) {
-                           return d.scissor;
-                       });
-            }))
-            return false;
+        // HUD callbacks and capture execute on the caller before splitting. Replay
+        // restores a full-target scissor, so clipped sub-viewports stay serial.
+        for (View v : stage.views) {
+            const auto& vd = views[static_cast<size_t>(v)];
+            if ((vd.x || vd.y || vd.w != gpu.TargetWidth() || vd.h != gpu.TargetHeight()) &&
+                std::ranges::any_of(vd.draws, &DrawCall::scissor))
+                return false;
+        }
         const auto rd = StageDesc(stage);
         for (uint32_t i = 0; i < rd.color_count; ++i)
             if (rd.colors[i].resolve)
@@ -427,7 +475,7 @@ fragment float4 overlayDepthFragment() {
         // callbacks on workers, and never let workers allocate uniform slices.
         if (gpu.Api() != conduit::api::vulkan || !gpu.Settings().parallelSceneRecording ||
             passes.size() < 2 || passes.size() > 16 || diagnostics::Profile().views || PackRunning() ||
-            CountedIndirect() || gpu.Dev().stats().pipelines_pending)
+            gpu.Settings().recordingWorkers == 0)
             return false;
         struct PlannedPass {
             const Stage* stage = nullptr;
@@ -454,7 +502,7 @@ fragment float4 overlayDepthFragment() {
             work.end = draws;
         }
         // Driver/list setup overhead outweighs parallel recording for tiny scenes.
-        if (count < 2 || draws < 512)
+        if (count < 2 || draws < 512 || CountedIndirect() || gpu.Dev().stats().pipelines_pending)
             return false;
         auto* continuation = gpu.Dev().acquire_command_list(conduit::queue_type::graphics);
         if (!continuation)
@@ -487,7 +535,8 @@ fragment float4 overlayDepthFragment() {
         const auto work = std::span<const PlannedPass>(plan).first(count);
         // Aim for at least 256 queued draws per recording list; the work
         // partitioner still preserves entire passes and their queue order.
-        const size_t budget = std::clamp<size_t>(draws / 256, 2, ranges.size());
+        const size_t capacity = std::min<size_t>(ranges.size(), 1 + gpu.Settings().recordingWorkers);
+        const size_t budget = std::clamp<size_t>(draws / 256, 2, capacity);
         const size_t jobsCount = gpu::submission::PartitionGroups(work, std::span(ranges).first(budget));
         for (size_t i = 0; i < jobsCount; ++i) {
             tasks[i] = {this, work.subspan(ranges[i].first, ranges[i].end - ranges[i].first)};
@@ -504,6 +553,8 @@ fragment float4 overlayDepthFragment() {
         ordered.push_back(list);
         ordered.insert(ordered.end(), lists.begin(), lists.end());
         list = continuation;
+        parallelDrawPasses += count;
+        parallelDrawCommands += draws;
         return true;
     }
 

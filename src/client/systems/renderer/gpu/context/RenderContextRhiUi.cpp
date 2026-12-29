@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/passes/UiMeshUpdate.hpp"
 #include <conduit/instance_stream.hpp>
 #include "client/systems/renderer/gpu/passes/UiBounds.hpp"
 #include "client/systems/renderer/gpu/pack/PackHandPolicy.hpp"
@@ -368,8 +369,8 @@ namespace perlin {
         UiPage& p = uiPages[static_cast<size_t>(mesh.page)];
         mesh.vCount = vertexCount;
         mesh.iCount = indexCount;
-        mesh.cpuVertices = std::make_shared<const std::vector<UiVertex>>(vertices, vertices + vertexCount);
-        mesh.cpuIndices = std::make_shared<const std::vector<uint32_t>>(indices, indices + indexCount);
+        mesh.cpuVertices = std::make_shared<std::vector<UiVertex>>(vertices, vertices + vertexCount);
+        mesh.cpuIndices = std::make_shared<std::vector<uint32_t>>(indices, indices + indexCount);
         gpu::UiSphere(vertices, vertexCount, mesh.bounds);
         gpu.WriteBuffer(p.vb, static_cast<uint64_t>(mesh.vFirst) * sizeof(UiVertex), vertices,
                         static_cast<uint64_t>(vertexCount) * sizeof(UiVertex));
@@ -397,9 +398,8 @@ namespace perlin {
         mesh.transient = true;
         gpu::UiSphere(vertices, vertexCount, mesh.bounds);
         if (PackRunning()) {
-            mesh.cpuVertices =
-                std::make_shared<const std::vector<UiVertex>>(vertices, vertices + vertexCount);
-            mesh.cpuIndices = std::make_shared<const std::vector<uint32_t>>(indices, indices + indexCount);
+            mesh.cpuVertices = std::make_shared<std::vector<UiVertex>>(vertices, vertices + vertexCount);
+            mesh.cpuIndices = std::make_shared<std::vector<uint32_t>>(indices, indices + indexCount);
             mesh.lazyRing = true;
         } else {
             mesh.tv = gpu.Ring(static_cast<uint64_t>(vertexCount) * sizeof(UiVertex), kUiVertexAlignment);
@@ -463,6 +463,13 @@ namespace perlin {
             size_t lo = 0, hi = old.size();
             if (std::memcmp(old.data(), next, old.size() * sizeof(T)) == 0)
                 return std::pair{hi, hi};
+            // Skip long unchanged spans using vectorized libc comparisons.
+            constexpr size_t block = std::max<size_t>(1, 256 / sizeof(T));
+            while (hi - lo >= block && std::memcmp(&old[lo], next + lo, block * sizeof(T)) == 0)
+                lo += block;
+            while (hi - lo >= block &&
+                   std::memcmp(&old[hi - block], next + hi - block, block * sizeof(T)) == 0)
+                hi -= block;
             while (lo < hi && std::memcmp(&old[lo], next + lo, sizeof(T)) == 0)
                 ++lo;
             while (hi > lo && std::memcmp(&old[hi - 1], next + hi - 1, sizeof(T)) == 0)
@@ -473,15 +480,15 @@ namespace perlin {
         if (v0 < v1) {
             gpu.WriteBuffer(page.vb, (uint64_t(mesh->vFirst) + v0) * sizeof(UiVertex), vertices + v0,
                             (v1 - v0) * sizeof(UiVertex));
-            mesh->cpuVertices =
-                std::make_shared<const std::vector<UiVertex>>(vertices, vertices + vertexCount);
-            gpu::UiSphere(vertices, vertexCount, mesh->bounds);
+            if (gpu::UiPositionsChanged(mesh->cpuVertices->data(), vertices, v0, v1))
+                gpu::UiSphere(vertices, vertexCount, mesh->bounds);
+            gpu::UpdateUiMirror(mesh->cpuVertices, vertices, v0, v1);
         }
         const auto [i0, i1] = changed(*mesh->cpuIndices, indices);
         if (i0 < i1) {
             gpu.WriteBuffer(page.ib, (uint64_t(mesh->iFirst) + i0) * sizeof(uint32_t), indices + i0,
                             (i1 - i0) * sizeof(uint32_t));
-            mesh->cpuIndices = std::make_shared<const std::vector<uint32_t>>(indices, indices + indexCount);
+            gpu::UpdateUiMirror(mesh->cpuIndices, indices, i0, i1);
         }
         return true;
     }
@@ -847,10 +854,16 @@ namespace perlin {
             animatedGlint = input;
             const auto millis = static_cast<uint64_t>(std::max(0.0, static_cast<double>(frame.timeSeconds)) *
                                                       frame.glintSpeed * 1000.0);
-            const auto glint = ui::MakeGlintTransform(millis);
+            auto glint = ui::MakeGlintTransform(millis);
+            if (frame.glintScale != 1.0f) {
+                for (float& m : glint.matrix)
+                    m *= frame.glintScale;
+            }
             std::copy_n(glint.matrix, 4, animatedGlint->glintMatrix);
             std::copy_n(glint.offset, 2, animatedGlint->glintOffset);
             animatedGlint->glintStrength *= frame.glintStrength;
+            if (frame.glintColor[3] > 0.0f)
+                std::copy_n(frame.glintColor, 4, animatedGlint->overlay);
         }
         const UiDraw& draw = animatedGlint ? *animatedGlint : input;
         UiMeshGpu* found = LookupUiMesh(draw.mesh);
@@ -968,9 +981,6 @@ namespace perlin {
             return;
         }
         state.layout = gpu::VertexLayout::UiInstanced;
-        const gpu::RingSlice slot = gpu.Ring(sizeof(gpu::UiInstance), sizeof(gpu::UiInstance));
-        if (!slot.data)
-            return;
         gpu::UiInstance inst{};
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 4; c++)
@@ -1000,7 +1010,23 @@ namespace perlin {
             worldBounds[2] = c.z;
             worldBounds[3] = mesh.bounds[3] * scale;
         }
-        std::memcpy(slot.data, &inst, sizeof(inst));
+        // Retained HUD batches often differ only by texture. Share their instance
+        // data within this frame without reading from write-combined upload memory.
+        const bool flat = (view == View::Gui || view == View::Top || view == View::Debug) &&
+                          builtinPrograms[static_cast<size_t>(program)];
+        gpu::RingSlice slot;
+        if (flat && lastHudSlice.data && std::memcmp(&inst, &lastHudInstance, sizeof(inst)) == 0) {
+            slot = lastHudSlice;
+        } else {
+            slot = gpu.Ring(sizeof(inst), sizeof(inst));
+            if (!slot.data)
+                return;
+            std::memcpy(slot.data, &inst, sizeof(inst));
+            if (flat) {
+                lastHudInstance = inst;
+                lastHudSlice = slot;
+            }
+        }
         UiBindingKey bindings;
         bindings.texture = texture ? texture->handle : gpu.White2D();
         if (texture)
@@ -1045,6 +1071,7 @@ namespace perlin {
             if (known.textureEpoch != gpu.TextureLifetimeEpoch() ||
                 known.uniformRevision != uni.Revision(uni.For(gpu.ProgramInfo(program), program)))
                 break;
+            out.usesDepth = key.state.depthTest || key.state.depthWrite;
             out.pipeline = known.pipeline;
             out.textures = known.textures;
             out.uniformChunk = known.uniformChunk;

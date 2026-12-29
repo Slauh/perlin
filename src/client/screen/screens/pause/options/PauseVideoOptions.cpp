@@ -10,47 +10,20 @@
 #include "client/screen/screens/pause/options/OptionsModel.hpp"
 #include "client/systems/config/RenderResolution.hpp"
 #include "util/AndroidFrameBudget.hpp"
-#include "util/AndroidFramePacing.hpp"
 #include "client/systems/config/AntiAliasing.hpp"
 
 namespace perlin::screen {
     using namespace options_detail;
 
     namespace {
-        void AddVideoDisplay(OptionsModel& m, Options& options) {
+        void AddVideoDisplay(OptionsModel& m, Options& options, settings::State& panel) {
             if (!m.panel)
                 m.Header("Display");
 #ifndef PERLIN_MOBILE
             m.Toggle(i18n::TrOr("options.fullscreen", "Fullscreen"), options.fullscreen);
 #endif
-            const auto vsyncLabel = i18n::TrOr("options.vsync", "VSync");
-            m.Toggle(vsyncLabel, options.vsync);
-            m.Group(settings::Page::Video, "Display");
-            m.Slider(options.frameGen != "off" ? "Max Real Framerate"
-                                               : i18n::TrOr("options.framerateLimit", "Max Framerate"),
-                     options.maxFps > 0 ? std::to_string(options.maxFps) + " fps"
-                     : options.vsync    ? vsyncLabel
-                                        : i18n::TrOr("options.framerateLimit.max", "Unlimited"),
-#ifdef __ANDROID__
-                     platform::AndroidFrameCapPosition(options.maxFps), [&options](float f) {
-                         options.maxFps = platform::AndroidFrameCap(f);
-                     });
-#else
-                     options.maxFps == 0 ? 1.0f : static_cast<float>(options.maxFps - 10) / 250.0f,
-                     [&options](float f) {
-                         const int steps = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 25.0f));
-                         options.maxFps = steps >= 25 ? 0 : 10 + steps * 10;
-                     });
-#endif
-            m.Slider("Background FPS",
-                     options.backgroundFps == 0 ? std::string("Same as focused")
-                                                : std::to_string(options.backgroundFps) + " fps",
-                     options.backgroundFps == 0 ? 1.0f
-                                                : static_cast<float>(options.backgroundFps - 5) / 115.0f,
-                     [&options](float f) {
-                         const int steps = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 23.0f));
-                         options.backgroundFps = steps >= 23 ? 0 : 5 + steps * 5;
-                     });
+            m.FrameRateControls(panel, options.vsync, options.maxFps, options.backgroundFps,
+                                options.frameGen != "off");
             m.Group(settings::Page::Video, "World & Camera");
             if (m.panel) {
                 m.Slider("GUI Scale",
@@ -98,37 +71,12 @@ namespace perlin::screen {
                      });
         }
 
-        void AddVideoWorld(OptionsModel& m, Options& options, GameSession* live) {
+        void AddVideoWorld(OptionsModel& m, Options& options, GameSession* live, settings::State& panel) {
             m.Group(settings::Page::Video, "World & Camera");
             if (!m.panel)
                 m.Header("World");
-            const int maxDistance = platform::RenderDistanceLimit(128);
-            const auto distanceToSlider = [maxDistance](int d) {
-                const float t = static_cast<float>(d - 2) / static_cast<float>(maxDistance - 2);
-                return std::sqrt(std::clamp(t, 0.0f, 1.0f));
-            };
-            m.Slider(i18n::TrOr("options.renderDistance", "Render Distance"),
-                     std::to_string(options.renderDistance) + " " + i18n::TrOr("options.chunks", "chunks") +
-                         (live && live->Loading().GrantedRadius() > 0 &&
-                                  live->Loading().GrantedRadius() < options.renderDistance
-                              ? " (server: " + std::to_string(live->Loading().GrantedRadius()) + ")"
-                              : ""),
-                     distanceToSlider(options.renderDistance), [&options, live, maxDistance](float f) {
-                         f = std::clamp(f, 0.0f, 1.0f);
-                         const int distance =
-                             2 + static_cast<int>(std::lround(f * f * static_cast<float>(maxDistance - 2)));
-                         if (distance != options.renderDistance) {
-                             options.renderDistance = distance;
-                             if (live) {
-                                 live->Loading().SetChunkRadius(options.renderDistance);
-                                 live->Loading().maxViewDistance = std::max(32, options.renderDistance);
-                                 live->RequestChunkRadiusNow();
-                             }
-                         }
-                     });
-            // Numeric probing must never send a sequence of live radius requests.
-            if (m.panel && live)
-                m.rows.back().numericInput = false;
+            m.RenderDistanceSlider(panel, options.renderDistance, live ? live->Loading().GrantedRadius() : 0,
+                                   platform::RenderDistanceLimit(128));
             m.Group(settings::Page::Quality, "Terrain");
             m.Toggle("Reduce distance under memory pressure", options.streamingMemoryGuard);
             m.Toggle(i18n::TrOr("options.graphics.fancy", "Fancy Graphics"), options.fancyGraphics);
@@ -293,8 +241,19 @@ namespace perlin::screen {
                      });
 #ifdef __ANDROID__
             if (platform::AndroidFrameBudget::Available(percent, options.upscalerUserSelected,
-                                                        !options.shaderPack.empty()))
+                                                        !options.shaderPack.empty())) {
                 m.Toggle("Adaptive Render Scale", options.androidAdaptive);
+                if (options.androidAdaptive) {
+                    static constexpr const char* levels[] = {"Off", "Light", "Moderate", "Severe"};
+                    m.Slider("Thermal Scale Trigger", levels[options.androidThermalThreshold],
+                             options.androidThermalThreshold / 3.f, [&options](float f) {
+                                 options.androidThermalThreshold =
+                                     static_cast<int>(std::lround(std::clamp(f, 0.f, 1.f) * 3));
+                             });
+                    if (m.panel)
+                        m.rows.back().stops = 4;
+                }
+            }
 #endif
             m.Group(settings::Page::Quality, "Image Quality");
             const int aa = antialiasing::Clamp(options.antiAliasing);
@@ -405,8 +364,8 @@ namespace perlin::screen {
             m.rows.back().wide = true;
             m.rows.back().numericInput = false;
         }
-        AddVideoDisplay(m, services.options);
-        AddVideoWorld(m, services.options, live);
+        AddVideoDisplay(m, services.options, panel);
+        AddVideoWorld(m, services.options, live, panel);
         AddVideoLighting(m, services.options);
         AddVideoCamera(m, services.options);
         AddVideoZoom(m, services.options);

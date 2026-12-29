@@ -711,6 +711,7 @@ namespace perlin::interaction {
 
     void Player::BeginItemUse(GameSession& live, Hand hand, int duration,
                               std::optional<glm::ivec3> brushedBlock) {
+        live.Player().PredictItemUseStart();
         HoldItem(hand);
         const auto actor = player.Actor();
         const auto& item = actor.get<HeldItem>();
@@ -743,6 +744,8 @@ namespace perlin::interaction {
         const auto* request = player.Actor().try_get<EndUseRequest>();
         if (!request)
             return;
+        if (live)
+            live->Player().PredictItemUseEnd();
         const auto* use = ItemInUse();
         if (use && live) {
             if (use->brushedBlock)

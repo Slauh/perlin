@@ -332,8 +332,7 @@ namespace perlin::mesh_detail {
                 const int* nb = kFaceNormal[q.cull];
                 neighbour = NeighbourId(nb[0], nb[1], nb[2]);
                 if (neighbour && (m.cache.Occ(blk.x + nb[0], blk.y + nb[1], blk.z + nb[2]) ||
-                                  (gCullInnerLeaves.load(std::memory_order_relaxed) && IsLeafBlock(blk.id) &&
-                                   IsLeafBlock(neighbour))))
+                                  blk.block->HidesLeafFace(neighbour)))
                     return;
             }
             QuadTexture tex;
@@ -344,6 +343,19 @@ namespace perlin::mesh_detail {
             if (Hidden(q, tex, flush, neighbour))
                 return;
             const int dir = q.dir;
+            // Rotate about the tile centre so partial faces keep their crop and texel density.
+            if (const int turns = blk.TextureTurns(dir); turns && !entry.direct && !tex.glass) {
+                for (auto& [u, v] : tex.uv) {
+                    if (turns & 1) {
+                        std::swap(u, v);
+                        u = 16.0f - u;
+                    }
+                    if (turns & 2) {
+                        u = 16.0f - u;
+                        v = 16.0f - v;
+                    }
+                }
+            }
             int axis1, axis2;
             FaceAxes(kFaceNormal[dir], axis1, axis2);
             const Corners& light = nativePlant ? corners[0] : CornersFor(dir, flush);

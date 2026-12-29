@@ -207,8 +207,8 @@ void AppPlatform_SDL::SyncDisplayRefresh() {
 }
 
 void AppPlatform_SDL::SetCursorCaptured(bool captured) {
-    if (args.hidden) {
-        const bool want = captured && args.controlPort != 0;
+    if (args.hidden || args.headless) {
+        const bool want = captured && (args.headless || args.controlPort != 0);
         if (game)
             game->GetInput().SetCaptured(want);
         return;

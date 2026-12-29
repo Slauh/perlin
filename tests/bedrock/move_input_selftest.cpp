@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/MoveInput.hpp"
+#include "client/systems/player/InteractRotation.hpp"
 
 #include <gtest/gtest.h>
 #include <array>
@@ -182,4 +183,16 @@ TEST(MoveInput, PositionsHaveAVanillaLimit) {
     EXPECT_TRUE(ValidMoveInput(distant)) << "the serialized head yaw limit is inclusive";
     distant.yaw = std::nextafter(limit, std::numeric_limits<float>::infinity());
     EXPECT_FALSE(ValidMoveInput(distant)) << "head yaw beyond the vanilla limit cannot be sent";
+}
+
+TEST(MoveInput, InteractRotationFollowsTheView) {
+    using perlin::player_movement::InteractRotation;
+    for (float yaw = -180.0f; yaw < 180.0f; yaw += 0.37f)
+        for (float pitch = -89.0f; pitch <= 89.0f; pitch += 7.3f) {
+            const auto [aimPitch, aimYaw] = InteractRotation(yaw, pitch);
+            ASSERT_NEAR(aimPitch, pitch, 0.02f) << yaw;
+            ASSERT_NEAR(std::remainder(aimYaw - yaw, 360.0f), 0.0f, 0.02f) << pitch;
+            ASSERT_LE(aimYaw, 90.01f);
+        }
+    EXPECT_NEAR(InteractRotation(135.0f, 0.0f)[1], -225.0f, 0.01f) << "the game does not wrap this yaw";
 }

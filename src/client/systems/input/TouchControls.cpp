@@ -1,4 +1,5 @@
 #include "client/systems/input/TouchControls.hpp"
+#include "client/systems/hud/HotbarScale.hpp"
 
 #include "client/systems/input/Input.hpp"
 #include "client/systems/bindings/Keys.hpp"
@@ -88,10 +89,11 @@ namespace perlin {
 
     void TouchControls::SetState(const TouchState& s) {
         std::lock_guard lock(mutex);
-        const bool relayout = s.hudScale != state.hudScale || s.scale != state.scale ||
-                              s.dpad != state.dpad || s.interaction != state.interaction ||
-                              s.dpadGap != state.dpadGap || s.debugButtons != state.debugButtons ||
-                              s.leftHanded != state.leftHanded || (!editing && s.layout != state.layout);
+        const bool relayout = s.hudScale != state.hudScale || s.hotbarScale != state.hotbarScale ||
+                              s.scale != state.scale || s.dpad != state.dpad ||
+                              s.interaction != state.interaction || s.dpadGap != state.dpadGap ||
+                              s.debugButtons != state.debugButtons || s.leftHanded != state.leftHanded ||
+                              (!editing && s.layout != state.layout);
         const bool startEditing = s.editing && !lastStateEditing && !editing;
         lastStateEditing = s.editing;
         const bool stopEditing = !s.editing && editing;
@@ -223,8 +225,9 @@ namespace perlin {
             layout[button].r = topRadius * scale;
         }
 
-        const float scale = state.hudScale > 0 ? static_cast<float>(state.hudScale)
-                                               : std::max(1.0f, std::floor(shortAxis / 240.0f));
+        const float guiScale = state.hudScale > 0 ? static_cast<float>(state.hudScale)
+                                                  : std::max(1.0f, std::floor(shortAxis / 240.0f));
+        const float scale = guiScale * ui::HotbarScale(std::ceil(screenWidth / guiScale), state.hotbarScale);
         hotbarW = kHotbarWidth * scale;
         hotbarH = kHotbarHeight * scale;
         hotbarX = screenWidth * 0.5f - hotbarW * 0.5f;

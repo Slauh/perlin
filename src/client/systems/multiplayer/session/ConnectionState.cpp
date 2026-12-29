@@ -14,7 +14,7 @@ namespace perlin::session {
     }
 
     void ConnectionState::Cancel() noexcept {
-        cancelled.store(true, std::memory_order_release);
+        joinWake.Signal(cancelled);
     }
 
     bool ConnectionState::Cancelled() const noexcept {

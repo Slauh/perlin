@@ -68,6 +68,11 @@ namespace perlin::bench {
         stats.medianMs = Percentile(sorted, 0.5);
         stats.p95Ms = Percentile(sorted, 0.95);
         stats.p99Ms = Percentile(sorted, 0.99);
+        stats.p999Ms = Percentile(sorted, 0.999);
+        const double meanMs = totalMs / static_cast<double>(stats.frames);
+        for (double ms : sorted)
+            stats.varianceMs2 += (ms - meanMs) * (ms - meanMs);
+        stats.varianceMs2 /= static_cast<double>(stats.frames);
         stats.low1Fps = MeanFrameRate(sorted, 0.01);
         stats.low01Fps = MeanFrameRate(sorted, 0.001);
         stats.slowest1Fps = RateOverSlowFrames(sorted, 0.01);
@@ -282,6 +287,8 @@ namespace perlin::bench {
             output += "  \"frames\": " + std::to_string(stats.frames) + ",\n";
             output += "  \"seconds\": " + FormatNumber(stats.seconds, 3) + ",\n";
             output += "  \"average_fps\": " + FormatNumber(stats.averageFps) + ",\n";
+            output += "  \"median_fps\": " + FormatNumber(stats.medianMs > 0 ? 1000.0 / stats.medianMs : 0.0) + ",\n";
+            output += "  \"frame_variance_ms2\": " + FormatNumber(stats.varianceMs2, 6) + ",\n";
             output += "  \"low_1_percent_fps\": " + FormatNumber(stats.low1Fps) + ",\n";
             output += "  \"low_0_1_percent_fps\": " + FormatNumber(stats.low01Fps) + ",\n";
             output += "  \"generated_frames\": " + std::to_string(stats.generatedFrames) + ",\n";
@@ -292,6 +299,7 @@ namespace perlin::bench {
                       ", \"median\": " + FormatNumber(stats.medianMs, 3) +
                       ", \"p95\": " + FormatNumber(stats.p95Ms, 3) +
                       ", \"p99\": " + FormatNumber(stats.p99Ms, 3) +
+                      ", \"p999\": " + FormatNumber(stats.p999Ms, 3) +
                       ", \"worst\": " + FormatNumber(stats.worstMs, 3) + "},\n";
             output += "  \"hitches\": " + std::to_string(stats.hitches) + ",\n";
             output += "  \"slowest_1_percent_fps\": " + FormatNumber(stats.slowest1Fps) + ",\n";
@@ -306,7 +314,14 @@ namespace perlin::bench {
                 "  \"telemetry\": {\"samples\": " + std::to_string(telemetry.samples) +
                 ", \"frame_workers\": " + std::to_string(telemetry.frameWorkers) +
                 ", \"mean_begin_acquire_ms\": " + average(telemetry.beginAcquireMs) +
+                ", \"mean_device_begin_ms\": " + average(telemetry.deviceBeginMs) +
+                ", \"mean_image_acquire_ms\": " + average(telemetry.imageAcquireMs) +
+                ", \"mean_mod_gfx_cpu_ms\": " + average(telemetry.modGfxMs) +
                 ", \"mean_selection_ms\": " + average(telemetry.selectionMs) +
+                ", \"hud_visible_frames\": " + std::to_string(telemetry.hudVisibleFrames) +
+                ", \"mod_gfx_frames\": " + std::to_string(telemetry.modGfxFrames) +
+                ", \"mod_gfx_ranges\": " + std::to_string(telemetry.modGfxRanges) +
+                ", \"mean_hud_screens_ms\": " + average(telemetry.hudScreensMs) +
                 ", \"mean_entity_ms\": " + average(telemetry.entityMs) +
                 ", \"mean_submit_ms\": " + average(telemetry.submitMs) +
                 ", \"mean_present_ms\": " + average(telemetry.presentMs) +
@@ -326,6 +341,7 @@ namespace perlin::bench {
                 ", \"gpu_cull_frames\": " + std::to_string(telemetry.gpuCullFrames) +
                 ", \"occlusion_frames\": " + std::to_string(telemetry.occlusionFrames) +
                 ", \"reused_cull_frames\": " + std::to_string(telemetry.reusedCullFrames) +
+                ", \"replayed_terrain_frames\": " + std::to_string(telemetry.replayedTerrainFrames) +
                 ", \"async_cull_frames\": " + std::to_string(telemetry.asyncCullFrames) +
                 ", \"safe_mode_frames\": " + std::to_string(telemetry.safeModeFrames) +
                 ", \"local_index_frames\": " + std::to_string(telemetry.localIndexFrames) +

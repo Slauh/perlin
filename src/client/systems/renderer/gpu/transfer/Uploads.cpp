@@ -384,7 +384,7 @@ namespace perlin::gpu {
             };
             if (settings.parallelUploads && batchGroups.size() >= 4 && total >= 32) {
                 if (!uploadRecorder)
-                    uploadRecorder = std::make_unique<parallel_recorder>(3);
+                    uploadRecorder = std::make_unique<parallel_recorder>(settings.recordingWorkers);
                 std::array<submission::WorkRange, 4> ranges{};
                 std::array<TransferTask, 4> tasks{};
                 std::array<recording_job, 4> jobs{};
@@ -446,20 +446,28 @@ namespace perlin::gpu {
         for (const auto& b : iAfter)
             textureStates.Track(b.texture.value) = b.after;
         // Groups are already sorted by handle. No per-resource hash-node allocations.
-        std::erase_if(bufferWrites, [&](const auto& w) {
-            const auto it = std::lower_bound(bAfter.begin(), bAfter.end(), w.buffer.value,
-                                             [](const buffer_barrier& b, uint32_t id) {
-                                                 return b.buffer.value < id;
-                                             });
-            return it != bAfter.end() && it->buffer == w.buffer;
-        });
-        std::erase_if(imageWrites, [&](const auto& w) {
-            const auto it = std::lower_bound(iAfter.begin(), iAfter.end(), w.texture.value,
-                                             [](const texture_barrier& b, uint32_t id) {
-                                                 return b.texture.value < id;
-                                             });
-            return it != iAfter.end() && it->texture == w.texture;
-        });
+        if (bCopies.size() == bufferWrites.size()) {
+            bufferWrites.clear();
+        } else if (!bCopies.empty()) {
+            std::erase_if(bufferWrites, [&](const auto& w) {
+                const auto it = std::lower_bound(bAfter.begin(), bAfter.end(), w.buffer.value,
+                                                 [](const buffer_barrier& b, uint32_t id) {
+                                                     return b.buffer.value < id;
+                                                 });
+                return it != bAfter.end() && it->buffer == w.buffer;
+            });
+        }
+        if (iCopies.size() == imageWrites.size()) {
+            imageWrites.clear();
+        } else if (!iCopies.empty()) {
+            std::erase_if(imageWrites, [&](const auto& w) {
+                const auto it = std::lower_bound(iAfter.begin(), iAfter.end(), w.texture.value,
+                                                 [](const texture_barrier& b, uint32_t id) {
+                                                     return b.texture.value < id;
+                                                 });
+                return it != iAfter.end() && it->texture == w.texture;
+            });
+        }
     }
 
     void Gpu::Flush(command_list& list) {

@@ -4,7 +4,7 @@
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
-#include "client/ui/draw/Premultiply.hpp"
+#include "util/Rgba.hpp"
 #include <algorithm>
 #include <cmath>
 namespace perlin {
@@ -348,7 +348,7 @@ namespace perlin {
                 const uint8_t* src =
                     font.Atlas().data() + static_cast<size_t>(y) * static_cast<size_t>(font.AtlasWidth()) * 4;
                 uint8_t* dst = pixels.data() + static_cast<size_t>(y) * width * 4;
-                ui::draw::PremultiplyRgba(dst, src, static_cast<size_t>(width));
+                rgba::PremultiplyRgba(dst, src, static_cast<size_t>(width));
             }
             return pixels;
         }
@@ -404,7 +404,7 @@ namespace perlin {
                 sprite.nextTry = ++sprite.tries >= failureLimit ? longRetryFrames : retryFrames;
                 continue;
             }
-            ui::draw::PremultiplyPixels(image.pixels.data(), image.pixels.data(), image.pixels.size() / 4);
+            rgba::PremultiplyPixels(image.pixels.data(), image.pixels.data(), image.pixels.size() / 4);
             buttonsValid = false;
             sprite.w = image.width;
             sprite.h = image.height;

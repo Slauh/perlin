@@ -264,6 +264,10 @@ namespace perlin::replay {
                                                 Num(static_cast<double>(v.frames) / c.fps, 1) + " s"));
             m.rows.push_back(Header("Rendering"));
             m.rows.push_back(Toggle("ex_gui", "Hide GUI", c.hideGui));
+            if (ffmpeg::SoundEncoder(c.container, c.muxerOverride).empty())
+                m.rows.push_back(Info("Game sound", "Not possible in this format"));
+            else
+                m.rows.push_back(Toggle("ex_sound", "Game sound", c.sound));
             m.rows.push_back(Info("Camera", std::string(v.camera == CameraMode::Keyframes ? "keyframe path"
                                                         : v.camera == CameraMode::Follow  ? "recorded player"
                                                                                           : "free camera")));
@@ -413,6 +417,8 @@ namespace perlin::replay {
                 u.status = "Quality preset applied";
         } else if (hover == "ex_gui") {
             u.cfg.hideGui = !u.cfg.hideGui;
+        } else if (hover == "ex_sound") {
+            u.cfg.sound = !u.cfg.sound;
         } else if (hover == "ex_lastoutput") {
             host.OpenUrl(paths::FileUrl(u.lastOutput));
         } else if (hover == "ex_openfolder") {

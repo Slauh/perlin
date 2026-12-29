@@ -232,6 +232,7 @@ namespace perlin::gpu {
         bool asyncLiveUploads = true;
         bool parallelUploads = true;
         bool parallelSceneRecording = true;
+        uint32_t recordingWorkers = 3;
         bool asyncTerrainCompute = true;
         bool indexedAtlas = true;
     };
@@ -300,6 +301,8 @@ namespace perlin::gpu {
         void ClearPipelines();
         void SavePipelineCache();
 
+        void WaitForInputSlot();
+        double deviceBeginMs = 0;
         void BeginFrame();
         void EndFrame();
 
@@ -585,6 +588,10 @@ namespace perlin::gpu {
         std::vector<TransferSlot> transferSlots;
         // Copy completion and graphics release have independent producers.
         conduit::fence_handle transferFence, transferReleaseFence;
+#if defined(__ANDROID__)
+        conduit::fence_handle swapCompletion;
+        uint64_t queuedFrames = 0;
+#endif
         uint64_t transferValue = 0, transferReleaseValue = 0;
         std::unique_ptr<conduit::parallel_recorder> uploadRecorder;
         conduit::frame_compute_chain computeChain;

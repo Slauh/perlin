@@ -68,6 +68,7 @@ namespace perlin::gpu {
 
         void Invalidate() {
             spatial = valid = frameValid = false;
+            cellLimits.clear();
         }
         bool Matches(size_t records, uint32_t buckets, uint32_t layers, uint32_t solidSlot,
                      bool gridOnly = false) const {
@@ -137,10 +138,12 @@ namespace perlin::gpu {
 
         template <class Record>
         void Update(std::span<const Record> records, const float camera[3], bool split,
-                    const float (*planes)[4] = nullptr) {
+                    const float (*planes)[4] = nullptr, bool limitCommands = false) {
+            cellLimits.clear();
             if (spatial)
                 frameValid = spatial = false;
-            if (frameValid && lastSplit == split && lastHasPlanes == (planes != nullptr) &&
+            if (frameValid && lastSplit == split && lastLimitCommands == limitCommands &&
+                lastHasPlanes == (planes != nullptr) &&
                 std::memcmp(lastCamera.data(), camera, sizeof(float) * 3) == 0 &&
                 (!planes || std::memcmp(lastPlanes.data(), planes, sizeof(float) * 24) == 0))
                 return;
@@ -148,6 +151,7 @@ namespace perlin::gpu {
             if (planes)
                 std::memcpy(lastPlanes.data(), planes, sizeof(float) * 24);
             lastHasPlanes = planes != nullptr;
+            lastLimitCommands = limitCommands;
             lastSplit = split;
             frameValid = true;
             mayNear.assign(bounds.size(), 0);
@@ -156,11 +160,24 @@ namespace perlin::gpu {
             const bool cameraFinite =
                 std::isfinite(camera[0]) && std::isfinite(camera[1]) && std::isfinite(camera[2]);
             for (size_t i = 0; i < bounds.size(); ++i) {
-                const auto& b = bounds[i];
+                auto& b = bounds[i];
+                b.visibleLimit = UINT32_MAX;
                 if (!b.count)
                     continue;
                 if (b.finite && planes && Outside(b, planes))
                     continue;
+                // ExecuteIndirect can reserve work for MaxCommandCount even
+                // when the GPU counter is small. A solid run bounds every
+                // section of one column. Both passes test these same planes.
+                if (limitCommands && planes && b.finite && b.streams.size() >= 16) {
+                    uint64_t commands = 0;
+                    for (const Stream& stream : b.streams)
+                        if (!Outside(stream, planes))
+                            commands += stream.commands;
+                    if (!commands)
+                        continue;
+                    b.visibleLimit = static_cast<uint32_t>(std::min<uint64_t>(commands, UINT32_MAX));
+                }
                 mayDraw[i] = 1;
                 if (!split || b.streams.empty())
                     continue;
@@ -230,6 +247,30 @@ namespace perlin::gpu {
             }
         }
 
+        // Streaming and large spatial views have no per-column stream list.
+        // Apply the same conservative frustum test to groups of columns.
+        template <class Grid> void LimitByCells(Grid& grid, const float (*planes)[4], uint32_t buckets) {
+            cellLimits.assign(buckets, 0);
+            grid.CountCommands(
+                [&](const auto& cell) {
+                    return Outside(cell, planes);
+                },
+                [&](uint32_t bucket, uint64_t count) {
+                    if (bucket < buckets) {
+                        auto& total = cellLimits[bucket];
+                        total = static_cast<uint32_t>(std::min<uint64_t>(UINT32_MAX, total + count));
+                    }
+                });
+        }
+
+        uint32_t VisibleLimit(uint32_t bucket, uint32_t full) const {
+            if (bucket < cellLimits.size())
+                return std::min(full, cellLimits[bucket]);
+            if (!valid || !frameValid || spatial || bucket >= bounds.size())
+                return full;
+            return std::min(full, bounds[bucket].visibleLimit);
+        }
+
         uint32_t CommandLimit(uint32_t bucket, bool nearStream, uint32_t full) const {
             if (spatial && bucket < spatialLimits.size()) {
                 const auto& cap = spatialLimits[bucket];
@@ -271,6 +312,7 @@ namespace perlin::gpu {
         void BuildSpatial(std::span<const Record> records, const Grid& grid, const float camera[3],
                           uint32_t buckets, uint32_t layers, uint32_t solidSlot,
                           const float (*planes)[4] = nullptr) {
+            cellLimits.clear();
             static_assert(kNearLimit < 64 * 64);
             const bool cached = valid && planes && bounds.size() == buckets;
             const bool samePosition =
@@ -335,6 +377,8 @@ namespace perlin::gpu {
             return bucket >= mayFar.size() || mayFar[bucket];
         }
         bool MayDraw(uint32_t bucket) const {
+            if (bucket < cellLimits.size() && !cellLimits[bucket])
+                return false;
             return bucket >= mayDraw.size() || mayDraw[bucket];
         }
         bool MayDrawInPlanes(uint32_t bucket, const float (*planes)[4]) const {
@@ -349,6 +393,7 @@ namespace perlin::gpu {
             uint32_t close = 0, onlyClose = 0;
         };
         std::vector<SpatialLimit> spatialLimits;
+        std::vector<uint32_t> cellLimits;
         bool spatial = false, spatialBounds = false;
         std::vector<uint32_t> remaining;
         struct Stream {
@@ -361,6 +406,7 @@ namespace perlin::gpu {
             size_t count = 0;
             std::array<float, 3> anchor{};
             uint32_t nearLimit = 0, farLimit = 0;
+            uint32_t visibleLimit = UINT32_MAX;
             bool finite = true, limitValid = false;
         };
         // No record is closer than the box around all of them.
@@ -386,7 +432,7 @@ namespace perlin::gpu {
             const float dz = std::max({lo[2] - c[2], c[2] - hi[2], 0.0f});
             return dx * dx + dy * dy + dz * dz;
         }
-        static bool Outside(const Bounds& b, const float (*planes)[4]) {
+        template <class Box> static bool Outside(const Box& b, const float (*planes)[4]) {
             for (size_t i = 0; i < 6; ++i) {
                 const auto& p = planes[i];
                 double support = p[3], magnitude = std::abs(double(p[3]));
@@ -413,5 +459,6 @@ namespace perlin::gpu {
         std::array<float, 3> lastCamera{};
         std::array<float, 24> lastPlanes{};
         bool valid = false, frameValid = false, lastSplit = false, lastHasPlanes = false;
+        bool lastLimitCommands = false;
     };
 }

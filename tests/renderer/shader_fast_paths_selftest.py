@@ -103,3 +103,18 @@ for name in ["solid", "depth"]:
     assert "wav" not in (root / f"programs/vv_terrain_{name}.slang").read_text().lower()
 assert "vvWavingPosition(" in (root / "programs/vv_terrain_cutout.slang").read_text()
 print("opaque terrain does not wave")
+
+# D3D12 terrain replay can use a load-only R32_FLOAT depth view. Keep the
+# binding and its only read independent of filtered sampling support.
+copy = (root / "programs/terrain_surface_copy.slang").read_text()
+depth_reads = [line for line in copy.splitlines() if "s_sceneDepth" in line and "SAMPLER2D(" not in line]
+assert len(depth_reads) == 1 and "s_sceneDepth.Load(" in depth_reads[0]
+print("terrain replay uses a direct depth load")
+
+# Native LOD needs unwrapped UVs and an integer, non-interpolated layer.
+atlas = (root / "atlas_pages.slang").read_text()
+generator = (root.parents[2] / "tools/gen_renderdragon_shaders.py").read_text()
+assert "flat_varyings=('v_layer'," in generator
+assert "v_layer = floor(a_texcoord1.z * 255.0 + 0.5)" in generator
+assert "return s_atlas.Sample(s_atlas_s, uvl);" in atlas
+assert "SampleGrad(s_atlas_s, local, ddx(uvl.xy) * u_atlasGrid.y" in atlas

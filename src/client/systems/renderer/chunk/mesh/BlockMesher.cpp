@@ -76,7 +76,8 @@ namespace perlin::mesh_detail {
     }
 
     static uint32_t PosHash(int x, int y, int z) {
-        uint32_t h = static_cast<uint32_t>(x * 374761393 + y * 668265263 + z * 1440662683u);
+        uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u +
+                     static_cast<uint32_t>(z) * 1440662683u;
         h = (h ^ (h >> 13)) * 1274126177u;
         return h ^ (h >> 16);
     }
@@ -347,6 +348,7 @@ namespace perlin::mesh_detail {
             known = {.id = id,
                      .ready = true,
                      .door = IsDoorId(id),
+                     .cullLeaves = cache.cullInnerLeaves && IsLeafBlock(id),
                      .geometry = &GeomFor(id),
                      .app = textured ? LookupApp(library, id) : nullptr,
                      .model = textured ? ModelFor(library, id) : nullptr};
@@ -539,7 +541,7 @@ namespace perlin::mesh_detail {
 
         const GeomInfo& gi = *block.geometry;
         // Model faces sample their own corner lighting and biome tints. Skip the
-        // fallback block light, biome name and tile hash on this path.
+        // fallback block light and biome name on this path.
         // Use the pack's crossed planes and cell light for Bedrock plants. Keep
         // custom geometry and the sunflower's additional head faces.
         const bool plantCross = gi.plant != PlantPlacement::None && gi.plant != PlantPlacement::Sunflower &&
@@ -550,6 +552,8 @@ namespace perlin::mesh_detail {
         if (modelEntry && !plantCross && !scaffolding && !(gi.fire && app) &&
             (gi.portal == Portal::None || modelEntry->direct)) {
             BlockCtx model{x, y, z, pass, id, &block, app, modelEntry, bx, by, bz, &kPlainsName, &gi, 0};
+            if (!modelEntry->direct && app && app->isotropicFaces)
+                model.bhash = PosHash(baseX + x, y, baseZ + z);
             EmitModel(model);
             return;
         }

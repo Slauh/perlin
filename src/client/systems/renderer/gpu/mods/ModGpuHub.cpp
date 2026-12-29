@@ -189,6 +189,36 @@ namespace perlin::gpu {
         return Queue(std::move(op)) ? HubStatus::Ok : HubStatus::Unavailable;
     }
 
+    bool PackModWrites(std::span<const ModWriteView> views, std::vector<ModBufferPatch>& writes) {
+        if (views.size() > 256)
+            return false;
+        size_t total = 0;
+        for (const auto& v : views) {
+            if (v.data.empty() || v.data.size() > (8u << 20) - total || v.offset > UINT64_MAX - v.data.size())
+                return false;
+            total += v.data.size();
+        }
+        // Preserve input order and boundaries at gaps, overlaps and resource changes.
+        // A merged interval fits the destination iff all its component ranges fit.
+        for (size_t i = 0; i < views.size();) {
+            const auto& first = views[i];
+            size_t end = i + 1;
+            size_t bytes = first.data.size();
+            while (end < views.size() && views[end].id == first.id &&
+                   views[end].offset == first.offset + bytes) {
+                bytes += views[end++].data.size();
+            }
+            auto& patch = writes.emplace_back();
+            patch.id = first.id;
+            patch.offset = first.offset;
+            patch.data.reserve(bytes);
+            for (; i < end; ++i) {
+                auto data = views[i].data;
+                patch.data.insert(patch.data.end(), data.begin(), data.end());
+            }
+        }
+        return true;
+    }
     HubStatus ModGpuHub::WriteBatch(const std::string& plugin, std::vector<ModBufferPatch> writes) {
         if (writes.size() > 256)
             return HubStatus::BadArguments;
@@ -227,7 +257,9 @@ namespace perlin::gpu {
             op.bytes = std::make_shared<const std::vector<uint8_t>>(std::move(w.data));
             prepared.push_back(std::move(op));
         }
-        ops.reserve(ops.size() + prepared.size());
+        const auto required = ops.size() + prepared.size();
+        if (required > ops.capacity())
+            ops.reserve(std::min<size_t>(kModMaxPendingOps, std::max(required, ops.capacity() * 2)));
         for (auto& op : prepared)
             Queue(std::move(op));
         return HubStatus::Ok;
@@ -542,7 +574,7 @@ namespace perlin::gpu {
     }
 
     HubStatus ModGpuHub::Submit(const std::string& plugin, const std::string& layer, ModStage stage,
-                                int32_t z, bool once, std::vector<uint8_t> stream) {
+                                int32_t z, bool once, std::span<const uint8_t> stream) {
         if (layer.empty() || layer.size() > 64 || stream.size() > kModMaxStreamBytes ||
             static_cast<uint8_t>(stage) > 2)
             return HubStatus::BadArguments;
@@ -558,7 +590,7 @@ namespace perlin::gpu {
             if (it != layers.end())
                 existing = it->second.stream;
         }
-        if (existing && existing->bytes == stream) {
+        if (existing && std::ranges::equal(existing->bytes, stream)) {
             std::lock_guard lock(mutex);
             if (!info.available || generation != submittedGeneration)
                 return HubStatus::Unavailable;
@@ -574,7 +606,7 @@ namespace perlin::gpu {
                 return HubStatus::Ok;
             }
         }
-        auto decoded = std::make_shared<ModCommandStream>(std::move(stream));
+        auto decoded = std::make_shared<ModCommandStream>(std::vector<uint8_t>(stream.begin(), stream.end()));
         stream::Reader reader(std::span<const uint8_t>(decoded->bytes.data(), decoded->bytes.size()));
         if (!reader.valid())
             return HubStatus::BadArguments;

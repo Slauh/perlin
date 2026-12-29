@@ -1,6 +1,9 @@
 #include "client/systems/replay/LibavEncoder.hpp"
 
+#include "util/Log.hpp"
+
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #ifdef PERLIN_HAVE_LIBAV
@@ -11,6 +14,7 @@ extern "C" {
 #endif
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
+#include <libavutil/channel_layout.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/log.h>
 #include <libavutil/opt.h>
@@ -40,6 +44,12 @@ namespace perlin::replay::ffmpeg {
         return false;
     }
     bool LibavEncoder::WriteFrame(const uint8_t*, size_t) {
+        return false;
+    }
+    bool LibavEncoder::WritesSound() const {
+        return false;
+    }
+    bool LibavEncoder::WriteSound(const float*, size_t) {
         return false;
     }
     bool LibavEncoder::Finish(std::string&) {
@@ -89,11 +99,27 @@ namespace perlin::replay::ffmpeg {
         int64_t pts = 0;
         bool headerWritten = false, ioOpen = false;
 
+        struct Sound {
+            AVCodecContext* ctx = nullptr;
+            AVStream* stream = nullptr;
+            AVFrame* frame = nullptr;
+            std::vector<float> waiting; // stereo samples short of a whole frame
+            int64_t pts = 0;
+        } sound;
+
         bool WriteHeader(const std::string& path, std::string& error);
         bool PrepareFrames(const Settings& s, const EncodePlan& plan, AVPixelFormat pix, bool yuv,
                            bool fullRange, std::string& error);
 
+        bool OpenSound(const Settings& s, std::string& error);
+        bool EncodeSound(size_t samples);
+
         void Free() {
+            if (sound.frame)
+                av_frame_free(&sound.frame);
+            if (sound.ctx)
+                avcodec_free_context(&sound.ctx);
+            sound = {};
             if (sws)
                 sws_freeContext(sws);
             sws = nullptr;
@@ -113,17 +139,17 @@ namespace perlin::replay::ffmpeg {
             headerWritten = false;
         }
 
-        int Drain(std::string& error) {
+        int Drain(AVCodecContext* from, AVStream* to, std::string& error) {
             for (;;) {
-                const int r = avcodec_receive_packet(ctx, packet);
+                const int r = avcodec_receive_packet(from, packet);
                 if (r == AVERROR(EAGAIN) || r == AVERROR_EOF)
                     return 0;
                 if (r < 0) {
                     error = "encoder error: " + Err(r);
                     return r;
                 }
-                av_packet_rescale_ts(packet, ctx->time_base, stream->time_base);
-                packet->stream_index = stream->index;
+                av_packet_rescale_ts(packet, from->time_base, to->time_base);
+                packet->stream_index = to->index;
                 const int w = av_interleaved_write_frame(fmt, packet);
                 av_packet_unref(packet);
                 if (w < 0) {
@@ -181,6 +207,74 @@ namespace perlin::replay::ffmpeg {
             return false;
         }
         return true;
+    }
+
+    bool LibavEncoder::Impl::OpenSound(const Settings& s, std::string& error) {
+        const std::string name = SoundEncoder(s.container, s.muxerOverride);
+        const AVCodec* codec = name.empty() ? nullptr : avcodec_find_encoder_by_name(name.c_str());
+        if (!codec) {
+            Log("export", "no sound: {} has no usable encoder", s.container);
+            return true;
+        }
+        sound.stream = avformat_new_stream(fmt, nullptr);
+        sound.ctx = avcodec_alloc_context3(codec);
+        sound.frame = av_frame_alloc();
+        if (!sound.stream || !sound.ctx || !sound.frame) {
+            error = "out of memory";
+            return false;
+        }
+        const bool pcm = codec->id == AV_CODEC_ID_PCM_S16LE;
+        sound.ctx->sample_fmt = pcm ? AV_SAMPLE_FMT_S16 : AV_SAMPLE_FMT_FLTP;
+        sound.ctx->sample_rate = s.soundRate;
+        sound.ctx->time_base = AVRational{1, s.soundRate};
+        av_channel_layout_default(&sound.ctx->ch_layout, 2);
+        if (!pcm)
+            sound.ctx->bit_rate = 192'000;
+        // The Opus encoder of FFmpeg itself is still marked as an experiment.
+        sound.ctx->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
+        if (fmt->oformat->flags & AVFMT_GLOBALHEADER)
+            sound.ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+        int r = avcodec_open2(sound.ctx, codec, nullptr);
+        if (r >= 0)
+            r = avcodec_parameters_from_context(sound.stream->codecpar, sound.ctx);
+        if (r >= 0) {
+            constexpr int pcmFrame = 1024;
+            sound.stream->time_base = sound.ctx->time_base;
+            sound.frame->format = sound.ctx->sample_fmt;
+            sound.frame->sample_rate = s.soundRate;
+            sound.frame->nb_samples = sound.ctx->frame_size > 0 ? sound.ctx->frame_size : pcmFrame;
+            r = av_channel_layout_copy(&sound.frame->ch_layout, &sound.ctx->ch_layout);
+        }
+        if (r >= 0)
+            r = av_frame_get_buffer(sound.frame, 0);
+        if (r < 0)
+            error = "cannot open the sound encoder " + name + ": " + Err(r);
+        return r >= 0;
+    }
+
+    // Sends the first samples that wait. Only the last frame of a file may be a short one.
+    bool LibavEncoder::Impl::EncodeSound(size_t samples) {
+        AVFrame& f = *sound.frame;
+        if (av_frame_make_writable(&f) < 0)
+            return false;
+        const float* in = sound.waiting.data();
+        if (sound.ctx->sample_fmt == AV_SAMPLE_FMT_FLTP) {
+            auto* left = reinterpret_cast<float*>(f.data[0]);
+            auto* right = reinterpret_cast<float*>(f.data[1]);
+            for (size_t i = 0; i < samples; ++i) {
+                left[i] = in[i * 2];
+                right[i] = in[i * 2 + 1];
+            }
+        } else {
+            auto* out = reinterpret_cast<int16_t*>(f.data[0]);
+            for (size_t i = 0; i < samples * 2; ++i)
+                out[i] = static_cast<int16_t>(std::lround(std::clamp(in[i], -1.0f, 1.0f) * 32767.0f));
+        }
+        f.nb_samples = static_cast<int>(samples);
+        f.pts = sound.pts;
+        sound.pts += f.nb_samples;
+        std::string ignored;
+        return avcodec_send_frame(sound.ctx, &f) >= 0 && Drain(sound.ctx, sound.stream, ignored) >= 0;
     }
 
     LibavEncoder::LibavEncoder() : impl(std::make_unique<Impl>()) {}
@@ -284,7 +378,8 @@ namespace perlin::replay::ffmpeg {
         avcodec_parameters_from_context(m.stream->codecpar, m.ctx);
         m.stream->time_base = m.ctx->time_base;
         m.stream->avg_frame_rate = framerate;
-        if (!m.WriteHeader(s.outputPath, error) || !m.PrepareFrames(s, plan, pix, yuv, fullRange, error)) {
+        if ((s.soundRate > 0 && !m.OpenSound(s, error)) || !m.WriteHeader(s.outputPath, error) ||
+            !m.PrepareFrames(s, plan, pix, yuv, fullRange, error)) {
             m.Free();
             return false;
         }
@@ -319,7 +414,26 @@ namespace perlin::replay::ffmpeg {
         if (r < 0)
             return false;
         std::string err;
-        return m.Drain(err) >= 0;
+        return m.Drain(m.ctx, m.stream, err) >= 0;
+    }
+
+    bool LibavEncoder::WritesSound() const {
+        return impl->sound.ctx != nullptr;
+    }
+
+    bool LibavEncoder::WriteSound(const float* stereo, size_t frames) {
+        Impl& m = *impl;
+        if (!m.sound.ctx)
+            return false;
+        auto& waiting = m.sound.waiting;
+        waiting.insert(waiting.end(), stereo, stereo + frames * 2);
+        const size_t whole = static_cast<size_t>(m.sound.frame->nb_samples);
+        while (waiting.size() >= whole * 2) {
+            if (!m.EncodeSound(whole))
+                return false;
+            waiting.erase(waiting.begin(), waiting.begin() + static_cast<std::ptrdiff_t>(whole * 2));
+        }
+        return true;
     }
 
     bool LibavEncoder::Finish(std::string& error) {
@@ -331,10 +445,18 @@ namespace perlin::replay::ffmpeg {
         bool ok = true;
         int r = avcodec_send_frame(m.ctx, nullptr);
         if (r >= 0)
-            ok = m.Drain(error) >= 0;
+            ok = m.Drain(m.ctx, m.stream, error) >= 0;
         else {
             error = "cannot flush encoder: " + Err(r);
             ok = false;
+        }
+        if (ok && m.sound.ctx) {
+            if (!m.sound.waiting.empty())
+                ok = m.EncodeSound(m.sound.waiting.size() / 2);
+            ok = ok && avcodec_send_frame(m.sound.ctx, nullptr) >= 0 &&
+                 m.Drain(m.sound.ctx, m.sound.stream, error) >= 0;
+            if (!ok && error.empty())
+                error = "cannot finish the sound";
         }
         if (ok && m.headerWritten) {
             r = av_write_trailer(m.fmt);

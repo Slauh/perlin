@@ -135,6 +135,8 @@ namespace perlin::ui {
             if (!visible)
                 return {};
             if (entry == queue.end()) {
+                if (scope.Hud() && !hudCount)
+                    return {};
                 entry = std::find_if(queue.begin(), queue.end(), [&](const Entry& e) {
                     return e.scope == scope;
                 });

@@ -16,9 +16,106 @@ TEST(SettingsPanel, SearchMatchesFoldedText) {
     EXPECT_TRUE(Matches(Fold(""), "Anything"));
     EXPECT_TRUE(Matches(Fold("日本語"), "Language 日本語"));
     static_assert(int(Page::Resources) + 2 == int(Page::Storage));
+    static_assert(int(Page::Storage) + 1 == int(Page::Developer));
+    static_assert(int(Page::Developer) + 1 == int(Page::Perlin));
+    EXPECT_EQ(tiles[int(Page::Developer)], "ui/settings/developer.png");
     EXPECT_EQ(tiles[int(Page::Mouse)], "ui/settings/keyboard_mouse.png");
     EXPECT_EQ(std::string_view(categories[int(Page::Resources)].group), "Content");
     EXPECT_EQ(std::string_view(categories[int(Page::Storage)].group), "System");
+}
+
+TEST(SettingsPanel, RenderDistanceStaysInThePanelUntilConfirmed) {
+    using namespace perlin::screen;
+    for (const int maximum : {16, 128}) {
+        settings::State state;
+        int applied = 8;
+        OptionsModel model;
+        model.panel = true;
+        const auto refresh = [&] {
+            model.rows.clear();
+            model.RenderDistanceSlider(state, applied, 4, maximum);
+        };
+        refresh();
+        model.rows.front().apply(0.0f, true);
+        EXPECT_EQ(state.pendingRenderDistance, 2);
+        model.rows.front().apply(1.0f, false);
+        refresh();
+        EXPECT_FLOAT_EQ(model.rows.front().fraction, 1.0f);
+        EXPECT_TRUE(model.rows.front().value.starts_with(std::to_string(maximum)));
+        EXPECT_EQ(applied, 8);
+
+        // A reload discards the panel, leaving autosave and the live session on the old distance.
+        state = {};
+        refresh();
+        EXPECT_TRUE(model.rows.front().value.starts_with("8 "));
+        model.rows.front().apply(1.0f, true);
+        state.ApplyRenderDistance(applied);
+        EXPECT_EQ(applied, maximum);
+        EXPECT_FALSE(state.pendingRenderDistance);
+
+        model.rows.front().apply(0.0f, true);
+        state.pendingRenderDistance.reset();
+        state.ApplyRenderDistance(applied);
+        EXPECT_EQ(applied, maximum);
+
+        model.panel = false;
+        refresh();
+        model.rows.front().apply(0.0f, true);
+        EXPECT_EQ(applied, 2);
+        EXPECT_FALSE(state.pendingRenderDistance);
+    }
+}
+
+TEST(SettingsPanel, FrameLimitsRequireConfirmationAndAcceptTypedRates) {
+    using namespace perlin::screen;
+    settings::State state;
+    OptionsModel model;
+    bool sync = false;
+    int fps = 0, away = 30;
+    model.panel = true;
+    const auto refresh = [&] {
+        model.rows.clear();
+        model.FrameRateControls(state, sync, fps, away, false);
+    };
+    refresh();
+    ASSERT_EQ(model.rows.size(), 4u);
+    model.rows[0].apply(0, true);
+    ASSERT_NE(model.rows[2].numericFraction, nullptr);
+    model.rows[2].apply(model.rows[2].numericFraction(60), false);
+    model.rows[3].apply(model.rows[3].numericFraction(0), false);
+    refresh();
+    EXPECT_EQ(model.rows[2].value, "60 fps");
+    EXPECT_EQ(model.rows[3].value, "Same as focused");
+    EXPECT_FALSE(sync);
+    EXPECT_EQ(fps, 0);
+    EXPECT_EQ(away, 30);
+
+    state.pendingLimits = {};
+    refresh();
+    EXPECT_EQ(model.rows[2].fraction, 1.f);
+    EXPECT_EQ(model.rows[3].value, "30 fps");
+    model.rows[0].apply(0, true);
+    model.rows[2].apply(model.rows[2].numericFraction(120), false);
+    away = 15;
+    state.pendingLimits.Apply(sync, fps, away);
+    EXPECT_TRUE(sync);
+    EXPECT_EQ(fps, 120);
+    EXPECT_EQ(away, 15);
+    EXPECT_FALSE(state.pendingLimits.foreground.has_value());
+
+    refresh();
+    model.rows[0].apply(0, true);
+    model.rows[2].apply(1.f, true);
+    state.pendingLimits.Apply(sync, fps, away);
+    EXPECT_FALSE(sync);
+    EXPECT_EQ(fps, 0);
+
+    model.panel = false;
+    refresh();
+    ASSERT_EQ(model.rows.size(), 3u);
+    model.rows[1].apply(model.rows[1].numericFraction(90), false);
+    EXPECT_EQ(fps, 90);
+    EXPECT_FALSE(state.pendingLimits.foreground.has_value());
 }
 
 TEST(SettingsPanel, FrameRateSlider) {

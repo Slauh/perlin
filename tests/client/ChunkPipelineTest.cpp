@@ -1,5 +1,6 @@
 #include "SelfTestGlobals.hpp"
 #include "TestEnvironment.hpp"
+#include "MovementProtocolFixtures.hpp"
 #include "../support/SavedEnvironment.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/CustomBlocks.hpp"
@@ -81,8 +82,8 @@ namespace perlin {
                 return session.chunkPipeline.barrierWaiters != 0;
             });
         }
-        static void SettleBlocksBesidePlayer(bedrock::GameSession& session) {
-            session.chunkPipeline.SettleBlocksBesidePlayer(std::chrono::seconds(5));
+        static size_t SettleBlocksBesidePlayer(bedrock::GameSession& session) {
+            return session.chunkPipeline.SettleBlocksBesidePlayer(std::chrono::seconds(5));
         }
         static proto::ContainerSlotType ChestSlotType(bedrock::GameSession& session) {
             return session.inventoryState.chestSlotType;
@@ -314,6 +315,33 @@ namespace {
         EXPECT_EQ(look(40), 0);
     }
 
+    TEST_F(ChunkPipelineTest, QueuedUpdatesOutliveTheirBatchesWithAndWithoutRecording) {
+        Rig rig(kBedrockProtocol);
+        ASSERT_TRUE(rig.Send(Column(0, 0)));
+        const auto send = [&](int x, uint32_t runtimeId) {
+            const auto body = net::Encode(BlockUpdate(x, 64, 3, runtimeId));
+            PreparedBatch batch;
+            BatchCodec::AppendPacket(batch.bytes, proto::UpdateBlockPacket::kId, body);
+            MovementProtocolTestAccess::HandleBatch(rig.session, std::move(batch));
+            return body;
+        };
+        send(2, 201);
+        std::vector<uint8_t> recorded;
+        rig.session.Observers().SetRecordTap([&](int source, uint32_t id, const auto& data) {
+            EXPECT_EQ(source, recording::Incoming);
+            EXPECT_EQ(id, proto::UpdateBlockPacket::kId);
+            recorded = data;
+        });
+        const auto expected = send(3, 202);
+        rig.session.Observers().SetRecordTap({});
+        EXPECT_EQ(recorded, expected);
+
+        ChunkPipelineTestAccess::StartWorker(rig.session, 2);
+        rig.session.WaitChunkWorkIdle();
+        EXPECT_EQ(rig.session.NetLevel().GetBlock(2, 64, 3), Local(201));
+        EXPECT_EQ(rig.session.NetLevel().GetBlock(3, 64, 3), Local(202));
+    }
+
     TEST_F(ChunkPipelineTest, BlocksBesideThePlayerSettleBeforeTheTick) {
         Rig rig(2193);
         rig.session.Movement().SetPose(4, 66, 4, 0, 0);
@@ -331,7 +359,7 @@ namespace {
                 return gate.entered >= 1;
             }));
         }
-        ChunkPipelineTestAccess::SettleBlocksBesidePlayer(rig.session);
+        EXPECT_EQ(ChunkPipelineTestAccess::SettleBlocksBesidePlayer(rig.session), 2);
         EXPECT_EQ(rig.session.NetLevel().GetBlock(200, 64, 4), 0) << "a far change does not hold the tick up";
 
         rig.Send(BlockUpdate(5, 64, 4, 202), true);
@@ -347,7 +375,7 @@ namespace {
             }
             gate.cv.notify_all();
         });
-        ChunkPipelineTestAccess::SettleBlocksBesidePlayer(rig.session);
+        EXPECT_EQ(ChunkPipelineTestAccess::SettleBlocksBesidePlayer(rig.session), 0);
         EXPECT_EQ(rig.session.NetLevel().GetBlock(5, 64, 4), Local(202));
         EXPECT_EQ(rig.session.NetLevel().GetBlock(6, 64, 4), Local(203));
         opener.join();

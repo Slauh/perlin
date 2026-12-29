@@ -3,6 +3,7 @@
 #include "client/systems/player/Interaction.hpp"
 #include <algorithm>
 #include <tuple>
+#include <utility>
 #include "client/screen/screens/HudScreen.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
@@ -145,9 +146,11 @@ namespace perlin::screen {
 
     void HudScreen::FillHudChat(ui::HudState& s) {
         ui::ChatLog::Layout layout = ui::ChatLayoutFor(options.chat);
-        if (lastGuiW > 0)
+        if (lastGuiW > 0) {
+            const float gutter = chat.IsOpen() ? ui::kChatGutter : 0.f;
             layout.width =
-                std::min(layout.width, std::max(40, static_cast<int>((lastGuiW - 8) / layout.scale)));
+                std::min(layout.width, std::max(1, static_cast<int>(lastGuiW - gutter - 8 * layout.scale)));
+        }
         if (hud)
             chat.SetChatPresentation(hud->ChatVisibilityExpressions(), hud->ChatRows(chat.IsOpen()));
         else
@@ -209,6 +212,7 @@ namespace perlin::screen {
 
     void HudScreen::FillHudInventory(ui::HudState& s, GameSession* live) {
         const Equipment& equipment = player.Equipped();
+        s.hotbarScale = options.hotbarScale;
         s.selectedSlot = equipment.selected;
         for (size_t i = 0; i < equipment.hotbar.size(); ++i) {
             const ui::HudItem& item = equipment.hotbar[i];
@@ -258,10 +262,12 @@ namespace perlin::screen {
                 s.locator.push_back(*marker);
             }
         }
-        const auto locations = live.ServerUi().TrackedPlayerLocations();
+        // The frame owns the session during HUD preparation. Only the projected
+        // markers survive this pass, so neither the map nor the player list needs a copy.
+        const auto& locations = live.ServerUi().trackedPlayerLocations;
         if (locations.empty())
             return;
-        const auto players = live.ServerUi().PlayerList();
+        const auto& players = live.ServerUi().tabPlayers;
         for (const auto& [id, position] : locations) {
             if (!position || id == live.Movement().SelfUid() || waypointActors.contains(id))
                 continue;
@@ -340,22 +346,22 @@ namespace perlin::screen {
     }
 
     void HudScreen::FillHudTitleText(ui::HudState& s, GameSession& live) {
-        const auto text = live.ServerUi().CurrentTitle();
+        auto text = live.ServerUi().CurrentTitle();
         const auto now = TitleTextState::Clock::now();
         const double actionRemaining = text.ActionRemaining(now);
         const double titleRemaining = text.TitleRemaining(now);
         const int actionTicks = static_cast<int>(std::ceil(actionRemaining));
         const int titleTicks = static_cast<int>(std::ceil(titleRemaining));
-        s.actionBar = actionTicks > 0 ? text.actionBar : std::string{};
+        s.actionBar = actionTicks > 0 ? std::move(text.actionBar) : std::string{};
         s.actionBarSerial = text.actionSerial;
         s.actionBarAge = actionTicks > 0 ? TitleTextState::Elapsed(text.actionAt, now) / 20.0 : 0.0;
         s.actionBarAlpha = ui::ActionBarAlpha(actionTicks, static_cast<float>(actionTicks - actionRemaining));
-        s.tipText = text.tip;
         s.tipVisible = text.TipRemaining(now) > 0;
+        s.tipText = std::move(text.tip);
         s.tipSerial = text.tipSerial;
         s.tipAge = s.tipVisible ? TitleTextState::Elapsed(text.tipAt, now) / 20.0 : 0.0;
-        s.title = titleTicks > 0 ? text.title : std::string{};
-        s.recentTitles = text.recentTitles;
+        s.title = titleTicks > 0 ? std::move(text.title) : std::string{};
+        s.recentTitles = std::move(text.recentTitles);
         const auto phase = text.ShownPhase();
         const double phaseRemaining = std::max(0.0, phase.Total() - TitleTextState::Elapsed(phase.at, now));
         const int phaseTicks = titleTicks > 0 ? static_cast<int>(std::ceil(phaseRemaining)) : 0;
@@ -364,7 +370,7 @@ namespace perlin::screen {
         s.titleFadeIn = phase.fadeIn;
         s.titleStay = phase.stay;
         s.titleFadeOut = phase.fadeOut;
-        s.subtitle = titleTicks > 0 ? text.subtitle : std::string{};
+        s.subtitle = titleTicks > 0 ? std::move(text.subtitle) : std::string{};
         s.titleAlpha = ui::TitleAlpha({phaseTicks, phase.fadeIn, phase.stay, phase.fadeOut},
                                       static_cast<float>(phaseTicks - phaseRemaining));
     }
@@ -508,14 +514,22 @@ namespace perlin::screen {
         auto& live = f.live;
         auto& preview = loop->preview;
         FillHudState(hudState, live, preview);
-        hudState.bossBars.clear();
         const HudParts& parts = PartsOf(hudState.style);
-        if (live && parts.drawsBossBars)
-            for (const auto& b : live->BossBars()) {
-                if (hudState.bossBars.size() == 8)
-                    break;
-                hudState.bossBars.push_back({b.title, b.progress, b.color, b.overlay});
+        if (live && parts.drawsBossBars) {
+            // Legacy sessions can derive boss bars from nearby actors.
+            auto bars = live->BossBars();
+            hudState.bossBars.resize(std::min<size_t>(8, bars.size()));
+            for (size_t i = 0; i < hudState.bossBars.size(); ++i) {
+                auto& bar = bars[i];
+                auto& dest = hudState.bossBars[i];
+                dest.title = std::move(bar.title);
+                dest.progress = bar.progress;
+                dest.color = bar.color;
+                dest.overlay = bar.overlay;
             }
+        } else {
+            hudState.bossBars.clear();
+        }
         hudState.sidebarVisible = false;
         if (!live)
             hudState.sidebar.clear();
@@ -648,7 +662,8 @@ namespace perlin::screen {
         if (!hudState.paperDoll)
             return;
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
-        const auto placement = ui::PlacePaperDoll(guiW, guiH, scale, options.paperDollScale);
+        const auto placement = ui::PlacePaperDoll(guiW, guiH, scale, options.paperDollScale,
+                                                  options.paperDollX, options.paperDollY);
         const entity::Entity& doll = *dollSelf;
         const auto din = dollFrame(f, doll.pos);
         const int clip[4] = {0, 0, fbW, fbH};
@@ -1020,7 +1035,10 @@ namespace perlin::screen {
             }
         }
         ui::CursorLayers cursor;
-        if (options.showHud && !replayCtl.Playing() && !screens.AnyCoveringOpen() && !worldCovered() &&
+        // A replay only aims through the eyes of the player who recorded it.
+        const bool aims =
+            !replayCtl.Playing() || (replayCtl.cameraMode == replay::CameraMode::Follow && !replayHidesHud());
+        if (options.showHud && aims && !screens.AnyCoveringOpen() && !worldCovered() &&
             (camera.mode == PerspectiveMode::FirstPerson || options.thirdPersonCrosshair) &&
             hudState.mode != ui::GameMode::Spectator && !inputManager.Raw().TouchInteract() &&
             // A Java pack's 15x15 crosshair keeps its own placement on Bedrock servers too.

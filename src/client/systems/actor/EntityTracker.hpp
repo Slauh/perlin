@@ -539,6 +539,8 @@ namespace perlin::entity {
         void RemoveSkin(const std::string& uuid);
         void SetSelf(uint64_t rid, const std::string& uuid);
 
+        // Stable until registry membership changes. Preserves Snapshot order.
+        std::shared_ptr<const std::vector<uint64_t>> SnapshotRuntimeIds() const;
         std::vector<Entity> Snapshot() const;
         // Reads every entity without copying them.
         void Visit(const std::function<void(const Entity&)>& visit) const;

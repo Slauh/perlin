@@ -9,6 +9,7 @@
 #include "util/Strings.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -22,9 +23,9 @@ namespace perlin::ui {
         constexpr float kChatBottomInset = 60.0f;
 
         bool NamesCommand(const CommandInfo& command, const std::string& lowerName) {
-            return str::Lower(command.name) == lowerName ||
+            return str::CompareFolded(command.name, lowerName) == 0 ||
                    std::ranges::any_of(command.aliases, [&](const auto& alias) {
-                       return str::Lower(alias) == lowerName;
+                       return str::CompareFolded(alias, lowerName) == 0;
                    });
         }
 
@@ -124,7 +125,14 @@ namespace perlin::ui {
         OnMessageAdded();
     }
 
+    void ChatLog::InvalidateRows() {
+        // A HUD can be reused across sessions, including at the same tick.
+        static std::atomic<uint64_t> next{1};
+        rowRevision = next.fetch_add(1, std::memory_order_relaxed);
+    }
+
     void ChatLog::OnMessageAdded() {
+        InvalidateRows();
         while (messages.size() > kMaxLines)
             messages.pop_front();
         AppendMessage(messages.back());
@@ -152,6 +160,7 @@ namespace perlin::ui {
     }
 
     void ChatLog::Rewrap() {
+        InvalidateRows();
         lines.clear();
         scroll = 0;
         for (const Message& m : messages)
@@ -186,6 +195,42 @@ namespace perlin::ui {
     }
 
     namespace {
+        // Plain command examples have no click event. Only offer to fill the
+        // input, never to send text supplied by another player. Keep arguments
+        // for standalone commands and quoted examples, not surrounding prose.
+        std::vector<java::ChatAction> CommandExamples(const std::string& text) {
+            std::vector<java::ChatAction> out;
+            constexpr size_t limit = 16;
+            for (size_t i = 0; i < text.size() && out.size() < limit; ++i) {
+                if (text[i] != '/' || i + 1 == text.size() ||
+                    !std::isalpha(static_cast<unsigned char>(text[i + 1])))
+                    continue;
+                const bool colored = i >= 3 && IsFormatCode(text, i - 3);
+                const char before = i == 0 ? '\n' : text[i - 1];
+                const bool quoted = before == '`' || before == '"';
+                if (!colored && !quoted && before != ' ' && before != '\n' && before != '(' && before != '[')
+                    continue;
+                size_t end = i + 1;
+                while (end < text.size()) {
+                    const auto c = static_cast<unsigned char>(text[end]);
+                    if (!std::isalnum(c) && c != '_' && c != '-' && c != ':')
+                        break;
+                    ++end;
+                }
+                if (quoted || before == '\n' || colored) {
+                    const auto stop = text.find_first_of("\r\n`\"\xC2", end);
+                    if (!quoted || (stop != std::string::npos && text[stop] == before))
+                        end = std::min(stop, text.size());
+                    while (end > i && text[end - 1] == ' ')
+                        --end;
+                }
+                if (end - i <= ChatLog::kMaxInput)
+                    out.push_back({i, end, "java:suggest:" + text.substr(i, end - i)});
+                i = end - 1;
+            }
+            return out;
+        }
+
         struct WrappedUrlCursor {
             size_t index = 0;
             size_t consumed = 0;
@@ -225,7 +270,10 @@ namespace perlin::ui {
     }
 
     void ChatLog::AppendWrapped(const std::string& text, uint64_t tick,
-                                const std::vector<java::ChatAction>& actions, bool centered) {
+                                const std::vector<java::ChatAction>& explicitActions, bool centered) {
+        const auto examples =
+            explicitActions.empty() ? CommandExamples(text) : std::vector<java::ChatAction>{};
+        const auto& actions = explicitActions.empty() ? examples : explicitActions;
         const std::vector<std::string> urls = FindUrls(text);
         WrappedUrlCursor cursor;
         std::vector<WrappedSourceRange> ranges;
@@ -354,7 +402,8 @@ namespace perlin::ui {
                 continue;
             }
             size_t end = begin;
-            while (end < text.size() && text[end] != ' ' && text[end] != '\t' &&
+            while (end < text.size() && static_cast<unsigned char>(text[end]) > 0x20 &&
+                   static_cast<unsigned char>(text[end]) != 0x7f &&
                    static_cast<unsigned char>(text[end]) != 0xC2 && text[end] != '"' && text[end] != '<' &&
                    text[end] != '>')
                 ++end;
@@ -469,12 +518,12 @@ namespace perlin::ui {
             return context;
         }
 
-        bool Matches(const std::string& candidateLower, const std::string& prefixLower) {
-            if (candidateLower.starts_with(prefixLower))
+        bool Matches(std::string_view candidate, std::string_view prefix) {
+            if (mentions::StartsWith(candidate, prefix))
                 return true;
-            const size_t colon = candidateLower.find(':');
-            return colon != std::string::npos &&
-                   candidateLower.compare(colon + 1, prefixLower.size(), prefixLower) == 0;
+            const size_t colon = candidate.find(':');
+            return colon != std::string_view::npos &&
+                   mentions::StartsWith(candidate.substr(colon + 1), prefix);
         }
     }
 
@@ -509,10 +558,10 @@ namespace perlin::ui {
         std::vector<std::string> found;
         if (wordStart == 1) {
             for (const CommandInfo& command : commands) {
-                if (Matches(str::Lower(command.name), prefix))
+                if (Matches(command.name, prefix))
                     found.push_back(command.name);
                 for (const auto& alias : command.aliases)
-                    if (Matches(str::Lower(alias), prefix))
+                    if (Matches(alias, prefix))
                         found.push_back(alias);
             }
         } else {
@@ -522,7 +571,7 @@ namespace perlin::ui {
             const auto name = str::Lower(std::string(context.name));
             std::set<std::string> seen;
             const auto offer = [&](const std::string& value) {
-                if (Matches(str::Lower(value), prefix) && seen.insert(value).second)
+                if (Matches(value, prefix) && seen.insert(value).second)
                     found.push_back(value);
             };
             for (const CommandInfo& command : commands) {
@@ -546,15 +595,15 @@ namespace perlin::ui {
             }
         }
         std::ranges::sort(found, [&](const std::string& a, const std::string& b) {
-            const bool directA = str::Lower(a).starts_with(prefix);
-            const bool directB = str::Lower(b).starts_with(prefix);
+            const bool directA = mentions::StartsWith(a, prefix);
+            const bool directB = mentions::StartsWith(b, prefix);
             if (directA != directB)
                 return directA;
-            return str::Lower(a) < str::Lower(b);
+            return str::CompareFolded(a, b) < 0;
         });
         if (found.size() > kMaxCommandSuggestions)
             found.resize(kMaxCommandSuggestions);
-        if (found.size() == 1 && str::Lower(found[0]) == prefix)
+        if (found.size() == 1 && str::CompareFolded(found[0], prefix) == 0)
             found.clear();
         suggestions = std::move(found);
         if (!suggestions.empty())
@@ -637,9 +686,10 @@ namespace perlin::ui {
 
     ChatLog::Result ChatLog::Type(const std::vector<InputManager::Typed>& typed, float wheel) {
         Result r;
-        if (wheel != 0.0f) {
-            const int step =
-                static_cast<int>(std::lround(wheel > 0 ? std::max(1.0f, wheel) : std::min(-1.0f, wheel)));
+        if (std::isfinite(wheel) && wheel != 0.0f) {
+            const int step = static_cast<int>(std::copysign(
+                std::clamp(std::round(std::abs(wheel) * std::clamp(layout.scrollSpeed, 1, 12)), 1.f, 10000.f),
+                wheel));
             scroll = std::clamp(scroll + step, 0, std::max(0, static_cast<int>(lines.size()) - PageLines()));
         }
         for (const auto& t : typed) {
@@ -848,7 +898,9 @@ namespace perlin::ui {
         if (!open || y <= 0 || row >= scroll + PageLines() || row >= total)
             return nullptr;
         const Line& line = lines[static_cast<size_t>(total - 1 - row)];
-        const float x = pointerX / layout.scale - 4.0f - TextOffset(line);
+        const float x =
+            (pointerX - (static_cast<int>(lines.size()) > PageLines() ? kChatGutter : 0.f)) / layout.scale -
+            4.0f - TextOffset(line);
         const auto found = std::ranges::find_if(line.actions, [&](const auto& action) {
             return x >= font.Width(line.text.substr(0, action.begin)) &&
                    x < font.Width(line.text.substr(0, action.end));
@@ -886,8 +938,7 @@ namespace perlin::ui {
             hud.chatSuggestMore[1] = first + window < suggestions.size();
             const std::string typed = input.substr(suggestWordStart, caret - suggestWordStart);
             const std::string& chosen = suggestions[suggestIndex];
-            if (chosen.size() > typed.size() &&
-                str::Lower(chosen.substr(0, typed.size())) == str::Lower(typed) && caret == input.size())
+            if (chosen.size() > typed.size() && mentions::StartsWith(chosen, typed) && caret == input.size())
                 hud.chatGhost = chosen.substr(typed.size());
             hud.chatSuggestSelected = static_cast<int>(suggestIndex - first);
         }
@@ -912,9 +963,7 @@ namespace perlin::ui {
         constexpr double fadeRate = 10.0; // Fade over the last tenth of the visible time.
         constexpr uint64_t caretBlinkIntervalMs = 300;
         hud.chatOpen = open;
-        hud.chatLines.clear();
         hud.chatTooltip.clear();
-        FillRawHistory(hud, tick);
         const int maxLines = open || preview ? PageLines() : std::max(1, layout.unfocusedLines);
         hud.chatScale = layout.scale;
         hud.chatWrapWidth = WrapWidth();
@@ -923,44 +972,70 @@ namespace perlin::ui {
         hud.chatTextAlpha = layout.textAlpha;
         hud.chatBackgroundAlpha = layout.backgroundAlpha;
         const int total = static_cast<int>(lines.size());
-        for (int row = 0; row < maxLines && row + scroll < total; row++) {
-            const Line& line = lines[static_cast<size_t>(total - 1 - (row + scroll))];
-            const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
-            float alpha = 1.0f;
-            if (!open && !preview) {
-                if (ageTicks >= visibleTicks)
-                    continue;
-                alpha = static_cast<float>(std::clamp((1.0 - ageTicks / visibleTicks) * fadeRate, 0.0, 1.0));
-                alpha *= alpha;
-            }
-            HudState::ChatLine visible;
-            visible.text = line.text;
-            visible.image = line.image;
-            visible.textOffset = TextOffset(line);
-            visible.alpha = alpha;
-            visible.arrived = hud.animateChat && !preview ? Arrival(line, ageTicks, nowMs) : 1.0f;
-            visible.row = row;
-            if (line.fontVersion != ClickMetricsVersion(font))
-                RebuildClickTargets(line);
-            visible.clicks = line.urlClicks;
-            if (open) {
-                if (!line.coordinateClicksReady) {
-                    for (const Coordinate& coordinate : FindCoordinates(line.text)) {
-                        size_t begin = coordinate.begin, end = coordinate.end;
-                        if (begin > 0 && line.text[begin - 1] == '[')
-                            begin--;
-                        if (end < line.text.size() && line.text[end] == ']')
-                            end++;
-                        line.coordinateClicks.push_back({font.Width(line.text.substr(0, begin)),
-                                                         font.Width(line.text.substr(begin, end - begin)),
-                                                         coordinate.command});
-                    }
-                    line.coordinateClicksReady = true;
+        // Only the rows follow the game tick. Pointer, editor and blink state still run every frame.
+        HudState::ChatSnapshot key{rowRevision,
+                                   tick,
+                                   ClickMetricsVersion(font),
+                                   scroll,
+                                   maxLines,
+                                   hud.chatWrapWidth,
+                                   open,
+                                   preview,
+                                   hud.chatLines.size(),
+                                   hud.rawChat.size()};
+        if (!rowRevision || hud.chatSnapshot != key) {
+            FillRawHistory(hud, tick);
+            size_t visibleCount = 0;
+            for (int row = 0; row < maxLines && row + scroll < total; row++) {
+                const Line& line = lines[static_cast<size_t>(total - 1 - (row + scroll))];
+                const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
+                float alpha = 1.0f;
+                if (!open && !preview) {
+                    if (ageTicks >= visibleTicks)
+                        continue;
+                    alpha =
+                        static_cast<float>(std::clamp((1.0 - ageTicks / visibleTicks) * fadeRate, 0.0, 1.0));
+                    alpha *= alpha;
                 }
-                visible.clicks.insert(visible.clicks.end(), line.coordinateClicks.begin(),
-                                      line.coordinateClicks.end());
+                if (visibleCount == hud.chatLines.size())
+                    hud.chatLines.emplace_back();
+                auto& visible = hud.chatLines[visibleCount++];
+                visible.text = line.text;
+                visible.image = line.image;
+                visible.textOffset = TextOffset(line);
+                visible.alpha = alpha;
+                visible.row = row;
+                if (line.fontVersion != key.metrics)
+                    RebuildClickTargets(line);
+                visible.clicks = line.urlClicks;
+                if (open) {
+                    if (!line.coordinateClicksReady) {
+                        for (const Coordinate& coordinate : FindCoordinates(line.text)) {
+                            size_t begin = coordinate.begin, end = coordinate.end;
+                            if (begin > 0 && line.text[begin - 1] == '[')
+                                begin--;
+                            if (end < line.text.size() && line.text[end] == ']')
+                                end++;
+                            line.coordinateClicks.push_back({font.Width(line.text.substr(0, begin)),
+                                                             font.Width(line.text.substr(begin, end - begin)),
+                                                             coordinate.command});
+                        }
+                        line.coordinateClicksReady = true;
+                    }
+                    visible.clicks.insert(visible.clicks.end(), line.coordinateClicks.begin(),
+                                          line.coordinateClicks.end());
+                }
             }
-            hud.chatLines.push_back(std::move(visible));
+            hud.chatLines.resize(visibleCount);
+            key.visible = visibleCount;
+            key.raw = hud.rawChat.size();
+            hud.chatSnapshot = key;
+        }
+        // The entrance runs by the clock, so it moves between ticks too.
+        for (auto& visible : hud.chatLines) {
+            const Line& line = lines[static_cast<size_t>(total - 1 - (visible.row + scroll))];
+            const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
+            visible.arrived = hud.animateChat && !preview ? Arrival(line, ageTicks, nowMs) : 1.0f;
         }
         if (const auto* action = HoveredAction(); action && action->hover) {
             // Each line of a tooltip is drawn alone, so repeat the formatting it starts with.

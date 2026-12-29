@@ -324,7 +324,9 @@ namespace perlin {
         }
 
         const auto mix = [partial](auto a, auto b) {
-            return glm::mix(a, b, partial);
+            // Interpolating equal endpoints can change the last bit as the
+            // fractional tick moves, invalidating otherwise constant fog.
+            return a == b ? a : glm::mix(a, b, partial);
         };
         Environment out = now;
         out.sunAngle = LerpDegrees(partial, last.sunAngle, now.sunAngle);

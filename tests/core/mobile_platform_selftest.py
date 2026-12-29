@@ -22,7 +22,18 @@ assert "installer.abandonSession(id)" in activity
 assert "OpenableColumns.DISPLAY_NAME" in activity
 assert "visible.bottom - location[1]" in activity
 created = activity.split("public void surfaceCreated(", 1)[1].split("}", 1)[0]
-assert "requestFastestFrameRate(" in created and "surface.setFrameRate(" in activity
+assert "requestGameFrameRate(" in created and "surface.setFrameRate(" in activity
+assert 'dialog.setContentView(R.layout.eula_dialog)' in activity
+assert 'messageboxSelection[0] = choice' in activity and 'messageboxSelection.notifyAll()' in activity
+layout = ET.parse(android / "res/layout/eula_dialog.xml").getroot()
+attr = "{http://schemas.android.com/apk/res/android}"
+above, actions, below = layout
+assert layout.get(attr + "orientation") == "vertical" and layout.get(attr + "gravity") == "center_horizontal"
+for area in (above, below):
+    assert area.tag == "ScrollView" and area.get(attr + "layout_height") == "0dp"
+    assert area.get(attr + "layout_weight") == "1"
+assert actions.get(attr + "orientation") == "horizontal" and actions.get(attr + "layout_height") == "48dp"
+assert len(actions) == 2 and all(b.tag == "Button" and b.get(attr + "layout_weight") == "1" for b in actions)
 
 ios = plistlib.loads((root / "platforms/ios/Info.plist.in").read_bytes())
 assert ios["NSMicrophoneUsageDescription"].strip()

@@ -230,7 +230,7 @@ namespace perlin::screen {
             m.rows.push_back(std::move(main.rows.front()));
             m.rows.back().keywords = "field of view camera";
         }
-        if (wants(Page::Perlin) || wants(Page::Video)) {
+        if (wants(Page::Perlin) || wants(Page::Video) || wants(Page::Developer)) {
             m.Group(Page::Video, "Rendering & Performance");
             BuildPerlinOptions(m, frame);
         }
@@ -603,8 +603,9 @@ namespace perlin::screen {
                 row.label = "Graphics API";
                 row.keywords += " renderer graphics api backend gpu";
 
-                row.description = "Changes take effect on restart.";
-                if (opts.renderer != services.runningRenderer)
+                row.description = opts.developer.liveRenderer ? "Reloads the graphics device in game."
+                                                              : "Changes take effect on restart.";
+                if (!opts.developer.liveRenderer && opts.renderer != services.runningRenderer)
                     row.note = "Restart to apply.";
                 row.numericInput = false;
             }
@@ -683,6 +684,7 @@ namespace perlin::screen {
             o.renderResolution = saved.renderResolution;
 
             o.androidAdaptive = saved.androidAdaptive;
+            o.androidThermalThreshold = saved.androidThermalThreshold;
             o.upscalerUserSelected = saved.upscalerUserSelected;
             o.upscaler = saved.upscaler;
             o.upscaleTargetFps = saved.upscaleTargetFps;
@@ -690,18 +692,11 @@ namespace perlin::screen {
             o.frameGen = saved.frameGen;
             o.fullscreenMode = saved.fullscreenMode;
             o.fullscreen = saved.fullscreen;
-            o.vsync = saved.vsync;
-            o.maxFps = saved.maxFps;
-            o.backgroundFps = saved.backgroundFps;
+            panel.pendingLimits = {saved.vsync, saved.maxFps, saved.backgroundFps};
             o.guiScale = saved.guiScale;
             o.gamma = saved.gamma;
             o.fov = saved.fov;
-            o.renderDistance = saved.renderDistance;
-            if (frame.live) {
-                frame.live->Loading().SetChunkRadius(o.renderDistance);
-                frame.live->Loading().maxViewDistance = std::max(32, o.renderDistance);
-                frame.live->RequestChunkRadiusNow();
-            }
+            panel.pendingRenderDistance = saved.renderDistance;
             break;
         case Page::Quality:
             o.antiAliasing = saved.antiAliasing;
@@ -762,7 +757,10 @@ namespace perlin::screen {
             o.showPerlinBadge = saved.showPerlinBadge;
             o.paperDoll = saved.paperDoll;
             o.paperDollAlways = saved.paperDollAlways;
+            o.hotbarScale = saved.hotbarScale;
             o.paperDollScale = saved.paperDollScale;
+            o.paperDollY = saved.paperDollY;
+            o.paperDollX = saved.paperDollX;
             o.hudPreferences = saved.hudPreferences;
             o.showHud = saved.showHud;
             break;
@@ -860,6 +858,10 @@ namespace perlin::screen {
             o.hand.itemRotY = saved.hand.itemRotY;
             o.hand.itemRotZ = saved.hand.itemRotZ;
             o.hand.itemScale = saved.hand.itemScale;
+            break;
+        case Page::Developer:
+            o.developer = saved.developer;
+            o.renderer = saved.renderer;
             break;
         case Page::Perlin:
             o.joinOlderServers = saved.joinOlderServers;

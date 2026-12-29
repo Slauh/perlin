@@ -20,6 +20,12 @@
 // stores one texel. The shader is atlas_scatter.slang; ApplyScatterBatch is
 // its CPU reference.
 namespace perlin::gpu {
+    // Small animated tiles can use the live copy queue without a UAV dispatch
+    // per mip. Keep packed uploads for larger tiles and concurrent compute.
+    constexpr bool PreferAtlasCopies(bool d3d12, bool liveCopies, bool parallelCompute, int tilePixels) {
+        return d3d12 && liveCopies && !parallelCompute && tilePixels > 0 && tilePixels <= 32;
+    }
+
     struct ScatterWrite {
         uint32_t texture = 0, mip = 0, layer = 0, x = 0, y = 0, width = 0, height = 0;
         size_t byteOffset = 0;

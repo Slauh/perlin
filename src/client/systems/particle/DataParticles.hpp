@@ -19,6 +19,7 @@
 
 namespace perlin {
     struct Frustum;
+    struct ParticleQuadInstance;
 }
 
 namespace perlin::particle {
@@ -32,6 +33,8 @@ namespace perlin::particle {
         int blend = 0;
         int8_t blockLight = -1, skyLight = -1;
         glm::vec3 drawScale{1, 1, 0};
+
+        ParticleQuadInstance Instance(const glm::dvec3& base) const;
     };
 
     struct CameraView {
@@ -73,6 +76,10 @@ namespace perlin::particle {
         enum class Output { Append, Replace };
         void Collect(const CameraView& camera, const DataWorld& world, std::vector<CustomQuad>& out,
                      Output mode = Output::Append) const;
+        // Append directly in particle order. The returned batches must remain valid during collection.
+        using BatchFor = std::function<std::vector<ParticleQuadInstance>&(const std::string&, int)>;
+        void CollectInstances(CameraView camera, const DataWorld& world, const glm::dvec3& base,
+                              const BatchFor& batchFor) const;
         size_t Count() const;
         void Clear();
 
@@ -98,6 +105,12 @@ namespace perlin::particle {
         struct Gradient {
             std::vector<GradientStop> stops;
             bool dynamic = false;
+        };
+
+        struct Tint {
+            // RGB lighting multiplies the original channels before quantization.
+            glm::vec4 color{1.f};
+            uint32_t packed = 0xffffffffu;
         };
 
         struct PreparedChannels {
@@ -164,7 +177,7 @@ namespace perlin::particle {
             bool staticUv = false, staticTint = false;
             std::array<float, 4> insetUv{};
             std::vector<std::array<float, 4>> frameUv;
-            uint32_t tint = 0;
+            Tint tint;
             int scaleRandom = -1;
             float multiplier = 1, bias = 0;
             int gradientRandom = -1;
@@ -199,8 +212,7 @@ namespace perlin::particle {
             double age = 0, lifetime = 1;
             float rotation = 0, rotationRate = 0;
             float random[4] = {0, 0, 0, 0};
-            glm::dvec3 origin{0.0};
-            uint32_t gradientColor = 0;
+            Tint gradientTint;
             uint16_t motionRow = 0;
             bool simpleMotion = false;
         };
@@ -247,6 +259,8 @@ namespace perlin::particle {
             }
         };
         struct Groups;
+        struct QuadOutput;
+        void CollectQuads(const CameraView& cam, const DataWorld& world, QuadOutput& output) const;
         void Prepare(molang::Scope& scope, const Emitter& e, const Particle* p) const;
         // Evaluates expressions for particles of one definition as
         // structure-of-arrays batches. Returns false when the definition must

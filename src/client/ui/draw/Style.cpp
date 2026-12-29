@@ -394,8 +394,8 @@ namespace perlin::ui::draw {
                 else if (c.Has("ten"))
                     c.s.family = "minecraft-ten";
             }
-            // The HUD lets the pointer through, but not on what can be clicked.
-            if (c.Has("bt") || c.Has("link"))
+            // HUD containers pass through clicks. Only the actual link span opts back in.
+            if (c.Has("bt") || c.n.kind == SceneNode::Link)
                 c.s.pointer = true;
             if (c.Has("player"))
                 c.s.pointer = false;

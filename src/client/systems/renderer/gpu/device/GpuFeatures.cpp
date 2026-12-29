@@ -173,15 +173,17 @@ namespace perlin::gpu {
         curSlot = slot % static_cast<uint32_t>(readback.size());
         Pending& p = pending[curSlot];
         if (p.valid && readback[curSlot]) {
+            bool resolved = false;
             dev.invalidate(readback[curSlot], 0, kQueriesPerSlot * sizeof(uint64_t));
             if (const uint8_t* data = dev.map(readback[curSlot])) {
                 uint64_t t[kQueriesPerSlot];
                 std::memcpy(t, data, p.used * sizeof(uint64_t));
                 const uint32_t last = p.used - 1;
-                if (t[last] > t[0] && p.forLog) {
+                resolved = t[last] > t[0] && period > 0;
+                if (resolved && p.forLog) {
                     logMs += static_cast<double>(t[last] - t[0]) * period * 1e-6;
                     logFrames++;
-                } else if (t[last] > t[0]) {
+                } else if (resolved) {
                     lastGpuMs = static_cast<double>(t[last] - t[0]) * period * 1e-6;
                     if (!p.repeat)
                         raySampleMs = lastGpuMs;
@@ -214,9 +216,14 @@ namespace perlin::gpu {
                     }
                 }
             }
+            if (dev.caps().adapter.api == conduit::api::d3d12) {
+                timestamps.Observe(resolved);
+                if (!TimingAvailable())
+                    lastGpuMs = -1.0;
+            }
         }
         p.valid = false;
-        if (!everyFrame && !forLog)
+        if (!forLog && (!everyFrame || !TimingAvailable()))
             return;
         list.write_timestamp(queries, curSlot * kQueriesPerSlot);
         used = 1;
@@ -269,6 +276,7 @@ namespace perlin::gpu {
         if (queries)
             dev.destroy(queries);
         queries = {};
+        timestamps = {};
         frameTimed = false;
         raySampleMs = lastGpuMs = peakSampleMs = repeatSampleMs = -1.0;
         frameSample = {};

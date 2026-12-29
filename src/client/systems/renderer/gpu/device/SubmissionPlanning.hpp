@@ -78,6 +78,30 @@ namespace perlin::gpu::submission {
             }
             return false;
         }
+        // Atlas grids arrive as columns sorted by x, then y. Prove disjointness
+        // in one pass when each column finishes before the next one starts.
+        // Interleaved columns still require the general sweep below.
+        uint64_t right = 0, bottom = 0;
+        uint32_t column = rects.front()->x;
+        bool separated = true;
+        for (const auto* r : rects) {
+            if (r->x != column) {
+                if (r->x < right) {
+                    separated = false;
+                    break;
+                }
+                bottom = 0;
+                column = r->x;
+            }
+            if (r->y < bottom) {
+                separated = false;
+                break;
+            }
+            right = std::max(right, uint64_t{r->x} + r->width);
+            bottom = uint64_t{r->y} + r->height;
+        }
+        if (separated)
+            return false;
         struct Event {
             uint64_t right;
             size_t index;

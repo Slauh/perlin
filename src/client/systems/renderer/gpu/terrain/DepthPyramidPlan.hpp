@@ -7,6 +7,18 @@ namespace perlin::gpu {
     struct DepthPyramidPlan {
         std::array<uint32_t, 16> offsets{};
         uint32_t levels = 0, floats = 0;
+
+        // Two four-level dispatches cover blocks of 256 x 256 pixels.
+        // The culler scans every intersecting cell at a capped level.
+        // Only omit the tail when even a full-screen query reads <= 64.
+        void LimitToTwoBatches() {
+            constexpr uint32_t keep = 8;
+            if (levels > keep && offsets[keep] - offsets[keep - 1] <= 64) {
+                floats = offsets[keep];
+                levels = keep;
+            }
+        }
+
         static bool Build(uint32_t width, uint32_t height, uint64_t maxBytes, DepthPyramidPlan& out) {
             if (!width || !height)
                 return false;

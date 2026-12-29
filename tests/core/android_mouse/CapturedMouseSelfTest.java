@@ -117,6 +117,26 @@ public final class CapturedMouseSelfTest {
         mouse.releaseSideButtons();
         expect(1, 0, up, "losing focus must release the side button");
 
+        for (int bit : new int[]{back, forward}) {
+            MotionEvent event = motion(press, 0);
+            event.actionButton = bit;
+            mouse.observe(event);
+            expect(1, bit, down, "binding a side button must work with a delayed mask");
+            mouse.observe(motion(MotionEvent.ACTION_CANCEL, 0));
+            expect(1, 0, up, "cancelling a menu click must release the side button");
+            mouse.forward(motion(down, left));
+            expect(1, left, down, "left press lost");
+            event.buttons = left;
+            mouse.forward(event);
+            expect(1, left | bit, down, "side press while mining lost");
+            event.action = lift;
+            event.buttons = left | bit;
+            mouse.forward(event);
+            expect(1, left, up, "delayed side release interrupted mining");
+            mouse.release();
+            expect(1, 0, up, "left release lost");
+        }
+
         KeyEvent fallback = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_MOUSE);
         fallback.flags = KeyEvent.FLAG_FALLBACK;
         if (mouse.forwardKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0x101))

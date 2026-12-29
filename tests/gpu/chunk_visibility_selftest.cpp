@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/terrain/ChunkMeshStore.hpp"
+#include "client/systems/renderer/gpu/terrain/StaticDepthGrid.hpp"
 
 #include "../support/ShaderPack.hpp"
 #include <gtest/gtest.h>
@@ -19,8 +20,21 @@ namespace perlin::gpu {
         static uint64_t Selections(const ChunkMeshStore& store) {
             return store.selectionBuilds;
         }
+        static uint64_t ColumnBuilds(const ChunkMeshStore& store) {
+            return store.columnBuilds;
+        }
         static uint64_t Runs(const ChunkMeshStore& store) {
             return store.runBuilds;
+        }
+        static size_t SectionCapacity(const ChunkMeshStore& store) {
+            return store.selections[store.selected].sections.capacity();
+        }
+        static void SetDepthBounds(ChunkMeshStore& store, int x, int z) {
+            for (auto& section : store.chunks.at(ChunkMeshStore::Key(x, z)).sections) {
+                section.depthMin = section.depthMax = glm::vec3(0.f);
+                section.depthBounds = true;
+            }
+            ++store.meshEpoch;
         }
         static size_t Capacity(const ChunkMeshStore& store) {
             size_t bytes = 0;
@@ -117,6 +131,9 @@ namespace {
         void Apply(Store& store) const {
             store.Select(frustum, x, y, z, radius, caves, now, translucent);
         }
+        void Probe(Store& store) const {
+            store.ProbeSceneEpoch(frustum, x, y, z, radius, caves, now);
+        }
     };
     using RunSet = std::array<std::vector<Store::Run>, kRenderLayerCount>;
     RunSet Runs(Store& store, bool reverse, const float* faceCamera = nullptr) {
@@ -206,6 +223,28 @@ namespace {
         EXPECT_EQ(store.CaveEpoch(), initial + 2) << "elapsed time alone does not invalidate cave visibility";
     }
 
+    TEST(ChunkVisibility, FullyReachedMeshSkipsSectionScratchAndPreservesCaveMask) {
+        Store store;
+        Access::Synthetic(store, 2);
+        Query query;
+        query.caves = true;
+        query.Apply(store);
+        EXPECT_EQ(Access::SectionCapacity(store), 0u);
+        EXPECT_EQ(Indices(Runs(store, false)), 25u * 48u * kRenderLayerCount);
+        EXPECT_TRUE(store.SectionReached(0, 7, 0, true));
+        EXPECT_FALSE(store.SectionReached(0, 8, 0, true));
+
+        Store::Chunk sparse;
+        sparse.visMin = -4;
+        for (int sy : {-5, -4, 7, 27, 28}) {
+            Store::Section section{};
+            section.sy = sy;
+            sparse.sections.push_back(section);
+        }
+        sparse.PrepareLayerRanges();
+        EXPECT_EQ(sparse.meshSectionBits, 1u | (1u << 11) | (1u << 31));
+    }
+
     TEST(ChunkVisibility, CullRecordFlags) {
         Store store;
         Access::Synthetic(store, 0);
@@ -245,6 +284,65 @@ namespace {
         EXPECT_GT(replacement, original);
         Access::RelocateSurface(store, 0, 0);
         EXPECT_GT(probe(), replacement);
+    }
+
+    TEST(ChunkVisibility, ProbeSharesOnlyMatchingColumnsAcrossMotionAndTrim) {
+        Store store, reference;
+        Access::Synthetic(store, 10);
+        Access::Synthetic(reference, 10);
+        Query query;
+        query.radius = 10;
+        query.caves = true;
+        for (int frame = 0; frame < 12; ++frame) {
+            SCOPED_TRACE(frame);
+            query.x = frame * 1.75f;
+            query.z = frame * -0.5f;
+            query.frustum.planes[0][0] = frame % 2 ? 1.f : -1.f;
+            query.frustum.planes[1][1] = 1.f;
+            query.frustum.planes[1][3] = -35.f;
+            query.frustum.Refresh();
+            query.Probe(store);
+            const auto builds = Access::ColumnBuilds(store);
+            if (frame == 2) {
+                store.Remove(false, 0, 0);
+                reference.Remove(false, 0, 0);
+            } else if (frame == 4) {
+                query.frustum.planes[0][0] *= -1.f;
+                query.frustum.Refresh();
+            } else if (frame == 6) {
+                store.RequestTrim();
+                reference.RequestTrim();
+            } else if (frame == 8) {
+                query.translucent = true;
+            } else if (frame == 10) {
+                query.x += 8.f;
+            }
+            query.Apply(store);
+            query.Apply(reference);
+            const bool separate = frame == 2 || frame == 4 || frame == 6 || frame == 8 || frame == 10;
+            EXPECT_EQ(Access::ColumnBuilds(store), builds + separate);
+            for (bool reverse : {false, true})
+                EXPECT_EQ(Runs(store, reverse), Runs(reference, reverse));
+            query.translucent = false;
+        }
+    }
+
+    TEST(ChunkVisibility, DepthRejectionDoesNotModifyProbeColumns) {
+        Store store;
+        Access::Synthetic(store, 0);
+        Access::SetDepthBounds(store, 0, 0);
+        Query query;
+        query.Probe(store);
+        const auto builds = Access::ColumnBuilds(store);
+        gpu::StaticDepthGrid grid;
+        grid.width = grid.height = 8;
+        grid.depths = {1.f};
+        store.Select(query.frustum, query.x, query.y, query.z, query.radius, query.caves, query.now, false,
+                     &grid);
+        EXPECT_EQ(Indices(Runs(store, false)), 0u);
+        query.Apply(store);
+        EXPECT_EQ(Indices(Runs(store, false)), 48u * kRenderLayerCount);
+        EXPECT_EQ(Access::ColumnBuilds(store), builds);
     }
 
     TEST(ChunkVisibility, CachedRunsMatchForcedOnes) {

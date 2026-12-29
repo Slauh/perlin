@@ -109,6 +109,21 @@ namespace {
         EXPECT_LT(dim[(15 * kLightmapSize) * 4 + 1], map[(15 * kLightmapSize) * 4 + 1]);
     }
 
+    TEST(Input, UnchangingBiomeColorsRemainExactBetweenTicks) {
+        EnvironmentInput input;
+        input.ticks = 6000.0;
+        input.biomeSkyColor = glm::vec3(0.47f, 0.61f, 0.91f);
+        input.biomeFogColor = glm::vec3(0.81f, 0.84f, 0.89f);
+        EnvironmentSampler sampler;
+        const auto noon = sampler.Sample(input);
+        for (int step = 1; step < 257; ++step) {
+            input.ticks = 6000.0 + step / 257.0;
+            const auto view = sampler.Sample(input);
+            EXPECT_EQ(view.skyColor, noon.skyColor);
+            EXPECT_EQ(view.fogColor, noon.fogColor);
+        }
+    }
+
     TEST(Input, EnvironmentAndFog) {
         const auto approxEqual = [](float a, float b, float tolerance = 1.0e-3f) {
             return std::fabs(a - b) <= tolerance;

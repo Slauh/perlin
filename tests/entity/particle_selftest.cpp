@@ -263,6 +263,68 @@ TEST_F(ParticleTest, ExpressionsTintAndSizeParticles) {
     EXPECT_EQ(only("test:grow").right.x, 0.25f) << "an expression sets the size for each frame";
 }
 
+TEST_F(ParticleTest, SpawnGradientsKeepFullPrecisionWhenLightingChanges) {
+    using namespace perlin::particle;
+    const std::string gradient = R"({"gradient":{"0.0":[0.1,0.2,0.8,0.2],"1.0":[0.1,0.9,0.3,1]},
+                                      "interpolant":"variable.particle_random_2"})";
+    WriteTinted("gradient", gradient);
+    // A render script forces the reference to evaluate the gradient on every draw.
+    WriteTinted("reference", gradient,
+                R"("minecraft:particle_initialization":{"per_render_expression":"v.unused = 0;"},)");
+    DataParticles cached, reference;
+    cached.ConfigureNow({root.string()});
+    reference.ConfigureNow({root.string()});
+    for (int i = 0; i < 16; ++i) {
+        const glm::dvec3 position(i, 0, 0);
+        ASSERT_TRUE(cached.Spawn("test:gradient", position));
+        ASSERT_TRUE(reference.Spawn("test:reference", position));
+    }
+    cached.Update(0.05f, {});
+    reference.Update(0.05f, {});
+    DataWorld world;
+    std::vector<CustomQuad> a, b;
+    for (float brightness : {0.25f, 1.f, 0.5f}) {
+        world.light = [brightness](const glm::dvec3& p) {
+            return glm::vec3(brightness, static_cast<float>(p.x) / 16, 1.f - brightness);
+        };
+        cached.Collect({}, world, a, DataParticles::Output::Replace);
+        reference.Collect({}, world, b, DataParticles::Output::Replace);
+        ASSERT_EQ(a.size(), 16u);
+        ASSERT_EQ(a.size(), b.size());
+        for (size_t i = 0; i < a.size(); ++i) {
+            EXPECT_EQ(a[i].abgr, b[i].abgr);
+            if (brightness == 0.25f)
+                EXPECT_EQ(a[i].abgr & 0xffu, 6u) << "quantizing before lighting would give 7";
+        }
+    }
+}
+
+TEST_F(ParticleTest, ParametricPositionsFollowTheirOwnerAfterCompaction) {
+    using namespace perlin::particle;
+    WriteTinted("fixed", "[1,1,1,1]",
+                R"("minecraft:particle_motion_parametric":{"relative_position":[1,2,3]},)");
+    WriteTinted("moving", "[1,1,1,1]",
+                R"("minecraft:particle_motion_parametric":{"relative_position":["v.particle_age",2,3]},)");
+    DataParticles particles;
+    particles.ConfigureNow({root.string()});
+    ASSERT_TRUE(particles.SpawnBedrockEvent(0x4000 + 101, {}, 0));
+    for (int i = 0; i < 9; ++i)
+        particles.Update(0.1f, {});
+    ASSERT_TRUE(particles.Spawn("test:fixed", {10, 20, 30}));
+    ASSERT_TRUE(particles.Spawn("test:moving", {40, 50, 60}));
+    particles.Update(0.1f, {});
+    particles.Update(0.1f, {});
+    std::vector<CustomQuad> quads;
+    particles.Collect({}, {}, quads);
+    ASSERT_EQ(quads.size(), 2u);
+    if (quads[0].centre.x > quads[1].centre.x)
+        std::swap(quads[0], quads[1]);
+    EXPECT_EQ(quads[0].centre, glm::dvec3(11, 22, 33));
+    EXPECT_NEAR(quads[1].centre.x, 40.1, 1e-6);
+    EXPECT_EQ(quads[1].centre.y, 52);
+    EXPECT_EQ(quads[1].centre.z, 63);
+}
+
 TEST_F(ParticleTest, BlockExplosionsPushTheirPuffsAway) {
     perlin::particle::DataParticles system;
     system.ConfigureNow({root.string()});

@@ -1,3 +1,4 @@
+#include "client/platform/sdl/CursorCapturePolicy.hpp"
 #include "client/systems/replay/EditorCameraInput.hpp"
 #include "client/systems/replay/ReplayPose.hpp"
 #include <gtest/gtest.h>
@@ -34,6 +35,18 @@ TEST(ReplayInput, MouseButtonsMoveTheCamera) {
     input.Cancel();
     tick(false, false, true, true, false, true, false, false);
     tick(false, false, true, false, false, false, false, false);
+}
+
+TEST(ReplayInput, TheWindowGivesTheMouseToTheCamera) {
+    EditorCameraInput input;
+    const auto captures = [&](bool right) {
+        const auto result = input.Update(right, false, true, false, false, false);
+        return perlin::platform::WantsNativeCapture(result.capture, true, false, false, false,
+                                                    input.FreeCursor(), false);
+    };
+    EXPECT_FALSE(captures(false));
+    EXPECT_TRUE(captures(true)) << "without the mouse the camera neither turns nor flies";
+    EXPECT_FALSE(captures(false));
 }
 
 TEST(ReplayInput, PosesComeFromTheAuthInput) {

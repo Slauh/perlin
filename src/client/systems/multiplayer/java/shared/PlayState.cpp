@@ -170,7 +170,8 @@ namespace perlin {
                 game.Connection().Fail("Java world login timed out");
                 break;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (!connection.InGame() && !connection.Failed())
+                connection.WaitForCancel(std::chrono::milliseconds(5));
         }
         return !game.Connection().Cancelled() && game.Connection().InGame();
     }

@@ -57,6 +57,9 @@ namespace perlin::bench {
         bool Active() const {
             return run.Current() != Phase::Done;
         }
+        bool WorldOnlyRequested() const {
+            return environment.worldOnlyMode.has_value();
+        }
 
         Action Step(const Observation& observation);
 

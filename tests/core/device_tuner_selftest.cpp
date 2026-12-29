@@ -37,6 +37,46 @@ namespace {
     };
 }
 
+TEST(DeviceTuner, MetalReplayNeedsTwoMatchingGpuTrials) {
+    DeviceTuner t;
+    t.SetDevice("metal");
+    for (int trial = 0; trial < 2; ++trial) {
+        for (int wait = 0; !t.TrialActive() && wait < 500; ++wait) {
+            t.BeginFrame(1, true);
+            EXPECT_FALSE(t.Choose(Tunable::TerrainReplay, true, false));
+        }
+        ASSERT_TRUE(t.TrialActive());
+        for (uint32_t i = 1; i < DeviceTuner::kBlock * DeviceTuner::kBlocks; ++i) {
+            t.BeginFrame(1, true);
+            const bool replay = t.Choose(Tunable::TerrainReplay, true, false);
+            if (const auto sample = t.Sample())
+                t.Observe(sample, replay ? 0.6 : 1.0);
+        }
+        EXPECT_EQ(t.Decided(Tunable::TerrainReplay), trial == 1);
+    }
+    EXPECT_TRUE(t.Value(Tunable::TerrainReplay));
+    EXPECT_FALSE(t.Choose(Tunable::TerrainReplay, false, false));
+}
+
+TEST(DeviceTuner, TerrainReplayCanLoseWithoutChangingPrepass) {
+    DeviceTuner t;
+    t.SetDevice("gpu");
+    t.Load("gpu|0|terrain-prepass=1\n");
+    for (int i = 0; i < 500; ++i) {
+        t.BeginFrame(1, true);
+        const bool replay = t.Choose(Tunable::TerrainReplay, true, true);
+        if (const auto sample = t.Sample())
+            t.Observe(sample, replay ? 2.5 : 1.0);
+    }
+    ASSERT_TRUE(t.Decided(Tunable::TerrainReplay));
+    EXPECT_FALSE(t.Value(Tunable::TerrainReplay));
+    DeviceTuner fresh;
+    fresh.SetDevice("gpu");
+    fresh.Load(t.Save());
+    EXPECT_TRUE(fresh.Choose(Tunable::TerrainPrepass, true, false));
+    EXPECT_FALSE(fresh.Choose(Tunable::TerrainReplay, true, true));
+}
+
 TEST(DeviceTuner, PicksTheFasterPath) {
     // The alternative is clearly faster: two agreeing trials switch to it.
     Sim s;
@@ -209,6 +249,26 @@ TEST(DeviceTuner, WideDepthPyramids) {
     }
 }
 
+TEST(DeviceTuner, TwoDepthBatchesCoverTheWholeViewport) {
+    using perlin::gpu::DepthPyramidPlan;
+    for (auto [w, h] : {std::pair{255u, 243u}, std::pair{1920u, 1080u}, std::pair{2560u, 1440u},
+                        std::pair{2048u, 2048u}, std::pair{2049u, 2048u}, std::pair{3840u, 2160u}}) {
+        DepthPyramidPlan plan;
+        ASSERT_TRUE(DepthPyramidPlan::Build(w, h, 128ull << 20, plan));
+        const auto full = plan;
+        plan.LimitToTwoBatches();
+        const auto cells = ((w + 255) / 256) * ((h + 255) / 256);
+        if (cells > 64 || full.levels <= 8) {
+            EXPECT_EQ(plan.levels, full.levels);
+            EXPECT_EQ(plan.floats, full.floats);
+        } else {
+            EXPECT_EQ(plan.levels, 8u);
+            EXPECT_EQ(plan.floats, plan.offsets[7] + cells);
+            EXPECT_LT(plan.floats, full.floats);
+        }
+    }
+}
+
 TEST(DeviceTuner, BadDepthPyramidsAreRejected) {
     using perlin::gpu::DepthPyramidPlan;
     DepthPyramidPlan rejected;
@@ -219,4 +279,25 @@ TEST(DeviceTuner, BadDepthPyramidsAreRejected) {
         << "1080p and 4K differ";
     EXPECT_EQ(DeviceTuner::BucketFor(1920, 1080), DeviceTuner::BucketFor(1920, 1200))
         << "similar sizes share a bucket";
+}
+
+TEST(DeviceTuner, HudDirectChoiceStaysOnItsOwnDevice) {
+    DeviceTuner tuner;
+    tuner.SetDevice("adapter");
+    tuner.SetBucket(2);
+    for (int frame = 0; frame < 1200; ++frame) {
+        tuner.BeginFrame(44, true);
+        const bool indirect = tuner.Choose(Tunable::HudIndirect, true, true);
+        if (auto sample = tuner.Sample())
+            tuner.Observe(sample, indirect ? 3.0 : 2.0);
+    }
+    ASSERT_TRUE(tuner.Decided(Tunable::HudIndirect));
+    EXPECT_FALSE(tuner.Value(Tunable::HudIndirect));
+    DeviceTuner fresh;
+    fresh.SetDevice("adapter");
+    fresh.SetBucket(2);
+    fresh.Load(tuner.Save());
+    EXPECT_FALSE(fresh.Choose(Tunable::HudIndirect, true, true));
+    fresh.SetDevice("different");
+    EXPECT_TRUE(fresh.Choose(Tunable::HudIndirect, true, true));
 }

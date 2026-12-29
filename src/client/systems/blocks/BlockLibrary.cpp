@@ -240,6 +240,18 @@ namespace perlin {
             }
         };
 
+        uint8_t IsotropicFaces(json::View setting) {
+            if (!setting.isObject())
+                return setting.boolean() ? 0x3f : 0;
+            constexpr const char* faces[] = {"down", "up", "north", "south", "west", "east"};
+            const bool sides = setting["side"].boolean();
+            uint8_t mask = 0;
+            for (size_t i = 0; i < std::size(faces); ++i)
+                if (setting[faces[i]].boolean(i >= 2 && sides))
+                    mask |= static_cast<uint8_t>(1u << i);
+            return mask;
+        }
+
         FaceNames VanillaFaces(json::View vit) {
             std::string top, side, bottom;
             if (vit.isObject() && vit.contains("textures")) {
@@ -801,6 +813,7 @@ namespace perlin {
             return std::nullopt;
 
         BlockAppearance app;
+        app.isotropicFaces = IsotropicFaces(ov.contains("isotropic") ? ov["isotropic"] : vit["isotropic"]);
         if (flags.ambientOcclusion && vit["ambient_occlusion_exponent"].isNumber())
             app.ambientOcclusionExponent = std::max(0.0f, vit["ambient_occlusion_exponent"].real());
         const bool grassBlock = bare == "grass_block" || bare == "grass";

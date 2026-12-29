@@ -316,6 +316,33 @@ TEST(ChatMention, RichActions) {
     EXPECT_TRUE(hud.chatLines.empty());
 }
 
+TEST(ChatMention, RefilledRowsDropOldClicksImagesAndExpiredLines) {
+    ChatLog chat;
+    HudState hud;
+    chat.AddMessage("Earlier", 0);
+    chat.AddRichMessage({"Visit the store", {{0, 5, "/shop"}}}, 5);
+    chat.Fill(hud, 5, 0);
+    ASSERT_EQ(hud.chatLines.size(), 2u);
+    ASSERT_EQ(hud.chatLines.front().clicks.size(), 1u);
+    hud.chatLines.front().image.texture = "previous";
+    hud.chatLines.front().textOffset = 12.f;
+    chat.AddMessage("Later", 200);
+    chat.Fill(hud, 200, 0);
+    ASSERT_EQ(hud.chatLines.size(), 2u);
+    EXPECT_EQ(hud.chatLines[0].text, "Later");
+    EXPECT_EQ(hud.chatLines[0].row, 0);
+    EXPECT_TRUE(hud.chatLines[0].clicks.empty());
+    EXPECT_TRUE(hud.chatLines[0].image.texture.empty());
+    EXPECT_EQ(hud.chatLines[0].textOffset, 0.f);
+    ASSERT_EQ(hud.chatLines[1].clicks.size(), 1u);
+    EXPECT_EQ(hud.chatLines[1].clicks[0].command, "/shop");
+    EXPECT_EQ(hud.chatLines[1].row, 1);
+    EXPECT_FLOAT_EQ(hud.chatLines[1].alpha, 0.0625f);
+    chat.Fill(hud, 205, 0);
+    ASSERT_EQ(hud.chatLines.size(), 1u);
+    EXPECT_EQ(hud.chatLines.front().text, "Later");
+}
+
 TEST(ChatMention, HoveredText) {
     ChatLog chat;
     HudState hud;
@@ -359,6 +386,27 @@ TEST(ChatMention, HoveredText) {
                                      "aClick here");
     EXPECT_EQ(hud.chatLines[0].clicks.size(), 1);
     EXPECT_TRUE(hud.chatLines[2].clicks.empty());
+}
+
+TEST(ChatMention, PlainExamplesSuggestAndJavaComponentsKeepTheirAction) {
+    ChatLog chat;
+    HudState hud;
+    chat.Open("", 0);
+    chat.AddMessage("Try `/party invite Alex` now", 0);
+    chat.AddMessage("https://example.org/help\n/settings", 0);
+    chat.AddMessage("Use /spawn. Ignore a/b and //comment.", 0);
+    chat.AddRichMessage(
+        java::ReadRichChat(R"({"text":"/join","clickEvent":{"action":"run_command","value":"/join blue"}})"),
+        0);
+    chat.Fill(hud, 0, 0);
+    ASSERT_EQ(hud.chatLines.size(), 5u);
+    for (const auto& line : hud.chatLines)
+        ASSERT_EQ(line.clicks.size(), 1u) << line.text;
+    EXPECT_EQ(hud.chatLines[0].clicks.front().command, "java:run:/join blue");
+    EXPECT_EQ(hud.chatLines[1].clicks.front().command, "java:suggest:/spawn");
+    EXPECT_EQ(hud.chatLines[2].clicks.front().command, "java:suggest:/settings");
+    EXPECT_EQ(hud.chatLines[3].clicks.front().command, "url:https://example.org/help");
+    EXPECT_EQ(hud.chatLines[4].clicks.front().command, "java:suggest:/party invite Alex");
 }
 
 TEST(ChatMention, CompletionAndClicksInTheChat) {
@@ -481,4 +529,30 @@ TEST(ChatMention, CompletionAndClicksInTheChat) {
     McFont::Instance().UseBuiltin();
     chat.Fill(hud, 2, 0);
     EXPECT_EQ(hud.chatLines[0].clicks.size(), clicks.size());
+}
+
+TEST(ChatSnapshot, RefreshesAfterCoverMutationTickAndSessionChange) {
+    McFont::Instance().UseBuiltin();
+    ChatLog rows;
+    HudState state;
+    rows.AddMessage("Hello", 1);
+    rows.Fill(state, 1, 0);
+    ASSERT_EQ(state.chatLines.size(), 1u);
+    state.chatLines.clear();
+    rows.Fill(state, 1, 1);
+    ASSERT_EQ(state.chatLines.size(), 1u);
+    rows.AddMessage("World", 1);
+    rows.Fill(state, 1, 2);
+    ASSERT_EQ(state.chatLines.size(), 2u);
+    rows.Fill(state, 191, 3);
+    EXPECT_FLOAT_EQ(state.chatLines[0].alpha, 0.25f);
+    ChatLog other;
+    other.AddMessage("New", 191);
+    other.Fill(state, 191, 4);
+    ASSERT_EQ(state.chatLines.size(), 1u);
+    EXPECT_EQ(state.chatLines.front().text, "New");
+    other.Clear();
+    other.Fill(state, 191, 5);
+    EXPECT_TRUE(state.chatLines.empty());
+    EXPECT_TRUE(state.rawChat.empty());
 }

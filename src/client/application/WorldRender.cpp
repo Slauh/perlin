@@ -214,6 +214,7 @@ namespace perlin {
         touchState.inWater = player.InWater() && !player.State().onGround;
         touchState.riding = live && live->Movement().RidingUid() != 0;
         touchState.editing = pause.optionsUi.touchEditing;
+        touchState.hotbarScale = options.hotbarScale;
         touchState.hudScale = hud ? hud->Scale() : 0;
         touchState.scale = options.touchScale;
         touchState.opacity = options.touchOpacity;

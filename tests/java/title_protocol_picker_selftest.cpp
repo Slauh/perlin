@@ -92,8 +92,13 @@ TEST(TitleProtocolPicker, EveryChoiceRoundTrips) {
             EXPECT_TRUE(j::ParseTarget(address, host, port));
             EXPECT_EQ(host, "::1");
             EXPECT_EQ(port, 25566);
-            EXPECT_EQ(static_cast<uint32_t>(j::VersionForTarget(address)),
-                      static_cast<uint32_t>(choice.protocol));
+            if (choice.protocol == TargetProtocol::Beta173) {
+                EXPECT_EQ(address, "beta://[::1]:25566");
+                EXPECT_EQ(j::VersionForTarget(address), j::Version::Release189);
+            } else {
+                EXPECT_EQ(static_cast<uint32_t>(j::VersionForTarget(address)),
+                          static_cast<uint32_t>(choice.protocol));
+            }
         }
     }
 }

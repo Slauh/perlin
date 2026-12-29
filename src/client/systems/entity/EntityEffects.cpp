@@ -293,32 +293,35 @@ namespace perlin::entity {
         }
         const glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(base));
         if (haveCustom || haveFire) {
+            struct Flame {
+                std::string texture;
+                std::vector<ParticleQuadInstance>* batch = nullptr;
+                float v0 = 0, v1 = 1;
+            };
+            std::optional<Flame> flames[2][2];
+            // Both the active pack definitions and these flame names outlive submission.
+            // A shared key keeps fire after custom particles in the same lexical batch.
+            using Key = std::pair<std::string_view, int>;
+            std::map<Key, Batch> grouped;
+            auto current = grouped.end();
+            const auto batchFor = [&](const std::string& texture,
+                                      int blend) -> std::vector<ParticleQuadInstance>& {
+                const Key key{texture, blend};
+                if (current == grouped.end() || current->first != key)
+                    current = grouped.try_emplace(key, particleBatchPool).first;
+                return current->second.quads;
+            };
             particle::CameraView view;
             view.position = in.camera;
             view.frustum = in.frustum;
             view.right = right;
             view.up = up;
             view.forward = forward;
-            view.instanceBasis = true;
-            static thread_local std::vector<particle::CustomQuad> custom;
             if (haveCustom)
-                in.dataParticles->Collect(view, in.dataWorld, custom,
-                                          particle::DataParticles::Output::Replace);
-            else
-                custom.clear();
+                in.dataParticles->CollectInstances(view, in.dataWorld, base, batchFor);
             if (haveFire) {
                 const int64_t tick = static_cast<int64_t>(std::floor(std::max(in.worldTicks, 0.0)));
 
-                const auto frameRows = [&](int frames, float& top, float& bottom) {
-                    const int frame = frames > 1 ? static_cast<int>(tick % frames) : 0;
-                    top = static_cast<float>(frame) / static_cast<float>(std::max(frames, 1));
-                    bottom = static_cast<float>(frame + 1) / static_cast<float>(std::max(frames, 1));
-                };
-                struct Flame {
-                    std::string texture;
-                    int frames = 0;
-                };
-                std::optional<Flame> flames[2][2];
                 const auto flameOf = [&](int layer, bool soul) -> const Flame& {
                     auto& known = flames[soul][layer % 2];
                     if (!known) {
@@ -326,11 +329,17 @@ namespace perlin::entity {
                         Flame& flame = known.emplace();
                         const auto look = [&](const char* name) {
                             flame.texture = std::string("textures/blocks/") + name + number;
-                            flame.frames = FlipbookFrames(flame.texture);
+                            return FlipbookFrames(flame.texture);
                         };
-                        look(soul ? "soul_fire_" : "fire_");
-                        if (soul && flame.frames == 0)
-                            look("fire_");
+                        int frames = look(soul ? "soul_fire_" : "fire_");
+                        if (soul && frames == 0)
+                            frames = look("fire_");
+                        if (frames > 0) {
+                            const int frame = static_cast<int>(tick % frames);
+                            flame.v0 = static_cast<float>(frame) / static_cast<float>(frames);
+                            flame.v1 = static_cast<float>(frame + 1) / static_cast<float>(frames);
+                            flame.batch = &batchFor(flame.texture, 2);
+                        }
                     }
                     return *known;
                 };
@@ -350,49 +359,26 @@ namespace perlin::entity {
                         float half = 0.5f, lift = 0.0f, depth = 0.0f;
                         for (int layer = 0; remaining > 0.0f && layer < 24; layer++) {
                             const Flame& flame = flameOf(layer, sprite.soul);
-                            if (flame.frames == 0)
+                            if (!flame.batch)
                                 break;
                             particle::CustomQuad q;
-                            q.texture = flame.texture;
-                            q.blend = 2;
                             q.centre = sprite.pos + glm::dvec3((flatForward * ((zBase + depth) * scale)) +
                                                                glm::vec3(0.0f, (0.7f + lift) * scale, 0.0f));
                             q.right = flatRight * (half * scale);
                             q.up = glm::vec3(0.0f, 0.7f * scale, 0.0f);
-                            frameRows(flame.frames, q.v0, q.v1);
+                            q.v0 = flame.v0;
+                            q.v1 = flame.v1;
 
                             const bool flipped = (layer / 2) % 2 == 0;
                             q.u0 = flipped ? 0.0f : 1.0f;
                             q.u1 = flipped ? 1.0f : 0.0f;
-                            custom.push_back(std::move(q));
+                            flame.batch->push_back(q.Instance(base));
                             remaining -= 0.45f;
                             lift += 0.45f;
                             half *= 0.9f;
                             depth += 0.03f;
                         }
                     }
-            }
-            // Views refer to the completed custom vector, which is not
-            // modified while grouping/submitting. Same lexical batch order.
-            using Key = std::pair<std::string_view, int>;
-            std::map<Key, Batch> grouped;
-            auto current = grouped.end();
-            for (const particle::CustomQuad& q : custom) {
-                const Key key{q.texture, q.blend};
-                if (current == grouped.end() || current->first != key)
-                    current = grouped.try_emplace(key, particleBatchPool).first;
-                Batch& b = current->second;
-                const glm::vec3 c = glm::vec3(q.centre - base);
-                // Four existing vec3 attributes carry centre, axes and one
-                // compiled size channel. No extra buffer or draw is needed.
-                b.quads.push_back({{{{c.x, c.y, c.z},
-                                     {q.right.x, q.right.y, q.right.z},
-                                     {q.up.x, q.up.y, q.up.z},
-                                     {q.drawScale.x, q.drawScale.y, q.drawScale.z}},
-                                    q.abgr,
-                                    {q.u0, q.v0, q.u1, q.v1}},
-                                   q.blockLight,
-                                   q.skyLight});
             }
             for (auto& [keyPair, b] : grouped) {
                 std::string textureName(keyPair.first);

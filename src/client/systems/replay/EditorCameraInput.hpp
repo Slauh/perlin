@@ -8,6 +8,10 @@ namespace perlin::replay {
             bool capture, look;
         };
         bool previousRight = false, held = false, requested = false;
+        // The window only hands over the mouse while no free cursor is wanted.
+        bool FreeCursor() const {
+            return !requested;
+        }
         void Cancel() {
             held = requested = false;
         }

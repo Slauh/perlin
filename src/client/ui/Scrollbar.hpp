@@ -69,6 +69,8 @@ namespace perlin::ui {
         return b;
     }
 
+    inline constexpr float kChatGutter = 6.f;
+
     inline Scrollbar ChatHistoryScrollbar(int total, int page, int scroll, float lineHeight, float scale,
                                           float bottom) {
         const int range = std::max(0, total - page);

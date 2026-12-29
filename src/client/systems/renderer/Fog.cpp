@@ -63,7 +63,8 @@ namespace perlin {
             fog.environmentalEnd *= scale;
         }
         fog.skyEnd = std::min(renderDistance, env.skyFogEnd);
-        fog.cloudEnd = std::min(static_cast<float>(in.cloudRangeChunks * 16), env.cloudFogEnd);
+        fog.cloudEnd = std::min({static_cast<float>(in.cloudRangeChunks * 16), env.cloudFogEnd,
+                                 std::max(renderDistance * 4.0f, 192.0f)});
 
         if (in.underwater) {
             fog.environmentalStart = -8.0f;

@@ -8,6 +8,7 @@
 #include <deque>
 #include <span>
 #include "client/systems/gfx/Frustum.hpp"
+#include "render/UiPrimitives.hpp"
 
 #include <algorithm>
 #include <array>
@@ -338,7 +339,7 @@ namespace perlin::particle {
             return exprs;
         }
 
-        auto AppearanceChannels(const auto& d, bool cached) {
+        auto AppearanceChannels(const auto& d) {
             static const ExprPtr none;
             std::array<const ExprPtr*, SlotCount> exprs = {
                 &d.size[0],   &d.size[1],   &d.uv[0],     &d.uv[1],     &d.uvSize[0],  &d.uvSize[1],
@@ -346,7 +347,7 @@ namespace perlin::particle {
                 &d.color[0],  &d.color[1],  &d.color[2],  &d.color[3],  &d.interpolant};
             if (d.scaleRandom >= 0)
                 exprs[Size0] = exprs[Size1] = &none;
-            if (d.gradientRandom >= 0 && cached)
+            if (d.gradientRandom >= 0)
                 exprs[Interpolant] = &none;
             return exprs;
         }
@@ -677,7 +678,6 @@ namespace perlin::particle {
             }
         }
         // Inline scale and cached gradients need neither group rows nor scopes.
-        // Keep a scalar path when RGB lighting requires the unquantized gradient.
         if (d.scaleRandom >= 0 || d.gradientRandom >= 0) {
             d.constantAppearance = (d.scaleRandom >= 0 || allConstant(d.size)) &&
                                    (d.gradientRandom >= 0 || constant(d.interpolant)) && allConstant(d.uv) &&
@@ -725,14 +725,13 @@ namespace perlin::particle {
                     color[channel] = fixedValue(d.color[channel], 1.f);
             if (!d.blend)
                 color.a = 1.f;
-            d.tint = Pack(color);
+            d.tint = {color, Pack(color)};
         }
-        // Compile the normal world paths on the resource loader. Variant layouts
-        // (no collision callback or unpacked lighting) are checked at binding.
+        // The layout without a collision callback is checked at binding.
         if (!d.constantMotion && !d.particleUpdate)
             d.motionPlan.Compile(MotionChannels(d, d.dynamic && d.collide));
         if (!d.constantAppearance && !d.gradient.dynamic && !d.particleUpdate && !d.particleRender)
-            d.appearancePlan.Compile(AppearanceChannels(d, true));
+            d.appearancePlan.Compile(AppearanceChannels(d));
         d.valid = true;
         defs[d.identifier] = std::move(d);
     }
@@ -1227,7 +1226,6 @@ namespace perlin::particle {
         p.def = &d;
         p.emitterId = live.id;
         p.emitter = static_cast<size_t>(&live - emitters.data());
-        p.origin = e.origin;
         for (float& i : p.random)
             i = static_cast<float>(Rand());
         molang::Scope& scope = spawnScope;
@@ -1294,7 +1292,7 @@ namespace perlin::particle {
             auto color = GradientColor(d, p.random[d.gradientRandom], scope);
             if (d.blend == 0)
                 color.a = 1;
-            p.gradientColor = Pack(color);
+            p.gradientTint = {color, Pack(color)};
         }
         p.simpleMotion = d.constantMotion && !(d.dynamic && d.collide);
         particles.push_back(std::move(p));
@@ -1380,9 +1378,9 @@ namespace perlin::particle {
         }
         // No index scatter, scratch writes or expression dispatch on constant frames.
         // Keep the original swap removal order and integrate velocity before position.
-        const auto integrate = [dt](Particle& p, const Def& d, const auto& v) {
+        const auto integrate = [this, dt](Particle& p, const Def& d, const auto& v) {
             if (d.parametric) {
-                p.pos = p.origin + glm::dvec3(v[RelPos0], v[RelPos1], v[RelPos2]);
+                p.pos = emitters[p.emitter].e.origin + glm::dvec3(v[RelPos0], v[RelPos1], v[RelPos2]);
             } else if (d.dynamic) {
                 const glm::dvec3 acceleration(v[Accel0], v[Accel1], v[Accel2]);
                 p.vel += (acceleration - p.vel * v[Drag]) * static_cast<double>(dt);
@@ -1478,9 +1476,9 @@ namespace perlin::particle {
                 if (d.particleExpire && value(Expire, d.particleExpire, 0) != 0.0)
                     dead = true;
                 if (d.parametric) {
-                    p.pos =
-                        p.origin + glm::dvec3(value(RelPos0, d.relPos[0], 0), value(RelPos1, d.relPos[1], 0),
-                                              value(RelPos2, d.relPos[2], 0));
+                    p.pos = owner->e.origin + glm::dvec3(value(RelPos0, d.relPos[0], 0),
+                                                         value(RelPos1, d.relPos[1], 0),
+                                                         value(RelPos2, d.relPos[2], 0));
                 } else if (d.dynamic) {
                     glm::dvec3 acc(value(Accel0, d.accel[0], 0), value(Accel1, d.accel[1], 0),
                                    value(Accel2, d.accel[2], 0));
@@ -1552,10 +1550,61 @@ namespace perlin::particle {
         return glm::mix(color(from), color(*next), (t - from.at) / span);
     }
 
+    ParticleQuadInstance CustomQuad::Instance(const glm::dvec3& base) const {
+        const glm::vec3 c(centre - base);
+        return {{{{c.x, c.y, c.z},
+                  {right.x, right.y, right.z},
+                  {up.x, up.y, up.z},
+                  {drawScale.x, drawScale.y, drawScale.z}},
+                 abgr,
+                 {u0, v0, u1, v1}},
+                blockLight,
+                skyLight};
+    }
+
+    struct DataParticles::QuadOutput {
+        std::vector<CustomQuad>* quads = nullptr;
+        size_t written = 0;
+        const BatchFor* batchFor = nullptr;
+        glm::dvec3 base{0.0};
+        CustomQuad scratch;
+        const Def* last = nullptr;
+        std::vector<ParticleQuadInstance>* batch = nullptr;
+
+        CustomQuad& Next(const Def& d) {
+            if (batchFor) {
+                if (last != &d) {
+                    batch = &(*batchFor)(d.texture, d.blend);
+                    last = &d;
+                }
+                return scratch;
+            }
+            if (written == quads->size())
+                quads->emplace_back();
+            auto& q = (*quads)[written++];
+            q.blend = d.blend;
+            if (q.texture != d.texture)
+                q.texture = d.texture;
+            return q;
+        }
+    };
+
     void DataParticles::Collect(const CameraView& cam, const DataWorld& world, std::vector<CustomQuad>& out,
                                 Output mode) const {
-        size_t written = mode == Output::Append ? out.size() : 0;
+        QuadOutput output{.quads = &out, .written = mode == Output::Append ? out.size() : 0};
+        CollectQuads(cam, world, output);
+        out.resize(output.written);
+    }
 
+    void DataParticles::CollectInstances(CameraView cam, const DataWorld& world, const glm::dvec3& base,
+                                         const BatchFor& batchFor) const {
+        cam.instanceBasis = true;
+        QuadOutput output{.batchFor = &batchFor, .base = base};
+        CollectQuads(cam, world, output);
+    }
+
+    void DataParticles::CollectQuads(const CameraView& cam, const DataWorld& world,
+                                     QuadOutput& output) const {
         // Appearance expressions are evaluated per definition as batches over
         // every visible particle, without building a scope per particle.
         thread_local Groups groups;
@@ -1594,13 +1643,14 @@ namespace perlin::particle {
         groups.DropUnused();
         for (auto& [def, g] : groups.map) {
             const Def& d = *def;
-            const auto exprs = AppearanceChannels(d, world.lightLevels || !d.lit || !world.light);
+            const auto exprs = AppearanceChannels(d);
             g.batched = g.indices.size() >= 4 && !d.gradient.dynamic && !d.particleUpdate &&
                         !d.particleRender && EvaluateGroup(d, g, exprs);
         }
         // Node references survive rehash. DropUnused only erases groups
         // without visible rows. Keep the original blend and script order.
-        out.reserve(written + visible.size());
+        if (output.quads)
+            output.quads->reserve(output.written + visible.size());
         molang::Scope scope;
         const glm::vec3 horizontal(cam.right.x, 0.f, cam.right.z);
         const auto uprightRight =
@@ -1609,10 +1659,7 @@ namespace perlin::particle {
             const Particle& p = particles[index];
             const Def& d = *p.def;
             const bool batched = group && group->batched && !group->scalarLanes[row];
-            const bool cachedGradient =
-                d.gradientRandom >= 0 && (world.lightLevels || !d.lit || !world.light);
-            if ((!d.constantAppearance && !batched) ||
-                (d.constantAppearance && d.gradientRandom >= 0 && !cachedGradient))
+            if (!d.constantAppearance && !batched)
                 Prepare(scope, emitters[p.emitter].e, &p);
             for (const ExprPtr* e : {&d.particleUpdate, &d.particleRender})
                 if (*e)
@@ -1641,15 +1688,9 @@ namespace perlin::particle {
                 if (!cam.frustum->Visible(c.x - r, c.y - r, c.z - r, c.x + r, c.y + r, c.z + r))
                     continue;
             }
-            // Reuse the owned texture path storage of surviving particles across frames.
-            if (written == out.size())
-                out.emplace_back();
-            CustomQuad& q = out[written++];
+            CustomQuad& q = output.Next(d);
             q.centre = p.pos;
-            q.blend = d.blend;
             q.blockLight = q.skyLight = -1;
-            if (q.texture != d.texture)
-                q.texture = d.texture;
             glm::vec3 right = cam.right, up = cam.up;
             const auto f = d.facing;
             using Facing = Def::Facing;
@@ -1722,17 +1763,11 @@ namespace perlin::particle {
                 q.u1 = (u + uw - inset) / d.texW;
                 q.v1 = (v + vh - inset) / d.texH;
             }
-            if ((cachedGradient || d.staticTint) && (world.lightLevels || !d.lit || !world.light)) {
-                if (world.lightLevels) {
-                    const auto l = d.lit ? world.lightLevels(p.pos) : glm::ivec2(15, 15);
-                    q.blockLight = static_cast<int8_t>(l.x);
-                    q.skyLight = static_cast<int8_t>(l.y);
-                }
-                q.abgr = cachedGradient ? p.gradientColor : d.tint;
-                continue;
-            }
+            const Tint* tint = d.gradientRandom >= 0 ? &p.gradientTint : d.staticTint ? &d.tint : nullptr;
             glm::vec4 c(1.0f);
-            if (d.hasGradient && !cachedGradient) {
+            if (tint) {
+                c = tint->color;
+            } else if (d.hasGradient) {
                 c = GradientColor(d, static_cast<float>(value(Interpolant, d.interpolant, 0.0)), scope);
             } else if (d.hasColor) {
                 c = {static_cast<float>(value(Color0, d.color[0], 1)),
@@ -1744,15 +1779,17 @@ namespace perlin::particle {
             // explosions declare a zero alpha here and are still drawn.
             if (d.blend == 0)
                 c.a = 1.0f;
+            const bool rgbLight = !world.lightLevels && d.lit && world.light;
             if (world.lightLevels) {
                 const glm::ivec2 l = d.lit ? world.lightLevels(p.pos) : glm::ivec2(15, 15);
                 q.blockLight = static_cast<int8_t>(l.x);
                 q.skyLight = static_cast<int8_t>(l.y);
-            } else if (d.lit && world.light) {
+            } else if (rgbLight) {
                 c = glm::vec4(glm::vec3(c) * world.light(p.pos), c.a);
             }
-            q.abgr = cachedGradient ? p.gradientColor : Pack(c);
+            q.abgr = tint && !rgbLight ? tint->packed : Pack(c);
+            if (output.batch)
+                output.batch->push_back(q.Instance(output.base));
         }
-        out.resize(written);
     }
 }

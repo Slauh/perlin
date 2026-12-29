@@ -31,7 +31,7 @@ namespace perlin::platform {
             return (scale == 100 || scale == 50) && !userUpscaler && !shaderPack;
         }
 
-        int Update(bool active, float seconds, int cap, int scale = 50) {
+        int Update(bool active, float seconds, int cap, int scale = 50, int thermal = -1, int threshold = 0) {
             if (!active || scale != ceiling) {
                 *this = {};
                 ceiling = scale;
@@ -56,14 +56,17 @@ namespace perlin::platform {
             if (seconds < target * 0.75f)
                 ++fast;
             if (elapsed >= 1.5f && frames >= 8) {
-                if (slow * 3 >= frames * 2) {
+                // Android reports severity, not degrees. Reduce one step at a time.
+                // Temperature alone can request at most two steps. Recover through
+                // the same three fast windows as an ordinary overload.
+                const int heatSteps = threshold <= 0 || thermal < threshold ? 0 : thermal >= 3 ? 2 : 1;
+                if (step < heatSteps || slow * 3 >= frames * 2) {
                     if (step < limit)
                         ++step;
                     fastWindows = 0;
-                } else if (fast * 5 >= frames * 4) {
+                } else if (step > heatSteps && fast * 5 >= frames * 4) {
                     if (++fastWindows >= 3) {
-                        if (step > 0)
-                            --step;
+                        --step;
                         fastWindows = 0;
                     }
                 } else {

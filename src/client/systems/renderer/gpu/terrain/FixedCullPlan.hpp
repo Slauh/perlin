@@ -76,6 +76,19 @@ namespace perlin::gpu {
                 else
                     ranges[count++] = {i, end};
             }
+            // Trim only the outer edges of each merged copy. Interior gaps
+            // stay coalesced so sparse edits never add command submissions.
+            for (size_t i = 0; i < count; ++i) {
+                auto& range = ranges[i];
+                const auto unchanged = [&](size_t index) {
+                    return index < previous.size() &&
+                           !std::memcmp(&previous[index], &next[index], sizeof(Record));
+                };
+                while (range.first + 1 < range.end && unchanged(range.first))
+                    ++range.first;
+                while (range.first + 1 < range.end && unchanged(range.end - 1))
+                    --range.end;
+            }
         }
     };
 }

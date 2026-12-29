@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <limits>
 #include <vector>
 #include "perlin/abi.hpp"
 #include "render/UiPrimitives.hpp"
@@ -30,14 +31,18 @@ namespace perlin::mods::gfx_detail {
     inline bool ValidateVertices(std::span<const uint8_t> bytes) {
         if (bytes.size() % sizeof(abi::GfxVertex))
             return false;
-        bool finite = true;
+        // IEEE binary32 uses the all-ones exponent for infinity and NaN.
+        // Check four components together without touching the packed color.
+        static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+        static_assert(offsetof(abi::GfxVertex, color) == 16);
+        std::array<uint32_t, 4> largest{};
         for (size_t offset = 0; offset < bytes.size(); offset += sizeof(abi::GfxVertex)) {
-            abi::GfxVertex vertex;
-            std::memcpy(&vertex, bytes.data() + offset, sizeof(vertex));
-            for (const float value : {vertex.x, vertex.y, vertex.u, vertex.v})
-                finite &= std::isfinite(value);
+            std::array<uint32_t, 4> words;
+            std::memcpy(words.data(), bytes.data() + offset, sizeof(words));
+            for (size_t i = 0; i < words.size(); ++i)
+                largest[i] = std::max(largest[i], words[i] & 0x7fffffffu);
         }
-        return finite;
+        return *std::max_element(largest.begin(), largest.end()) < 0x7f800000u;
     }
 
     // Reads the indices of a command and answers whether all of them name a vertex.
@@ -57,7 +62,7 @@ namespace perlin::mods::gfx_detail {
 
     // Validate offsets, finite coordinates and total referenced work. Commands may
     // overlap index ranges, so limiting the input index count alone is insufficient.
-    inline bool Decode(std::span<const uint8_t> blob, Geometry* out = nullptr) {
+    template <bool validated> inline bool DecodeImpl(std::span<const uint8_t> blob, Geometry* out) {
         using namespace abi;
         if (blob.size() < sizeof(GfxHeader) || blob.size() > kGfxMaxBytes)
             return false;
@@ -76,12 +81,13 @@ namespace perlin::mods::gfx_detail {
         const auto* indices = vertices + size_t(header.vertexCount) * sizeof(GfxVertex);
         const auto* commands = indices + size_t(header.indexCount) * stride;
         if (out) {
-            out->vertices.clear();
+            if (!header.vertexCount)
+                out->vertices.clear();
             out->indices.clear();
             out->ranges.clear();
             out->indices.reserve(header.indexCount);
         }
-        if (!ValidateVertices({vertices, size_t(header.vertexCount) * sizeof(GfxVertex)}))
+        if (!validated && !ValidateVertices({vertices, size_t(header.vertexCount) * sizeof(GfxVertex)}))
             return false;
         if (out) {
             out->vertices.resize(header.vertexCount);
@@ -130,6 +136,14 @@ namespace perlin::mods::gfx_detail {
             }
         }
         return true;
+    }
+    inline bool Decode(std::span<const uint8_t> blob, Geometry* out = nullptr) {
+        return DecodeImpl<false>(blob, out);
+    }
+    // Immutable manager snapshots were already checked on submit and patch.
+    // Keep all size, command and index bounds checks during expansion.
+    inline bool DecodeValidated(std::span<const uint8_t> blob, Geometry& out) {
+        return DecodeImpl<true>(blob, &out);
     }
     inline int ClipEdge(float edge, float scale, float offset, int limit, bool upper) {
         const double transformed = double(edge) * scale + offset;

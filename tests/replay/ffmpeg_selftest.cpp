@@ -2,6 +2,8 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cstdlib>
+#include <cmath>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <filesystem>
@@ -87,7 +89,61 @@ namespace {
         }
     }
 
+    // One second of picture with a tone of 440 Hz, as an export hands it over.
+    std::string EncodeTone(Settings s, const Catalog& cat) {
+        s.width = s.inputWidth = 64;
+        s.height = s.inputHeight = 48;
+        s.fps = 30;
+        Encoder encoder;
+        std::string error;
+        EXPECT_TRUE(encoder.Start(s, cat, error)) << error;
+        EXPECT_EQ(encoder.WritesSound(), s.soundRate > 0);
+        const std::vector<uint8_t> pixels(64 * 48 * 4, 120);
+        for (int frame = 0, sample = 0; frame < 30; ++frame) {
+            EXPECT_TRUE(encoder.WriteFrame(pixels.data(), pixels.size()));
+            if (s.soundRate == 0)
+                continue;
+            std::vector<float> part;
+            for (const int end = (frame + 1) * s.soundRate / 30; sample < end; ++sample)
+                part.insert(part.end(), 2, 0.4f * std::sin(static_cast<float>(sample) * 0.0575959f));
+            EXPECT_TRUE(encoder.WriteSound(part));
+        }
+        EXPECT_TRUE(encoder.Finish(error)) << error;
+        std::ifstream file(s.outputPath, std::ios::binary);
+        return {std::istreambuf_iterator<char>(file), {}};
+    }
+
+    TEST(Ffmpeg, FormatsWithSound) {
+        EXPECT_EQ(SoundEncoder("mp4", ""), "aac");
+        EXPECT_EQ(SoundEncoder("webm", ""), "opus");
+        EXPECT_EQ(SoundEncoder("avi", ""), "pcm_s16le");
+        EXPECT_EQ(SoundEncoder("custom", "matroska"), "aac");
+        for (const char* silent : {"gif", "png", "builtin", "custom", "unknown"})
+            EXPECT_EQ(SoundEncoder(silent, ""), "") << silent;
+    }
+
 #ifdef PERLIN_TEST_EMBEDDED_FFMPEG
+    TEST(Ffmpeg, EmbeddedSound) {
+        const perlin::test::TempDirectory temporary;
+        const Catalog cat = QueryPreferred();
+        struct Case {
+            const char* container;
+            const char* codec;
+            const char* mark;
+        };
+        for (const Case c : {Case{"mp4", "mpeg4", "mp4a"}, Case{"mov", "prores", "mp4a"},
+                             Case{"mkv", "mpeg4", "A_AAC"}, Case{"avi", "mpeg4", "auds"}}) {
+            SCOPED_TRACE(c.container);
+            Settings s;
+            s.container = c.container;
+            s.codec = c.codec;
+            s.outputPath = (temporary.Path() / (std::string("tone.") + c.container)).string();
+            EXPECT_FALSE(EncodeTone(s, cat).contains(c.mark));
+            s.soundRate = 48000;
+            EXPECT_TRUE(EncodeTone(s, cat).contains(c.mark));
+        }
+    }
+
     // The same static SDK as Perlin, never the installed program.
     TEST(Ffmpeg, EmbeddedEncoders) {
         const perlin::test::TempDirectory temporary;
@@ -147,6 +203,15 @@ TEST(Ffmpeg, InstalledProgram) {
     ASSERT_TRUE(cat.available);
     const perlin::test::TempDirectory temporary;
     const std::string dir = temporary.Path().string();
+    {
+        Settings s;
+        s.ffmpegPath = path;
+        s.codec = "mpeg4";
+        s.outputPath = dir + "/tone.mp4";
+        s.soundRate = 48000;
+        EXPECT_TRUE(EncodeTone(s, cat).contains("mp4a"));
+        EXPECT_FALSE(std::filesystem::exists(s.outputPath + ".pcm"));
+    }
     {
         Settings s;
         s.ffmpegPath = path;

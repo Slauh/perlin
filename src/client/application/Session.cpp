@@ -69,7 +69,33 @@ namespace perlin {
         if (replayCtl.Playing())
             f.replayTicks = replayStudio.ActorTicks();
 
-        if (connectsInFlight.load() == 0)
+        // The last frame can still reference its session after the Cancel click.
+        // Only start teardown here, on the next frame. Keep ownership on the
+        // client until the serial connection worker has finished using every pointer.
+        if (retireCancelledJoin && connectionWorker && !retiredSessions.empty()) {
+            std::vector<GameSession*> joins;
+            for (auto& old : retiredSessions)
+                if (old->Connection().Cancelled())
+                    joins.push_back(old.get());
+            ++connectsInFlight;
+            if (connectionWorker->TrySubmit([this, joins = std::move(joins)] {
+                    struct Completion {
+                        std::atomic<int>& count;
+                        ~Completion() {
+                            --count;
+                        }
+                    } done{connectsInFlight};
+                    std::lock_guard serial(connectWorkMutex);
+                    for (auto* old : joins) {
+                        old->Retire();
+                        old->Connection().friendLease.reset();
+                    }
+                }))
+                retireCancelledJoin = false;
+            else
+                --connectsInFlight;
+        }
+        if ((!retireCancelledJoin || !connectionWorker) && connectsInFlight.load() == 0)
             std::erase_if(retiredSessions, [](const std::unique_ptr<GameSession>& s) {
                 if (s->Connection().transferring)
                     return false;
@@ -81,8 +107,8 @@ namespace perlin {
             owned->StartRequestedTransfer();
         live = OwnedSession();
         options.betaWorld = live && live->World().betaWorld;
-        options.betaSeed = options.betaWorld && live->World().DimensionId() == 0
-                               ? live->World().betaSeed : std::nullopt;
+        options.betaSeed =
+            options.betaWorld && live->World().DimensionId() == 0 ? live->World().betaSeed : std::nullopt;
         if (live) {
             const physics::State& viewerState = player.State();
             live->Entities().SetViewer(live->Movement().RuntimeId(),
@@ -241,14 +267,51 @@ namespace perlin {
     }
 
     void ClientApplication::applyRendererSwitch() {
-
+        const auto& dev = options.developer;
+        const bool activated = dev.liveRenderer && !appliedDeveloper.liveRenderer;
+        if (dev != appliedDeveloper) {
+            appliedDeveloper = dev;
+            diagnostics::SetDeveloperProfile(dev.profiling || dev.liveRenderer, dev.profileViews,
+                                             dev.frameStats, dev.gpuMarkers, dev.statsSeconds);
+            frame::Profiler::Get().RefreshSettings();
+            const auto profile = diagnostics::Profile();
+            Log("diagnostics", "profile={} views={} stats={} markers={} live_switch={}", profile.enabled,
+                profile.views, profile.statsSeconds, dev.gpuMarkers, dev.liveRenderer);
+        }
+        if (!switchingRenderer.empty()) {
+            if (renderer->RendererSwitchPending())
+                return;
+            const auto requested = std::exchange(switchingRenderer, {});
+            const auto active = renderer->ActiveRendererId();
+            const bool ok = !active.empty() && (requested == "auto" || requested == active);
+            if (ok)
+                runningRenderer = requested;
+            else if (options.renderer == requested)
+                options.renderer = notifiedRenderer = runningRenderer;
+            const auto elapsed = std::chrono::steady_clock::now() - rendererSwitchStarted;
+            Log("render", "requested={} active={} matched={} elapsed_ms={}", requested, active, ok,
+                std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+            chat.AddMessage(ok ? "Graphics API: " + active : "Switch failed. Active API: " + active,
+                            hudAnim.ticks);
+            options.Save();
+        }
+        if (activated && options.renderer != runningRenderer)
+            notifiedRenderer.clear();
         if (options.renderer == notifiedRenderer || pause.optionsUi.drag >= 0)
             return;
+        if (dev.liveRenderer && options.renderer != runningRenderer) {
+            if (replayStudio.Exporting() || renderer->ShaderSwitchHolding() ||
+                !renderer->ShaderSwitchCaptured())
+                return;
+            rendererSwitchStarted = std::chrono::steady_clock::now();
+            if (renderer->RequestRendererSwitch(options.renderer)) {
+                switchingRenderer = notifiedRenderer = options.renderer;
+                return;
+            }
+        }
         notifiedRenderer = options.renderer;
         options.Save();
-        if (options.renderer == runningRenderer)
-            chat.AddMessage("Renderer change cancelled", hudAnim.ticks);
-        else
+        if (options.renderer != runningRenderer)
             chat.AddMessage("Restart the game to use the new renderer", hudAnim.ticks);
     }
 

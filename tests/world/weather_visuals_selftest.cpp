@@ -1,3 +1,4 @@
+#include "client/systems/renderer/WeatherGeometry.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -109,9 +110,178 @@ TEST(WeatherVisuals, ColumnsMoveIndependently) {
         const auto initial = SampleMotion(-117, 567, snow);
         const auto repeated = SampleMotion(-117, 567, snow);
         EXPECT_EQ(initial.rainSpeed, repeated.rainSpeed);
+        EXPECT_EQ(initial.rainPhase, snow ? 0u : RainPhase(-117, 567));
         EXPECT_EQ(initial.u, repeated.u);
         EXPECT_EQ(initial.uDrift, repeated.uDrift);
         EXPECT_EQ(initial.v, repeated.v);
         EXPECT_EQ(initial.vDrift, repeated.vDrift);
     }
+}
+
+namespace {
+    using Grid = std::vector<Column>;
+
+    void SetColumn(Grid& columns, int x, int z, int top, int8_t kind) {
+        columns[ColumnIndex(x, z)] = {x, z, top, true, kind, 0, SampleMotion(x, z, kind == Column::Snow)};
+    }
+
+    // Evaluate each sheet directly so the checks cover both a cold build and later cached frames.
+    void ExpectSheets(const WeatherGeometry& geometry, const Grid& columns, const WeatherGeometry::View& view,
+                      const perlin::FrustumSoa* frustum, double ticks) {
+        size_t rainCount = 0, snowCount = 0;
+        const int radius = view.radius;
+        const auto tick = static_cast<int64_t>(std::floor(ticks));
+        const float partial = static_cast<float>(ticks - static_cast<double>(tick));
+        const float time = static_cast<float>(tick & ScrollTickMask) + partial;
+        for (int dz = -radius; dz <= radius; ++dz) {
+            for (int dx = -radius; dx <= radius; ++dx) {
+                if (!dx && !dz)
+                    continue;
+                const int x = view.cell.x + dx, z = view.cell.z + dz;
+                const auto& column = columns[ColumnIndex(x, z)];
+                if (!column.assigned || column.x != x || column.z != z || !column.kind)
+                    continue;
+                const float y0 = static_cast<float>(std::max(view.cell.y - radius, column.top));
+                const float y1 = static_cast<float>(std::max(view.cell.y + radius, column.top));
+                if (y0 == y1 || (frustum && !perlin::FrustumVisible(*frustum, x - .25f, y0, z - .25f,
+                                                                    x + 1.25f, y1, z + 1.25f)))
+                    continue;
+                const bool snow = column.kind == Column::Snow;
+                const float px = static_cast<float>(x + 0.5 - view.cameraX);
+                const float pz = static_cast<float>(z + 0.5 - view.cameraZ);
+                const float alpha = Opacity(snow, px * px + pz * pz, radius, view.rain);
+                if (alpha < 0.01f)
+                    continue;
+                const uint32_t color = (snow ? view.snowRGB : view.rainRGB) |
+                                       (static_cast<uint32_t>(alpha * 255.0f + 0.5f) << 24);
+                const auto& motion = column.motion;
+                const float u = snow ? static_cast<float>(motion.u + time * 0.01 * motion.uDrift) : 0.0f;
+                const float v = snow ? -(static_cast<float>(tick & 511) + partial) / 512.0f +
+                                           static_cast<float>(motion.v + time * 0.001 * motion.vDrift)
+                                     : RainScroll(tick, partial, x, z, motion.rainSpeed);
+                const float length = std::sqrt(static_cast<float>(dx * dx + dz * dz));
+                const auto axis = glm::vec2(-dz, dx) / length * 0.5f;
+                const auto& vertices = snow ? geometry.Snow() : geometry.Rain();
+                auto& index = snow ? snowCount : rainCount;
+                ASSERT_LE(index + 4, vertices.size());
+                for (int corner = 0; corner < 4; ++corner) {
+                    const bool upper = corner < 2;
+                    const bool right = corner == 1 || corner == 2;
+                    const auto& vertex = vertices[index++];
+                    EXPECT_EQ(vertex.x, static_cast<float>(x + 0.5) + (right ? axis.x : -axis.x));
+                    EXPECT_EQ(vertex.y, upper ? y1 : y0);
+                    EXPECT_EQ(vertex.z, static_cast<float>(z + 0.5) + (right ? axis.y : -axis.y));
+                    EXPECT_EQ(vertex.abgr, color);
+                    EXPECT_EQ(vertex.u, right ? u + 1.0f : u);
+                    EXPECT_EQ(vertex.v, (upper ? y0 : y1) * 0.25f + v);
+                }
+            }
+        }
+        EXPECT_EQ(geometry.Rain().size(), rainCount);
+        EXPECT_EQ(geometry.Snow().size(), snowCount);
+    }
+}
+
+TEST(WeatherVisuals, ReusesPositionsAcrossAnimationLightAndSubBlockMotion) {
+    WeatherGeometry geometry;
+    Grid columns(CacheSide * CacheSide);
+    WeatherGeometry::View view{{-32, 71, 31}, 5, -31.5, 31.5, 1, 0x112233, 0x445566};
+    for (int dz = -MaxRadius; dz <= MaxRadius; ++dz)
+        for (int dx = -MaxRadius; dx <= MaxRadius; ++dx)
+            SetColumn(columns, view.cell.x + dx, view.cell.z + dz, 60 + (dx + dz) % 4,
+                      (dx + dz) % 2 == 0 ? Column::Snow : Column::Rain);
+    for (int radius : {5, 10, MaxRadius, 5}) {
+        view.radius = radius;
+        EXPECT_TRUE(geometry.Update(columns, view, nullptr, 31.75));
+        EXPECT_EQ(geometry.Snow().size() + geometry.Rain().size(),
+                  static_cast<size_t>(((2 * radius + 1) * (2 * radius + 1) - 1) * 4));
+        ExpectSheets(geometry, columns, view, nullptr, 31.75);
+        for (double ticks : {31.75, 31.875, 32.0, 511.9, 512.25, 131071.75, 131072.0, 8.125}) {
+            EXPECT_FALSE(geometry.Update(columns, view, nullptr, ticks));
+            ExpectSheets(geometry, columns, view, nullptr, ticks);
+        }
+        view.rainRGB ^= 0x001122;
+        view.snowRGB ^= 0x334400;
+        EXPECT_FALSE(geometry.Update(columns, view, nullptr, 8.125));
+        ExpectSheets(geometry, columns, view, nullptr, 8.125);
+        view.cameraX += 0.0625;
+        view.cameraZ -= 0.0625;
+        view.rain -= 0.125f;
+        EXPECT_FALSE(geometry.Update(columns, view, nullptr, 8.25));
+        ExpectSheets(geometry, columns, view, nullptr, 8.25);
+    }
+}
+
+TEST(WeatherVisuals, RechecksClippingAndRebuildsForChangedRoofsAndCameraCells) {
+    Grid columns(CacheSide * CacheSide);
+    WeatherGeometry geometry;
+    WeatherGeometry::View view{{0, 64, 0}, 5, 0.5, 0.5, 1, 0xFFFFFF, 0xABCDEF};
+    SetColumn(columns, -2, 0, 64, Column::Rain);
+    SetColumn(columns, 2, 0, 63, Column::Snow);
+    SetColumn(columns, 3, 1, 69, Column::Snow);
+    perlin::FrustumSoa frustum{};
+    frustum.x[0] = 1;
+    EXPECT_TRUE(geometry.Update(columns, view, &frustum, 1.25));
+    EXPECT_EQ(geometry.Snow().size(), 4u);
+    EXPECT_TRUE(geometry.Rain().empty());
+    frustum.w[0] = 0.125f;
+    EXPECT_FALSE(geometry.Update(columns, view, &frustum, 1.5));
+    frustum.x[0] = -1;
+    EXPECT_TRUE(geometry.Update(columns, view, &frustum, 1.75));
+    ExpectSheets(geometry, columns, view, &frustum, 1.75);
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 2.0));
+    columns[ColumnIndex(2, 0)].top = 67;
+    geometry.Invalidate();
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 2.0));
+    ExpectSheets(geometry, columns, view, nullptr, 2.0);
+    SetColumn(columns, 2, 0, 67, Column::Rain);
+    geometry.Invalidate();
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 2.0));
+    ExpectSheets(geometry, columns, view, nullptr, 2.0);
+    ++view.cell.y;
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 2.0));
+    ExpectSheets(geometry, columns, view, nullptr, 2.0);
+    ++view.cell.z;
+    ++view.cameraZ;
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 2.0));
+    ExpectSheets(geometry, columns, view, nullptr, 2.0);
+}
+
+TEST(WeatherVisuals, AnimationAtTheSameTickIsIndependentOfFrameHistory) {
+    Grid columns(CacheSide * CacheSide);
+    SetColumn(columns, 1, 0, 60, Column::Rain);
+    SetColumn(columns, -1, 1, 65, Column::Snow);
+    const WeatherGeometry::View view{{0, 64, 0}, 5, 0.5, 0.5, 1, 0xFFFFFF, 0xFFFFFF};
+    for (int fps : {30, 60, 144}) {
+        WeatherGeometry geometry;
+        EXPECT_TRUE(geometry.Update(columns, view, nullptr, 0));
+        for (int frame = 1; frame <= fps; ++frame)
+            EXPECT_FALSE(geometry.Update(columns, view, nullptr, frame * 20.0 / fps));
+        ExpectSheets(geometry, columns, view, nullptr, 20.0);
+        for (double ticks : {20.0, 38.25, 4.875}) {
+            EXPECT_FALSE(geometry.Update(columns, view, nullptr, ticks));
+            ExpectSheets(geometry, columns, view, nullptr, ticks);
+        }
+    }
+}
+
+TEST(WeatherVisuals, FadingStormCrossesVisibilityCutoffWithinOneCameraCell) {
+    Grid columns(CacheSide * CacheSide);
+    WeatherGeometry geometry;
+    WeatherGeometry::View view{{0, 64, 0}, 5, 0.1, 0.5, 0.02f, 0xFFFFFF, 0xFFFFFF};
+    SetColumn(columns, 4, 0, 61, Column::Rain);
+    SetColumn(columns, 5, 5, 62, Column::Snow);
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 0.0));
+    ExpectSheets(geometry, columns, view, nullptr, 0.0);
+    view.rain = 0.015f;
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 0.25));
+    EXPECT_TRUE(geometry.Rain().empty());
+    EXPECT_TRUE(geometry.Snow().empty());
+    view.cameraX = 0.9;
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 0.5));
+    EXPECT_EQ(geometry.Rain().size(), 4u);
+    EXPECT_TRUE(geometry.Snow().empty());
+    view.rain = 0.02f;
+    EXPECT_TRUE(geometry.Update(columns, view, nullptr, 0.75));
+    ExpectSheets(geometry, columns, view, nullptr, 0.75);
 }

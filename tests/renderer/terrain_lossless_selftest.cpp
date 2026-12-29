@@ -316,7 +316,8 @@ TEST(TerrainLossless, TerrainSort) {
         for (size_t i = 0; i < count; ++i)
             visible.push_back({float(rng() % 25000), i});
         const auto input = visible;
-        SortTerrainDistances(visible);
+        std::vector<Item> scratch;
+        SortTerrainDistances(visible, scratch);
         EXPECT_EQ(visible.size(), input.size());
         std::vector<bool> seen(count);
         float previous = -1;

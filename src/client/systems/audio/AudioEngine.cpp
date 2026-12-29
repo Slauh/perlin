@@ -286,9 +286,7 @@ namespace perlin::audio {
                 return 0;
         }
         std::lock_guard lock(mutex);
-        const uint64_t nowMs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                         std::chrono::steady_clock::now().time_since_epoch())
-                                                         .count());
+        const uint64_t nowMs = NowMs();
         if (voice.positional && voice.allowMerge && !voice.loop && !voice.name.empty()) {
 
             for (const Voice& v : voices) {
@@ -443,8 +441,40 @@ namespace perlin::audio {
         return std::clamp(1.0f - (distance - minDistance) / (range - minDistance), 0.0f, 1.0f);
     }
 
+    uint64_t AudioEngine::NowMs() const {
+        if (captured)
+            return *captured * 1000 / static_cast<uint64_t>(rate);
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         std::chrono::steady_clock::now().time_since_epoch())
+                                         .count());
+    }
+
+    void AudioEngine::BeginCapture() {
+        std::lock_guard lock(mutex);
+        voices.clear();
+        captured = 0;
+    }
+
+    void AudioEngine::Capture(float* out, int frames) {
+        std::lock_guard lock(mutex);
+        MixLocked(out, frames);
+        if (captured)
+            *captured += static_cast<uint64_t>(frames);
+    }
+
+    void AudioEngine::EndCapture() {
+        std::lock_guard lock(mutex);
+        voices.clear();
+        captured.reset();
+    }
+
     void AudioEngine::Mix(float* out, int frames) {
         std::lock_guard lock(mutex);
+        if (!captured)
+            MixLocked(out, frames);
+    }
+
+    void AudioEngine::MixLocked(float* out, int frames) {
         Volumes gains;
         glm::dvec3 origin;
         float mixYaw;

@@ -2,6 +2,9 @@
 #include "client/systems/renderer/gpu/passes/UiTexturePolicy.hpp"
 #include "render/UiPrimitives.hpp"
 #include "client/systems/renderer/gpu/device/GpuCore.hpp"
+#if defined(__ANDROID__)
+#include "util/AndroidFramePacing.hpp"
+#endif
 #if defined(__APPLE__) && !defined(PERLIN_IOS)
 #include "client/systems/renderer/gpu/device/MetalPresentation.hpp"
 #endif
@@ -235,6 +238,21 @@ namespace perlin::gpu {
         pendingPeak = pendingBytes.size();
     }
 
+    void Gpu::WaitForInputSlot() {
+#if defined(__ANDROID__)
+        if (!swapCompletion || device->lost())
+            return;
+        const auto oldest = platform::AndroidInputSlot(queuedFrames, Frames());
+        if (!oldest)
+            return;
+        // Wait for the GL worker to return from swap before sampling input.
+        // Device begin_frame still owns slot retirement, including on timeout.
+        frame::ProfileScope slot(frame::Profiler::DeviceBegin);
+        constexpr uint64_t budgetNs = 16'000'000;
+        (void)device->wait_fence(swapCompletion, oldest, budgetNs);
+#endif
+    }
+
     void Gpu::BeginFrame() {
         const auto reportLoss = [this] {
             const FrameNote& note = LastFrameNote();
@@ -258,7 +276,9 @@ namespace perlin::gpu {
             const auto start = std::chrono::steady_clock::now();
             device->begin_frame();
             constexpr auto longWait = std::chrono::milliseconds(20);
-            if (std::chrono::steady_clock::now() - start >= longWait)
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            deviceBeginMs = std::chrono::duration<double, std::milli>(elapsed).count();
+            if (elapsed >= longWait)
                 frame::Profiler::Get().Explain("the driver had " + driverWork.Describe());
         }
         driverWork.NextFrame();
@@ -373,6 +393,11 @@ namespace perlin::gpu {
         }
         frameOpen = false;
         liveUploadWindow = false;
+#if defined(__ANDROID__)
+        // One marker per frame slot, even if a resize skipped presentation.
+        if (swapCompletion)
+            device->signal_fence(swapCompletion, ++queuedFrames);
+#endif
         device->end_frame();
 #ifdef __EMSCRIPTEN__
         if (settings.api == api::webgpu)

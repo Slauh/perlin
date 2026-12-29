@@ -32,7 +32,7 @@ namespace perlin::bench {
         double low1Fps = 0;
         double low01Fps = 0;
         double slowest1Fps = 0, slowest01Fps = 0;
-        double medianMs = 0, p95Ms = 0, p99Ms = 0, worstMs = 0, bestMs = 0;
+        double medianMs = 0, p95Ms = 0, p99Ms = 0, p999Ms = 0, varianceMs2 = 0, worstMs = 0, bestMs = 0;
         size_t hitches = 0;
         // frames produced by frame generation in the recorded span, and every frame that reached the screen
         size_t generatedFrames = 0;
@@ -52,7 +52,11 @@ namespace perlin::bench {
     Pose ScenePose(Scene id, double elapsedSeconds);
 
     struct Telemetry {
+        size_t hudVisibleFrames = 0, modGfxFrames = 0;
+        uint64_t modGfxRanges = 0;
+        double hudScreensMs = 0, modGfxMs = 0;
         size_t frameWorkers = 0, gpuSamples = 0;
+        double deviceBeginMs = 0, imageAcquireMs = 0;
         double beginAcquireMs = 0, selectionMs = 0, entityMs = 0, submitMs = 0, presentMs = 0, pacingMs = 0,
                gpuMs = 0;
         size_t samples = 0, unfocusedFrames = 0, resolutionChanges = 0, shaderNotReadyFrames = 0;
@@ -61,7 +65,7 @@ namespace perlin::bench {
         size_t scenePeakDrawn = 0, scenePeakConsidered = 0, sceneDrawn = 0, sceneEmptyFrames = 0;
         size_t meshedAtStart = 0, meshedAtEnd = 0, peakPending = 0;
         size_t gpuCullFrames = 0, occlusionFrames = 0, reusedCullFrames = 0, asyncCullFrames = 0,
-               safeModeFrames = 0;
+               safeModeFrames = 0, replayedTerrainFrames = 0;
         size_t localIndexFrames = 0, lateSkyFrames = 0, bloomMaskedFrames = 0, hizDispatches = 0,
                nearFirstFrames = 0;
         uint64_t terrainVertexBytes = 0, terrainIndexBytes = 0, packedVertexBytes = 0;

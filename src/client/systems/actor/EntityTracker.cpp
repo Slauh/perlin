@@ -837,6 +837,19 @@ namespace perlin::entity {
                           std::clamp(health / maximum, 0.f, 1.f)};
     }
 
+    std::shared_ptr<const std::vector<uint64_t>> EntityTracker::SnapshotRuntimeIds() const {
+        actors->stepPickups();
+        actors->stepCorpses();
+        if (!actors->runtimeIds) {
+            auto ids = std::make_shared<std::vector<uint64_t>>();
+            ids->reserve(actors->byRuntime.size());
+            for (const auto& entry : actors->byRuntime)
+                ids->push_back(entry.first);
+            actors->runtimeIds = std::move(ids);
+        }
+        return actors->runtimeIds;
+    }
+
     void EntityTracker::Snapshot(std::vector<Entity>& out, ThreadPool* helpers) const {
         actors->stepPickups();
         actors->stepCorpses();

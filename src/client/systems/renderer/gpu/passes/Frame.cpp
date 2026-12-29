@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/passes/ScreenPassPolicy.hpp"
 #include "client/systems/renderer/gpu/passes/SpectatorVisibility.hpp"
 #include "client/systems/renderer/gpu/passes/DepthClearPolicy.hpp"
 #include "client/systems/renderer/gpu/pack/PackPresentationPolicy.hpp"
@@ -72,6 +73,11 @@ EM_JS(int, perlin_web_java_pack_status, (int active), {
 
 #endif
 namespace perlin {
+    bool RenderContext_rhi::AllowPassFusion() const {
+        return !javaActive && !packActive && !PackRunning() && !diagnostics::Profile().views &&
+               !PERLIN_ENV("PERLIN_NO_PASS_FUSION");
+    }
+
     void RenderContext_rhi::SavePipelineCache() {
         if (!PERLIN_ENV("PERLIN_NO_PIPELINE_CACHE"))
             gpu.SavePipelineCache();
@@ -119,10 +125,45 @@ namespace perlin {
 
     void RenderContext_rhi::BeginFrame(const FrameParams& paramsIn) {
         indexedAtlasPrepared = false;
+        lastHudSlice = {};
+        worldTuningFrame = false;
         editorPreviewRect = {};
         if (!initialized)
             return;
+        {
+            std::string request;
+            {
+                std::lock_guard lock(switchMutex);
+                request.swap(requestedSwitch);
+                switchingApi = !request.empty();
+            }
+
+            static const int rebuildEvery = [] {
+                const char* v = std::getenv("PERLIN_DEV_REBUILD_FRAMES");
+                return v ? std::max(0, std::atoi(v)) : 0;
+            }();
+            static int rebuildCountdown = rebuildEvery;
+
+            static const bool rebuildOnce = std::getenv("PERLIN_DEV_REBUILD_ONCE") != nullptr;
+            if (!request.empty()) {
+                struct FinishSwitch {
+                    RenderContext_rhi& context;
+                    ~FinishSwitch() {
+                        std::lock_guard lock(context.switchMutex);
+                        context.switchingApi = false;
+                    }
+                } finish{*this};
+                ApplySwitchTo(request);
+            } else if (rebuildEvery > 0 && --rebuildCountdown <= 0) {
+                rebuildCountdown = rebuildOnce ? INT32_MAX : rebuildEvery;
+                if (!RebuildDevice(conduit::api_id(gpu.Api())))
+                    Log("render", "developer rebuild did not run (frame open: {})", frameOpen);
+            }
+        }
+        if (!initialized)
+            throw gpu::DeviceLost{};
         lateSkyFrame = false;
+        replayedTerrain = false;
         terrainTimingSample = {};
         tunerSample = {};
         terrainPrepass = false;
@@ -183,27 +224,6 @@ namespace perlin {
         }
         const FrameParams& params = *chosen;
         jpackGathered = false;
-        {
-            std::string request;
-            {
-                std::lock_guard lock(switchMutex);
-                request.swap(requestedSwitch);
-            }
-
-            static const int rebuildEvery = [] {
-                const char* v = std::getenv("PERLIN_DEV_REBUILD_FRAMES");
-                return v ? std::max(0, std::atoi(v)) : 0;
-            }();
-            static int rebuildCountdown = rebuildEvery;
-
-            static const bool rebuildOnce = std::getenv("PERLIN_DEV_REBUILD_ONCE") != nullptr;
-            if (rebuildEvery > 0 && --rebuildCountdown <= 0) {
-                rebuildCountdown = rebuildOnce ? INT32_MAX : rebuildEvery;
-                if (!RebuildDevice(conduit::api_id(gpu.Api())))
-                    Log("render", "developer rebuild did not run (frame open: {})", frameOpen);
-            } else if (!request.empty())
-                ApplySwitchTo(request);
-        }
         int w = 0, h = 0;
         if (surface && (!offscreen || surface->IsHeadless()))
             surface->GetFramebufferSize(w, h);
@@ -248,7 +268,8 @@ namespace perlin {
             ResetSkinScratch();
         }
         using StageClock = std::chrono::steady_clock;
-        const auto begin = params.measureFrameStages ? StageClock::now() : StageClock::time_point{};
+        const bool timeAcquire = params.measureFrameStages || terrainReplay.WaitingForCapture();
+        const auto begin = timeAcquire ? StageClock::now() : StageClock::time_point{};
         {
             frame::ProfileScope profile(frame::Profiler::FrameAcquire);
             gpu.BeginFrame();
@@ -259,12 +280,19 @@ namespace perlin {
             frameAcquireEarly =
                 !offscreen && (gpu.Api() == conduit::api::vulkan || gpu.Api() == conduit::api::webgpu);
             frameImage = {};
-            frameImageReady = !params.holdPicture && frameSurfaceReady &&
-                              (!frameAcquireEarly || gpu.AcquireImage(frameImage));
+            frameImageReady = !params.holdPicture && frameSurfaceReady;
+            deviceBeginMs = gpu.deviceBeginMs;
+            imageAcquireMs = 0;
+            if (frameImageReady && frameAcquireEarly) {
+                const auto start = params.measureFrameStages ? StageClock::now() : StageClock::time_point{};
+                frameImageReady = gpu.AcquireImage(frameImage);
+                if (params.measureFrameStages)
+                    imageAcquireMs =
+                        std::chrono::duration<double, std::milli>(StageClock::now() - start).count();
+            }
         }
-        beginAcquireMs = params.measureFrameStages
-                             ? std::chrono::duration<double, std::milli>(StageClock::now() - begin).count()
-                             : 0;
+        beginAcquireMs =
+            timeAcquire ? std::chrono::duration<double, std::milli>(StageClock::now() - begin).count() : 0;
         selectionMs = 0;
         width = static_cast<int>(gpu.TargetWidth());
         height = static_cast<int>(gpu.TargetHeight());
@@ -278,8 +306,8 @@ namespace perlin {
         frame = params;
         // A solid camera cell has no valid starting portal. Keep the bypass
         // briefly on exit so a boundary crossing cannot reuse stale visibility.
-        spectatorCullGrace = perlin::NextCullGrace(spectatorCullGrace, frame.playerSpectator,
-                                                    frame.spectatorInsideBlock);
+        spectatorCullGrace =
+            perlin::NextCullGrace(spectatorCullGrace, frame.playerSpectator, frame.spectatorInsideBlock);
         caveCulling = caveCullingEnabled && !spectatorCullGrace;
         if (jpack)
             jpack->SetFluidTiles(static_cast<int>(params.waterTile), static_cast<int>(params.waterFlowTile),
@@ -389,6 +417,7 @@ namespace perlin {
         }
         frameOpen = false;
         const bool submitted = ExecuteFrame();
+        terrainReplay.EndFrame(submitted);
         {
             frame::ProfileScope profile(frame::Profiler::FrameCleanup);
             gpu.EndFrame();
@@ -563,7 +592,15 @@ namespace perlin {
                     });
                 }
             }
-            if (!noBatch && !PERLIN_ENV("PERLIN_NO_INSTANCE_COALESCE")) {
+            // Contiguous instances use an ordinary indexed draw even when
+            // the device cannot read multiple indirect commands.
+            const auto api = gpu.Api();
+            const bool directInstances = platform::kDesktop && !indirectUi && !lastGpuWork.safeMode &&
+                                         (api == conduit::api::d3d11 || api == conduit::api::d3d12 ||
+                                          api == conduit::api::vulkan || api == conduit::api::metal) &&
+                                         !javaActive && !packActive && !PackRunning() &&
+                                         !gpu::ForceGpuCull(PERLIN_ENV("PERLIN_NO_GPU_UI"));
+            if ((!noBatch || directInstances) && !PERLIN_ENV("PERLIN_NO_INSTANCE_COALESCE")) {
                 CoalesceUiInstances(View::Entity, indirectUi && !noCull);
                 CoalesceUiInstances(View::Late, indirectUi && !noCull);
                 for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top,
@@ -583,8 +620,10 @@ namespace perlin {
             const auto acquire = frame.measureFrameStages ? StageClock::now() : StageClock::time_point{};
             frame::ProfileScope profile(frame::Profiler::FrameAcquire);
             acquired = !(!offscreen && surface && surface->WindowMinimized()) && gpu.AcquireImage(image);
-            if (frame.measureFrameStages)
-                beginAcquireMs += StageMs(StageClock::now() - acquire).count();
+            if (frame.measureFrameStages) {
+                imageAcquireMs = StageMs(StageClock::now() - acquire).count();
+                beginAcquireMs += imageAcquireMs;
+            }
         }
         if (!acquired) {
             InvalidatePresentedHistory();
@@ -608,6 +647,18 @@ namespace perlin {
                                       frameTargetFormat == gpu.TargetFormat())) {
             PresentClearImage(*list, image);
             return false;
+        }
+        bool indirectHud = !noBatch && indirectUi;
+        const size_t hudDraws = views[static_cast<size_t>(View::Gui)].draws.size() +
+                                views[static_cast<size_t>(View::Top)].draws.size();
+        if (worldTuningFrame) {
+            const bool eligible = indirectHud && hudDraws >= 8 && !javaActive && !packActive &&
+                                  !PackRunning() && !frame.frameGenRequested && !offscreen &&
+                                  (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+            const bool selected = tuner.Choose(gpu::Tunable::HudIndirect, eligible, true);
+            if (eligible)
+                indirectHud = selected;
+            tunerSample = tuner.Sample();
         }
         const auto occlusionSample = gpuCullFrame ? terrain.TimingSample() : gpu::OcclusionSample{};
         features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested ||
@@ -707,18 +758,27 @@ namespace perlin {
                 uiCull.entries.clear();
                 for (View v : {View::Entity, View::Late})
                     BatchUiDraws(v, cull && uiCull.output);
-                for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top,
-                               View::ExportUi})
+                for (View v : {View::Hand, View::HudDoll, View::Doll, View::ExportUi})
                     BatchUiDraws(v, false);
+                if (indirectHud)
+                    for (View v : {View::Gui, View::Debug, View::Top})
+                        BatchUiDraws(v, false);
                 RecordUiCull(*list);
             }
             if (diagnostics::Profile().enabled) {
                 // Entity draw calls submitted vs. recorded after coalescing and batching.
+                static size_t hudIn = 0, hudOut = 0;
+                hudIn += hudDraws;
+                hudOut += views[static_cast<size_t>(View::Gui)].draws.size() +
+                          views[static_cast<size_t>(View::Top)].draws.size();
                 static size_t inSum = 0, outSum = 0, frames = 0;
                 static auto since = std::chrono::steady_clock::now();
                 inSum += entityDrawsIn;
                 outSum += views[static_cast<size_t>(View::Entity)].draws.size();
                 if (++frames >= 120 || std::chrono::steady_clock::now() - since > std::chrono::seconds(5)) {
+                    Log("profile", "HUD draws per frame: submitted {} recorded {} indirect={}",
+                        hudIn / frames, hudOut / frames, indirectHud);
+                    hudIn = hudOut = 0;
                     Log("profile", "entity draws per frame: submitted {} recorded {}", inSum / frames,
                         outSum / frames);
                     inSum = outSum = frames = 0;
@@ -884,9 +944,21 @@ namespace perlin {
                 }
             }
         }
-        const bool passFusion = !javaActive && !packActive && !PackRunning() &&
-                                !PERLIN_ENV("PERLIN_NO_PASS_FUSION") && !diagnostics::Profile().views;
+        const bool passFusion = AllowPassFusion();
         if (passFusion) {
+            if ((gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
+                stages.size() >= 2 && !editorFit && !generate && !shaderHold.requested &&
+                !shaderHold.active && pendingShots.empty() && pendingSinks.empty()) {
+                auto& base = stages[stages.size() - 2];
+                const auto& tail = stages.back();
+                if (gpu::FlatOverlayTail(base, tail, [&](View view) {
+                        return std::ranges::any_of(views[static_cast<size_t>(view)].draws,
+                                                   &DrawCall::usesDepth);
+                    })) {
+                    base.views.insert(base.views.end(), tail.views.begin(), tail.views.end());
+                    stages.pop_back();
+                }
+            }
             FuseStages(shadowStages);
             FuseStages(stages);
         }
@@ -959,17 +1031,16 @@ namespace perlin {
             if (haveScene && stages.size() - lastScene >= 4)
                 releaseAt = lastScene + 1;
         }
-        size_t firstStage = 0;
-        if (passFusion && gpu.Api() == conduit::api::metal && !offscreen && !plan.active &&
-            frame.renderScale == 1.0f && !editorFit && !frame.frameGenRequested && !generate &&
-            !shaderHold.requested && !shaderHold.active && pendingSinks.empty() && pendingShots.empty() &&
-            !diagnostics::Profile().enabled && !lastGpuWork.safeMode &&
-            TryFuseScreenOverlay(*list, modScreen)) {
-            firstStage = 2;
-            holdDone = underHudDone = true;
-            passDepth = stages[1].target.depth;
-        }
-        for (size_t stageIndex = firstStage; stageIndex < stages.size(); ++stageIndex) {
+        const bool directMetal =
+            gpu.Api() == conduit::api::metal && !plan.active && frame.renderScale == 1.0f;
+        const bool androidGl = CanFuseGlesScreen();
+        const bool postD3D12 = gpu.Api() == conduit::api::d3d12 && plan.active;
+        const bool fuseOverlay = passFusion && (postD3D12 || ((directMetal || androidGl) && !offscreen)) &&
+                                 !editorFit && !frame.frameGenRequested && !generate &&
+                                 !shaderHold.requested && !shaderHold.active && pendingSinks.empty() &&
+                                 pendingShots.empty() && !diagnostics::Profile().enabled &&
+                                 !lastGpuWork.safeMode;
+        for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
             if (stageIndex == releaseAt) {
                 if (auto* next = dev.acquire_command_list(conduit::queue_type::graphics)) {
                     orderedGraphics.push_back(list);
@@ -982,6 +1053,14 @@ namespace perlin {
                 }
             }
             const Stage& stage = stages[stageIndex];
+            if (fuseOverlay && !underHudDone && stage.toScreen) {
+                if (const size_t overlays = TryFuseScreenOverlay(*list, modScreen, stageIndex)) {
+                    holdDone = underHudDone = true;
+                    stageIndex += overlays;
+                    passDepth = stages[stageIndex].target.depth;
+                    continue;
+                }
+            }
             // Parallelize contiguous ordinary passes only. Stop at every
             // resource-copy/occlusion/HUD hook boundary; GPU order stays exact.
             if (gpu.Api() == conduit::api::vulkan && gpu.Settings().parallelSceneRecording &&
@@ -1067,7 +1146,13 @@ namespace perlin {
         features.GpuEnd(*list, trialCpuMs);
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
         recording.reset();
-        const auto submit = frame.measureFrameStages ? StageClock::now() : StageClock::time_point{};
+        // Drivers without usable GPU timestamps can still expose blocking
+        // indirect draws in the CPU duration of a terrain refresh.
+        const bool timeCapture = gpuCullFrame && terrainReplay.CapturePending() &&
+                                 gpu.Api() == conduit::api::d3d12 && !features.TimingAvailable();
+        const bool timeSubmit =
+            frame.measureFrameStages || timeCapture || (replayedTerrain && terrainReplay.WaitingForCapture());
+        const auto submit = timeSubmit ? StageClock::now() : StageClock::time_point{};
         {
             frame::ProfileScope profile(frame::Profiler::FrameSubmit);
             gpu.FlushRings();
@@ -1078,7 +1163,11 @@ namespace perlin {
                 gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
             }
         }
-        const double submitMs = frame.measureFrameStages ? StageMs(StageClock::now() - submit).count() : 0;
+        const double submitMs = timeSubmit ? StageMs(StageClock::now() - submit).count() : 0;
+        if (timeCapture)
+            terrainReplay.ObserveGpuSubmit(submitMs, gpu.Frames());
+        else if (replayedTerrain)
+            terrainReplay.ObserveReplay(beginAcquireMs, submitMs);
         CommitSkinFrame();
         if (gpuCullFrame)
             terrain.CommitFrame();
@@ -1099,6 +1188,7 @@ namespace perlin {
                        gpuCullFrame && terrain.NearFirst(),
                        parallelDrawPasses,
                        parallelDrawCommands};
+        lastGpuWork.replayedTerrain = replayedTerrain;
         gpuCullFrame = fixedCullFrame = false;
 #ifdef PERLIN_UWP
         static bool firstGamePresent = true;
@@ -1111,6 +1201,8 @@ namespace perlin {
             gpu.PresentImage();
         }
         if (frame.measureFrameStages) {
+            lastGpuWork.deviceBeginMs = deviceBeginMs;
+            lastGpuWork.imageAcquireMs = imageAcquireMs;
             lastGpuWork.beginAcquireMs = beginAcquireMs;
             lastGpuWork.selectionMs = selectionMs;
             lastGpuWork.submitMs = submitMs;

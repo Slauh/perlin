@@ -7,6 +7,7 @@
 #include "network/xbox/FriendWorld.hpp"
 #include "network/Stream.hpp"
 #include "network/xbox/Auth.hpp"
+#include "client/systems/multiplayer/session/JoinWake.hpp"
 #include <atomic>
 #include <future>
 #include <memory>
@@ -49,6 +50,10 @@ namespace perlin::session {
 
         std::future<std::pair<bool, std::string>> authTask;
         std::atomic<bool> cancelled{false};
+        JoinWake joinWake;
+        bool WaitForCancel(std::chrono::milliseconds duration) {
+            return joinWake.Wait(cancelled, duration);
+        }
         std::atomic<bool> transferring{false};
         bool transferRequested = false;
         bool reconnectRequested = false;

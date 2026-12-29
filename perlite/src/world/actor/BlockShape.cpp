@@ -5,13 +5,20 @@
 #include <algorithm>
 #include <atomic>
 #include <initializer_list>
-#include <mutex>
 #include <string>
-#include <vector>
+#include <string_view>
 
 namespace perlin::server {
     namespace {
-        enum : uint8_t { kKnown = 1, kSolid = 2, kLiquid = 4, kHarmful = 8, kSeenThrough = 16 };
+        enum : uint8_t {
+            kKnown = 1,
+            kSolid = 2,
+            kLiquid = 4,
+            kHarmful = 8,
+            kSeenThrough = 16,
+            kFalls = 32,
+            kFallingFree = 64
+        };
 
         bool containsAny(const std::string& name, std::initializer_list<const char*> parts) {
             return std::ranges::any_of(parts, [&](const char* part) {
@@ -56,6 +63,23 @@ namespace perlin::server {
                 if (!pass)
                     shape |= kSolid;
             }
+            static constexpr std::string_view gravity[] = {"minecraft:sand",
+                                                           "minecraft:red_sand",
+                                                           "minecraft:gravel",
+                                                           "minecraft:suspicious_sand",
+                                                           "minecraft:suspicious_gravel",
+                                                           "minecraft:dragon_egg"};
+            static constexpr std::string_view replaceable[] = {
+                "minecraft:air",           "minecraft:fire",       "minecraft:soul_fire",
+                "minecraft:short_grass",   "minecraft:tall_grass", "minecraft:fern",
+                "minecraft:large_fern",    "minecraft:dead_bush",  "minecraft:seagrass",
+                "minecraft:tall_seagrass", "minecraft:vine",       "minecraft:structure_void",
+                "minecraft:light_block",   "minecraft:bush",       "minecraft:short_dry_grass",
+                "minecraft:tall_dry_grass"};
+            if (n.ends_with("concrete_powder") || n.ends_with("anvil") || std::ranges::contains(gravity, n))
+                shape |= kFalls;
+            if ((shape & kLiquid) || n.ends_with("_air") || std::ranges::contains(replaceable, n))
+                shape |= kFallingFree;
             cache[id].store(shape, std::memory_order_relaxed);
             return shape;
         }
@@ -78,48 +102,10 @@ namespace perlin::server {
     }
 
     bool FallsWithGravity(uint16_t id) {
-        if (id == 0)
-            return false;
-        static std::vector<int8_t> memo;
-        static std::mutex memoMutex;
-        std::lock_guard lock(memoMutex);
-        if (id >= memo.size())
-            memo.resize(static_cast<size_t>(id) + 1, -1);
-        int8_t& v = memo[id];
-        if (v < 0) {
-            const std::string& name = BlockRegistry::Instance().Name(id);
-            v = name == "minecraft:sand" || name == "minecraft:red_sand" || name == "minecraft:gravel" ||
-                        name == "minecraft:suspicious_sand" || name == "minecraft:suspicious_gravel" ||
-                        name.ends_with("concrete_powder") || name.ends_with("anvil") ||
-                        name == "minecraft:dragon_egg"
-                    ? 1
-                    : 0;
-        }
-        return v == 1;
+        return id != 0 && (shapeOf(id) & kFalls);
     }
 
     bool FallingFree(uint16_t id) {
-        if (id == 0 || BlockLiquid(id))
-            return true;
-        static std::vector<int8_t> memo;
-        static std::mutex memoMutex;
-        std::lock_guard lock(memoMutex);
-        if (id >= memo.size())
-            memo.resize(static_cast<size_t>(id) + 1, -1);
-        int8_t& v = memo[id];
-        if (v < 0) {
-            const std::string& name = BlockRegistry::Instance().Name(id);
-            v = name == "minecraft:air" || name == "minecraft:fire" || name == "minecraft:soul_fire" ||
-                        name == "minecraft:short_grass" || name == "minecraft:tall_grass" ||
-                        name == "minecraft:fern" || name == "minecraft:large_fern" ||
-                        name == "minecraft:dead_bush" || name == "minecraft:seagrass" ||
-                        name == "minecraft:tall_seagrass" || name == "minecraft:vine" ||
-                        name == "minecraft:structure_void" || name == "minecraft:light_block" ||
-                        name.ends_with("_air") || name == "minecraft:bush" ||
-                        name == "minecraft:short_dry_grass" || name == "minecraft:tall_dry_grass"
-                    ? 1
-                    : 0;
-        }
-        return v == 1;
+        return id == 0 || (shapeOf(id) & kFallingFree);
     }
 }

@@ -2,12 +2,280 @@
 #include "client/systems/renderer/gpu/terrain/TerrainVertexPacking.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainIndexPattern.hpp"
+#include "client/systems/renderer/gpu/terrain/TerrainReplay.hpp"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <limits>
 #include <random>
 using namespace perlin;
 using namespace perlin::gpu;
+TEST(TerrainWork, MetalReplayOnlyTrialsSmallerViewsWithGpuTiming) {
+    constexpr uint64_t pixels = 2560 * 1440;
+    EXPECT_TRUE(TerrainReplay::CanTimeMetal(300, pixels, true));
+    EXPECT_FALSE(TerrainReplay::CanTimeMetal(300, pixels, false));
+    EXPECT_FALSE(TerrainReplay::CanTimeMetal(127, 720 * 480, true));
+    EXPECT_FALSE(TerrainReplay::CanTimeMetal(200, pixels, true));
+    EXPECT_FALSE(TerrainReplay::CanTimeMetal(TerrainReplay::metalProbeChunks, pixels, true));
+}
+TEST(TerrainWork, OnlyRepeatedSlowCaptureSubmitsChangeSelectionForThisView) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay replay;
+    TerrainReplay::Scene scene;
+    TerrainReplay::Lighting light;
+    for (int i = 0; i < 32 && !replay.CanCapture(); ++i)
+        replay.Select(scene, light);
+    auto refresh = [&](double ms) {
+        ASSERT_TRUE(replay.CanCapture());
+        replay.Captured();
+        ASSERT_TRUE(replay.CapturePending());
+        replay.ObserveGpuSubmit(ms);
+        replay.EndFrame(true);
+        ASSERT_FALSE(replay.CapturePending());
+        ASSERT_EQ(replay.Select(scene, light), Action::Replay);
+        replay.ObserveGpuSubmit(20.0); // Unrelated submit while drawing the cached image.
+        ++light.atlas;
+        for (int i = 0; i < 8 && !replay.CanCapture(); ++i)
+            replay.Select(scene, light);
+        ASSERT_TRUE(replay.CanCapture());
+    };
+    refresh(7);
+    refresh(8);
+    for (int i = 0; i < 64; ++i)
+        refresh(0.1);
+    refresh(6);
+    refresh(5.9);
+    refresh(10);
+    EXPECT_FALSE(replay.PreferCpuRefresh());
+    refresh(12);
+    EXPECT_TRUE(replay.PreferCpuRefresh());
+    scene.camera[0] += 1;
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    for (int i = 0; i < 32 && !replay.CanCapture(); ++i)
+        replay.Select(scene, light);
+    EXPECT_TRUE(replay.CanCapture());
+    EXPECT_FALSE(replay.PreferCpuRefresh());
+}
+TEST(TerrainWork, RetiredCaptureOnlyCountsOnceAndNeedsFrequentReuse) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay replay;
+    TerrainReplay::Scene scene;
+    TerrainReplay::Lighting light;
+    auto refresh = [&](int repeats, double wait, double submit = 0.1) {
+        ++light.atlas;
+        for (int i = 0; i < 32; ++i) {
+            if (replay.Select(scene, light) == Action::Capture)
+                break;
+            replay.EndFrame(true);
+        }
+        ASSERT_TRUE(replay.CanCapture());
+        replay.Captured();
+        replay.ObserveGpuSubmit(0.1, 2);
+        replay.EndFrame(true);
+        for (int i = 0; i < repeats; ++i) {
+            ASSERT_EQ(replay.Select(scene, light), Action::Replay);
+            EXPECT_EQ(replay.WaitingForCapture(), i < 2);
+            replay.ObserveReplay(i < 2 ? wait : 10.0, i < 2 ? submit : 10.0);
+            replay.EndFrame(true);
+        }
+    };
+    for (int i = 0; i < 5; ++i)
+        refresh(16, 0.1);
+    refresh(16, 8, 8);
+    refresh(16, 9);
+    ++light.atlas;
+    ASSERT_EQ(replay.Select(scene, light), Action::Capture);
+    EXPECT_FALSE(replay.PreferCpuRefresh());
+    // The third stall is entirely inside a subsequent queue submission.
+    refresh(16, 0.1, 10);
+    ++light.atlas;
+    ASSERT_EQ(replay.Select(scene, light), Action::Capture);
+    EXPECT_TRUE(replay.PreferCpuRefresh());
+    // Straddle the entry threshold for a few updates. A short cluster
+    // should not switch paths twice while the camera remains still.
+    for (int i = 0; i < 4; ++i)
+        refresh(3, 10);
+    auto afterBurst = replay;
+    auto nextLight = light;
+    ++nextLight.atlas;
+    ASSERT_EQ(afterBurst.Select(scene, nextLight), Action::Capture);
+    EXPECT_TRUE(afterBurst.PreferCpuRefresh());
+    for (int i = 0; i < 6; ++i)
+        refresh(3, 10);
+    ++light.atlas;
+    ASSERT_EQ(replay.Select(scene, light), Action::Capture);
+    EXPECT_FALSE(replay.PreferCpuRefresh());
+    replay.EndFrame(false);
+    EXPECT_FALSE(replay.WaitingForCapture());
+}
+TEST(TerrainWork, StalledRefreshSurvivesAdjacentEditsButNeverReplaysStalePixels) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay replay;
+    TerrainReplay::Scene scene;
+    TerrainReplay::Lighting light;
+    for (int i = 0; i < 32 && !replay.CanCapture(); ++i)
+        replay.Select(scene, light);
+    for (int update = 0; update < 3; ++update) {
+        ASSERT_TRUE(replay.CanCapture());
+        EXPECT_FALSE(replay.PreferCpuRefresh());
+        replay.Captured();
+        replay.ObserveGpuSubmit(0.1, 2);
+        replay.EndFrame(true);
+        for (int i = 0; i < 32; ++i) {
+            ASSERT_EQ(replay.Select(scene, light), Action::Replay);
+            EXPECT_FALSE(replay.PreferCpuRefresh());
+            replay.ObserveReplay(2.5, 2.0);
+            replay.EndFrame(true);
+        }
+        ++light.atlas;
+        ASSERT_EQ(replay.Select(scene, light), Action::Capture);
+    }
+    ASSERT_TRUE(replay.PreferCpuRefresh());
+    replay.Captured();
+    replay.EndFrame(true);
+    ++light.lightmap;
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_EQ(replay.Select(scene, light), Action::Draw);
+        ASSERT_FALSE(replay.CanCapture());
+        EXPECT_TRUE(replay.PreferCpuRefresh());
+        replay.EndFrame(true);
+    }
+    EXPECT_EQ(replay.Select(scene, light), Action::Capture);
+    EXPECT_TRUE(replay.PreferCpuRefresh());
+    scene.camera[0] += 0.01f;
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    EXPECT_FALSE(replay.PreferCpuRefresh());
+}
+TEST(TerrainWork, ReplayNeedsSubmittedMatchingColorAndDepth) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay::Scene scene;
+    TerrainReplay::Lighting light;
+    TerrainReplay replay;
+    auto warm = [&] {
+        for (int i = 0; i < 32; ++i) {
+            if (replay.Select(scene, light) == Action::Capture) {
+                replay.Captured();
+                return true;
+            }
+        }
+        return false;
+    };
+    ASSERT_TRUE(warm());
+    replay.EndFrame(false);
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    ASSERT_TRUE(warm());
+    replay.EndFrame(true);
+    EXPECT_EQ(replay.Select(scene, light), Action::Replay);
+    for (int i = 0; i < 64; ++i) {
+        ++light.atlas;
+        EXPECT_NE(replay.Select(scene, light), Action::Replay);
+    }
+    // Recover quickly after a tick. Continuously changing inputs never
+    // spend a pass capturing an image that can't be reused.
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    EXPECT_EQ(replay.Select(scene, light), Action::Draw);
+    EXPECT_EQ(replay.Select(scene, light), Action::Capture);
+    replay.Captured();
+    replay.EndFrame(true);
+    const auto invalidate = [&](auto change) {
+        ASSERT_EQ(replay.Select(scene, light), Action::Replay);
+        change();
+        EXPECT_NE(replay.Select(scene, light), Action::Replay);
+        ASSERT_TRUE(warm());
+        replay.EndFrame(true);
+    };
+    invalidate([&] {
+        ++light.lightmap;
+    });
+    for (float& component : light.fog)
+        invalidate([&] {
+            component = std::nextafter(component, 1.0f);
+        });
+    invalidate([&] {
+        ++scene.mesh;
+    });
+    invalidate([&] {
+        ++scene.cave;
+    });
+    invalidate([&] {
+        ++scene.radius;
+    });
+    invalidate([&] {
+        scene.cavesEnabled = true;
+    });
+    invalidate([&] {
+        scene.planes[17] = 1.0f;
+    });
+    invalidate([&] {
+        scene.camera[0] = 0.00001f;
+    });
+    invalidate([&] {
+        scene.projection[11] = 0.00001f;
+    });
+    invalidate([&] {
+        replay.Invalidate();
+    });
+}
+
+TEST(TerrainWork, ReplayTracksEditsSeparatelyFromCameraMotion) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay replay;
+    TerrainReplay::Scene scene;
+    unsigned hits = 0;
+    for (unsigned frame = 0; frame < 360; ++frame) {
+        scene.mesh = frame / 6;
+        scene.cave = frame / 12;
+        const auto action = replay.Select(scene, {});
+        if (action == Action::Capture)
+            replay.Captured();
+        if (action == Action::Replay) {
+            EXPECT_NE(frame % 6, 0u);
+            ++hits;
+        }
+        replay.EndFrame(true);
+    }
+    EXPECT_GT(hits, 270u);
+    for (int frame = 0; frame < 30; ++frame) {
+        ++scene.cave;
+        const auto action = replay.Select(scene, {});
+        EXPECT_NE(action, Action::Replay);
+        if (frame > 0)
+            EXPECT_EQ(action, Action::Draw);
+        replay.EndFrame(true);
+    }
+    for (int frame = 0; frame < 30; ++frame) {
+        scene.camera[0] += 0.001f;
+        EXPECT_EQ(replay.Select(scene, {}), Action::Draw);
+        replay.EndFrame(true);
+    }
+}
+
+TEST(TerrainWork, ReplayAvoidsRecapturingShortAnimationTicks) {
+    using Action = TerrainReplay::Action;
+    for (const int interval : {1, 2, 3, 4, 6, 12}) {
+        TerrainReplay replay;
+        TerrainReplay::Lighting light;
+        int captures = 0, hits = 0;
+        for (int i = 0; i < 600; ++i) {
+            light.atlas = i / interval;
+            const auto action = replay.Select({}, light);
+            if (action == Action::Capture) {
+                ++captures;
+                replay.Captured();
+            } else if (action == Action::Replay) {
+                EXPECT_NE(i % interval, 0);
+                ++hits;
+            }
+            replay.EndFrame(true);
+        }
+        if (interval <= 3) {
+            EXPECT_EQ(captures, 0);
+            EXPECT_EQ(hits, 0);
+        } else {
+            EXPECT_GT(hits, 2 * captures);
+        }
+    }
+}
+
 TEST(TerrainWork, GreedyRectanglesCoverEveryCell) {
     std::mt19937 random(8675309);
     unsigned long long baseline = 0, optimized = 0;
@@ -94,6 +362,16 @@ TEST(TerrainWork, HalfFloats) {
     EXPECT_TRUE(TerrainOcclusionWorthwhile(true, true, 240000, 1280, 720));
     EXPECT_FALSE(TerrainOcclusionWorthwhile(true, true, 200000, 1280, 720));
     EXPECT_FALSE(TerrainOcclusionWorthwhile(false, true, 5000000, 0, 720));
+}
+
+TEST(TerrainWork, SparseDiscreteViewsAvoidAnUnprofitableDepthPyramid) {
+    EXPECT_FALSE(TerrainOcclusionWorthwhile(false, false, 119999, 960, 540));
+    EXPECT_TRUE(TerrainOcclusionWorthwhile(false, false, 120000, 960, 540));
+    EXPECT_FALSE(TerrainOcclusionWorthwhile(false, false, 259199, 1920, 1080));
+    EXPECT_TRUE(TerrainOcclusionWorthwhile(false, false, 259200, 1920, 1080));
+    EXPECT_TRUE(TerrainOcclusionWorthwhile(false, true, 194400, 1920, 1080));
+    EXPECT_FALSE(TerrainOcclusionWorthwhile(false, true, 194399, 1920, 1080));
+    EXPECT_FALSE(TerrainOcclusionWorthwhile(false, true, 259200, 3840, 2160));
 }
 
 TEST(TerrainWork, LocalRunsMatchTheGlobalIndices) {
