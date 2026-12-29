@@ -88,6 +88,39 @@ TEST(TerrainWork, ReplayNeedsSubmittedMatchingColorAndDepth) {
     });
 }
 
+TEST(TerrainWork, ReplayTracksEditsSeparatelyFromCameraMotion) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay replay;
+    TerrainReplay::Scene scene;
+    unsigned hits = 0;
+    for (unsigned frame = 0; frame < 360; ++frame) {
+        scene.mesh = frame / 6;
+        scene.cave = frame / 12;
+        const auto action = replay.Select(scene, {});
+        if (action == Action::Capture)
+            replay.Captured();
+        if (action == Action::Replay) {
+            EXPECT_NE(frame % 6, 0u);
+            ++hits;
+        }
+        replay.EndFrame(true);
+    }
+    EXPECT_GT(hits, 270u);
+    for (int frame = 0; frame < 30; ++frame) {
+        ++scene.cave;
+        const auto action = replay.Select(scene, {});
+        EXPECT_NE(action, Action::Replay);
+        if (frame > 0)
+            EXPECT_EQ(action, Action::Draw);
+        replay.EndFrame(true);
+    }
+    for (int frame = 0; frame < 30; ++frame) {
+        scene.camera[0] += 0.001f;
+        EXPECT_EQ(replay.Select(scene, {}), Action::Draw);
+        replay.EndFrame(true);
+    }
+}
+
 TEST(TerrainWork, ReplayAvoidsRecapturingShortAnimationTicks) {
     using Action = TerrainReplay::Action;
     for (const int interval : {1, 2, 3, 4, 6, 12}) {
