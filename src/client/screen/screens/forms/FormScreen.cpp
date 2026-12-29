@@ -107,6 +107,7 @@ namespace perlin::screen {
 
     void FormScreen::UpdateForm(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const auto now = std::chrono::steady_clock::now();
+        ui.SetScreenFades(host.options.betterUiAnimations);
 
         const char* previewForm = live ? nullptr : PERLIN_ENV("PERLIN_PREVIEW_FORM");
         if (!live && !previewForm) {

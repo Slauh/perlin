@@ -160,6 +160,7 @@ namespace perlin::screen {
         const bool packs = live && edition->HasPackLayouts();
         if (packs && (now - lastWarm > kChestWarmInterval || containerOpened)) {
             lastWarm = now;
+            chestUi.SetScreenFades(host.options.betterUiAnimations);
             chestUi.Warm(host.serverPackDirectories());
         }
         const bool dead = host.screens.IsOpen(Id::Death);

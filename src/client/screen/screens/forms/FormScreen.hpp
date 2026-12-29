@@ -138,6 +138,10 @@ namespace perlin::ui {
         bool Animating() const {
             return anim.animating;
         }
+        // Forms fade by themselves, so the stock transitions of Bedrock are left out.
+        void SetScreenFades(bool enabled) {
+            screenFades = enabled;
+        }
         bool SetWidgetInput(std::string path, bool pressed) {
             pressed = pressed && !path.empty();
             if (path == hoveredWidget && pressed == widgetPressed)
@@ -240,7 +244,7 @@ namespace perlin::ui {
         const FormModel* shown = nullptr; // during Build and ScrollOnly
         std::string hoveredWidget;
         Vars widgetInput;
-        bool widgetPressed = false, skipEntrance = false;
+        bool widgetPressed = false, skipEntrance = false, screenFades = false;
         AnimHost anim;
         std::unordered_map<std::string, json::Value> animCache;
         FactoryTemplates factoryTemplates;

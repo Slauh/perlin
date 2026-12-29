@@ -61,6 +61,9 @@ namespace perlin::ui {
         bool NeedsAnimationFrame(float x, float y) const {
             return emitter.PointerMoved(x, y) || animations.NeedsFrame();
         }
+        void SetScreenFades(bool enabled) {
+            animations.screenFades = enabled;
+        }
         bool CanBuild(std::string_view screen) const;
         bool Build(const InventoryView& view, const std::string& screen, glm::vec2 pointer, int guiW,
                    int guiH, SceneDoc& doc, float (&panel)[4]);

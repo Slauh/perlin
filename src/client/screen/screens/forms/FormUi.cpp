@@ -449,19 +449,9 @@ namespace perlin::ui {
                 KeepModelSizes(library, animCache, node);
             });
         services.animDef = [this](const std::string& ref, const std::string& ns) -> json::Value {
-            std::string full = ref;
-            if (!full.empty() && full[0] == '@')
-                full.erase(0, 1);
-            if (!full.contains('.'))
-                full = ns + "." + full;
-            if (auto cached = animCache.find(full); cached != animCache.end())
-                return cached->second;
-            BuildReport report;
-            json::Value props = json::Value::MakeObject();
-            if (auto node = BuildTree(library, full, EngineRootVariables(), report))
-                props = node->props;
-            animCache[full] = props;
-            return props;
+            if (screenFades && IsStockTransition(AnimationName(ref, ns)))
+                return json::Value::MakeObject();
+            return ResolveAnimation(library, animCache, ref, ns);
         };
         RegisterPlayerPreviews(emitter);
         emitter.Register("inventory_item_renderer", [this](const LNode& n, SceneWriter& w) {
