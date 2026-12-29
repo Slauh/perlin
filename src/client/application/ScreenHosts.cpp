@@ -29,7 +29,10 @@ namespace perlin {
                             &uiAssets,
                             &uiFont,
                             &texturePack,
-                            &serverPacks};
+                            &serverPacks,
+                            [this](uint64_t token, uint32_t id, uint32_t kind, const std::string& title) {
+                                return modHost.DispatchFormShown(token, id, kind, title);
+                            }};
     }
 
     screen::PauseHost ClientApplication::CreatePauseHost() {

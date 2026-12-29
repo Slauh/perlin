@@ -36,6 +36,12 @@ namespace perlin {
             return result;
         }
     }
+    bool ClientApplication::FormTaken(uint64_t token) const {
+        const auto* live = OwnedSession();
+        return live && !live->Observers().replayMode && form.IsOpen() && !form.book && !form.answeredUntil &&
+               !form.closing && !form.queuedChoice && token && token == form.formToken;
+    }
+
     abi::Status ClientApplication::pluginApplicationOp(abi::Op op, abi::Reader& r, abi::Writer& w) {
         using abi::Op;
         using abi::Status;
@@ -244,6 +250,46 @@ namespace perlin {
                     out.samples.push_back({entry.sequence, entry.ms, entry.gpuMs});
                 });
             w.write(out);
+            return Status::Ok;
+        }
+        case Op::FormButtonsGet: {
+            const auto q = r.read<abi::FormButtonsGetRequest>();
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            if (!FormTaken(q.token))
+                return Status::Unavailable;
+            abi::FormButtonsGetResponse out;
+            if (form.model.type == ui::FormModel::Type::Modal)
+                out.buttons = {{form.model.button1, {}, {}, false}, {form.model.button2, {}, {}, false}};
+            for (const auto& button : form.model.buttons)
+                out.buttons.push_back({button.text, button.imageData, button.imageType,
+                                       button.imageType == "url" ? ui::FormImageReady(button.imageData)
+                                                                 : !button.imageData.empty()});
+            w.write(out);
+            return Status::Ok;
+        }
+        case Op::FormTextSet: {
+            auto q = r.read<abi::FormTextSetRequest>();
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            if (!FormTaken(q.token) || form.ddui)
+                return Status::Unavailable;
+            auto& model = form.model;
+            const bool modal = model.type == ui::FormModel::Type::Modal;
+            if (!q.buttons.empty() && q.buttons.size() != (modal ? 2 : model.buttons.size()))
+                return Status::BadArguments;
+            if (!q.title.empty())
+                model.title = std::move(q.title);
+            if (!q.body.empty())
+                model.content = std::move(q.body);
+            if (modal && !q.buttons.empty()) {
+                model.button1 = std::move(q.buttons[0]);
+                model.button2 = std::move(q.buttons[1]);
+            } else {
+                for (size_t i = 0; i < q.buttons.size(); ++i)
+                    model.buttons[i].text = std::move(q.buttons[i]);
+            }
+            form.signature.clear();
             return Status::Ok;
         }
         case Op::FormValues: {

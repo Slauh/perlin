@@ -276,6 +276,8 @@ namespace perlin {
         // A few seconds into a singleplayer world, one frame without the HUD becomes its preview icon.
         void updateWorldIcon();
         void requestWorldIcon();
+        // Whether the token is of the form on screen and it still waits for an answer.
+        bool FormTaken(uint64_t token) const;
         abi::Status pluginApplicationOp(abi::Op op, abi::Reader& r, abi::Writer& w);
         void startBenchmark(bench::Settings settings);
         void updateBenchmark(FrameContext& f);

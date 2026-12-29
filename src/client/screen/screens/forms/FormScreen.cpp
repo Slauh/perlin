@@ -83,7 +83,9 @@ namespace perlin::screen {
         if (live && ddui) {
             live->CloseDduiScreen(ddui->formId, "clientcanceled");
             ddui.reset();
-        } else if (live)
+        } else if (live && model.local)
+            live->ServerUi().AnswerLocalForm(model.id, response);
+        else if (live)
             live->SendFormResponse(model.id, response, false);
         else
             Log("form", "preview answer: {}", (response ? *response : std::string("closed")));
@@ -165,6 +167,13 @@ namespace perlin::screen {
         }
         if (live && live->ServerUi().TakeFormClosed() && IsOpen() && !ddui)
             beginClose();
+        if (live && IsOpen() && !ddui && live->ServerUi().TakeClosedLocalForm(model.id)) {
+            // The plugin may have closed it to show another one in its place.
+            if (live->ServerUi().pendingForms.empty())
+                beginClose();
+            else
+                answeredUntil = now + std::chrono::milliseconds(100);
+        }
         if (closing) {
             // No modal registration, hit tests, or input handling for an outgoing form.
             // A newer overlay may supersede it; the backend also expires it if updates stop.
@@ -206,6 +215,7 @@ namespace perlin::screen {
             // form model and its responses while its presentation is rebuilt.
             if (IsOpen() && !ddui)
                 ui.BeginForm();
+            engineFailed = !model.packLayout;
         }
         if (IsOpen() && !ddui && engine && !ui.Ready())
             engine = false;
@@ -239,6 +249,7 @@ namespace perlin::screen {
             }
             session::ServerForm sf;
             ddui.reset();
+            ui::FormModel answered = replaces ? model : ui::FormModel{};
             ui::DduiScreen incoming;
             if (live && live->ServerUi().TakeDduiScreen(incoming)) {
                 json::Value root;
@@ -263,7 +274,7 @@ namespace perlin::screen {
                 sf.id = 1;
                 sf.json = file::Read(previewForm);
             }
-            if (!ddui && !ui::ParseForm(sf.id, sf.json, model)) {
+            if (!ddui && !ui::ParseForm(sf.id, sf.json, model, sf.local)) {
                 Log("form", "cannot parse form {}", sf.id);
                 if (live)
                     live->SendFormResponse(sf.id, nullptr, false);
@@ -275,6 +286,16 @@ namespace perlin::screen {
                     return live->ItemName(id);
                 });
             ++formToken;
+            if (live && !sf.local && !session::ServerUiState::IsSignForm(sf.id) && host.formShown &&
+                host.formShown(formToken, sf.id, static_cast<uint32_t>(model.type), model.title)) {
+                if (ddui)
+                    live->CloseDduiScreen(sf.id, "clientcanceled");
+                else
+                    live->SendFormResponse(sf.id, nullptr, false);
+                ddui.reset();
+                model = std::move(answered);
+                return;
+            }
             queuedChoice.reset();
             opening = true;
             answeredUntil.reset();
@@ -305,9 +326,9 @@ namespace perlin::screen {
             ui.BeginForm(replaces);
             animDelay = std::chrono::milliseconds(33);
             lastAnim = now;
-            engineFailed = false;
+            engineFailed = !model.packLayout;
             uiRevision = ui.Revision();
-            engine = !ddui && ui.Ready();
+            engine = !ddui && !engineFailed && ui.Ready();
             if (!replaces)
                 host.screens.Open(*this);
             scroll = 0.0f;

@@ -23,7 +23,38 @@ namespace perlin::session {
         return objective != o.objective ? objective < o.objective : id < o.id;
     }
 
+    void ServerUiState::OpenLocalForm(uint32_t id, std::string json) {
+        localForms.insert(id);
+        pendingForms.push_back({id, std::move(json), true});
+    }
+
+    void ServerUiState::CloseLocalForm(uint32_t id) {
+        if (localForms.contains(id) && !std::erase_if(pendingForms, [id](const ServerForm& form) {
+                return form.local && form.id == id;
+            }))
+            closedLocalForms.insert(id);
+        localForms.erase(id);
+    }
+
+    bool ServerUiState::TakeClosedLocalForm(uint32_t id) {
+        return closedLocalForms.erase(id) > 0;
+    }
+
+    bool ServerUiState::AnswerLocalForm(uint32_t id, const std::string* json) {
+        if (!localForms.erase(id))
+            return false;
+        localAnswers.push_back({id, json ? std::optional(*json) : std::nullopt});
+        return true;
+    }
+
+    bool ServerUiState::TakeLocalAnswer(LocalFormAnswer& out) {
+        return takeFirst(localAnswers, out);
+    }
+
     void ServerUiState::CloseForms() {
+        for (const ServerForm& form : pendingForms)
+            if (form.local)
+                AnswerLocalForm(form.id, nullptr);
         pendingForms.clear();
         formClosed = true;
     }

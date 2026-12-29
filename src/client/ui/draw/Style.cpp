@@ -441,6 +441,13 @@ namespace perlin::ui::draw {
                 }
                 if (btn && !c.Has("btn"))
                     c.s.hoverDependent = true;
+                if (c.Has("ink"))
+                    c.s.family = "minecraft";
+                if (c.Has("slot")) {
+                    c.s.hoverDependent = true;
+                    if (c.SelfHot())
+                        c.Bg(0xffffff, 128);
+                }
                 if (c.Has("rim"))
                     c.Bg(hot ? 0xafafaf : 0xaaaaaa);
                 if (c.Has("face"))
