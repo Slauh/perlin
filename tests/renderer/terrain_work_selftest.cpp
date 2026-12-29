@@ -55,6 +55,48 @@ TEST(TerrainWork, OnlyRepeatedSlowCaptureSubmitsChangeSelectionForThisView) {
     EXPECT_TRUE(replay.CanCapture());
     EXPECT_FALSE(replay.PreferCpuCapture());
 }
+TEST(TerrainWork, RetiredCaptureOnlyCountsOnceAndNeedsFrequentReuse) {
+    using Action = TerrainReplay::Action;
+    TerrainReplay replay;
+    TerrainReplay::Scene scene;
+    TerrainReplay::Lighting light;
+    auto refresh = [&](int repeats, double wait) {
+        ++light.atlas;
+        for (int i = 0; i < 32; ++i) {
+            if (replay.Select(scene, light) == Action::Capture)
+                break;
+            replay.EndFrame(true);
+        }
+        ASSERT_TRUE(replay.CanCapture());
+        replay.Captured();
+        replay.ObserveGpuSubmit(0.1, 2);
+        replay.EndFrame(true);
+        for (int i = 0; i < repeats; ++i) {
+            ASSERT_EQ(replay.Select(scene, light), Action::Replay);
+            EXPECT_EQ(replay.WaitingForCapture(), i < 2);
+            replay.ObserveReplay(i < 2 ? wait : 10.0);
+            replay.EndFrame(true);
+        }
+    };
+    for (int i = 0; i < 5; ++i)
+        refresh(16, 0.1);
+    refresh(16, 8);
+    refresh(16, 9);
+    ++light.atlas;
+    ASSERT_EQ(replay.Select(scene, light), Action::Capture);
+    EXPECT_FALSE(replay.PreferCpuCapture());
+    refresh(16, 10);
+    ++light.atlas;
+    ASSERT_EQ(replay.Select(scene, light), Action::Capture);
+    EXPECT_TRUE(replay.PreferCpuCapture());
+    for (int i = 0; i < 10; ++i)
+        refresh(3, 10);
+    ++light.atlas;
+    ASSERT_EQ(replay.Select(scene, light), Action::Capture);
+    EXPECT_FALSE(replay.PreferCpuCapture());
+    replay.EndFrame(false);
+    EXPECT_FALSE(replay.WaitingForCapture());
+}
 TEST(TerrainWork, ReplayNeedsSubmittedMatchingColorAndDepth) {
     using Action = TerrainReplay::Action;
     TerrainReplay::Scene scene;

@@ -1444,7 +1444,12 @@ namespace perlin {
             in.cullRadius = chunkCullRadius;
             in.caveCulling = caveCulling;
             uint32_t dw = 0, dh = 0;
-            in.occlusion = (!capture || gpu.Api() == conduit::api::d3d12) && !spectatorCullGrace &&
+            // Inside terrain, cave connectivity and cached pixels cannot be
+            // trusted. The stock two-pass path retests every candidate against
+            // this frame's depth, including newly exposed sections.
+            const bool dx12 = gpu.Api() == conduit::api::d3d12;
+            const bool currentDepth = dx12 && !pack && !packActive && !javaActive && !softwareRayTracing;
+            in.occlusion = (!capture || dx12) && (!spectatorCullGrace || currentDepth) &&
                            features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                                     gpu.Caps().adapter.type == conduit::adapter_type::integrated) &&

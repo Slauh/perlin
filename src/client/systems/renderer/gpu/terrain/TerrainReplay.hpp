@@ -81,7 +81,8 @@ namespace perlin::gpu {
 
         void Invalidate() {
             stable_ = unchanged_ = 0;
-            slowSubmits_ = 0;
+            slowSubmits_ = slowRetirements_ = recentReplays_ = 0;
+            slotsRemaining_ = 0;
             ready_ = pending_ = periodic_ = false;
         }
         bool CanCapture() const {
@@ -92,6 +93,7 @@ namespace perlin::gpu {
         }
         void Captured() {
             pending_ = true;
+            slotsRemaining_ = 0;
         }
         bool CapturePending() const {
             return pending_;
@@ -99,14 +101,34 @@ namespace perlin::gpu {
         // An infrequent indirect submission can block on the driver even
         // when replay is cheap. Require three stalls in the last 64 captures
         // before switching selection for this view. A camera move resets it.
-        void ObserveGpuSubmit(double ms) {
-            if (pending_)
-                slowSubmits_ = (slowSubmits_ << 1) | static_cast<uint64_t>(ms >= 6.0);
+        void ObserveGpuSubmit(double ms, unsigned slots = 0) {
+            if (!pending_)
+                return;
+            slowSubmits_ = (slowSubmits_ << 1) | static_cast<uint64_t>(ms >= stallMs);
+            slowRetirements_ <<= 1;
+            slotsRemaining_ = slots;
+        }
+        bool WaitingForCapture() const {
+            return ready_ && slotsRemaining_ != 0;
+        }
+        // A driver can defer the wait until reusing a frame slot. Count at
+        // most one event per refresh, and only inside the in-flight window.
+        void ObserveReplay(double acquireMs) {
+            if (!WaitingForCapture())
+                return;
+            --slotsRemaining_;
+            if (acquireMs >= stallMs)
+                slowRetirements_ |= 1;
         }
         bool PreferCpuCapture() const {
-            return CanCapture() && std::popcount(slowSubmits_) >= 3;
+            // Frequent refreshes can cost more on the CPU. Only attribute
+            // delayed waits to isolated updates of an otherwise stable image.
+            const bool isolated = std::popcount(recentReplays_) >= 56;
+            return CanCapture() &&
+                   (std::popcount(slowSubmits_) >= 3 || (isolated && std::popcount(slowRetirements_) >= 3));
         }
         void EndFrame(bool submitted) {
+            recentReplays_ = (recentReplays_ << 1) | static_cast<uint64_t>(ready_);
             if (!submitted)
                 Invalidate();
             else if (pending_)
@@ -117,9 +139,11 @@ namespace perlin::gpu {
     private:
         static constexpr unsigned warmup = 12;
         static constexpr unsigned minInterval = 4;
+        static constexpr double stallMs = 6.0;
         Scene scene_{};
         Lighting lighting_{};
-        uint64_t slowSubmits_ = 0;
+        uint64_t slowSubmits_ = 0, slowRetirements_ = 0, recentReplays_ = 0;
+        unsigned slotsRemaining_ = 0;
         unsigned stable_ = 0, unchanged_ = 0;
         bool ready_ = false, pending_ = false, periodic_ = false;
     };

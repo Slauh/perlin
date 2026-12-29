@@ -74,6 +74,7 @@ static const uint kOptHiz = 4u;
 static const uint kOptLocalIndices = 8u;
 static const uint kOptNearFirst = 16u;
 static const uint kOptReuseCoarse = 32u;
+static const uint kOptFineDepth = 128u;
 // Ordinary early compute visits every previously visible section, so its
 // existing one bit already certifies acceptance. Only rejects need a marker.
 static const uint kEarlyAccepted = 1u;
@@ -160,7 +161,13 @@ bool occluded(SectionRecord r)
     int extent = max(p1.x - p0.x, p1.y - p0.y) + 1;
     // Smallest mip whose footprint covers the rectangle, capped by the
     // actual pyramid. firstbithigh is defined for the positive argument.
-    uint level = min(uint(firstbithigh(uint(max(extent - 1, 1)))), params.hizLevels - 1u);
+    uint level = uint(firstbithigh(uint(max(extent - 1, 1))));
+    // Test smaller cells so a distant gap next to the projected bounds
+    // doesn't keep an entire section alive. At most 5x5 before the cap.
+    // Never refine into the sparse base level.
+    if ((params.options & kOptFineDepth) != 0u && level > 1u)
+        level -= min(level - 1u, 2u);
+    level = min(level, params.hizLevels - 1u);
     int shift = int(level) + 1;
     uint w = ((params.depthWidth - 1u) >> shift) + 1u;
     // Both endpoints are already in [0, size - 1]. The mip uses ceil
@@ -188,7 +195,7 @@ bool occluded(SectionRecord r)
             if (!(nearest < hiz[at + 1u])) return false;
         return true;
     }
-    // A capped pyramid may leave a larger footprint. Cover it completely.
+    // A finer test or capped pyramid may leave a larger footprint. Cover it completely.
     for (int y = y0; y <= y1; ++y)
     {
         for (int x = x0; x <= x1; ++x)
