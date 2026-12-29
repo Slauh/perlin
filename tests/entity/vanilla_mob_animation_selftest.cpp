@@ -735,17 +735,26 @@ TEST_F(VanillaMobs, FourLeggedBodiesLieDown) {
                                             {"ocelot", "geometry.ocelot.v1.8"},
                                             {"fox", "geometry.fox"},
                                             {"polar_bear", "geometry.polarbear"}}) {
-        SCOPED_TRACE(type);
-        Stage stage(type);
-        stage.run(0.5);
-        glm::vec3 lo(INFINITY), hi(-INFINITY);
-        boxesOf(stage, geometry, [&](const std::string& bone, glm::vec3 from, glm::vec3 to) {
-            if (bone == "body") {
-                lo = glm::min(lo, from);
-                hi = glm::max(hi, to);
-            }
-        });
-        EXPECT_GT(hi.z - lo.z, (hi.y - lo.y) * 1.3f);
+        for (const bool bedrockAnimations : {true, false}) {
+            SCOPED_TRACE(type + (bedrockAnimations ? " with Bedrock animations" : " with Java animations"));
+            Stage stage(type);
+            stage.in.bedrockAnimations = bedrockAnimations;
+            stage.run(0.5);
+            glm::vec3 lo(INFINITY), hi(-INFINITY), legsLo(INFINITY), legsHi(-INFINITY);
+            boxesOf(stage, geometry, [&](const std::string& bone, glm::vec3 from, glm::vec3 to) {
+                if (bone == "body") {
+                    lo = glm::min(lo, from);
+                    hi = glm::max(hi, to);
+                } else if (bone.starts_with("leg")) {
+                    legsLo = glm::min(legsLo, from);
+                    legsHi = glm::max(legsHi, to);
+                }
+            });
+            EXPECT_GT(hi.z - lo.z, (hi.y - lo.y) * 1.3f);
+            // A body that is turned too far lies behind the legs, or in the ground.
+            EXPECT_LT(std::abs(hi.z + lo.z - legsHi.z - legsLo.z) / 2, 4.0f);
+            EXPECT_GT(hi.y, legsHi.y);
+        }
     }
 }
 
