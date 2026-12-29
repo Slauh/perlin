@@ -42,6 +42,8 @@ namespace perlin::entity::motion {
             return P{0.025, 1.0, 1.0};
         if (type == "minecraft:llama_spit")
             return P{0.06, 1.0, 0.6, 0.31f, 0.31f};
+        if (type == "minecraft:fishing_hook")
+            return P{0.05, 0.99, 0.6, 0.15f, 0.15f};
         // A guided bullet follows server motion updates between turns.
         if (type == "minecraft:shulker_bullet")
             return P{0.0, 1.0, 1.0, 0.625f, 0.625f};
