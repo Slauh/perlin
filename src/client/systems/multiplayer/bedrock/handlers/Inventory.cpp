@@ -282,8 +282,11 @@ namespace perlin {
                                              static_cast<int>(r.status));
                 if (r.status != ItemStackResponsesEntryStatus::Ok) {
                     if (before) {
+                        const uint64_t failedGeneration = before->containerGeneration;
                         items.RollbackRequests(r.requestId);
-                        items.queue.clear();
+                        std::erase_if(items.queue, [failedGeneration](const auto& action) {
+                            return action.containerGeneration == failedGeneration;
+                        });
                     }
                     Log("inventory", "request {} rejected, status {}", r.requestId,
                         static_cast<int>(r.status));

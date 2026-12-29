@@ -178,18 +178,25 @@ namespace perlin {
         if (first == snapshots.end())
             return;
         InvSnapshot& before = first->second;
-        for (auto later = snapshots.begin(); later != first; ++later)
+        const uint64_t generation = before.containerGeneration;
+        for (auto later = snapshots.begin(); later != first; ++later) {
+            if (later->second.containerGeneration != generation)
+                continue;
             for (size_t a = 0; a < itemSlotRevisions.size(); ++a)
                 if (later->second.journal.Owns(a, itemSlotRevisions[a])) {
                     before.journal.changed.set(a);
                     before.journal.revision[a] = itemSlotRevisions[a];
                 }
-        RollbackInventory(before);
-        for (auto it = snapshots.begin(); it != std::next(first); ++it) {
-            inFlight.erase(it->first);
-            summaries.erase(it->first);
         }
-        snapshots.erase(snapshots.begin(), std::next(first));
+        RollbackInventory(before);
+        for (auto it = snapshots.begin(); it != snapshots.end();) {
+            if (it->second.containerGeneration == generation && it->first <= refused) {
+                inFlight.erase(it->first);
+                summaries.erase(it->first);
+                it = snapshots.erase(it);
+            } else
+                ++it;
+        }
     }
 
     void bedrock::InventoryState::ForgetInventoryRequests(bool rollback) {
@@ -215,7 +222,7 @@ namespace perlin {
         // Bound the backlog when a server stops acknowledging clicks.
         if (queue.size() >= kMaxQueuedActions)
             return;
-        queue.push_back({std::move(action)});
+        queue.push_back({std::move(action), false, false, containerGeneration});
         game.PumpInventory();
     }
 
@@ -224,7 +231,7 @@ namespace perlin {
             return;
         bool first = true;
         for (Action& transfer : transfers) {
-            queue.push_back({std::move(transfer), !first, first});
+            queue.push_back({std::move(transfer), !first, first, containerGeneration});
             first = false;
         }
         game.PumpInventory();

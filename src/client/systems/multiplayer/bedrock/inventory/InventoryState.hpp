@@ -96,6 +96,7 @@ namespace perlin::bedrock {
             Action run;
             bool joins = false; // sent in the same packet as the action before it
             bool drag = false;  // starts a stack split over several slots
+            uint64_t containerGeneration = 0;
         };
         std::deque<QueuedAction> queue;
         bool closeWanted = false;
