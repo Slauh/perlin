@@ -4,6 +4,7 @@
 #include "util/Strings.hpp"
 #include "client/systems/multiplayer/PackStackOrder.hpp"
 
+#include <miniz.h>
 #include <openssl/evp.h>
 
 #include <algorithm>
@@ -29,6 +30,15 @@ namespace perlin {
                 if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.'))
                     c = '_';
             return s;
+        }
+
+        bool IsArchive(const std::string& bytes) {
+            mz_zip_archive zip{};
+            const bool opened = mz_zip_reader_init_mem(&zip, bytes.data(), bytes.size(),
+                                                       MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY);
+            if (opened)
+                mz_zip_reader_end(&zip);
+            return opened;
         }
 
         std::vector<uint8_t> Sha256(const std::vector<uint8_t>& data) {
@@ -163,7 +173,8 @@ namespace perlin {
                 if (SplitUrl(pack.cdnUrl, tls, host, port, path)) {
                     Log("packs", "{} from {}", uuid, pack.cdnUrl);
                     auto resp = http::Request(host, port, tls, "GET", path, {}, {}, {}, 60);
-                    if (resp.status >= 200 && resp.status < 300 && !resp.body.empty()) {
+                    // An error page or a cut download would leave the player without this pack.
+                    if (resp.status >= 200 && resp.status < 300 && IsArchive(resp.body)) {
                         if (Store(fileName,
                                   {reinterpret_cast<const uint8_t*>(resp.body.data()), resp.body.size()})) {
                             downloaded++;

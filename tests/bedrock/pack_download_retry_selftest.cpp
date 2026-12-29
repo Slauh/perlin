@@ -7,13 +7,15 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <random>
 
 // This test exercises the actual downloader without network or pack mounting.
 namespace perlin::http {
+    static Response cdnReply;
     Response Request(const std::string&, uint16_t, bool, const std::string&, const std::string&,
                      const std::string&, const std::string&, const std::map<std::string, std::string>&, int) {
-        return {};
+        return cdnReply;
     }
 }
 namespace perlin {
@@ -37,6 +39,27 @@ TEST(PackDownloadRetry, AsksForASortedSet) {
     EXPECT_EQ(packs.Plan({second, first, second}),
               (std::vector<std::string>{PackDownloader::UuidString(first.uuid) + "_1.0.0",
                                         PackDownloader::UuidString(second.uuid) + "_1.0.0"}));
+}
+
+TEST(PackDownloadRetry, AsksTheServerWhenTheCdnSendsNoArchive) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("perlin-pack-cdn-" + std::to_string(std::random_device{}()));
+    proto::TexturePackInfosEntry offer;
+    offer.uuid.bytes[0] = 3;
+    offer.version = "1.0.0";
+    offer.cdnUrl = "https://cdn.example.com/pack";
+    // An archive without entries.
+    const std::string archive = std::string("PK\x05\x06", 4) + std::string(18, '\0');
+    for (const auto& [body, asked] : std::map<std::string, size_t>{{"<html>busy</html>", 1}, {archive, 0}}) {
+        PackDownloader packs;
+        packs.SetDirectory(dir.string());
+        http::cdnReply = {};
+        http::cdnReply.status = 200;
+        http::cdnReply.body = body;
+        EXPECT_EQ(packs.Plan({offer}).size(), asked);
+    }
+    http::cdnReply = {};
+    std::filesystem::remove_all(dir);
 }
 
 TEST(PackDownloadRetry, DownloadsInAnyOrderAndRetries) {
