@@ -282,6 +282,38 @@ namespace {
         "animation.test.stand": {"loop": true, "bones": {"root": {"position": [0, 3, 0]},
             "rightarm": {"rotation": ["v.swung * -90", 0, 0]}}}}})json";
 
+    TEST_F(PlayerPack, OfAServerReplacesOnlyTheSwing) {
+        const std::string root = vanillaPack();
+        if (root.empty())
+            GTEST_SKIP() << "no vanilla pack";
+        const std::string player = file::Read(root + "/entity/player.entity.json");
+        write("Same/entity/player.entity.json", player);
+        write("Swing/entity/player.entity.json", player);
+        write("Swing/animations/swing.json", R"json({"format_version": "1.8.0", "animations": {
+            "animation.player.first_person.attack_rotation": {"loop": true, "bones": {
+                "rightarm": {"rotation": ["variable.attack_time * -90", 0, 0]}}}}})json");
+        write("Walk/entity/player.entity.json", player);
+        write("Walk/animations/walk.json", R"json({"format_version": "1.8.0", "animations": {
+            "animation.player.first_person.walk": {"loop": true, "bones": {
+                "rightarm": {"rotation": [5, 0, 0]}}}}})json");
+        write("Moved/entity/player.entity.json", kMovedPlayer);
+        const auto swings = [&](const char* folder) {
+            ServerPacks packs;
+            packs.AddDirectory((directory.Path() / "packs" / folder).string());
+            ui::UiAssets ui;
+            ui::McFont font;
+            material::Registry materials;
+            EntityRenderer renderer{ui, font, BlockRegistry::Instance(), packs, materials};
+            EntityAssets& assets = renderer.*reach(Assets{});
+            assets.Configure(root);
+            return assets.PackSwingsHand();
+        };
+        EXPECT_FALSE(swings("Same"));
+        EXPECT_TRUE(swings("Swing"));
+        EXPECT_FALSE(swings("Walk")) << "another animation leaves the swing alone";
+        EXPECT_FALSE(swings("Moved")) << "a player without the clip replaces nothing";
+    }
+
     TEST_F(PlayerPack, OfAServerMovesThePlayerItself) {
         const std::string root = vanillaPack();
         if (root.empty())

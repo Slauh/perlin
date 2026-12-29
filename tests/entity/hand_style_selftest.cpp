@@ -185,8 +185,6 @@ namespace {
         EXPECT_EQ(chooseStyle(java189Rules, true), Style::JavaOnBedrockArm)
             << "Java items can move on the Bedrock arm";
         EXPECT_EQ(chooseStyle(javaTwoHandsRules, true), Style::JavaOnBedrockArm);
-        EXPECT_EQ(chooseStyle(bedrockRules, false, true), Style::Bedrock)
-            << "the hands of a server's pack move whatever animations the player chose";
         anim::gFirstPersonStyle = 1;
         EXPECT_EQ(chooseStyle(bedrockRules, true), Style::Java189WithNewItems)
             << "a mod can ask for the Java hand";

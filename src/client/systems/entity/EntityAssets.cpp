@@ -121,7 +121,8 @@ namespace perlin::entity {
         nativePlayerRig.reset();
         playerExtras.reset();
         ownPlayerMotion.reset();
-        packMovesPlayer = false;
+        ownHandSwing.reset();
+        packMovesPlayer = packSwingsHand = false;
         collisionBoxes.clear();
         seats.clear();
         animations = attachable::AnimationLibrary();
@@ -198,7 +199,9 @@ namespace perlin::entity {
                 nativePlayerRig.swap(staged->nativePlayerRig);
                 playerExtras.swap(staged->playerExtras);
                 ownPlayerMotion.swap(staged->ownPlayerMotion);
+                ownHandSwing.swap(staged->ownHandSwing);
                 std::swap(packMovesPlayer, staged->packMovesPlayer);
+                std::swap(packSwingsHand, staged->packSwingsHand);
                 collisionBoxes.swap(staged->collisionBoxes);
                 seats.swap(staged->seats);
                 std::swap(animations, staged->animations);
@@ -680,9 +683,23 @@ namespace perlin::entity {
         return out;
     }
 
+    std::vector<uint64_t> EntityAssets::HandSwing() const {
+        std::vector<uint64_t> out;
+        const auto player = entities.find("minecraft:player");
+        if (player == entities.end())
+            return out;
+        for (const char* name : {"first_person_attack_rotation", "first_person_attack_rotation_item"}) {
+            const auto clip = player->second.animations.find(name);
+            out.push_back(clip == player->second.animations.end() ? 0 : animations.Source(clip->second));
+        }
+        return out;
+    }
+
     void EntityAssets::LoadDirectory(const std::string& dir, bool overlay, bool fromServer) {
         if (fromServer && !ownPlayerMotion)
             ownPlayerMotion = PlayerMotion();
+        if (fromServer && !ownHandSwing)
+            ownHandSwing = HandSwing();
         std::string text;
         size_t before = entities.size();
         for (const fs::path& p : JsonFiles(fs::path(dir) / "models" / "entity"))
@@ -728,6 +745,11 @@ namespace perlin::entity {
                 }
         CapturePlayerExtras();
         packMovesPlayer = ownPlayerMotion && *ownPlayerMotion != PlayerMotion();
+        // A player without these clips has no swing of its own.
+        packSwingsHand =
+            ownHandSwing && !std::ranges::equal(HandSwing(), *ownHandSwing, [](uint64_t pack, uint64_t own) {
+                return !pack || pack == own;
+            });
         Log("entity", "pack {}: {} new entity definitions, {} geometries total", dir,
             (entities.size() - before), geometries.Size());
     }

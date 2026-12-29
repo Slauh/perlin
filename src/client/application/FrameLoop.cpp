@@ -261,9 +261,6 @@ namespace perlin {
         uiAssets.SetBedrockRendering(options.BedrockRendering());
         {
             frame::ProfileScope p(frame::Profiler::Prep);
-            const HandSettings& hand = modHost.ModHand();
-            f.packMovesHands = f.live && f.live->hasBedrockContent() && entityRenderer.PackMovesPlayer() &&
-                               hand.bedrockRig && !hand.leftHanded && !options.BetaAnimations();
             frameParams.PrepareView(f, stage());
         }
         // Never synthesize loading screens, inventories, menus, or unfocused windows.

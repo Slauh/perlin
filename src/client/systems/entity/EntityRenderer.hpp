@@ -88,8 +88,8 @@ namespace perlin::entity {
             ThreadPool* frameWorkers = nullptr;
             bool bedrockAnimations = false;
             bool betaAnimations = false;
-            // Only read for the first person: a pack of the server moves the hands.
-            bool packMovesHands = false;
+            // Only read for the first person: place its hands as the pack of the server does, but draw nothing.
+            bool packHandsOnly = false;
             bool damageTint = true;
             const float* HurtColor(float remaining, const float (&layerColor)[4]) const {
                 if (!damageTint || remaining <= 0.0f)
@@ -259,6 +259,9 @@ namespace perlin::entity {
         }
         bool PackMovesPlayer() const {
             return assetsReady && assets.PackMovesPlayer();
+        }
+        bool PackSwingsHand() const {
+            return assetsReady && assets.PackSwingsHand();
         }
         enum class DollTarget { Overlay, PaperDoll, HudActor };
         void RenderDoll(const Entity& doll, const FrameIn& in, float cx, float feetY, float pxPerBlock,

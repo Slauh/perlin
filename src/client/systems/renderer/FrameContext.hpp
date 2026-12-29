@@ -69,8 +69,6 @@ namespace perlin {
         FrameParams params{};
         entity::Entity* self = nullptr;
         entity::Entity* fpSelf = nullptr;
-        // A pack of the server moves the hands, whatever animations the player chose.
-        bool packMovesHands = false;
         std::optional<float> bedrockSleepTime;
         std::optional<CameraPose> playerViewBeforeOverride;
         bool cameraDetached = false;

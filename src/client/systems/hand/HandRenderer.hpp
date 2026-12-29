@@ -59,8 +59,7 @@ namespace perlin {
         bool Scoping() const {
             return use.scoping;
         }
-        void RenderScope(int width, int height, float partial, bool bedrockAnimations,
-                         bool packMoves = false);
+        void RenderScope(int width, int height, float partial, bool bedrockAnimations);
         // `frame` is the flame texture of this tick: a square of RGBA pixels.
         void RenderFire(const hand::ScreenFire& fire, int side, const std::vector<uint8_t>& frame);
         void Tick(const TickIn& in, const HandSettings& settings);
@@ -103,14 +102,14 @@ namespace perlin {
         struct FrameIn {
             const entity::Entity* owner = nullptr;
             const entity::RenderResources* resources = nullptr;
-            // Set when a pack of the server moves the hands.
+            // Where a pack of the server puts the hands. Java's animations use them only for what it replaces.
             const attachable::RigHands* packHands = nullptr;
             bool bedrockAnimations = false;
             bool betaAnimations = false;
-            // The hands follow that pack even when the player chose Java's animations.
-            bool packMoves = false;
+            // The pack replaces the swing.
+            bool packSwings = false;
             bool Classic() const {
-                return !packMoves && anim::ClassicFirstPerson(bedrockAnimations);
+                return anim::ClassicFirstPerson(bedrockAnimations);
             }
             const float* armHurtColor = nullptr;
             bool spinAttack = false;
@@ -206,9 +205,13 @@ namespace perlin {
         RigState Rig(float partial) const;
         float RangedUseTicks(float partial) const;
         float ConsumeTicks(float partial) const;
-        // `pack`: a pack of the server moves the player.
+        // `pack`: a pack of the server moves the player, and `packSwings` its hand when it hits.
         bool WantsRig(bool bedrockAnimations, const HandSettings& settings, bool pack = false,
-                      bool packMoves = false) const;
+                      bool packSwings = false);
+        // Java's animations stay, except for the items and the swing that the pack replaces.
+        static bool KeepsJava(bool bedrockAnimations) {
+            return anim::ClassicFirstPerson(bedrockAnimations);
+        }
 
         bool ArmorAttachable(const std::string& identifier, std::string& geometry, std::string& texture,
                              entity::ExprPtr& parentSetup, bool vanillaOnly = false);
@@ -325,6 +328,9 @@ namespace perlin {
         void TickUse(const TickIn& in);
         void TickHeldItems(const TickIn& in, const HandSettings& settings);
         void DrawJavaHands(const Pass& pass, Swings swings, glm::vec2 equip);
+        bool HasOwnModel(const Hand& hand);
+        // The hand of a pack before it swings.
+        std::optional<glm::mat4> restingPackHand;
         void DrawBedrockHands(const Pass& pass, Swings swings, glm::vec2 equip);
         void DrawHand(const Pass& pass, const Held& held);
         void DrawBedrockItem(const Pass& pass, const Held& held);
