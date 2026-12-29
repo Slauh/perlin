@@ -61,7 +61,8 @@ namespace perlin {
         });
 
         game.On<PlayerHotbarPacket>([&game](const PlayerHotbarPacket& p) {
-            if (game.Movement().runtimeId == 0 || !p.selectSlot || p.selectedSlot > 8)
+            if (game.Movement().runtimeId == 0 || !p.selectSlot || p.selectedSlot > 8 ||
+                game.bedrockPlayer.KeepsNewerSlot(static_cast<int>(p.selectedSlot)))
                 return;
             game.Carried().inventory.selected = static_cast<int>(p.selectedSlot);
         });

@@ -82,6 +82,27 @@ namespace perlin {
             return key.starts_with(prefix) ? key.substr(prefix.size()) : key;
         }
 
+        // Uses besides placing that take one of the held item. The server resends the whole inventory
+        // when it hears nothing about the missing item.
+        bool SpendsItem(const Level& level, const BlockRegistry& registry, const BlockCell& clicked,
+                        std::string_view held, int use) {
+            bool loaded = false;
+            const uint16_t block = level.GetBlock(clicked[0], clicked[1], clicked[2], loaded);
+            if (!loaded)
+                return false;
+            const std::string name = registry.Name(block);
+            if (use == static_cast<int>(blockuse::Use::Interact)) {
+                const int charge = registry.StateInt(block, "respawn_anchor_charge", -1);
+                return held == "minecraft:glowstone" && name == "minecraft:respawn_anchor" && charge >= 0 &&
+                       charge < blockuse::kMaxAnchorCharge;
+            }
+            if (use != static_cast<int>(blockuse::Use::Nothing) || held != "minecraft:end_crystal" ||
+                (name != "minecraft:obsidian" && name != "minecraft:bedrock"))
+                return false;
+            const uint16_t above = level.GetBlock(clicked[0], clicked[1] + 1, clicked[2], loaded);
+            return loaded && above == BlockRegistry::kAir;
+        }
+
         bool isWaterSource(uint16_t block) {
             const auto& shape = LevelCollision::ShapeOf(block);
             return shape.fluid == 1 && shape.fluidDepth == 0;
@@ -248,7 +269,9 @@ namespace perlin {
         }
         // A block's own interaction runs before ItemStack::useOn. Cooldown
         // prevents using the held block, but does not prevent opening a chest.
-        const bool predictSuccess = use != 0 && !(use == 2 && onCooldown);
+        const bool spent =
+            SpendsItem(level, game.Palette().Registry(), {bx, by, bz}, items.Info(heldAddress).name, use);
+        const bool predictSuccess = (use != 0 || spent) && !(use == 2 && onCooldown);
         if (predictSuccess && !std::exchange(changes.itemUseOnActive, true)) {
             PlayerActionPacket start;
             start.runtimeEntityId = motion.runtimeId;
@@ -266,7 +289,7 @@ namespace perlin {
                                             : TransactionUseItemClientPrediction::Failure;
         const int mode = game.GameType() == 5 ? game.World().Settings().worldGameMode : game.GameType();
         const bool creative = mode == 1 || mode == 6;
-        const bool consumes = use == 2 && !onCooldown && !creative;
+        const bool consumes = (use == 2 || spent) && !onCooldown && !creative;
         ItemV4 left = u.heldItem;
         if (consumes) {
             left.count = static_cast<uint16_t>(left.count - 1);
@@ -288,6 +311,8 @@ namespace perlin {
                                     true,    static_cast<int32_t>(u.heldItem.blockRuntimeId),
                                     false,   generation};
         }
+        if (!offhand)
+            NoteUse(selected);
         if (!game.Send(p)) {
             if (brushing)
                 EndItemUseOn();
@@ -426,6 +451,8 @@ namespace perlin {
             OmitStackIds(p.transaction.actions);
         }
         p.transaction.transactionData = u;
+        if (!offhand)
+            NoteUse(selected);
         if (!game.Send(p))
             return false;
         if (immediate || !changes.empty()) {
@@ -593,6 +620,21 @@ namespace perlin {
         packet.selectedSlot = selected;
         packet.windowId = window;
         return game.Send(packet);
+    }
+
+    void bedrock::Interactions::NoteUse(int slot) {
+        lastUse = {slot, std::chrono::steady_clock::now()};
+    }
+
+    bool bedrock::Interactions::KeepsNewerSlot(int serverSlot) {
+        constexpr auto kAnswerTime = std::chrono::milliseconds(1500);
+        const bool answersUse =
+            serverSlot == lastUse.slot && std::chrono::steady_clock::now() - lastUse.at < kAnswerTime;
+        if (!answersUse || serverSlot == game.Carried().inventory.selected)
+            return false;
+        reported.slot = serverSlot;
+        ReportEquipment();
+        return true;
     }
 
     bool bedrock::Interactions::ReportEquipment() {

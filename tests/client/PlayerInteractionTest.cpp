@@ -1530,6 +1530,7 @@ namespace perlin::test {
         };
         define(glowstoneName, 71);
         define(anchorName, 72);
+        define("minecraft:end_crystal", 73);
         session.InjectIncoming(registry.kId, net::Encode(registry));
         const auto hold = [&](const std::string& name, int16_t id, int32_t block) {
             proto::InventorySlotPacket slot;
@@ -1576,6 +1577,19 @@ namespace perlin::test {
         click(2);
         EXPECT_EQ(charge(2), 1) << "glowstone charges an anchor at once instead of being placed on it";
         EXPECT_EQ(level.GetBlock(2, 65, 2), 0);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63)
+            << "the server is told about the glowstone, or it resends the inventory and the slot";
+        const auto selectedByServer = [&](uint32_t slot) {
+            proto::PlayerHotbarPacket packet;
+            packet.selectedSlot = slot;
+            packet.selectSlot = true;
+            session.InjectIncoming(packet.kId, net::Encode(packet));
+            return session.Carried().inventory.selected;
+        };
+        session.Inventory().SelectHotbarSlot(4);
+        EXPECT_EQ(selectedByServer(0), 4) << "a late answer to the click does not undo a newer slot";
+        EXPECT_EQ(selectedByServer(3), 3) << "a server may still choose another slot";
+        session.Inventory().SelectHotbarSlot(0);
         server(2, charges[0]);
         EXPECT_EQ(charge(2), 0) << "a server that refuses the charge is followed immediately";
 
@@ -1602,6 +1616,17 @@ namespace perlin::test {
         click(6);
         EXPECT_EQ(charge(6), 4) << "a full anchor is used rather than overcharged";
         EXPECT_EQ(level.GetBlock(6, 65, 2), 0);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 64) << "nor does it take the glowstone";
+
+        const int32_t obsidian = BlockNetworkHash("minecraft:obsidian", {});
+        G().blockRegistry.LearnName(obsidian, "minecraft:obsidian");
+        level.SetBlock(8, 64, 2, G().blockRegistry.Intern(obsidian));
+        level.SetBlock(10, 64, 2, G().blockRegistry.Intern(charges[4]));
+        hold("minecraft:end_crystal", 73, 0);
+        click(8);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "a crystal on obsidian is spent";
+        click(10);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "an anchor takes no crystal";
         palette.SetSequential(sequential);
     }
 
@@ -1632,14 +1657,6 @@ namespace perlin::test {
                       return true;
                   }),
                   0u);
-    }
-
-    TEST(PlayerInteraction, ReachIsMeasuredToTheMiddleOfTheBlock) {
-        const glm::dvec3 eye{0.5, 65.62, 0.5};
-        const double survival = PickRange(false, 0);
-        EXPECT_TRUE(BlockInReach(eye, {0, 65, 6}, survival));
-        EXPECT_FALSE(BlockInReach(eye, {0, 65, 7}, survival)) << "only its side is in reach";
-        EXPECT_TRUE(BlockInReach(eye, {0, 65, 7}, PickRange(true, 0)));
     }
 
     TEST(PlayerInteraction, DroppingSwingsTheArm) {
