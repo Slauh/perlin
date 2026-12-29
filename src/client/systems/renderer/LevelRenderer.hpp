@@ -190,6 +190,7 @@ namespace perlin {
             uint64_t key;
             uint32_t generation;
             std::shared_ptr<Tessellator> mesh;
+            MeshUploadInfo upload;
         };
 
         struct Pending {

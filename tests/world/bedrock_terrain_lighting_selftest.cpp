@@ -1,4 +1,5 @@
 #include "client/systems/gfx/Tessellator.hpp"
+#include "client/systems/renderer/chunk/MeshDemandView.hpp"
 #include "client/systems/renderer/chunk/mesh/BlockMesher.hpp"
 #include "world/level/block/Blocks.hpp"
 
@@ -71,4 +72,92 @@ TEST(BedrockTerrainLighting, SwitchingTheModeRebuildsTheMesh) {
             << "lighting-mode switches must rebuild cached mesh sections";
         previous = lighting;
     }
+}
+
+TEST(ChunkMeshUpload, SnapshotIncludesLateBorderChangesInDemandOrder) {
+    Level level;
+    level.EnsureChunk(0, 0);
+    level.EnsureChunk(1, -1);
+    level.EnsureChunk(-1, 0);
+    const auto block = BlockRegistry::Instance().Intern("minecraft:netherrack");
+    level.SetBlock(4, kBlockY, 4, block);
+    level.SetBlock(-1, kBlockY, 4, block);
+    level.MarkBorderLight({{1, -1}, {-1, 0}});
+    std::vector<DirtyChunk> dirty;
+    ASSERT_TRUE(level.DrainDirty(dirty));
+    MeshRequest wanted;
+    for (int z = -1; z <= 1; ++z)
+        for (int x = -1; x <= 1; ++x) {
+            const auto entry = std::ranges::find(dirty, ChunkPos{x, z}, &DirtyChunk::pos);
+            if (entry == dirty.end())
+                wanted.Missing(0);
+            else if (!x && !z)
+                wanted.Include(entry->version + 1);
+            else
+                wanted.Neighbor(entry->borderVersion, entry->streaming, entry->firstSeen);
+        }
+    MeshUploadInfo upload;
+    Tessellator mesh;
+    mesh.Begin();
+    BuildChunkMesh(level, {0, 0}, mesh, nullptr, nullptr, nullptr, TerrainLighting::BedrockStyle, &upload);
+    mesh.End();
+    EXPECT_EQ(upload.snapshotKey, wanted.key);
+    EXPECT_FALSE(upload.unchanged);
+    EXPECT_FALSE(mesh.Empty());
+    level.RemoveChunk(0, 0);
+    mesh.Begin();
+    BuildChunkMesh(level, {0, 0}, mesh, nullptr, nullptr, nullptr, TerrainLighting::BedrockStyle, &upload);
+    mesh.End();
+    EXPECT_FALSE(upload.snapshotKey);
+}
+
+TEST(ChunkMeshUpload, ABorderNotificationOnlyReplacesChangedGeometry) {
+    Level level;
+    level.EnsureChunk(0, 0);
+    level.EnsureChunk(1, 0);
+    const auto block = BlockRegistry::Instance().Intern("minecraft:netherrack");
+    level.SetBlock(15, kBlockY, 4, block);
+    MeshReuse reuse;
+    const auto resident = Build(level, reuse, TerrainLighting::BedrockStyle);
+    ASSERT_FALSE(resident->Empty());
+
+    MeshUploadInfo upload;
+    Tessellator mesh;
+    const auto rebuild = [&] {
+        mesh.Begin();
+        BuildChunkMesh(level, {0, 0}, mesh, nullptr, nullptr, &reuse, TerrainLighting::BedrockStyle, &upload);
+        mesh.End();
+    };
+    level.MarkBorderLight({{1, 0}});
+    rebuild();
+    ASSERT_TRUE(upload.snapshotKey);
+    const auto borderKey = upload.snapshotKey;
+    EXPECT_TRUE(upload.unchanged);
+    EXPECT_TRUE(mesh.Empty());
+    EXPECT_EQ(reuse.mesh, resident);
+
+    level.SetBlock(16, kBlockY, 4, block);
+    rebuild();
+    EXPECT_FALSE(upload.unchanged);
+    EXPECT_NE(upload.snapshotKey, borderKey);
+    EXPECT_FALSE(mesh.Empty());
+}
+
+TEST(ChunkMeshUpload, RestoringAnEmptyColumnRebuildsItsGeometry) {
+    Level level;
+    level.EnsureChunk(0, 0);
+    const auto block = BlockRegistry::Instance().Intern("minecraft:netherrack");
+    level.SetBlock(4, kBlockY, 4, block);
+    MeshReuse reuse;
+    ASSERT_FALSE(Build(level, reuse, TerrainLighting::BedrockStyle)->Empty());
+    level.SetBlock(4, kBlockY, 4, 0);
+    ASSERT_TRUE(Build(level, reuse, TerrainLighting::BedrockStyle)->Empty());
+    level.SetBlock(4, kBlockY, 4, block);
+    MeshUploadInfo upload;
+    Tessellator mesh;
+    mesh.Begin();
+    BuildChunkMesh(level, {0, 0}, mesh, nullptr, nullptr, &reuse, TerrainLighting::BedrockStyle, &upload);
+    mesh.End();
+    EXPECT_FALSE(upload.unchanged);
+    EXPECT_FALSE(mesh.Empty());
 }

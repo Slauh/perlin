@@ -1,4 +1,5 @@
 #include "client/systems/renderer/chunk/mesh/BlockMesher.hpp"
+#include "client/systems/renderer/chunk/MeshDemandView.hpp"
 namespace perlin {
     using namespace mesh_detail;
     std::atomic<bool> mesh_detail::gCullInnerLeaves{false};
@@ -30,6 +31,21 @@ namespace perlin {
     }
 
     namespace {
+        uint64_t SnapshotKey(const BlockCache::Snapshot& snapshot) {
+            // Same row order and combined border version as DrainDirty and Recompute.
+            MeshRequest request;
+            for (size_t i = 0; i < snapshot.size(); ++i) {
+                const auto& chunk = snapshot[i];
+                if (!chunk)
+                    request.Missing(0);
+                else if (i == 4)
+                    request.Include(chunk->version + 1);
+                else
+                    request.Neighbor(chunk->borderVersion + chunk->borderLightVersion, false, 0);
+            }
+            return request.key;
+        }
+
         bool Empty(const uint16_t* row) {
             uint64_t parts[4];
             std::memcpy(parts, row, sizeof(parts));
@@ -56,7 +72,10 @@ namespace perlin {
     }
 
     void BuildChunkMesh(Level& level, const ChunkPos& pos, Tessellator& tess, BlockLibrary* library,
-                        BiomeTints* tints, MeshReuse* reuse, TerrainLighting terrainLighting) {
+                        BiomeTints* tints, MeshReuse* reuse, TerrainLighting terrainLighting,
+                        MeshUploadInfo* upload) {
+        if (upload)
+            *upload = {};
         const uint64_t t0 = NowUs();
         const LightRegistry& lights = LightRegistry::Instance();
         bool textured = library && library->Ready();
@@ -69,10 +88,6 @@ namespace perlin {
         BlockCache::Snapshot snapshot;
         {
             std::shared_lock lk(level.mutex);
-            auto it = level.chunks.find(pos);
-            if (it == level.chunks.end())
-                return;
-            cache.legacyJava = bool(it->second.javaStates);
             for (int dz = 0; dz < 3; ++dz)
                 for (int dx = 0; dx < 3; ++dx) {
                     const auto neighbor = level.chunks.find({pos.x + dx - 1, pos.z + dz - 1});
@@ -80,8 +95,18 @@ namespace perlin {
                         snapshot[dz * 3 + dx].emplace(neighbor->second.Clone());
                 }
         }
-        if (!snapshot[4]->YRange(yLo, yHi))
+        if (upload && snapshot[4])
+            upload->snapshotKey = SnapshotKey(snapshot);
+        if (!snapshot[4] || !snapshot[4]->YRange(yLo, yHi)) {
+            // Never associate an empty mesh with the previous non-empty cell snapshot.
+            if (reuse) {
+                const auto generation = reuse->generation;
+                *reuse = {};
+                reuse->generation = generation;
+            }
             return;
+        }
+        cache.legacyJava = bool(snapshot[4]->javaStates);
         const int fLo = std::max(yLo - 1, static_cast<int>(Chunk::MIN_Y));
         const int fHi = std::min(yHi + 1, static_cast<int>(Chunk::MIN_Y) + Chunk::HEIGHT - 1);
         cache.FillRaw(snapshot, fLo, fHi, blendGrass);
@@ -137,12 +162,6 @@ namespace perlin {
         LightStore::ExtractMesh(level, lights, pos, std::max(cache.yBase, lowAir - 3),
                                 cache.yBase + cache.yRows - 1, lighting);
         const uint64_t t3 = NowUs();
-        // Room for the whole mesh up front: the last mesh of this chunk when there is one, else what this thread's
-        // recent meshes needed. Growing the vertex array by doubling copied every vertex several times per mesh.
-        static thread_local size_t typicalQuads = 6144;
-        const size_t expectQuads = reuse && reuse->mesh ? reuse->mesh->Vertices().size() / 4 : typicalQuads;
-        tess.Reserve(expectQuads + expectQuads / 8 + 64);
-
         static thread_local std::vector<uint8_t> keep;
         keep.assign(Chunk::SECTION_COUNT + 2, 0);
         const int sectionBase = Chunk::MIN_Y >> 4;
@@ -157,17 +176,19 @@ namespace perlin {
                   static_cast<uint64_t>(library ? library->GlassMode() : 0),
                   static_cast<uint64_t>(textured) | (static_cast<uint64_t>(haveTints) << 1) |
                       (static_cast<uint64_t>(blendGrass) << 2) |
-                      (static_cast<uint64_t>(terrainLighting) << 3)})
+                      (static_cast<uint64_t>(terrainLighting) << 3) |
+                      (static_cast<uint64_t>(cache.legacyJava) << 8)})
                 reuseKey = (reuseKey ^ v) * 1099511628211ull;
         }
-        const bool partial = reuse && reuse->mesh && reuse->key == reuseKey &&
-                             reuse->cellBase == cache.yBase && reuse->cellRows == cache.yRows &&
-                             reuse->lightBase == lighting.yBase && reuse->lightRows == lighting.rows &&
-                             reuse->faceLo == faceLo && reuse->cells.size() == cache.cells.size() &&
-                             reuse->light.size() == lighting.packed.size() &&
-                             reuse->biome.size() == cache.biome.size() &&
-                             reuse->grassBiomes.size() == cache.grassBiomes.size();
+        const bool partial =
+            reuse && reuse->mesh && reuse->key == reuseKey && reuse->cellBase == cache.yBase &&
+            reuse->cellRows == cache.yRows && reuse->lightBase == lighting.yBase &&
+            reuse->lightRows == lighting.rows && reuse->faceLo == faceLo &&
+            reuse->cells.size() == cache.cells.size() && reuse->liquid.size() == cache.liquid.size() &&
+            reuse->light.size() == lighting.packed.size() && reuse->biome.size() == cache.biome.size() &&
+            reuse->grassBiomes.size() == cache.grassBiomes.size();
         if (partial) {
+            bool identical = true;
             constexpr size_t kRow = 18 * 18;
             const auto rowDiffers = [](const auto& a, const auto& b, int row, size_t width) {
                 return std::memcmp(a.data() + static_cast<size_t>(row) * width,
@@ -177,6 +198,7 @@ namespace perlin {
                 if (rowDiffers(cache.cells, reuse->cells, row, kRow) ||
                     rowDiffers(cache.liquid, reuse->liquid, row, kRow) ||
                     rowDiffers(cache.biome, reuse->biome, row, kBiomeWidth * kBiomeWidth)) {
+                    identical = false;
                     const int y = cache.yBase + row;
                     for (int sy = (y - 3) >> 4; sy <= (y + 3) >> 4; sy++)
                         if (sy - sectionBase >= 0 && sy - sectionBase < static_cast<int>(keep.size()))
@@ -184,11 +206,25 @@ namespace perlin {
                 }
             for (int row = 0; row < lighting.rows; row++)
                 if (rowDiffers(lighting.packed, reuse->light, row, kRow)) {
+                    identical = false;
                     const int y = lighting.yBase + row;
                     for (int sy = (y - 2) >> 4; sy <= (y + 2) >> 4; sy++)
                         if (sy - sectionBase >= 0 && sy - sectionBase < static_cast<int>(keep.size()))
                             keep[sy - sectionBase] |= 2;
                 }
+            // A change on the opposite edge of a neighbour can invalidate the
+            // request without changing any input to this column. Keep the whole
+            // mesh, including its specials, instead of copying and re-uploading it.
+            if (upload && identical && reuse->mesh->packStamp == 0 && reuse->mesh->packVertices.empty() &&
+                cache.grassBiomes == reuse->grassBiomes &&
+                std::ranges::equal(tess.Visibility(), reuse->mesh->Visibility(),
+                                   [](const SectionVis& a, const SectionVis& b) {
+                                       return a.sy == b.sy && a.conn == b.conn;
+                                   })) {
+                upload->unchanged = true;
+                reuse->rebuilt = reuse->copied = 0;
+                return;
+            }
             if (blendGrass)
                 for (int sy = yLo >> 4; sy <= yHi >> 4; ++sy) {
                     const size_t start =
@@ -200,6 +236,11 @@ namespace perlin {
             for (auto& k : keep)
                 k = k & 2 ? 0 : 1;
         }
+        // Reserve only when emitting geometry. The last mesh of this column is
+        // the best estimate, otherwise use recent meshes built on this thread.
+        static thread_local size_t typicalQuads = 6144;
+        const size_t expectQuads = reuse && reuse->mesh ? reuse->mesh->Vertices().size() / 4 : typicalQuads;
+        tess.Reserve(expectQuads + expectQuads / 8 + 64);
         BlockMesher mesher(tess, cache, library, tints, lighting, pos, lights, terrainLighting);
 
         bool renderingShell = false;
