@@ -294,6 +294,7 @@ namespace perlin {
                 });
             }
             loop->frameStatsAway = background || minimized;
+#ifndef __ANDROID__
             const int cap = minimized ? 5 : background ? options.backgroundFps : 0;
             if (cap > 0) {
                 const auto target = frameStart + std::chrono::microseconds(1000000 / cap);
@@ -301,6 +302,7 @@ namespace perlin {
                     std::this_thread::sleep_until(
                         std::min(target, Clock::now() + std::chrono::milliseconds(5)));
             }
+#endif
         }
         const int fpsCap = effectiveFrameLimit();
 #ifdef __ANDROID__

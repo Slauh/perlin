@@ -113,6 +113,8 @@ namespace perlin::ui {
 
         int opacityPercent = 100, textBackdrop = 0;
         bool contrast = false;
+        // A resource pack can use a chest layout for the player inventory.
+        Theme motionTheme = Theme::None;
         bool operator==(const Scene&) const = default;
     };
 

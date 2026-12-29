@@ -174,3 +174,17 @@ TEST(AndroidFrameBudget, OptInThermalResponse) {
     EXPECT_EQ(run(0, 2, 1000), 100);
     EXPECT_EQ(budget.Update(false, .01f, 0, 100, 4, 1), 100);
 }
+
+TEST(AndroidFrameBudget, ThermalTargetOnlyChangesHotAdaptiveWindows) {
+    const auto scale = [](int target, int severity, int limit) {
+        perlin::platform::AndroidFrameBudget budget;
+        int result = 100;
+        for (int i = 0; i < 300; ++i)
+            result = budget.Update(true, .025f, limit, 100, severity, 2, target);
+        return result;
+    };
+    EXPECT_EQ(scale(60, 1, 0), 100);
+    EXPECT_EQ(scale(30, 2, 0), 85);
+    EXPECT_EQ(scale(60, 2, 0), 50);
+    EXPECT_EQ(scale(60, 2, 30), 85);
+}

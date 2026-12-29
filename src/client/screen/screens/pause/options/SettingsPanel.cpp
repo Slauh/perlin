@@ -275,6 +275,18 @@ namespace perlin::screen {
         }
         const std::string input = ui::TextFieldPlain(panel.search, panel.focused);
         std::string key = "panel|" + input;
+        if (panel.motionPreview && panel.page == Page::Hud && !panel.motionScreen &&
+            services.options.betterUiAnimations && services.options.uiMotion.chat.enabled) {
+            for (size_t i = 0; i < m.rows.size(); ++i) {
+                if (!m.rows[i].drawPreview || l.row[i] - v.scroll > l.viewport() ||
+                    l.row[i] - v.scroll < -100)
+                    continue;
+                panel.refresh = now + std::chrono::milliseconds(16);
+                key += "|" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     now.time_since_epoch()).count() / 16);
+                break;
+            }
+        }
         for (int val : {guiW, guiH, v.scroll, v.side, v.hover, v.navHover, static_cast<int>(panel.page),
                         int(panel.changed.any()), int(panel.focused), panel.dropdown, panel.first, v.hot,
                         int(panel.back), int(panel.shaderEditor), panel.packDrag, int(down)})

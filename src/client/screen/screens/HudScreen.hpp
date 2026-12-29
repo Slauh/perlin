@@ -140,7 +140,9 @@ namespace perlin::screen {
             std::array<int, 4> clip{};
         };
         std::vector<ScreenDoll> screenDolls;
-        void DrawScreenDoll(const entity::EntityRenderer::FrameIn& in, ScreenDoll doll);
+        bool replayingDolls = false;
+        void DrawScreenDoll(const entity::EntityRenderer::FrameIn& in, const entity::Entity& actor,
+                            float x, float y, float scale, std::array<int, 4> clip);
         // Actor displays in the HUD and pack screens, and the interactive local player preview.
         void DrawPackPlayer(FrameContext& f, int fbW, int fbH);
         // A preview the pointer turns starts slightly to the side, as in Bedrock's own screens.

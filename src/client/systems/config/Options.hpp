@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/config/UiMotion.hpp"
 #include "client/systems/config/ParticleDensity.hpp"
 #include "client/systems/bindings/KeyMapping.hpp"
 #include "client/systems/actor/EmoteCatalog.hpp"
@@ -249,6 +250,8 @@ namespace perlin {
         float paperDollX = 0.f, paperDollY = 0.f;
         float hotbarScale = 1.f;
         int androidThermalThreshold = 0;
+        int androidThermalFps = 45;
+        motion::Settings uiMotion{};
         float glintSpeed = 1.0f, glintStrength = 1.0f;
         std::string renderer = "auto";
         DeveloperSettings developer;

@@ -170,6 +170,7 @@ namespace perlin::ui {
     }
 
     void ChatLog::AppendMessage(const Message& message) {
+        wrappingMessage = message.id;
         if (chatRows && message.actions.empty()) {
             auto row = ResolveChatRow(*chatRows, message.raw, static_cast<float>(WrapWidth()));
             if (!row.text.empty()) {
@@ -185,6 +186,7 @@ namespace perlin::ui {
                     ++scroll;
                 Line line{};
                 line.added = message.added;
+                line.message = wrappingMessage;
                 line.image = std::move(row.image);
                 lines.push_back(std::move(line));
                 return;
@@ -285,6 +287,7 @@ namespace perlin::ui {
             Line line{};
             line.text = piece;
             line.added = tick;
+            line.message = wrappingMessage;
             line.centered = centered;
             size_t offset = 0;
             while (cursor.index < urls.size() && offset < piece.size()) {
@@ -944,22 +947,13 @@ namespace perlin::ui {
         }
     }
 
-    float ChatLog::Arrival(const Line& line, double ageTicks, uint64_t nowMs) const {
-        constexpr double newTicks = 3.0;
-        constexpr float seconds = 0.25f, steps = 30.0f;
-        if (!line.shownMs) {
-            // Wrapping the text again makes new lines out of old messages.
-            const bool isNew = ageTicks <= newTicks;
-            line.shownMs = isNew ? std::max<uint64_t>(nowMs, 1) : 1;
-        }
-        const float age = static_cast<float>(nowMs - std::min(nowMs, line.shownMs)) / 1000.0f;
-        // Whole steps, because each other value draws the HUD again.
-        const float t = std::min(1.0f, std::floor(age / seconds * steps) / steps);
-        return t >= 1.0f ? 1.0f : 1.0f - std::exp2(-10.0f * t);
-    }
-
     void ChatLog::Fill(HudState& hud, uint64_t tick, uint64_t nowMs, bool preview) const {
-        constexpr double visibleTicks = 200.0;
+        const auto& config = hud.chatMotion;
+        const auto& values = config.values;
+        const bool moving = hud.animateChat && config.enabled && !open && !preview;
+        hud.chatInMotion = moving;
+        const int lifetime = moving ? values[motion::Lifetime] * 1000 : 10000;
+        const double visibleTicks = lifetime / 50.0;
         constexpr double fadeRate = 10.0; // Fade over the last tenth of the visible time.
         constexpr uint64_t caretBlinkIntervalMs = 300;
         hud.chatOpen = open;
@@ -983,15 +977,18 @@ namespace perlin::ui {
                                    preview,
                                    hud.chatLines.size(),
                                    hud.rawChat.size()};
+        key.lifetime = moving ? lifetime + (config.push && !hud.chatAtTop ? 1 : 0) : 0;
         if (!rowRevision || hud.chatSnapshot != key) {
             FillRawHistory(hud, tick);
             size_t visibleCount = 0;
-            for (int row = 0; row < maxLines && row + scroll < total; row++) {
+            // Retain displaced rows until the incoming block has finished pushing them out.
+            const int room = moving && config.push && !hud.chatAtTop ? 2 * maxLines : maxLines;
+            for (int row = 0; row < room && row + scroll < total; row++) {
                 const Line& line = lines[static_cast<size_t>(total - 1 - (row + scroll))];
                 const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
                 float alpha = 1.0f;
                 if (!open && !preview) {
-                    if (ageTicks >= visibleTicks)
+                    if (ageTicks >= visibleTicks + (moving ? values[motion::MaxDelay] / 50.0 : 0))
                         continue;
                     alpha =
                         static_cast<float>(std::clamp((1.0 - ageTicks / visibleTicks) * fadeRate, 0.0, 1.0));
@@ -1005,6 +1002,7 @@ namespace perlin::ui {
                 visible.textOffset = TextOffset(line);
                 visible.alpha = alpha;
                 visible.row = row;
+                visible.message = line.message;
                 if (line.fontVersion != key.metrics)
                     RebuildClickTargets(line);
                 visible.clicks = line.urlClicks;
@@ -1031,11 +1029,43 @@ namespace perlin::ui {
             key.raw = hud.rawChat.size();
             hud.chatSnapshot = key;
         }
-        // The entrance runs by the clock, so it moves between ticks too.
-        for (auto& visible : hud.chatLines) {
-            const Line& line = lines[static_cast<size_t>(total - 1 - (visible.row + scroll))];
-            const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
-            visible.arrived = hud.animateChat && !preview ? Arrival(line, ageTicks, nowMs) : 1.0f;
+        // Schedule in reading order. Wrapped rows share their message's start and delay.
+        for (auto it = hud.chatLines.rbegin(); it != hud.chatLines.rend(); ++it) {
+            auto& visible = *it;
+            const size_t index = static_cast<size_t>(total - 1 - (visible.row + scroll));
+            const Line& line = lines[index];
+            if (!moving) {
+                visible.pose = {};
+                visible.arrived = 1;
+                continue;
+            }
+            const auto ageTicks = tick - std::min(tick, line.added);
+            if (!line.shownMs) {
+                line.shownMs = std::max<uint64_t>(1, nowMs);
+                line.priorAge = ageTicks > 3 ? float(ageTicks) * 50.f : 0.f;
+                if (index) {
+                    const auto& previous = lines[index - 1];
+                    if (previous.message == line.message && previous.shownMs) {
+                        line.shownMs = previous.shownMs;
+                        line.delay = previous.delay;
+                        line.rapid = previous.rapid;
+                    } else if (!line.priorAge && !previous.priorAge && previous.shownMs &&
+                               line.added >= previous.added &&
+                               line.added - previous.added <= 3 && line.shownMs >= previous.shownMs &&
+                               line.shownMs - previous.shownMs < 155) {
+                        line.rapid = true;
+                        line.delay = std::clamp(previous.delay + values[motion::Stagger] -
+                                                    int(line.shownMs - previous.shownMs),
+                                                0, values[motion::MaxDelay]);
+                    }
+                }
+            }
+            const float elapsed = float(nowMs - std::min(nowMs, line.shownMs));
+            // Rewrapping must not replay an entrance or reset the lifetime.
+            const float shown = elapsed + line.priorAge;
+            visible.pose = motion::Message(config, shown - line.delay, line.rapid, visible.row);
+            visible.arrived = visible.pose.push;
+            visible.alpha = 1;
         }
         if (const auto* action = HoveredAction(); action && action->hover) {
             // Each line of a tooltip is drawn alone, so repeat the formatting it starts with.

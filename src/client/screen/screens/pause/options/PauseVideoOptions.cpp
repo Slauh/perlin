@@ -180,8 +180,6 @@ namespace perlin::screen {
                      options.nametagShadow);
             m.Toggle(i18n::TrOr("perlin.options.actionBarBackground", "Actionbar Background"),
                      options.actionBarBackground);
-            m.Toggle(i18n::TrOr("perlin.options.betterUiAnimations", "Better UI Animations"),
-                     options.betterUiAnimations);
             m.Toggle(i18n::TrOr("perlin.options.perlinBadges", "Perlin User Badges"), options.perlinBadges);
             m.Toggle(i18n::TrOr("perlin.options.showPerlinBadge", "Show Me as a Perlin Player"),
                      options.showPerlinBadge);
@@ -252,6 +250,14 @@ namespace perlin::screen {
                              });
                     if (m.panel)
                         m.rows.back().stops = 4;
+                    m.Slider("Thermal FPS Target", std::to_string(options.androidThermalFps) + " fps",
+                             (options.androidThermalFps - 15) / 105.f, [&options](float t) {
+                                 options.androidThermalFps = 15 + 5 * int(std::lround(21 * std::clamp(t, 0.f, 1.f)));
+                             });
+                    m.rows.back().stops = 22;
+                    m.rows.back().description =
+                        "When the thermal trigger is active, lower render resolution to aim for this FPS. "
+                        "Device limits still apply. Turn on Thermal Scale Trigger to use this target.";
                 }
             }
 #endif

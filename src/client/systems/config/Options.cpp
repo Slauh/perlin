@@ -220,6 +220,8 @@ namespace perlin {
             float paperDollX = 0.f, paperDollY = 0.f;
             float hotbarScale = 1.f;
             int androidThermalThreshold = 0;
+            int androidThermalFps = 45;
+            motion::Settings uiMotion{};
         };
     }
 
@@ -633,6 +635,9 @@ namespace perlin {
         o.nametagShadow = stored.nametagShadow;
         o.actionBarBackground = stored.actionBarBackground;
         o.betterUiAnimations = stored.betterUiAnimations;
+        o.uiMotion = stored.uiMotion;
+        o.uiMotion.Validate();
+        o.androidThermalFps = std::clamp(stored.androidThermalFps, 15, 120);
         o.customSkies = stored.customSkies;
         o.renderingStyle = stored.renderingStyle == "beta-1.7.3" ? "beta-1.7.3"
                            : stored.renderingStyle == "bedrock"  ? "bedrock"
@@ -775,6 +780,8 @@ namespace perlin {
         stored.nametagShadow = nametagShadow;
         stored.actionBarBackground = actionBarBackground;
         stored.betterUiAnimations = betterUiAnimations;
+        stored.uiMotion = uiMotion;
+        stored.androidThermalFps = androidThermalFps;
         stored.customSkies = customSkies;
         stored.renderingStyle = renderingStyle;
         stored.bedrockBetterGrass = bedrockBetterGrass;

@@ -31,7 +31,8 @@ namespace perlin::platform {
             return (scale == 100 || scale == 50) && !userUpscaler && !shaderPack;
         }
 
-        int Update(bool active, float seconds, int cap, int scale = 50, int thermal = -1, int threshold = 0) {
+        int Update(bool active, float seconds, int cap, int scale = 50, int thermal = -1, int threshold = 0,
+                   int thermalFps = 30) {
             if (!active || scale != ceiling) {
                 *this = {};
                 ceiling = scale;
@@ -48,7 +49,15 @@ namespace perlin::platform {
                 ResetWindow();
                 return levels[start + step];
             }
-            const float target = 1.0f / (cap > 0 && cap < 30 ? cap : 30);
+            const bool hot = threshold > 0 && thermal >= threshold;
+            const int request = hot && thermalFps >= 15 && thermalFps <= 120 ? thermalFps : 30;
+            const int fps = cap > 0 && cap < request ? cap : request;
+            if (fps != previousFps) {
+                ResetWindow();
+                fastWindows = 0;
+                previousFps = fps;
+            }
+            const float target = 1.0f / fps;
             elapsed += seconds;
             ++frames;
             if (seconds > target * 1.15f)
@@ -82,7 +91,7 @@ namespace perlin::platform {
             elapsed = 0;
             frames = slow = fast = 0;
         }
-        int ceiling = 50, step = 0;
+        int ceiling = 50, step = 0, previousFps = 0;
         int frames = 0, slow = 0, fast = 0, fastWindows = 0;
         float elapsed = 0;
     };

@@ -109,7 +109,7 @@ namespace perlin::screen {
 
     void FormScreen::UpdateForm(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const auto now = std::chrono::steady_clock::now();
-        ui.SetScreenFades(host.options.betterUiAnimations);
+        ui.SetScreenFades(true);
 
         const char* previewForm = live ? nullptr : PERLIN_ENV("PERLIN_PREVIEW_FORM");
         if (!live && !previewForm) {
@@ -420,12 +420,14 @@ namespace perlin::screen {
 
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
         scroll = std::clamp(scroll, 0.0f, std::max(0.0f, contentH - viewH));
+        mouseX = gui.ToGui(host.input.MouseX());
+        mouseY = gui.ToGui(host.input.MouseY());
+        hud.Overlay().MapPanelPointer(mouseX, mouseY);
         // Apply capture before the layout key so dragging paints in this frame.
         const auto bar =
             engine ? ui.Thumb().Bar() : ui::FallbackFormScrollbar(gui.w, contentH, viewH, scroll);
         const bool consumedScroll = scrollDrag.Update(
-            bar, engine && ui.Thumb().horizontal, viewH, gui.ToGui(host.input.MouseX()),
-            gui.ToGui(host.input.MouseY()), down && !leftDown && hud.Overlay().HasOverlay(), down, scroll);
+            bar, engine && ui.Thumb().horizontal, viewH, mouseX, mouseY, down && !leftDown && hud.Overlay().HasOverlay(), down, scroll);
         // Edits, slider changes and clicks invalidate the signature at their mutation sites.
         const FormStamp stamp{model.id,
                               model.focus,
@@ -442,7 +444,7 @@ namespace perlin::screen {
         // Native hit testing supplies the exact control instance, even for factory rows.
         // Rebuild on hover entry/exit as well as while an authored track is running.
         if (engine && ui.HasAnimatedWidgets() && hud.Overlay().HasOverlay()) {
-            hud.Overlay().MouseMove(gui.ToGui(host.input.MouseX()), gui.ToGui(host.input.MouseY()));
+            hud.Overlay().MouseMove(mouseX, mouseY);
             if (ui.SetWidgetInput(hud.Overlay().OverlayHoveredAnimatedWidget(), host.input.MenuPrimaryDown()))
                 this->signature.clear();
         } else {
@@ -500,8 +502,6 @@ namespace perlin::screen {
             }
         }
         const auto uploadAt = opening ? std::chrono::steady_clock::now() : now;
-        mouseX = gui.ToGui(host.input.MouseX());
-        mouseY = gui.ToGui(host.input.MouseY());
         hud.Overlay().MouseMove(mouseX, mouseY);
         hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
         if (opening) {
@@ -522,7 +522,7 @@ namespace perlin::screen {
             const int hoverSlider = ui::FormSliderAt(hud.Overlay().OverlayHover());
             if (!consumedScroll && dragSlider < 0 && hoverSlider >= 0 && !leftDown)
                 dragSlider = hoverSlider;
-            if (dragSlider >= 0 && ui::FormDrag(model, dragSlider, gui.ToGui(host.input.MouseX())))
+            if (dragSlider >= 0 && ui::FormDrag(model, dragSlider, mouseX))
                 this->signature.clear();
         }
         if (!consumedScroll && !down && leftDown && acceptsInput) {

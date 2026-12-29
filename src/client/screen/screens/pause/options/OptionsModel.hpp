@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+namespace perlin::ui { class SceneBuilder; }
+
 namespace perlin::screen {
     namespace options_detail {
         constexpr int PageKey(int view, int page) {
@@ -61,6 +63,7 @@ namespace perlin::screen {
         std::vector<std::string> items;
         std::function<void(int)> select;
         std::function<void()> resetKey, clearKey, configure;
+        std::function<void(ui::SceneBuilder&, int, int, int)> drawPreview;
         bool stackCaption = false;
         int packIndex = -1;
         bool selection = false, selected = false;
@@ -126,7 +129,11 @@ namespace perlin::screen {
             auto* draft = panel ? &state.pendingLimits : nullptr;
             const bool vsync = draft ? draft->vsync.value_or(sync) : sync;
             const int cap = draft ? draft->foreground.value_or(fps) : fps;
+#ifndef __ANDROID__
             const int background = draft ? draft->background.value_or(away) : away;
+#else
+            (void)away;
+#endif
             const auto label = i18n::TrOr("options.vsync", "VSync");
             rows.emplace_back(label, options_detail::OnOff(vsync), -1.0f, [draft, &sync](float, bool click) {
                 if (!click)
@@ -168,6 +175,7 @@ namespace perlin::screen {
                            fps = value;
                    });
             rows.back().numericFraction = position;
+#ifndef __ANDROID__
             const auto awayPosition = [](double value) -> float {
                 return value <= 0 ? 1.0f : static_cast<float>((std::clamp(value, 5.0, 115.0) - 5.0) / 115.0);
             };
@@ -182,6 +190,7 @@ namespace perlin::screen {
                            away = value;
                    });
             rows.back().numericFraction = awayPosition;
+#endif
         }
 
         void RenderDistanceSlider(settings::State& state, int& applied, int granted, int maximum) {

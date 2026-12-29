@@ -160,7 +160,7 @@ namespace perlin::screen {
         const bool packs = live && edition->HasPackLayouts();
         if (packs && (now - lastWarm > kChestWarmInterval || containerOpened)) {
             lastWarm = now;
-            chestUi.SetScreenFades(host.options.betterUiAnimations);
+            chestUi.SetScreenFades(true);
             chestUi.Warm(host.serverPackDirectories());
         }
         const bool dead = host.screens.IsOpen(Id::Death);
@@ -214,8 +214,9 @@ namespace perlin::screen {
             // Handle taps before any slot, outside-drop or creative inventory action.
             const ui::InventoryCloseButton bounds(viewport.w);
             close = std::ranges::any_of(events, [&](const InputEvent& event) {
-                return event.type == InputEvent::MouseDown && event.key == Mouse::Left &&
-                       bounds.Contains(viewport.ToGui(event.x), viewport.ToGui(event.y));
+                float x = viewport.ToGui(event.x), y = viewport.ToGui(event.y);
+                hud.Overlay().MapPanelPointer(x, y);
+                return event.type == InputEvent::MouseDown && event.key == Mouse::Left && bounds.Contains(x, y);
             });
         }
 
@@ -315,7 +316,8 @@ namespace perlin::screen {
             const bool down = host.input.IsMouseDown(key), before = std::exchange(wasDown, down);
             return InventoryFrame::Button{down, down && !before};
         };
-        const glm::vec2 position = screen::PointerOrPreview(host.input) / static_cast<float>(viewport.scale);
+        glm::vec2 position = screen::PointerOrPreview(host.input) / static_cast<float>(viewport.scale);
+        hud.Overlay().MapPanelPointer(position.x, position.y);
         mouseX = position.x;
         mouseY = position.y;
         return {.host = host,
@@ -416,6 +418,8 @@ namespace perlin::screen {
             if (!packProblem.empty())
                 Log("chest", "json ui: {}, using the built-in layout", packProblem);
         }
+        if (jsonPanel && view.window->ShowsPlayer())
+            doc.scene.motionTheme = ui::Theme::Inventory;
         if (jsonPanel && !overlay.SetOverlay(ui::WithInventoryClose(std::move(doc), frame.guiW), error)) {
             Log("chest", "{}, using the built-in layout", error);
             jsonPanel = false;
@@ -459,7 +463,8 @@ namespace perlin::screen {
                 drag.Visit(*slot);
         };
         for (const auto& event : events) {
-            const glm::vec2 at = glm::vec2(event.x, event.y) / static_cast<float>(frame.scale);
+            glm::vec2 at = glm::vec2(event.x, event.y) / static_cast<float>(frame.scale);
+            frame.hud.Overlay().MapPanelPointer(at.x, at.y);
             const bool pressed = event.type == InputEvent::MouseDown;
             if (event.type != InputEvent::MouseMove && event.key == Mouse::Left && jsonPanel &&
                 (scrolling || chestUi.ScrollPointer(at.x, at.y, pressed, pressed)))

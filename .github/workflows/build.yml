@@ -1,5 +1,5 @@
 name: Build
-run-name: ${{ inputs.stable_before && format('Stable {0}', inputs.nightly_commit) || inputs.nightly_commit && format('Nightly {0}', inputs.nightly_commit) || github.event.head_commit.message || github.ref_name }}
+run-name: ${{ inputs['windows-fast'] && 'windows-fast' || inputs.stable_before && format('Stable {0}', inputs.nightly_commit) || inputs.nightly_commit && format('Nightly {0}', inputs.nightly_commit) || github.event.head_commit.message || github.ref_name }}
 
 on:
   push:
@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      windows-fast:
+        description: Build only the Windows x64 development ZIP (no release)
+        type: boolean
+        default: false
       nightly_commit:
         description: Commit on main supplied by the nightly queue. Leave empty for a nonpublishing build.
         required: false
@@ -47,8 +51,100 @@ env:
   PERLIN_FFMPEG_CACHE: ${{ github.workspace }}/.ffmpeg-cache
 
 jobs:
+  windows-fast:
+    if: github.event_name == 'workflow_dispatch' && inputs['windows-fast']
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: windows-fast-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/dependency-cache
+        with:
+          platform: windows-fast
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: windows-fast-x64
+          max-size: 2G
+      - name: Identify dependency versions
+        shell: pwsh
+        run: |
+          $rev = (Get-FileHash "$env:VCPKG_INSTALLATION_ROOT/versions/baseline.json").Hash
+          "SDK_KEY=win-fast-v1-$rev-$env:SDL_REF" >> $env:GITHUB_ENV
+      - uses: actions/cache@v4
+        id: sdk
+        with:
+          path: fast-sdk
+          key: ${{ env.SDK_KEY }}
+      - name: Prepare SDL and shared OpenSSL SDKs
+        if: steps.sdk.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $version = $env:SDL_REF -replace '^release-', ''
+          $url = "https://github.com/libsdl-org/SDL/releases/download/$env:SDL_REF/SDL3-devel-$version-VC.zip"
+          Invoke-WebRequest $url -OutFile sdl.zip -MaximumRetryCount 3
+          Expand-Archive sdl.zip fast-sdk/sdl
+          $sdl = "fast-sdk/sdl/SDL3-$version"
+          if (!(Test-Path "$sdl/LICENSE.txt")) {
+            Invoke-WebRequest "https://raw.githubusercontent.com/libsdl-org/SDL/$env:SDL_REF/LICENSE.txt" -OutFile "$sdl/LICENSE.txt"
+          }
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install openssl:x64-windows --x-install-root="$PWD/fast-sdk/vcpkg"
+          if ($LASTEXITCODE) { throw 'OpenSSL installation failed' }
+          Remove-Item fast-sdk/vcpkg/x64-windows/debug -Recurse -Force -ErrorAction SilentlyContinue
+      - name: Configure fast x64 client
+        shell: pwsh
+        run: |
+          $version = $env:SDL_REF -replace '^release-', ''
+          $ssl = "$PWD/fast-sdk/vcpkg/x64-windows"
+          $llvm = "$env:VCINSTALLDIR/Tools/Llvm/x64/bin"
+          if (!(Test-Path "$llvm/clang-cl.exe")) { $llvm = "$env:ProgramFiles/LLVM/bin" }
+          python tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_C_COMPILER=$llvm/clang-cl.exe" "-DCMAKE_CXX_COMPILER=$llvm/clang-cl.exe" "-DCMAKE_LINKER=$llvm/lld-link.exe" `
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
+            "-DCMAKE_C_FLAGS_RELEASE=/Od /DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=/Od /DNDEBUG" `
+            -DPERLIN_WINDOWS_FAST=ON -DPERLIN_MAX_OPT=OFF -DPERLIN_LTO=OFF `
+            -DPERLIN_LIBAV=OFF -DPERLIN_SPIRV_OPT=OFF -DPERLIN_BUILD_TESTS=OFF `
+            "-DPERLIN_SDL_SDK=$PWD/fast-sdk/sdl/SDL3-$version" `
+            "-DOPENSSL_ROOT_DIR=$ssl" "-DOPENSSL_INCLUDE_DIR=$ssl/include" -DOPENSSL_USE_STATIC_LIBS=OFF `
+            "-DOPENSSL_SSL_LIBRARY=$ssl/lib/libssl.lib" "-DOPENSSL_CRYPTO_LIBRARY=$ssl/lib/libcrypto.lib"
+          exit $LASTEXITCODE
+      - name: Build only the client and its dependencies
+        run: cmake --build build --target Perlin --parallel
+      - name: Stage client and app-local DLLs
+        shell: pwsh
+        run: |
+          cmake --install build --config Release --prefix dist
+          if ($LASTEXITCODE) { throw 'Install failed' }
+          $sdk = 'fast-sdk/vcpkg/x64-windows'
+          foreach ($pattern in 'libcrypto*.dll','libssl*.dll') {
+            $files = Get-ChildItem "$sdk/bin/$pattern"
+            if (!$files) { throw "Missing $pattern" }
+            $files | Copy-Item -Destination dist
+          }
+          New-Item -ItemType Directory -Force dist/licenses | Out-Null
+          Copy-Item "$sdk/share/openssl/copyright" dist/licenses/OpenSSL.txt
+          $crt = Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC*.CRT/*.dll'
+          if (!(Test-Path $crt)) { throw 'Missing x64 CRT redistributables' }
+          Copy-Item $crt dist
+          Get-ChildItem dist/*.dll
+      - name: Test the staged executable
+        run: python tools/ci/windows_boot_smoke.py dist/Perlin.exe
+      # The Actions download wraps dist itself in Perlin-windows-x64.zip.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Perlin-windows-x64
+          path: dist/
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 7
+
   publication:
-    if: ${{ github.event_name != 'push' || !github.event.deleted }}
+    if: ${{ !inputs['windows-fast'] && (github.event_name != 'push' || !github.event.deleted) }}
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.version.outputs.tag }}

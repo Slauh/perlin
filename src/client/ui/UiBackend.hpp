@@ -1,4 +1,5 @@
 #pragma once
+#include "client/ui/Motion.hpp"
 #include "client/ui/Notifications.hpp"
 #include "client/ui/Scene.hpp"
 
@@ -44,8 +45,11 @@ namespace perlin::ui {
         }
         bool SetOverlay(SceneDoc&& doc, std::string& error);
         void ClearOverlay();
-        // Fades the screens of ScreenFades in and out.
+        // Transitions only affect the interactive panel and its retained exit visual.
         void SetScreenFades(bool enabled);
+        void SetPanelMotion(const std::array<motion::Panel, 4>& panels);
+        motion::Pose PanelPose() const;
+        void MapPanelPointer(float& x, float& y) const;
         // A closed screen is still fading out.
         bool ScreenFadesOut() const;
         std::string AddGalleryImage(Texture texture);

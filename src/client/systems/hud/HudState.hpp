@@ -1,4 +1,5 @@
 #pragma once
+#include "client/ui/Motion.hpp"
 #include "world/level/GameMode.hpp"
 #include "world/item/CrossbowState.hpp"
 #include "client/systems/hud/DialFrames.hpp"
@@ -102,6 +103,8 @@ namespace perlin::ui {
         bool hudContrast = false;
         bool actionBarBackground = false;
         bool animateChat = false;
+        motion::Chat chatMotion{};
+        bool chatInMotion = false;
         std::vector<HudSlotOverlay> slotOverlays;
         std::vector<HudBossBar> bossBars;
 
@@ -187,6 +190,8 @@ namespace perlin::ui {
             std::vector<Click> clicks;
             ChatImage image;
             float textOffset = 0;
+            uint64_t message = 0;
+            motion::ChatPose pose{};
         };
         struct SubtitleLine {
             std::string text;
@@ -200,6 +205,7 @@ namespace perlin::ui {
             int scroll = 0, rows = 0, wrapWidth = 0;
             bool open = false, preview = false;
             size_t visible = 0, raw = 0;
+            int lifetime = 0;
             bool operator==(const ChatSnapshot&) const = default;
         } chatSnapshot;
         std::vector<ChatLine> chatLines;

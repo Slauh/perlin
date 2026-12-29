@@ -564,7 +564,7 @@ namespace perlin::worldview {
                               platform::AndroidFrameBudget::Available(percent, options.upscalerUserSelected,
                                                                       !options.shaderPack.empty());
         percent = androidBudget.Update(adaptive, f.javaSimulationDt, options.maxFps, percent, screen.thermal,
-                                       options.androidThermalThreshold);
+                                       options.androidThermalThreshold, options.androidThermalFps);
         // Without terrain the scale alone would force an offscreen pass and a full-screen copy.
         if (!f.live && !stage.loop.previewLevel && !options.upscalerUserSelected)
             percent = 100;

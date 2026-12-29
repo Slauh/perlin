@@ -1,6 +1,8 @@
 #include "client/systems/hud/BetaBars.hpp"
+#include "client/ui/SceneKit.hpp"
 #include "client/ui/Scrollbar.hpp"
 #include "client/ui/HudRenderers.hpp"
+#include "client/ui/MotionPreview.hpp"
 #include "client/systems/text/WrapFormattedText.hpp"
 #include "client/ui/UiExpr.hpp"
 #include "client/systems/hud/EffectData.hpp"
@@ -592,59 +594,139 @@ namespace perlin::ui {
             decoration(s.tabFooter, y0 + rows * 9.0f + 2);
         }
 
+        // Keep wrapped text, item rows and their clips in one moving message.
+        void AnimatedChat(const HudState& s, SceneWriter& w, float bottom) {
+            const auto& v = s.chatMotion.values;
+            const float sc = s.chatScale, rowH = s.chatLineHeight * sc;
+            const float inset = v[motion::Inset] * sc;
+            const float left = float(v[motion::Left]);
+            const float width = s.chatWrapWidth * sc;
+            const float area = rowH * s.chatPageLines;
+            float y = bottom - (v[motion::Bottom] - 60);
+            if (s.chatAtTop) {
+                y = 0;
+                for (const auto& line : s.chatLines)
+                    y += rowH * line.pose.push;
+            }
+            const float edge = y - area;
+            const auto& lines = s.chatLines;
+            for (size_t i = 0; i < lines.size();) {
+                if (y <= edge)
+                    break;
+                const size_t begin = i++;
+                while (i < lines.size() && lines[i].message == lines[begin].message)
+                    ++i;
+                const auto& pose = lines[begin].pose;
+                const float h = (i - begin) * rowH;
+                const float low = y;
+                y -= h * pose.push;
+                if (pose.push <= 0 || pose.alpha < .001f || pose.reveal <= 0 || low <= edge)
+                    continue;
+                float box = width + inset * 2;
+                if (v[motion::Fit]) {
+                    float longest = 0;
+                    for (size_t k = begin; k < i; ++k) {
+                        const auto& line = lines[k];
+                        const float length = line.image.texture.empty() ? McFont::Instance().Width(line.text)
+                                                                        : line.image.x + line.image.width;
+                        longest = std::max(longest, line.textOffset + length);
+                    }
+                    box = std::min(box, longest * sc + inset * 2);
+                }
+                const float x = left + pose.x * sc;
+                const float bg = left + pose.x * sc * v[motion::Follow] * .01f;
+                const float z = sc * pose.scale;
+                const float clipY = std::max(edge, y + (i == lines.size() ? std::min(0.f, pose.y * sc) : 0.f));
+                const bool clip = y < edge || pose.push < 1 || pose.reveal < 1 || pose.y != 0 || pose.scale > 1;
+                if (clip)
+                    w.BeginBox(0, clipY, pose.reveal < 1 ? left + box * pose.reveal : left + box + std::abs(x),
+                               low - clipY, 1, "", "", true);
+                if (s.chatBackgroundAlpha > 0)
+                    w.Rect(bg, y, box * pose.reveal, low - y, 1, 0, 0, 0, s.chatBackgroundAlpha * pose.alpha);
+                for (size_t k = begin; k < i; ++k) {
+                    const auto& line = lines[k];
+                    const float row = float(i - k - 1);
+                    const float top = y + pose.y * sc + h * (1 - pose.scale) * .5f + row * rowH * pose.scale;
+                    const float edgeFade = motion::Unit((edge - y - row * rowH) / rowH);
+                    const float alpha = line.pose.alpha * s.chatTextAlpha * v[motion::Opacity] * .01f *
+                                        (1 - edgeFade * v[motion::Edge] * .01f);
+                    const float start = x + inset + line.textOffset * z;
+                    const float base = top + (s.chatLineHeight - 9) * .5f * z;
+                    if (!line.image.texture.empty()) {
+                        ImageStyle style;
+                        style.alpha = alpha * line.image.alpha;
+                        w.Image(start + line.image.x * z, base + line.image.y * z, line.image.width * z,
+                                line.image.height * z, 2, line.image.texture, style);
+                        continue;
+                    }
+                    for (const auto& click : line.clicks) {
+                        if (click.command.starts_with("url:"))
+                            w.Rect(start + click.x * z, base + 9 * z, click.w * z, z, 3, .33f, .55f, 1, alpha);
+                        else if (!click.command.starts_with("java:"))
+                            w.Link(start + click.x * z, top, click.w * z, rowH * pose.scale, 4, click.command);
+                    }
+                    TextStyle style;
+                    style.shadow = v[motion::Shadow] != 0;
+                    style.a = alpha;
+                    style.scale = z;
+                    w.Text(start, base + z, (s.chatWrapWidth - line.textOffset) * z, 9 * z, 2, {line.text}, style);
+                }
+                if (clip)
+                    w.EndBox();
+            }
+        }
+
         void Chat(const HudState& s, const LNode& n, SceneWriter& w) {
             TabList(s, n, w);
             const McFont& font = McFont::Instance();
             const float sc = s.chatScale;
             const float width = static_cast<float>(s.chatWrapWidth);
             const float lineH = static_cast<float>(s.chatLineHeight);
-            constexpr float kBottom = 180.0f, kArrivalSlide = 4.0f;
+            constexpr float kBottom = 180.0f;
             const float textAlpha = s.chatTextAlpha * 0.9f + 0.1f;
             // Top chat: the same lines in the same order, but hanging from the top of the area
             // (the oldest shown at the top, the newest under it) instead of standing on its bottom.
             int topRows = 0;
             if (s.chatAtTop)
                 for (const HudState::ChatLine& l : s.chatLines)
-                    if (l.alpha * textAlpha * 255.0f > 3.0f)
+                    if (textAlpha * 255.0f > 3.0f)
                         topRows = std::max(topRows, l.row + 1);
             w.BeginSection();
-            for (const HudState::ChatLine& l : s.chatLines) {
-                const float a = l.alpha * textAlpha * l.arrived;
-                if (a * 255.0f <= 3.0f)
-                    continue;
-                // A new line slides in from the lower left.
-                const float away = (1.0f - l.arrived) * sc;
-                const float slideX = -kArrivalSlide * away, slideY = lineH * away;
-                w.Translate(slideX, slideY);
-                const float top = s.chatAtTop ? static_cast<float>(topRows - 1 - l.row) * lineH * sc
-                                              : kBottom - (static_cast<float>(l.row) + 1.0f) * lineH * sc;
-                const float textTop = top + ((lineH - 9.0f) * 0.5f + 1.0f) * sc;
-                if (s.chatBackgroundAlpha > 0.0f)
-                    w.Rect(0, top, (width + 8) * sc, lineH * sc, 1, 0, 0, 0,
-                           s.chatBackgroundAlpha * l.alpha * l.arrived);
-                if (!l.image.texture.empty()) {
-                    ImageStyle style;
-                    style.alpha = a * l.image.alpha;
-                    w.Image((4 + l.image.x) * sc, top + ((lineH - 9) * 0.5f + l.image.y) * sc,
-                            l.image.width * sc, l.image.height * sc, 2, l.image.texture, style);
-                    w.Translate(-slideX, -slideY);
-                    continue;
+            if (s.chatInMotion)
+                AnimatedChat(s, w, kBottom);
+            else {
+                for (const HudState::ChatLine& l : s.chatLines) {
+                    const float a = textAlpha;
+                    if (a * 255.0f <= 3.0f)
+                        continue;
+                    const float top = s.chatAtTop ? static_cast<float>(topRows - 1 - l.row) * lineH * sc
+                                                  : kBottom - (static_cast<float>(l.row) + 1.0f) * lineH * sc;
+                    const float textTop = top + ((lineH - 9.0f) * 0.5f + 1.0f) * sc;
+                    if (s.chatBackgroundAlpha > 0.0f)
+                        w.Rect(0, top, (width + 8) * sc, lineH * sc, 1, 0, 0, 0,
+                               s.chatBackgroundAlpha);
+                    if (!l.image.texture.empty()) {
+                        ImageStyle style;
+                        style.alpha = a * l.image.alpha;
+                        w.Image((4 + l.image.x) * sc, top + ((lineH - 9) * 0.5f + l.image.y) * sc,
+                                l.image.width * sc, l.image.height * sc, 2, l.image.texture, style);
+                        continue;
+                    }
+                    for (const HudState::ChatLine::Click& c : l.clicks) {
+                        const bool url = c.command.starts_with("url:");
+                        if (url)
+                            w.Rect((4 + l.textOffset + c.x) * sc, textTop + 8.0f * sc, c.w * sc, sc, 3, 0.33f,
+                                   0.55f, 1.0f, a);
+                        if ((url || c.command.starts_with("java:")) ? s.chatOpen : true)
+                            w.Link((4 + l.textOffset + c.x) * sc, top, c.w * sc, lineH * sc, 4, c.command);
+                    }
+                    TextStyle st;
+                    st.shadow = true;
+                    st.a = a;
+                    st.scale = sc;
+                    w.Text((4 + l.textOffset) * sc, textTop, (width - l.textOffset) * sc, 9 * sc, 2, {l.text},
+                           st);
                 }
-                for (const HudState::ChatLine::Click& c : l.clicks) {
-                    const bool url = c.command.starts_with("url:");
-                    if (url)
-                        w.Rect((4 + l.textOffset + c.x) * sc, textTop + 8.0f * sc, c.w * sc, sc, 3, 0.33f,
-                               0.55f, 1.0f, a);
-                    if ((url || c.command.starts_with("java:")) ? s.chatOpen : true)
-                        w.Link((4 + l.textOffset + c.x) * sc, top, c.w * sc, lineH * sc, 4, c.command);
-                }
-                TextStyle st;
-                st.shadow = true;
-                st.a = a;
-                st.scale = sc;
-                w.Text((4 + l.textOffset) * sc, textTop, (width - l.textOffset) * sc, 9 * sc, 2, {l.text},
-                       st);
-                w.Translate(-slideX, -slideY);
             }
             w.EndSection("chat_lines");
             w.BeginSection();
@@ -759,6 +841,38 @@ namespace perlin::ui {
             }
             w.EndSection("chat_input");
         }
+    }
+
+    void DrawMotionPreview(SceneBuilder& builder, const motion::Chat& chat, int x, int y, int width,
+                           int section, int milliseconds) {
+        const auto& v = chat.values;
+        HudState sample;
+        sample.chatMotion = chat;
+        sample.chatScale = .01f * v[motion::Size];
+        sample.chatLineHeight = 9 + v[motion::Spacing];
+        sample.chatWrapWidth = std::max(20, std::min(int(width / sample.chatScale) - 12, v[motion::Width] * 320 / 100));
+        sample.chatPageLines = v[motion::Rows];
+        sample.chatBackgroundAlpha = .01f * v[motion::Backdrop];
+        constexpr const char* messages[] = {"Ash joined the game", "<Ash> Where are you?", "<River> By the lake",
+                                            "<Ash> On my way!"};
+        const int t = milliseconds % 3300;
+        for (int i = 3; i >= 0; --i) {
+            const int start = section == 1 ? 400 + i * std::max(65, v[motion::Stagger]) : i * 460 - 420;
+            const int age = section == 2 ? t + v[motion::Lifetime] * 1000 - v[motion::Exit] - 200 - i * 490
+                                         : t - start;
+            if (age < 0 || age >= v[motion::Lifetime] * 1000)
+                continue;
+            auto& row = sample.chatLines.emplace_back();
+            row.text = messages[i];
+            row.message = i + 1;
+            row.pose = motion::Message(chat, float(age), section == 1, int(sample.chatLines.size()) - 1);
+        }
+        SceneWriter writer;
+        AnimatedChat(sample, writer, 52.f + (v[motion::Bottom] - 60) * .75f);
+        kit::Begin(builder, x, y, width, 56, "clip");
+        for (auto& node : writer.Nodes())
+            builder.Add(std::move(node));
+        builder.End();
     }
 
     namespace {

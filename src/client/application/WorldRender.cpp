@@ -71,6 +71,7 @@ namespace perlin {
                 hudState.actionBarBackground = options.actionBarBackground;
                 hudState.animateChat = options.betterUiAnimations;
                 hud->Overlay().SetScreenFades(options.betterUiAnimations);
+                hud->Overlay().SetPanelMotion(options.uiMotion.panels);
             }
             hud->Update(hudState, fbW, fbH, replayStudio.GuiScaleOption(fbW, fbH));
             if (pause.optionsUi.touchEditing) {
@@ -181,7 +182,7 @@ namespace perlin {
                     (!scope.Hud() || (live && options.showHud && hudState.visible && !worldCovered()));
                 auto card = notifications.Tick(ui::Notifications::Clock::now(), scope, visible,
                                                options.hudPreferences.notificationSeconds * 1000);
-                if (options.hudPreferences.reduceMotion)
+                if (!options.betterUiAnimations || options.hudPreferences.reduceMotion)
                     card.offset = 0;
                 notifications.dismiss = hud->Overlay().RenderNotification(
                     card, !scope.Hud(), pointerUi ? input.MouseX() : -1.f, pointerUi ? input.MouseY() : -1.f,

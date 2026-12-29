@@ -1,6 +1,7 @@
 #include "client/screen/Frame.hpp"
 #include "client/features/mods/ScreenReplacements.hpp"
 #include "client/ui/OverlayTransition.hpp"
+#include "client/ui/Motion.hpp"
 #include "client/screen/ScreenManager.hpp"
 
 #include <gtest/gtest.h>
@@ -382,4 +383,64 @@ TEST(ScreenFade, ScreensFadeInAndOut) {
     EXPECT_NEAR(fade.Opacity(start + 1050ms), 0.75f, 1e-4f) << "no flash of the world in between";
     fade.Close(start + 2s);
     EXPECT_FLOAT_EQ(fade.Opacity(start + 3s), 0.0f);
+}
+
+TEST(UiMotion, StartsWhenReadyAndReversesFromTheDisplayedFrame) {
+    using namespace std::chrono_literals;
+    using namespace perlin::motion;
+    Transition transition;
+    auto panel = DefaultPanel(0);
+    transition.Open(panel);
+    const auto ready = Transition::Clock::now() + 5s;
+    EXPECT_NEAR(transition.Sample(ready).scale, .62f, .0001f);
+    EXPECT_NEAR(transition.Sample(ready + 198ms).scale, 1.015f, .001f);
+    EXPECT_FLOAT_EQ(transition.Sample(ready + 310ms).scale, 1.f);
+    transition.Close(ready + 320ms, {});
+    auto mid = transition.Sample(ready + 410ms);
+    EXPECT_LT(mid.scale, 1.f);
+    EXPECT_GT(mid.scale, .76f);
+    transition.Open(panel, &mid);
+    EXPECT_FLOAT_EQ(transition.Sample(ready + 450ms).scale, mid.scale);
+    EXPECT_FLOAT_EQ(transition.Sample(ready + 450ms).y, mid.y);
+}
+
+TEST(UiMotion, TransformMovesTheDollAndItsClipTogether) {
+    const perlin::motion::Pose pose{.5f, 50.f, 10.f};
+    int clip[4]{10, 20, 40, 60};
+    float x = 30, y = 80, units = 20;
+    pose.Transform(x, y, units, clip);
+    EXPECT_EQ(clip[0], 55);
+    EXPECT_EQ(clip[1], 20);
+    EXPECT_EQ(clip[2], 20);
+    EXPECT_EQ(clip[3], 30);
+    EXPECT_FLOAT_EQ(x, 65.f);
+    EXPECT_FLOAT_EQ(y, 50.f);
+    EXPECT_FLOAT_EQ(units, 10.f);
+}
+
+TEST(UiMotion, PresetsSettleAndExpire) {
+    using namespace perlin::motion;
+    Settings settings;
+    for (int i = 0; i < 9; ++i) {
+        auto& chat = settings.chat;
+        chat.Select(i);
+        const Chat original = chat;
+        settings.Validate();
+        EXPECT_TRUE(chat == original);
+        EXPECT_FLOAT_EQ(Message(chat, -1, true, 0).push, 0.f);
+        EXPECT_FLOAT_EQ(Message(chat, 1200, false, 0).alpha, 1.f);
+        EXPECT_FLOAT_EQ(Message(chat, 1200, false, 0).scale, 1.f);
+        EXPECT_FLOAT_EQ(Message(chat, 10000, false, 0).alpha, 0.f);
+    }
+    settings.chat.Select(0);
+    EXPECT_GT(Message(settings.chat, 50, false, 0).push, .5f);
+    EXPECT_LT(Message(settings.chat, 9850, false, 0).x, 0.f);
+    EXPECT_LT(Message(settings.chat, 9850, false, 0).y, 0.f);
+    settings.profiles[2].values[Lifetime] = -100;
+    settings.panels[1].values[OpenTime] = 0;
+    settings.slot = 99;
+    settings.Validate();
+    EXPECT_EQ(settings.slot, 2);
+    EXPECT_EQ(settings.profiles[2].values[Lifetime], 2);
+    EXPECT_EQ(settings.panels[1].values[OpenTime], 120);
 }

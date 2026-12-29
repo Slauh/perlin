@@ -6,6 +6,7 @@
 #include "client/systems/particle/ParticleSystem.hpp"
 #include "client/ui/SettingInfo.hpp"
 #include "OptionsModel.hpp"
+#include "UiMotionOptions.hpp"
 #include "client/systems/resources/BundledShaderPack.hpp"
 #include "util/Utf8.hpp"
 #include "client/systems/javashaders/ShaderScreens.hpp"
@@ -270,6 +271,7 @@ namespace perlin::screen {
             };
             percent("HUD Opacity", prefs.opacity);
             m.Toggle("Show FPS", prefs.showFps);
+            AddMotionOptions(m, opts, panel, !query.empty());
             m.Group(Page::Hud, "Menus");
             m.Slider("Notification Duration", std::to_string(prefs.notificationSeconds) + " s",
                      (prefs.notificationSeconds - 2) / 13.f, [&prefs](float t) {
@@ -685,6 +687,7 @@ namespace perlin::screen {
 
             o.androidAdaptive = saved.androidAdaptive;
             o.androidThermalThreshold = saved.androidThermalThreshold;
+            o.androidThermalFps = saved.androidThermalFps;
             o.upscalerUserSelected = saved.upscalerUserSelected;
             o.upscaler = saved.upscaler;
             o.upscaleTargetFps = saved.upscaleTargetFps;
@@ -753,6 +756,7 @@ namespace perlin::screen {
             o.nametagShadow = saved.nametagShadow;
             o.actionBarBackground = saved.actionBarBackground;
             o.betterUiAnimations = saved.betterUiAnimations;
+            o.uiMotion = saved.uiMotion;
             o.perlinBadges = saved.perlinBadges;
             o.showPerlinBadge = saved.showPerlinBadge;
             o.paperDoll = saved.paperDoll;

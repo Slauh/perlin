@@ -818,10 +818,22 @@ namespace perlin::ui {
         mix(s.chatAtTop);
         mix(s.chatBelowDoll);
         mix(s.chatScrolled);
+        mix(s.chatInMotion);
+        if (s.chatInMotion && !s.chatLines.empty())
+            for (const int value : s.chatMotion.values)
+                mix(static_cast<uint64_t>(value));
         for (const auto& l : s.chatLines) {
             mixs(l.text);
             mixq(l.alpha);
             mixf(l.arrived);
+            if (s.chatInMotion) {
+                mix(l.message);
+                mixf(l.pose.x);
+                mixf(l.pose.y);
+                mixf(l.pose.scale);
+                mixq(l.pose.alpha);
+                mixq(l.pose.reveal);
+            }
             mixf(l.textOffset);
             if (!l.image.texture.empty()) {
                 mixs(l.image.texture);

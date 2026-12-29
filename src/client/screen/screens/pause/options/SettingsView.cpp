@@ -315,6 +315,8 @@ namespace perlin::screen::settings {
             if (!r.note.empty() && r.description != r.note)
                 r.description = r.note + (r.description.empty() ? "" : " " + r.description);
             l.Add(r.header, !r.description.empty());
+            if (r.drawPreview)
+                l.height += 60;
             if (!r.icon.empty())
                 l.height += 8;
             if (r.clearKey || r.configure)
@@ -369,7 +371,7 @@ namespace perlin::screen::settings {
         for (int i = 0; i < static_cast<int>(m.rows.size()); ++i) {
             const auto& r = m.rows[i];
             const int y = l.row[i] - v.scroll;
-            const int height = (i + 1 < static_cast<int>(m.rows.size()) ? l.row[i + 1] : l.height) - l.row[i];
+            int height = (i + 1 < static_cast<int>(m.rows.size()) ? l.row[i + 1] : l.height) - l.row[i];
             if (y + height <= 0 || y >= l.viewport())
                 continue;
             if (r.header) {
@@ -385,6 +387,10 @@ namespace perlin::screen::settings {
                       r.selected ? "#34373e"
                       : hover    ? "#303339"
                                  : "#0b0c0f99");
+            if (r.drawPreview) {
+                height -= 60;
+                r.drawPreview(b, 8, y + height, end - 10);
+            }
             const int mid = y + height / 2;
             const bool toggle = r.toggle || (r.fraction < 0 && !r.action && !r.choice &&
                                              (r.value == yes || r.value == no));

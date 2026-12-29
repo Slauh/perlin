@@ -162,18 +162,22 @@ if(MSVC)
         target_compile_options(Perlin PRIVATE -Wno-unused-parameter -Wno-microsoft-cast -Wno-microsoft-enum-value
                                -Wno-language-extension-token -Wno-c++98-compat -Wno-pragma-pack)
     endif()
-    target_compile_options(Perlin PRIVATE /Z7)
-    target_link_options(Perlin PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+    if(NOT PERLIN_WINDOWS_FAST)
+        target_compile_options(Perlin PRIVATE /Z7)
+        target_link_options(Perlin PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+    endif()
     string(REGEX REPLACE "[/-]RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
     set_property(TARGET Perlin PROPERTY MSVC_RUNTIME_CHECKS "")
-    file(GLOB_RECURSE PERLIN_HOT_SOURCES
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/renderer/chunk/*.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/*.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/network/*.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/world/*.cpp")
-    # Keep the source-specific floating-point rules above when optimizing hot
-    # Windows files. Replacing this property removed /fp:strict from physics.
-    set_property(SOURCE ${PERLIN_HOT_SOURCES} APPEND PROPERTY COMPILE_OPTIONS /O2 /Ob2)
+    if(NOT PERLIN_WINDOWS_FAST)
+        file(GLOB_RECURSE PERLIN_HOT_SOURCES
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/renderer/chunk/*.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/*.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/network/*.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/world/*.cpp")
+        # Keep the source-specific floating-point rules above when optimizing hot
+        # Windows files. Replacing this property removed /fp:strict from physics.
+        set_property(SOURCE ${PERLIN_HOT_SOURCES} APPEND PROPERTY COMPILE_OPTIONS /O2 /Ob2)
+    endif()
 else()
     target_compile_options(Perlin PRIVATE -Wall -Wextra -Wno-unused-parameter)
 endif()

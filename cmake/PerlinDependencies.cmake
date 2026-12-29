@@ -65,6 +65,15 @@ if(PERLIN_UWP)
     perlin_configure_uwp_sdl()
     set(CMAKE_CXX_STANDARD "${_perlin_saved_cxx_standard}")
     unset(_perlin_saved_cxx_standard)
+elseif(PERLIN_WINDOWS_FAST)
+    file(TO_CMAKE_PATH "${PERLIN_SDL_SDK}" _sdl)
+    add_library(SDL3::SDL3 SHARED IMPORTED GLOBAL)
+    set_target_properties(SDL3::SDL3 PROPERTIES
+        IMPORTED_IMPLIB "${_sdl}/lib/x64/SDL3.lib"
+        IMPORTED_LOCATION "${_sdl}/lib/x64/SDL3.dll"
+        INTERFACE_INCLUDE_DIRECTORIES "${_sdl}/include")
+    install(FILES "${_sdl}/lib/x64/SDL3.dll" DESTINATION .)
+    install(FILES "${_sdl}/LICENSE.txt" DESTINATION licenses RENAME SDL3.txt)
 else()
     CPMAddPackage(NAME SDL3 GITHUB_REPOSITORY libsdl-org/SDL GIT_TAG release-3.4.18)
 endif()

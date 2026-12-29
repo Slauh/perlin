@@ -109,6 +109,8 @@ namespace perlin::screen::settings {
 
     struct State {
         Page page = Page::Video;
+        int motionScreen = 0, motionGroup = 0;
+        bool motionPreview = false;
         std::string search;
         std::unordered_map<std::string, std::string> descriptions;
         std::string language;

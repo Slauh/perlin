@@ -445,7 +445,8 @@ namespace perlin::ui::draw {
                                     : n.layer == "export" ? UiLayer::Export
                                                           : UiLayer::Gui);
                 const int previousShift = canvas.Shift();
-                const bool movable = n.id == "cursor" || n.id == "tip";
+                const bool movable = n.id == "cursor" || n.id == "tip" || n.id == "dim" ||
+                                     (scene.theme == Theme::Form && n.id == "bg");
                 if ((scene.theme == Theme::Title && n.id == "pano") || movable) {
                     out.shifts.push_back({n.id, c.ax, c.ay});
                     canvas.SetShift(static_cast<int>(out.shifts.size()) - 1);

@@ -98,14 +98,30 @@ namespace perlin::ui {
         bool screenFades = false;
         // The layer on its way out is a closed screen, not a form with its own closing animation.
         bool exitFades = false;
-        ScreenFade fade;
+        std::array<motion::Panel, 4> panels{motion::DefaultPanel(0), motion::DefaultPanel(1),
+                                             motion::DefaultPanel(2), motion::DefaultPanel(3)};
+        motion::Transition transition;
+        motion::Pose displayed{}, pixels{};
+        static int PanelIndex(Theme theme) {
+            return theme == Theme::Inventory ? 0 : theme == Theme::Creative ? 1 : theme == Theme::Chest ? 2 : 3;
+        }
+        static int PanelIndex(const Scene& scene) {
+            return PanelIndex(scene.motionTheme == Theme::None ? scene.theme : scene.motionTheme);
+        }
         bool Fading(int slot) const {
             const auto& doc = slots[slot].current;
             return screenFades && doc && ScreenFades(doc->document.scene.theme) &&
+                   panels[PanelIndex(doc->document.scene)].enabled &&
                    (slot == kSlotOverlay || (slot == kSlotExit && exitFades));
         }
-        float Opacity(int slot) const {
-            return Fading(slot) ? fade.Opacity(std::chrono::steady_clock::now()) : 1.0f;
+        motion::Pose Sample(int slot) {
+            if (!Fading(slot))
+                return {};
+            displayed = transition.Sample(motion::Transition::Clock::now());
+            auto pose = displayed;
+            pose.x = scale * (pose.x + guiW * .5f * (1 - pose.scale));
+            pose.y = scale * (pose.y + guiH * .5f * (1 - pose.scale));
+            return pose;
         }
         std::unordered_map<std::string, draw::TexInfo> textures;
         // Only the visible gallery tiles own decoded pixels and GPU textures.
@@ -710,6 +726,9 @@ namespace perlin::ui {
                 sd.scene = scene;
                 Log("ui", "scene slot {}\n{}", slotIndex, DumpScene(sd));
             }
+            const bool replaces = slot.current &&
+                                  (slot.current->document.scene.theme != scene.theme ||
+                                   slot.current->document.scene.motionTheme != scene.motionTheme);
             const bool opens = !slot.current;
             if (opens)
                 slot.current = std::make_unique<Doc>();
@@ -719,8 +738,16 @@ namespace perlin::ui {
             current.document.scene = std::forward<S>(scene);
             if (slotIndex == kSlotOverlay) {
                 SyncGallery(&current.document.scene);
-                if (opens && Fading(kSlotOverlay))
-                    fade.Open(std::chrono::steady_clock::now());
+                if (opens || replaces) {
+                    if (Fading(kSlotOverlay)) {
+                        const auto& panel = panels[PanelIndex(current.document.scene)];
+                        const bool reversing = !transition.opening && displayed.alpha > 0 &&
+                            motion::Transition::Clock::now() < exitLifetime.deadline;
+                        transition.Open(panel, reversing ? &displayed : nullptr);
+                        displayed = transition.from;
+                    }
+                    pixels = {};
+                }
             }
             if (widgetRules && (slotIndex == kSlotDocument || slotIndex == kSlotOverlay)) {
                 current.unmodified = std::make_unique<Scene>(current.document.scene);
@@ -730,7 +757,7 @@ namespace perlin::ui {
             return true;
         }
 
-        void Submit(Doc& d, float opacity = 1.0f) {
+        void Submit(Doc& d, motion::Pose pose = {}, bool animated = false) {
             const double seconds =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - d.start).count();
             const float s = static_cast<float>(scale);
@@ -747,9 +774,12 @@ namespace perlin::ui {
                 draw.model[0] = s;
                 draw.model[5] = s;
                 draw.model[10] = 1.0f;
+                bool backdrop = false;
                 if (b.shift >= 0 && static_cast<size_t>(b.shift) < d.rendered.shifts.size()) {
                     const draw::Shift& sh = d.rendered.shifts[static_cast<size_t>(b.shift)];
-                    if (sh.id == "pano") {
+                    if (sh.id == "dim" || sh.id == "bg") {
+                        backdrop = true;
+                    } else if (sh.id == "pano") {
                         draw.model[12] = std::round(draw::PanoOffset(d.rendered.panoSpan, seconds) * s);
                     } else if (sh.id == "pointer") {
                         float dx = mx - sh.x, dy = my - sh.y;
@@ -768,7 +798,14 @@ namespace perlin::ui {
                 for (int i = 0; i < 4; i++)
                     draw.scissorRect[i] = b.rect[i];
                 draw.premultiplied = true;
-                draw.opacity = opacity;
+                if (animated && backdrop) {
+                    const float base = d.document.scene.theme == Theme::Form ? 59.f : 78.f;
+                    draw.opacity = std::min(1.f, pose.dim * transition.config.values[motion::Dim] / base);
+                } else if (animated) {
+                    draw.opacity = pose.alpha;
+                    pose.Transform(draw.model[12], draw.model[13], draw.model[0], draw.scissorRect);
+                    draw.model[5] = draw.model[0];
+                }
                 if (b.glint) {
                     if (glintTexture == 0)
                         glintTexture = CreateGlintTexture(*renderer);
@@ -1057,11 +1094,12 @@ namespace perlin::ui {
     void UiBackend::ClearOverlay() {
         if (!impl)
             return;
-        if (impl->Fading(kSlotOverlay)) {
+        if (impl->Fading(kSlotOverlay) && !impl->transition.pending) {
             const auto now = std::chrono::steady_clock::now();
-            if (DetachOverlay(now + ScreenFade::kDuration)) {
+            const auto duration = std::chrono::milliseconds(impl->transition.config.values[motion::CloseTime]);
+            if (DetachOverlay(now + duration)) {
                 impl->exitFades = true;
-                impl->fade.Close(now);
+                impl->transition.Close(now, impl->displayed);
                 return;
             }
         }
@@ -1071,8 +1109,28 @@ namespace perlin::ui {
         return HasExitOverlay() && impl->Fading(kSlotExit);
     }
     void UiBackend::SetScreenFades(bool enabled) {
+        if (!impl)
+            return;
+        impl->screenFades = enabled;
+        if (!enabled) {
+            impl->pixels = {};
+            if (impl->exitFades)
+                ClearExitOverlay();
+        }
+    }
+    void UiBackend::SetPanelMotion(const std::array<motion::Panel, 4>& panels) {
         if (impl)
-            impl->screenFades = enabled;
+            impl->panels = panels;
+    }
+    motion::Pose UiBackend::PanelPose() const {
+        return impl ? impl->pixels : motion::Pose{};
+    }
+    void UiBackend::MapPanelPointer(float& x, float& y) const {
+        if (!impl || !impl->Fading(kSlotOverlay))
+            return;
+        const auto& p = impl->pixels;
+        x = (x - p.x / impl->scale) / p.scale;
+        y = (y - p.y / impl->scale) / p.scale;
     }
     bool UiBackend::DetachOverlay(std::chrono::steady_clock::time_point deadline) {
         if (!HasOverlay())
@@ -1250,10 +1308,26 @@ namespace perlin::ui {
         impl->RefreshPlayerHeads();
         impl->PlayIcons();
         impl->UpdateAll();
-        for (const int s : kUiDrawSlots)
-            if (impl->slots[s].current && impl->Visible(s))
-                impl->Submit(*impl->slots[s].current, impl->Opacity(s));
-        impl->renderer->SetDollOpacity(impl->Opacity(ScreenFadesOut() ? kSlotExit : kSlotOverlay));
+        impl->pixels = {};
+        for (const int s : kUiDrawSlots) {
+            if (!impl->slots[s].current || !impl->Visible(s))
+                continue;
+            auto& doc = *impl->slots[s].current;
+            const bool animated = impl->Fading(s);
+            if (animated && impl->transition.pending &&
+                (doc.upload || std::ranges::none_of(doc.rendered.batches, [](const auto& batch) {
+                     return batch.mesh != 0;
+                 }))) {
+                impl->pixels.alpha = 0;
+                continue;
+            }
+            const auto pose = animated ? impl->Sample(s) : motion::Pose{};
+            if (animated)
+                impl->pixels = pose;
+            impl->Submit(doc, pose, animated);
+        }
+        // A translucent mesh exposes its back faces. Gate the entire opaque model instead.
+        impl->renderer->SetDollOpacity(impl->pixels.alpha >= .5f ? 1.f : 0.f);
         impl->RenderPackTooltip();
     }
 
