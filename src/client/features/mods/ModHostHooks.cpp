@@ -333,6 +333,18 @@ namespace perlin {
             return Status::Ok;
         });
 
+#if PERLIN_API_REVISION >= 25
+        scope.Register(Op::ClientPrecipitation, [this](CallContext&, abi::Reader& r, abi::Writer&) {
+            abi::ClientPrecipitationData d = r.read<abi::ClientPrecipitationData>();
+            if (!r.Ok() || !std::isfinite(d.intensity))
+                return Status::BadArguments;
+            d.intensity = std::clamp(d.intensity, 0.0f, 1.0f);
+            std::lock_guard lock(modHooks.mutex);
+            modHooks.precipitation = {d.enabled ? mods::OverrideExpiry(d.ticks) : Clock::time_point{}, d};
+            return Status::Ok;
+        });
+#endif
+
         scope.Register(Op::BlockOutline, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const abi::BlockOutlineData d = r.read<abi::BlockOutlineData>();
             if (!r.Ok())
