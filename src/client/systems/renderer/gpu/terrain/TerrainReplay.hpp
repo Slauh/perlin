@@ -83,7 +83,7 @@ namespace perlin::gpu {
             stable_ = unchanged_ = 0;
             slowSubmits_ = slowRetirements_ = recentReplays_ = 0;
             slotsRemaining_ = 0;
-            ready_ = pending_ = periodic_ = false;
+            ready_ = pending_ = periodic_ = isolated_ = false;
         }
         bool CanCapture() const {
             return Stable() && !ready_ && !pending_;
@@ -128,13 +128,19 @@ namespace perlin::gpu {
             // Atlas, light and geometry revisions can arrive on adjacent frames.
             // Keep the measured path through the short redraws before recapture,
             // but stop as soon as the view moves or reuse becomes infrequent.
-            const bool isolated = std::popcount(recentReplays_) >= 56;
             const bool blocked = std::popcount(slowSubmits_) >= 3;
             return (blocked && CanCapture()) ||
-                   (isolated && (blocked || std::popcount(slowRetirements_) >= 3));
+                   (isolated_ && (blocked || std::popcount(slowRetirements_) >= 3));
         }
         void EndFrame(bool submitted) {
             recentReplays_ = (recentReplays_ << 1) | static_cast<uint64_t>(ready_);
+            // A burst of redraws can straddle the reuse threshold. Require
+            // four more misses to leave the CPU path than to enter it, so
+            // adjacent updates do not keep restarting indirect submissions.
+            if (slowSubmits_ || slowRetirements_)
+                isolated_ = std::popcount(recentReplays_) >= (isolated_ ? 52 : 56);
+            else
+                isolated_ = false;
             if (!submitted)
                 Invalidate();
             else if (pending_)
@@ -151,6 +157,6 @@ namespace perlin::gpu {
         uint64_t slowSubmits_ = 0, slowRetirements_ = 0, recentReplays_ = 0;
         unsigned slotsRemaining_ = 0;
         unsigned stable_ = 0, unchanged_ = 0;
-        bool ready_ = false, pending_ = false, periodic_ = false;
+        bool ready_ = false, pending_ = false, periodic_ = false, isolated_ = false;
     };
 }
