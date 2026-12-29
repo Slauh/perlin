@@ -217,6 +217,8 @@ namespace perlin {
 
         bool ModClientTime(double& worldTicks);
         bool ModClientWeather(float& rain, float& thunder);
+        // Overrides precipitation kind (1=clear, 2=rain, 3=snow) and intensity (0..1).
+        bool ModClientPrecipitation(int& kind, float& intensity);
         bool BetaHandAnimations() const {
             return deps.options.BetaAnimations();
         }
@@ -344,6 +346,9 @@ namespace perlin {
 #endif
             std::pair<TimePoint, abi::ClientTimeData> time;
             std::pair<TimePoint, abi::ClientWeatherData> weather;
+#if PERLIN_API_REVISION >= 25
+            std::pair<TimePoint, abi::ClientPrecipitationData> precipitation;
+#endif
             std::pair<TimePoint, abi::BlockOutlineData> outline;
             std::pair<TimePoint, abi::ViewModelData> viewModel;
             struct AttachedMesh {
