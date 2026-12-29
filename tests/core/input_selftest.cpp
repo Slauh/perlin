@@ -183,7 +183,8 @@ namespace {
         EXPECT_TRUE(approxEqual(fog.renderDistanceEnd, 128.0f));
         EXPECT_TRUE(approxEqual(fog.renderDistanceStart, 115.2f));
         EXPECT_TRUE(approxEqual(fog.skyEnd, 128.0f));
-        EXPECT_TRUE(approxEqual(fog.cloudEnd, 2048.0f));
+        // Four times the render distance.
+        EXPECT_TRUE(approxEqual(fog.cloudEnd, 512.0f));
         EXPECT_TRUE(approxEqual(fog.environmentalEnd, 1024.0f));
         EXPECT_EQ(fog.color.w, 1.0f);
         EXPECT_LT(ComputeFog(at(18000.0), fogInput).color.z, fog.color.z);
