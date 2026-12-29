@@ -245,6 +245,29 @@ namespace perlin {
             return Status::Ok;
         });
 
+#if PERLIN_API_REVISION >= 24
+        scope.Register(Op::GlintOverride, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            abi::GlintOverrideData d = r.read<abi::GlintOverrideData>();
+            if (!r.Ok() || d.texture.size() > 256 || !std::isfinite(d.opacity) || !std::isfinite(d.speed) ||
+                !std::isfinite(d.scale))
+                return Status::BadArguments;
+            d.opacity = std::clamp(d.opacity, 0.0f, 1.0f);
+            d.speed = std::clamp(d.speed, 0.0f, 10.0f);
+            d.scale = std::clamp(d.scale, 0.1f, 10.0f);
+            std::lock_guard lock(modHooks.mutex);
+            if (!d.enabled || d.ticks <= 0) {
+                if (modHooks.glintOwner == ctx.plugin || modHooks.glintOwner.empty()) {
+                    modHooks.glintOverride = {};
+                    modHooks.glintOwner.clear();
+                }
+                return Status::Ok;
+            }
+            modHooks.glintOverride = {mods::OverrideExpiry(d.ticks), std::move(d)};
+            modHooks.glintOwner = ctx.plugin;
+            return Status::Ok;
+        });
+#endif
+
         scope.Register(Op::EntityRenderOverride, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             abi::EntityOverride o = r.read<abi::EntityOverride>();
             if (!r.Ok() || (o.entity == 0 && o.type.empty()) || o.texture.size() > 256 ||
@@ -649,6 +672,12 @@ namespace perlin {
             std::lock_guard lock(modHooks.mutex);
             hudChanged = modHooks.hud.erase(plugin) > 0;
             hudChanged |= modHooks.hudTransforms.erase(plugin) > 0;
+#if PERLIN_API_REVISION >= 24
+            if (modHooks.glintOwner == plugin) {
+                modHooks.glintOverride = {};
+                modHooks.glintOwner.clear();
+            }
+#endif
             modHooks.debug.erase(plugin);
             modHooks.entities.erase(plugin);
             std::erase_if(modHooks.meshes, [&](const auto& m) {
