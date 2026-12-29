@@ -1017,7 +1017,10 @@ namespace perlin::screen {
             }
         }
         ui::CursorLayers cursor;
-        if (options.showHud && !replayCtl.Playing() && !screens.AnyCoveringOpen() && !worldCovered() &&
+        // A replay only aims through the eyes of the player who recorded it.
+        const bool aims =
+            !replayCtl.Playing() || (replayCtl.cameraMode == replay::CameraMode::Follow && !replayHidesHud());
+        if (options.showHud && aims && !screens.AnyCoveringOpen() && !worldCovered() &&
             (camera.mode == PerspectiveMode::FirstPerson || options.thirdPersonCrosshair) &&
             hudState.mode != ui::GameMode::Spectator && !inputManager.Raw().TouchInteract() &&
             // A Java pack's 15x15 crosshair keeps its own placement on Bedrock servers too.

@@ -258,7 +258,8 @@ namespace perlin::replay {
     void Studio::ReleaseCameraInput() {
         replayUi.grab = false;
         replayUi.cameraInput.Cancel();
-        replayUi.cameraActive = false;
+        replayUi.cameraActive = replayUi.keysMove = false;
+        input.SetFreeCursor(true);
         replayUi.flyVel = glm::vec3(0.0f);
         host.SetCursorCaptured(false);
     }
@@ -272,7 +273,7 @@ namespace perlin::replay {
                              editorUi.sideDrag.active || editorUi.panning || input.TextMode();
         if (!host.PauseOpen() && host.LoadingDone())
             input.SetTextMode(panel);
-        input.SetFreeCursor(true);
+        input.TakeFocusPause();
         if (blocked || input.IsMouseDown(Mouse::Left))
             u.grab = false;
         // Calculate the viewport from the current dimensions, not the last drawn frame.
@@ -298,6 +299,7 @@ namespace perlin::replay {
         const auto decision =
             u.cameraInput.Update(input.IsMouseDown(Mouse::Right), input.IsMouseDown(Mouse::Left), inView,
                                  blocked, u.grab, wasCaptured);
+        input.SetFreeCursor(u.cameraInput.FreeCursor());
         if (decision.capture != wasRequested || decision.capture != wasCaptured)
             host.SetCursorCaptured(decision.capture);
         if ((wasRequested && !decision.capture) || (blocked && editorUi.drag == ui::ReplayDrag::Idle))
@@ -310,7 +312,9 @@ namespace perlin::replay {
             const auto look = inputManager.Look();
             camera.Rotate(look.yaw, look.pitch);
         }
-        if (!decision.look)
+        // Space and Shift only fly with the mouse held: on their own they belong to the timeline.
+        u.keysMove = decision.look || (!blocked && !input.IsKeyDown(Key::Control));
+        if (!u.keysMove)
             u.flyVel = glm::vec3(0.0f);
     }
 
@@ -390,6 +394,12 @@ namespace perlin::replay {
                         s->TickLids();
                     });
             });
+        // A seek runs through the packets in between, whose sounds would all play at once.
+        if (replaySeeking)
+            for (auto& sound : s->Events().TakeSounds())
+                if (sound.kind == session::SoundRequest::Kind::Stop ||
+                    sound.kind == session::SoundRequest::Kind::Control)
+                    s->Events().PushSound(std::move(sound));
         replayActorDelta = static_cast<float>(std::clamp((replayCtl.TimeMs() - before) / 1000.0, 0.0, 0.25));
 
         const replay::Pose rec = replayCtl.InterpolatedPose();
@@ -430,9 +440,9 @@ namespace perlin::replay {
         const bool flyEnabled =
             replayCtl.cameraMode == replay::CameraMode::Free ||
             (replayCtl.cameraMode == replay::CameraMode::Keyframes && timeline.camera.empty());
-        const bool cameraInput = replayUi.cameraActive;
-        if (flyEnabled && cameraInput && replayUi.camInit && !host.PauseOpen() && !exportJob.active) {
-            const float wheel = inputManager.Scroll();
+        const bool looking = replayUi.cameraActive;
+        if (flyEnabled && replayUi.keysMove && replayUi.camInit && !host.PauseOpen() && !exportJob.active) {
+            const float wheel = looking ? inputManager.Scroll() : 0.0f;
             if (wheel != 0.0f)
                 replayUi.flySpeed =
                     std::clamp(replayUi.flySpeed * std::pow(1.15, static_cast<double>(wheel)), 1.0, 200.0);
@@ -447,9 +457,9 @@ namespace perlin::replay {
                 move += right;
             if (inputManager.IsDown(Action::Left))
                 move -= right;
-            if (inputManager.IsDown(Action::Jump))
+            if (looking && inputManager.IsDown(Action::Jump))
                 move.y += 1.0f;
-            if (inputManager.IsDown(Action::Sneak))
+            if (looking && inputManager.IsDown(Action::Sneak))
                 move.y -= 1.0f;
             glm::vec3 wanted(0.0f);
             if (glm::length(move) > 0.001f)
@@ -461,7 +471,7 @@ namespace perlin::replay {
             camera.x += replayUi.flyVel.x * dt;
             camera.y += replayUi.flyVel.y * dt;
             camera.z += replayUi.flyVel.z * dt;
-            if (!input.TextMode()) {
+            if (looking && !input.TextMode()) {
                 const float turn = 110.0f * dt;
                 if (input.IsKeyDown(Key::Left))
                     camera.yaw -= turn;

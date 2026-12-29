@@ -15,6 +15,8 @@ namespace perlin::replay::ffmpeg {
         ~LibavEncoder();
         bool Start(const Settings& s, const Catalog& cat, std::string& error);
         bool WriteFrame(const uint8_t* bgra, size_t bytes);
+        bool WritesSound() const;
+        bool WriteSound(const float* stereo, size_t frames);
         bool Finish(std::string& error);
         void Abort();
 

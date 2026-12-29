@@ -114,7 +114,7 @@ namespace perlin::replay {
             for (const char* line : {"Space   play / pause", "K       camera key", "Del     delete key",
                                      "I / O   in / out point", "M       marker", "J / L   seek -/+ 5s",
                                      "F       fit timeline", "Wheel   zoom timeline", "MMB     pan timeline",
-                                     "Arrows  step 1 tick", "Tab/RMB mouse look"})
+                                     "Arrows  step 1 tick", "WASD    fly", "Tab/RMB mouse look"})
                 rows.Info(line);
         }
 
@@ -229,7 +229,7 @@ namespace perlin::replay {
         } else {
             rows.Header("Replay controls");
             rows.Info("Drag the timeline to seek.");
-            rows.Info("Hold RMB in view to fly.");
+            rows.Info("WASD flies, hold RMB to look.");
             rows.Button("g_free", "Free camera");
             rows.Button("g_follow", "Recorded player");
             rows.Button("s_addcam", "Add camera key [K]");

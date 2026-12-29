@@ -283,7 +283,7 @@ namespace perlin::replay {
                  scrubbing = false, dirty = false;
             glm::vec3 flyVel{0.0f};
             EditorCameraInput cameraInput;
-            bool cameraActive = false, focused = true;
+            bool cameraActive = false, keysMove = false, focused = true;
             bool showPlayers = true, showEntities = true, showNametags = true;
             double lastScrubSeekMs = -1e9;
             TimePoint lastScrubAt;
@@ -383,6 +383,8 @@ namespace perlin::replay {
             struct CapturedFrame {
                 std::vector<uint8_t> data;
             };
+            std::deque<std::vector<float>> sound; // one part for each captured frame
+            long long soundSamples = 0;
             std::mutex capMutex;
             std::condition_variable capCv;
             std::deque<CapturedFrame> ready;

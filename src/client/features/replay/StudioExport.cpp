@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <utility>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
 
@@ -298,6 +299,7 @@ namespace perlin::replay {
         } else {
             j.ConfigureEncoder(exportUi.cat);
             auto& settings = j.settings;
+            settings.soundRate = cfg.sound ? sounds.SampleRate() : 0;
             const std::string ext = !cfg.extensionOverride.empty() ? cfg.extensionOverride : cont->ext;
             if (cont->imageSequence) {
                 const std::string seqDir = replay::UniquePath(dir + "/" + j.name, true);
@@ -407,6 +409,7 @@ namespace perlin::replay {
             std::lock_guard<std::mutex> lk(j.capMutex);
             j.ready.clear();
             j.recycled.clear();
+            j.sound.clear();
             j.stopWriter = false;
             j.sizeMismatch = false;
             j.writerError.clear();
@@ -422,6 +425,8 @@ namespace perlin::replay {
         if (!req.screenshot)
             replayCtl.Seek(j.startMs);
         j.active = true;
+        j.soundSamples = 0;
+        sounds.BeginCapture();
         automationExportState = abi::ReplayExportState::Running;
         lastExportError.clear();
         j.writer = std::thread([this] {
@@ -467,6 +472,7 @@ namespace perlin::replay {
         }
         j.offscreen = false;
         j.active = false;
+        sounds.EndCapture();
         automationExportState = !err.empty() ? abi::ReplayExportState::Failed
                                 : cancelled  ? abi::ReplayExportState::Cancelled
                                              : abi::ReplayExportState::Succeeded;
@@ -524,6 +530,7 @@ namespace perlin::replay {
         ExportJob& j = exportJob;
         for (;;) {
             ExportJob::CapturedFrame frame;
+            std::vector<float> sound;
             {
                 std::unique_lock<std::mutex> lk(j.capMutex);
                 j.capCv.wait(lk, [&] {
@@ -533,6 +540,10 @@ namespace perlin::replay {
                     return;
                 frame = std::move(j.ready.front());
                 j.ready.pop_front();
+                if (!j.sound.empty()) {
+                    sound = std::move(j.sound.front());
+                    j.sound.pop_front();
+                }
             }
             j.capCv.notify_all();
             bool ok = true;
@@ -558,7 +569,8 @@ namespace perlin::replay {
                 if (!ok)
                     err = "could not write " + target;
             } else {
-                ok = j.encoder->WriteFrame(frame.data.data(), frame.data.size());
+                ok = j.encoder->WriteFrame(frame.data.data(), frame.data.size()) &&
+                     (sound.empty() || j.encoder->WriteSound(sound));
                 if (!ok)
                     err = "the encoder stopped: " + j.encoder->Log().substr(0, 400);
             }
@@ -765,6 +777,15 @@ namespace perlin::replay {
             j.phase = ExportJob::Phase::Capture;
         if (j.phase != ExportJob::Phase::Capture)
             return;
+        if (j.encoder && j.encoder->WritesSound()) {
+            const long long until =
+                std::llround(static_cast<double>(j.frame + 1) * j.settings.soundRate / j.cfg.fps);
+            const int samples = static_cast<int>(until - std::exchange(j.soundSamples, until));
+            std::vector<float> part(static_cast<size_t>(samples) * 2, 0.0f);
+            sounds.Capture(part.data(), samples);
+            std::lock_guard lk(j.capMutex);
+            j.sound.push_back(std::move(part));
+        }
         ExportJob* job = &j;
         const std::weak_ptr<int> epoch = j.captureEpoch;
         renderer->RequestFrameCapture(

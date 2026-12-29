@@ -137,12 +137,18 @@ namespace perlin::audio {
         void StreamClose(uint32_t id);
 
         void Mix(float* interleavedStereo, int frames);
+        // Until EndCapture the sounds advance with Capture alone and the device plays silence.
+        void BeginCapture();
+        void Capture(float* interleavedStereo, int frames);
+        void EndCapture();
         void ReadMonitor(uint32_t frames, int& sampleRate, uint64_t& sequence, std::vector<float>& stereo);
 
         static float Attenuation(float distance, float range, float minDistance = 1.0f);
 
     private:
         static void Callback(void* user, SDL_AudioStream* stream, int additional, int total);
+        void MixLocked(float* interleavedStereo, int frames);
+        uint64_t NowMs() const;
         struct Stream {
             uint32_t id = 0;
             StreamParams params;
@@ -154,6 +160,7 @@ namespace perlin::audio {
         };
         mutable std::mutex mutex;
         std::vector<Voice> voices;
+        std::optional<uint64_t> captured; // frames so far
         std::array<float, 8192> monitor{};
         uint64_t monitorSequence = 0;
         uint32_t monitorRemaining = 0, monitorValid = 0;

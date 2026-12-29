@@ -444,7 +444,7 @@ namespace perlin::audio {
                              !playback.immediate && definition != "game.player.hurt" &&
                              definition != "game.player.die";
         bool deferred = false;
-        if (background && oneShot && !cache.contains(cacheKey)) {
+        if (background && !capturing && oneShot && !cache.contains(cacheKey)) {
             if (!decoding.contains(cacheKey)) {
                 std::packaged_task<PcmPtr()> task([file = chosen->file, javaFile, base = root,
                                                    dirs = packRoots, assets = localAssets]() -> PcmPtr {

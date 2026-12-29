@@ -22,6 +22,7 @@ Use `--export` for default MP4 settings (requires FFmpeg), or a JSON settings fi
   "fps": 30,
   "ssaa": 1,
   "hideGui": true,
+  "sound": true,
   "range": 0,
   "outputDir": "exports",
   "nameTemplate": "{replay}_{date}"

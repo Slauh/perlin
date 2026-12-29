@@ -250,7 +250,8 @@ namespace perlin {
         {
             frame::ProfileScope profile(frame::Profiler::Audio);
             audioDirector.Update(f.live, detail::SecondsSince(loop->startedAt, f.frameStart), f.dt,
-                                 options.sound.muteUnfocused && !platform->WindowFocused());
+                                 options.sound.muteUnfocused && !platform->WindowFocused() &&
+                                     !replayStudio.Exporting());
             audioDirector.FillSubtitles(hudState);
         }
 #if defined(_WIN32) || defined(PERLIN_UWP)
