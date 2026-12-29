@@ -603,7 +603,7 @@ namespace perlin::ui {
             frame::ProfileScope profile(frame::Profiler::HudLayout);
             // With PERLIN_PROFILE, slow HUD passes report which controls had to be
             // rebuilt and why, so a pack's expensive bindings can be found.
-            static const bool explain = diagnostics::Profile().enabled;
+            const bool explain = diagnostics::Profile().enabled;
             evalCache.collectVolatileReasons = explain;
             const auto start = std::chrono::steady_clock::now();
             evaluated = EvaluateTree(*tree, data, services, evalCache, guiW, guiH);

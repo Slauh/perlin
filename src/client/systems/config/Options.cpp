@@ -161,6 +161,7 @@ namespace perlin {
             float bloom = 0.5f;
             std::string renderer = "auto";
             std::string capePhysics = "off";
+            DeveloperSettings developer{};
             bool webTuned = false;
             std::map<std::string, std::string> padKeys{};
             std::map<std::string, std::vector<std::string>> alternateKeys{};
@@ -341,7 +342,8 @@ namespace perlin {
                       o.shadowEntities,
                       o.bloom,
                       o.renderer,
-                      o.capePhysics};
+                      o.capePhysics,
+                      o.developer};
         StoredTouch touch;
         {
             std::lock_guard lock(settingsMutex);
@@ -488,6 +490,7 @@ namespace perlin {
         o.guiScale = std::clamp(stored.guiScale, 0, 16);
         o.sound = stored.sound;
         o.menuBlur = std::clamp(stored.menuBlur, 0, 10);
+        o.developer = stored.developer;
         o.renderer = stored.renderer == "d3d12" || stored.renderer == "d3d11" ||
                              stored.renderer == "vulkan" || stored.renderer == "metal" ||
                              stored.renderer == "webgpu"
@@ -713,7 +716,8 @@ namespace perlin {
                       shadowEntities,
                       bloom,
                       renderer,
-                      capePhysics};
+                      capePhysics,
+                      developer};
         for (size_t i = 0; i < kActionCount; i++)
             stored.keys[ActionId(static_cast<Action>(i))] = keys[i].Serialize();
         for (size_t i = 0; i < kActionCount; i++)

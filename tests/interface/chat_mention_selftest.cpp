@@ -508,3 +508,29 @@ TEST(ChatMention, CompletionAndClicksInTheChat) {
     chat.Fill(hud, 2, 0);
     EXPECT_EQ(hud.chatLines[0].clicks.size(), clicks.size());
 }
+
+TEST(ChatSnapshot, RefreshesAfterCoverMutationTickAndSessionChange) {
+    McFont::Instance().UseBuiltin();
+    ChatLog rows;
+    HudState state;
+    rows.AddMessage("Hello", 1);
+    rows.Fill(state, 1, 0);
+    ASSERT_EQ(state.chatLines.size(), 1u);
+    state.chatLines.clear();
+    rows.Fill(state, 1, 1);
+    ASSERT_EQ(state.chatLines.size(), 1u);
+    rows.AddMessage("World", 1);
+    rows.Fill(state, 1, 2);
+    ASSERT_EQ(state.chatLines.size(), 2u);
+    rows.Fill(state, 191, 3);
+    EXPECT_FLOAT_EQ(state.chatLines[0].alpha, 0.25f);
+    ChatLog other;
+    other.AddMessage("New", 191);
+    other.Fill(state, 191, 4);
+    ASSERT_EQ(state.chatLines.size(), 1u);
+    EXPECT_EQ(state.chatLines.front().text, "New");
+    other.Clear();
+    other.Fill(state, 191, 5);
+    EXPECT_TRUE(state.chatLines.empty());
+    EXPECT_TRUE(state.rawChat.empty());
+}

@@ -575,7 +575,8 @@ namespace perlin {
                 std::fprintf(stderr, "%s\n", msg.c_str());
             }
         }
-        static const bool labels = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_MARKERS"));
+        static const bool envMarkers = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_MARKERS"));
+        const bool labels = envMarkers || diagnostics::GpuMarkers();
         if (labels) {
             static constexpr const char* earlyLabels[] = {"terrain_solid", "terrain_cutout_double_sided",
                                                           "terrain_translucent", "terrain_cutout_culled",
@@ -1402,6 +1403,7 @@ namespace perlin {
             tuner.SetBucket(gpu::DeviceTuner::BucketFor(world.w, world.h));
             const bool metal = gpu.Api() == conduit::api::metal;
             const bool measure = (canTime || metal) && !offscreen && !terrain.OcclusionTrialBusy();
+            worldTuningFrame = true;
             tuner.BeginFrame(measure ? TunerSceneKey() : 0, measure);
             // Tile-based GPUs may be quicker redrawing than reading two
             // full-resolution images. Start with drawing and time both paths.
@@ -1509,6 +1511,7 @@ namespace perlin {
                 tuner.SetBucket((nativeRay ? 64u : 0u) |
                                 gpu::DeviceTuner::BucketFor(views[static_cast<size_t>(View::World)].w,
                                                             views[static_cast<size_t>(View::World)].h));
+                worldTuningFrame = true;
                 tuner.BeginFrame(canMeasure ? TunerSceneKey() : 0, canMeasure);
                 tuner.Choose(gpu::Tunable::TerrainReplay, false, false);
             }

@@ -49,7 +49,6 @@ namespace perlin::gpu {
         ResetPassBindings();
         PassInfo info;
         conduit::rendering_desc rd;
-        std::vector<conduit::texture_handle> toColor, toResolve;
         conduit::texture_handle depthHandle;
         bool depthReadOnly = false;
         bool sizeSet = false, sampleSet = false;
@@ -95,7 +94,6 @@ namespace perlin::gpu {
                     return;
                 a.texture = screen->color;
                 info.colors[i] = screen->format;
-                toColor.push_back(screen->color);
             } else {
                 Texture* t = Tex(col.texture);
                 if (!t || !(t->desc.usage & kUsageColor)) {
@@ -113,8 +111,7 @@ namespace perlin::gpu {
                 a.mip = col.mip;
                 a.layer = col.layer;
                 info.colors[i] = t->format;
-                info.attach.insert(col.texture);
-                toColor.push_back(t->handle);
+                info.attachments[info.attachmentCount++] = col.texture;
             }
             a.load = load(col.load);
             a.store = store(col.store);
@@ -127,8 +124,7 @@ namespace perlin::gpu {
                     return;
                 }
                 a.resolve = r->handle;
-                info.attach.insert(col.resolve);
-                toResolve.push_back(r->handle);
+                info.attachments[info.attachmentCount++] = col.resolve;
             }
         }
         info.colorCount = bp.colorCount;
@@ -150,7 +146,7 @@ namespace perlin::gpu {
             depthHandle = t->handle;
             depthReadOnly = rd.depth.read_only;
             info.depth = t->format;
-            info.attach.insert(bp.depth.texture);
+            info.attachments[info.attachmentCount++] = bp.depth.texture;
         }
         rd.color_count = bp.colorCount;
         rd.name = "mod pass";
@@ -187,10 +183,11 @@ namespace perlin::gpu {
             }
         }
         ApplyUses(uses);
-        for (conduit::texture_handle h : toColor)
-            g.gpu.Transition(*list, h, conduit::state::color_target);
-        for (conduit::texture_handle h : toResolve)
-            g.gpu.Transition(*list, h, conduit::state::resolve_dst);
+        for (uint32_t i = 0; i < rd.color_count; ++i)
+            g.gpu.Transition(*list, rd.colors[i].texture, conduit::state::color_target);
+        for (uint32_t i = 0; i < rd.color_count; ++i)
+            if (rd.colors[i].resolve)
+                g.gpu.Transition(*list, rd.colors[i].resolve, conduit::state::resolve_dst);
         if (depthHandle)
             g.gpu.Transition(*list, depthHandle,
                              depthReadOnly ? conduit::state::depth_read : conduit::state::depth_write);

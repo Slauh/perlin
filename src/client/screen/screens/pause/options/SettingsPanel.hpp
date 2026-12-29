@@ -38,6 +38,7 @@ namespace perlin::screen::settings {
         Resources,
         Shaders,
         Storage,
+        Developer,
         Perlin,
         Count
     };
@@ -62,6 +63,7 @@ namespace perlin::screen::settings {
                                               {"Content", "Resource Packs"},
                                               {"", "Shader Packs"},
                                               {"System", "Storage"},
+                                              {"", "Developer"},
                                               {"", "Perlin"}};
     static_assert(std::size(categories) == count);
     inline std::string Fold(std::string_view text) {

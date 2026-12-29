@@ -238,7 +238,8 @@ namespace perlin::screen {
         if (!loading.IsOpen()) {
             ports.CloseGameplayScreens();
             loading.openedAt = now;
-            loading.leftDown = true;
+            loading.cancelArmed = false;
+            loading.leftDown = false;
             screens.Open(loading);
         }
         if (!input.TextMode())
@@ -267,14 +268,18 @@ namespace perlin::screen {
         hud.UpdateOverlay(fbW, fbH, options.guiScale);
 
         const bool down = input.MenuPrimaryDown();
-        if (!down && loading.leftDown && !preview &&
-            now - loading.openedAt > std::chrono::milliseconds(300) &&
-            hud.Overlay().OverlayHover() == ui::kLoadingCancelId) {
+        // Ignore a click carried over from Join. A fresh press on Cancel
+        // can be released immediately, even during the first 300 ms.
+        const bool overCancel =
+            !preview && !modHidden && hud.Overlay().OverlayHover() == ui::kLoadingCancelId;
+        if (!loading.cancelArmed)
+            loading.cancelArmed = !down;
+        else if (!down && loading.leftDown && overCancel) {
             Log("ui", "loading screen: cancel");
             ports.LeaveToServerList(hud);
             return true;
         }
-        loading.leftDown = down;
+        loading.leftDown = loading.cancelArmed && down && overCancel;
         return true;
     }
 

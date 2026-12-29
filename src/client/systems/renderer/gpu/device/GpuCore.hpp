@@ -232,6 +232,7 @@ namespace perlin::gpu {
         bool asyncLiveUploads = true;
         bool parallelUploads = true;
         bool parallelSceneRecording = true;
+        uint32_t recordingWorkers = 3;
         bool asyncTerrainCompute = true;
         bool indexedAtlas = true;
     };

@@ -346,3 +346,24 @@ namespace {
         EXPECT_EQ(projection[5], -0.5f);
     }
 }
+
+TEST(PostEffects, FlatNotificationSharesHudButPreservesDepthAndCopies) {
+    using perlin::View;
+    ScreenStage base{.views = {View::Hand, View::Gui}};
+    ScreenStage tail{.views = {View::Doll, View::Top, View::ExportUi}};
+    auto flat = [](View) {
+        return false;
+    };
+    EXPECT_TRUE(FlatOverlayTail(base, tail, flat));
+    EXPECT_FALSE(FlatOverlayTail(base, tail, [](View v) {
+        return v == View::Doll;
+    }));
+    tail.discardDepth = false;
+    EXPECT_FALSE(FlatOverlayTail(base, tail, flat));
+    tail.discardDepth = true;
+    base.kind = ScreenStage::Kind::Copy;
+    EXPECT_FALSE(FlatOverlayTail(base, tail, flat));
+    base.kind = ScreenStage::Kind::Pass;
+    base.views = {View::World};
+    EXPECT_FALSE(FlatOverlayTail(base, tail, flat));
+}

@@ -476,8 +476,7 @@ namespace perlin::entity {
         std::atomic<uint64_t> gPoseNs{0}, gPoseBuilds{0};
         int gEntityProfFrames = 0;
         bool EntityProfileEnabled() {
-            static const bool enabled = diagnostics::Profile().enabled;
-            return enabled;
+            return diagnostics::Profile().enabled;
         }
         struct EntityProfileScope {
             explicit EntityProfileScope(int index) : index(index), enabled(EntityProfileEnabled()) {

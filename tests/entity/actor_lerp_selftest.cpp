@@ -584,3 +584,21 @@ TEST(ActorLerp, ArrowAnglesComeFromTheirMotion) {
     EXPECT_NEAR(e.flightAngles.y, 2.8913f, 0.001f);
     EXPECT_EQ(e.prevFlightAngles, e.flightAngles);
 }
+
+TEST(ActorLerp, RuntimeIdsRemainStableUntilMembershipChanges) {
+    EntityTracker t;
+    auto empty = t.SnapshotRuntimeIds();
+    EXPECT_TRUE(empty->empty());
+    t.AddPlayer(1, 101, "player", "Player", {0, 64, 0}, 0, 0, 0, 0, "");
+    auto first = t.SnapshotRuntimeIds();
+    ASSERT_EQ(first->size(), 1);
+    EXPECT_EQ(first->front(), 1);
+    EXPECT_EQ(first, t.SnapshotRuntimeIds());
+    t.Remove(101);
+    t.AddPlayer(2, 102, "next", "Next", {0, 64, 0}, 0, 0, 0, 0, "");
+    auto next = t.SnapshotRuntimeIds();
+    ASSERT_EQ(next->size(), 1);
+    EXPECT_EQ(next->front(), 2);
+    EXPECT_EQ(first->front(), 1);
+    EXPECT_TRUE(empty->empty());
+}

@@ -298,7 +298,8 @@ namespace perlin {
         LaunchArgs args;
         AppPlatform* platform = nullptr;
         Options options;
-        std::string runningRenderer, notifiedRenderer;
+        std::string runningRenderer, notifiedRenderer, switchingRenderer;
+        DeveloperSettings appliedDeveloper{};
         Input input;
         InputManager inputManager{input, options};
         ControlBridge controlBridge;
@@ -486,6 +487,7 @@ namespace perlin {
         bool onlineThisRun = false;
         std::atomic<bool> sessionReady{false};
         std::atomic<uint64_t> connectGeneration{0};
+        bool retireCancelledJoin = false;
         std::atomic<int> connectsInFlight{0};
         std::mutex connectWorkMutex;
         ModWindow modWindow{platform};

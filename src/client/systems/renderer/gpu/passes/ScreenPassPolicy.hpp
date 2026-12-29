@@ -43,6 +43,21 @@ namespace perlin::gpu {
                view == View::ExportUi;
     }
 
+    // A final flat overlay can inherit the HUD depth attachment. Only its discarded
+    // depth clear disappears. The hand, mod hooks and capture stay at their original boundary.
+    template <class Stage, class UsesDepth>
+    constexpr bool FlatOverlayTail(const Stage& base, const Stage& tail, UsesDepth usesDepth) {
+        const auto overlay = [](const Stage& pass) {
+            return pass.kind == Stage::Kind::Pass && pass.toScreen && pass.useScreenDepth &&
+                   pass.clearDepth && !pass.clearColor && !pass.reuseDepth && !pass.overwrite &&
+                   pass.discardDepth && !pass.views.empty();
+        };
+        return overlay(base) && overlay(tail) &&
+               (base.views.front() == View::Hand || base.views.front() == View::HudDoll) &&
+               tail.views.front() == View::Doll && std::ranges::all_of(tail.views, OverlayTailView) &&
+               std::ranges::none_of(tail.views, usesDepth);
+    }
+
     // SplitOverlayStages can omit either doll pass. Never search past a copy
     // or another HUD hook. Only Metal can reset depth inside the shared pass.
     inline constexpr std::array kScreenOverlays{View::Hand, View::HudDoll, View::Doll};

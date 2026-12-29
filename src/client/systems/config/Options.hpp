@@ -90,6 +90,15 @@ namespace perlin {
         int backgroundOpacity = 50;
         bool reduceMotion = false;
     };
+    struct DeveloperSettings {
+        bool liveRenderer = false;
+        bool profiling = false;
+        bool profileViews = false;
+        bool frameStats = false;
+        bool gpuMarkers = false;
+        bool operator==(const DeveloperSettings&) const = default;
+    };
+
     struct Options {
         bool webTuned = false;
         static constexpr int kDefaultFpsCap = platform::kDesktop ? 0 : 120;
@@ -157,7 +166,9 @@ namespace perlin {
         bool BetaRendering() const {
             return AutoBeta() || renderingStyle == "beta-1.7.3";
         }
-        bool BetaLighting() const { return BetaRendering(); }
+        bool BetaLighting() const {
+            return BetaRendering();
+        }
         bool BetaAnimations() const {
             return (BetaRendering() && betaStyleAnimations) || (betaAnimations && !bedrockAnimations);
         }
@@ -170,7 +181,9 @@ namespace perlin {
         bool& ActiveBetterGrass() {
             return BedrockRendering() ? bedrockBetterGrass : betterGrass;
         }
-        bool BedrockLighting() const { return BedrockRendering(); }
+        bool BedrockLighting() const {
+            return BedrockRendering();
+        }
         bool bedrockAnimations = false;
         bool fovEffects = true;
         // Join servers on an older Minecraft version with the protocol they speak.
@@ -230,6 +243,7 @@ namespace perlin {
         float paperDollScale = 1.0f;
         float glintSpeed = 1.0f, glintStrength = 1.0f;
         std::string renderer = "auto";
+        DeveloperSettings developer;
         std::string capePhysics = "off";
         SkinParts skinParts;
         std::map<std::string, bool> skinSlim;

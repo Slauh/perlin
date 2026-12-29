@@ -725,6 +725,7 @@ namespace perlin::ui {
                 if (b.layer == UiLayer::Debug && (slots[kSlotOverlay].current || slots[kSlotExit].current))
                     continue;
                 UiDraw draw;
+                draw.depthWrite = false;
                 draw.mesh = b.mesh;
                 draw.texture = b.texture;
                 draw.model[0] = s;
@@ -1268,6 +1269,7 @@ namespace perlin::ui {
                 continue;
             const bool timer = batch.shift == 0;
             UiDraw draw;
+            draw.depthWrite = false;
             draw.mesh = batch.mesh;
             draw.texture = batch.texture;
             draw.model[0] = scale * (timer ? frame.remaining : 1.f);

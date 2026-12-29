@@ -57,7 +57,7 @@ namespace perlin::mods::gfx_detail {
 
     // Validate offsets, finite coordinates and total referenced work. Commands may
     // overlap index ranges, so limiting the input index count alone is insufficient.
-    inline bool Decode(std::span<const uint8_t> blob, Geometry* out = nullptr) {
+    template <bool validated> inline bool DecodeImpl(std::span<const uint8_t> blob, Geometry* out) {
         using namespace abi;
         if (blob.size() < sizeof(GfxHeader) || blob.size() > kGfxMaxBytes)
             return false;
@@ -81,14 +81,14 @@ namespace perlin::mods::gfx_detail {
             out->ranges.clear();
             out->indices.reserve(header.indexCount);
         }
-        if (!ValidateVertices({vertices, size_t(header.vertexCount) * sizeof(GfxVertex)}))
+        if (!validated && !ValidateVertices({vertices, size_t(header.vertexCount) * sizeof(GfxVertex)}))
             return false;
         if (out) {
-            out->vertices.resize(header.vertexCount);
+            out->vertices.reserve(header.vertexCount);
             for (uint32_t i = 0; i < header.vertexCount; ++i) {
                 GfxVertex vertex;
                 std::memcpy(&vertex, vertices + size_t(i) * sizeof(vertex), sizeof(vertex));
-                out->vertices[i] = {vertex.x, vertex.y, 0, vertex.color, vertex.u, vertex.v};
+                out->vertices.push_back({vertex.x, vertex.y, 0, vertex.color, vertex.u, vertex.v});
             }
         }
         uint64_t referencedIndices = 0;
@@ -130,6 +130,14 @@ namespace perlin::mods::gfx_detail {
             }
         }
         return true;
+    }
+    inline bool Decode(std::span<const uint8_t> blob, Geometry* out = nullptr) {
+        return DecodeImpl<false>(blob, out);
+    }
+    // Immutable manager snapshots were already checked on submit and patch.
+    // Keep all size, command and index bounds checks during expansion.
+    inline bool DecodeValidated(std::span<const uint8_t> blob, Geometry& out) {
+        return DecodeImpl<true>(blob, &out);
     }
     inline int ClipEdge(float edge, float scale, float offset, int limit, bool upper) {
         const double transformed = double(edge) * scale + offset;

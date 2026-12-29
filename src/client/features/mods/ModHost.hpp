@@ -217,7 +217,9 @@ namespace perlin {
 
         bool ModClientTime(double& worldTicks);
         bool ModClientWeather(float& rain, float& thunder);
-        bool BetaHandAnimations() const { return deps.options.BetaAnimations(); }
+        bool BetaHandAnimations() const {
+            return deps.options.BetaAnimations();
+        }
         HandSettings ModHand();
 
         std::optional<uint32_t> ModOutline();
@@ -245,6 +247,9 @@ namespace perlin {
         bool DispatchModSlotClick(int slot, bool right, bool shift);
         bool DispatchModToast(const std::string& title, const std::string& body);
         void PumpModInput(mods::ModManager& mm);
+        uint64_t SubmittedGfxRanges() const {
+            return submittedGfxRanges;
+        }
         void DrawModGfx(int fbW, int fbH, bool hudBand);
 
         GameSession* modLive = nullptr;
@@ -441,6 +446,7 @@ namespace perlin {
         abi::NativeHandles modNative;
         bool modNativeReady = false;
         struct ModGfxTexture {
+            uint64_t seen = 0;
             uint32_t gpu = 0;
             uint64_t version = 0;
             int width = 0, height = 0;
@@ -448,21 +454,26 @@ namespace perlin {
         };
         std::unordered_map<std::string, ModGfxTexture> modGfxTextures;
         struct ModGfxCached {
+            uint64_t seen = 0;
             uint64_t serial = 0;
             bool streaming = false;
             uint32_t mesh = 0;
             mods::gfx_detail::Geometry geometry;
         };
         std::unordered_map<std::string, ModGfxCached> modGfxCache;
+        uint64_t submittedGfxRanges = 0;
+        uint64_t modTextureRevision = 0, modLayerRevision = 0;
         std::vector<mods::GfxLayer> modGfxLayerSnapshot;
+        std::vector<size_t> modDrawOrder;
+        // References to map elements survive rehash. Rebuild after every sweep.
+        std::vector<ModGfxCached*> modLayerSlots;
         int modLastDim = 0, modLastSlot = -1;
         uint32_t modLastHurt = 0, modTitleSerial = 0;
         abi::Screen modLastScreen = abi::Screen::None;
         std::unordered_set<uint64_t> modEntityIds;
-        std::vector<uint64_t> modEntityOrder;
+        std::shared_ptr<const std::vector<uint64_t>> modEntityOrder;
         // Reused, because mods read all entities in every frame.
-        std::vector<entity::Entity> modEntities, modQueryEntities;
-        bool modEntitySeeded = false;
+        std::vector<entity::Entity> modQueryEntities;
         std::string modToastText, modTitleText, modSubtitleText;
         TimePoint modToastUntil, modTitleStart;
         int modTitleFadeIn = 500, modTitleStay = 3500, modTitleFadeOut = 1000;

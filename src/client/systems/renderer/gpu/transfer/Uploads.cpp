@@ -384,7 +384,7 @@ namespace perlin::gpu {
             };
             if (settings.parallelUploads && batchGroups.size() >= 4 && total >= 32) {
                 if (!uploadRecorder)
-                    uploadRecorder = std::make_unique<parallel_recorder>(3);
+                    uploadRecorder = std::make_unique<parallel_recorder>(settings.recordingWorkers);
                 std::array<submission::WorkRange, 4> ranges{};
                 std::array<TransferTask, 4> tasks{};
                 std::array<recording_job, 4> jobs{};

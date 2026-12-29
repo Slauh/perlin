@@ -203,7 +203,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::RecordStageViews(conduit::command_list& list, const Stage& stage) {
-        static const bool viewMarks = diagnostics::Profile().views;
+        const bool viewMarks = diagnostics::Profile().views;
         bool first = true;
         for (View v : stage.views) {
             ViewData& vd = views[static_cast<size_t>(v)];
@@ -378,25 +378,25 @@ fragment float4 overlayDepthFragment() {
         // here. Multiple lists form one ordered graphics submission.
         if (gpu.Api() != conduit::api::d3d12 || !gpu.Settings().parallelSceneRecording ||
             stage.kind != Stage::Kind::Pass || diagnostics::Profile().views || PackRunning() || javaActive ||
-            packActive || CountedIndirect() || gpu.Dev().stats().pipelines_pending || stage.views.empty() ||
-            PERLIN_ENV("PERLIN_SKIP_PIPE"))
+            packActive || stage.views.empty() || PERLIN_ENV("PERLIN_SKIP_PIPE"))
             return false;
         size_t total = 0;
         for (View v : stage.views)
             total += views[static_cast<size_t>(v)].draws.size();
         std::array<gpu::DrawRange, 4> ranges{};
-        const size_t count = gpu::PartitionDraws(total, ranges);
-        if (!count)
+        const size_t budget = std::min<size_t>(ranges.size(), 1 + gpu.Settings().recordingWorkers);
+        const size_t count =
+            gpu::PartitionDraws(total, std::span(ranges).first(budget), budget == 2 ? 256 : 128);
+        if (!count || CountedIndirect() || gpu.Dev().stats().pipelines_pending)
             return false;
-        // Avoid all HUD hooks and per-draw scissor transitions, whose state
-        // across range boundaries would require additional replay metadata.
-        if (std::ranges::any_of(stage.views, [&](View v) {
-                return v == View::Hand || v == View::Gui ||
-                       std::ranges::any_of(views[static_cast<size_t>(v)].draws, [](const DrawCall& d) {
-                           return d.scissor;
-                       });
-            }))
-            return false;
+        // HUD callbacks and capture execute on the caller before splitting. Replay
+        // restores a full-target scissor, so clipped sub-viewports stay serial.
+        for (View v : stage.views) {
+            const auto& vd = views[static_cast<size_t>(v)];
+            if ((vd.x || vd.y || vd.w != gpu.TargetWidth() || vd.h != gpu.TargetHeight()) &&
+                std::ranges::any_of(vd.draws, &DrawCall::scissor))
+                return false;
+        }
         const auto rd = StageDesc(stage);
         for (uint32_t i = 0; i < rd.color_count; ++i)
             if (rd.colors[i].resolve)
@@ -471,7 +471,7 @@ fragment float4 overlayDepthFragment() {
         // callbacks on workers, and never let workers allocate uniform slices.
         if (gpu.Api() != conduit::api::vulkan || !gpu.Settings().parallelSceneRecording ||
             passes.size() < 2 || passes.size() > 16 || diagnostics::Profile().views || PackRunning() ||
-            CountedIndirect() || gpu.Dev().stats().pipelines_pending)
+            gpu.Settings().recordingWorkers == 0)
             return false;
         struct PlannedPass {
             const Stage* stage = nullptr;
@@ -498,7 +498,7 @@ fragment float4 overlayDepthFragment() {
             work.end = draws;
         }
         // Driver/list setup overhead outweighs parallel recording for tiny scenes.
-        if (count < 2 || draws < 512)
+        if (count < 2 || draws < 512 || CountedIndirect() || gpu.Dev().stats().pipelines_pending)
             return false;
         auto* continuation = gpu.Dev().acquire_command_list(conduit::queue_type::graphics);
         if (!continuation)
@@ -531,7 +531,8 @@ fragment float4 overlayDepthFragment() {
         const auto work = std::span<const PlannedPass>(plan).first(count);
         // Aim for at least 256 queued draws per recording list; the work
         // partitioner still preserves entire passes and their queue order.
-        const size_t budget = std::clamp<size_t>(draws / 256, 2, ranges.size());
+        const size_t capacity = std::min<size_t>(ranges.size(), 1 + gpu.Settings().recordingWorkers);
+        const size_t budget = std::clamp<size_t>(draws / 256, 2, capacity);
         const size_t jobsCount = gpu::submission::PartitionGroups(work, std::span(ranges).first(budget));
         for (size_t i = 0; i < jobsCount; ++i) {
             tasks[i] = {this, work.subspan(ranges[i].first, ranges[i].end - ranges[i].first)};
@@ -548,6 +549,8 @@ fragment float4 overlayDepthFragment() {
         ordered.push_back(list);
         ordered.insert(ordered.end(), lists.begin(), lists.end());
         list = continuation;
+        parallelDrawPasses += count;
+        parallelDrawCommands += draws;
         return true;
     }
 

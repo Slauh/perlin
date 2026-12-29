@@ -12,6 +12,7 @@ namespace perlin {
 
     void ClientApplication::leaveToServerList(ui::Hud& hud) {
         Log("perlin", "left {}, back to the server list", options.server);
+        const bool cancelledJoin = !inSingleplayer && loading.IsOpen();
         screen::LeaveWorldScreens(screenHost, hud, OwnedSession());
         replayStudio.FinishRecording("you left the server");
         replayCtl.DetachSession();
@@ -21,7 +22,11 @@ namespace perlin {
         sessionReady = false;
         if (session) {
             session->Connection().Cancel();
-            if (connectsInFlight.load() == 0 && !session->Connection().transferring) {
+            // A loading-screen cancel must not join transport or authentication
+            // threads while the menu is waiting for its first frame.
+            if (cancelledJoin)
+                retireCancelledJoin = true;
+            else if (connectsInFlight.load() == 0 && !session->Connection().transferring) {
                 session->Disconnect();
                 session->Connection().friendLease = nullptr;
             }

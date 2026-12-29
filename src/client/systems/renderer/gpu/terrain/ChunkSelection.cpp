@@ -262,7 +262,7 @@ namespace perlin::gpu {
             visible.push_back({&g, dx * dx + dz * dz, mask && g.size != 16 ? kAllFrustumPlanes : mask});
         }
 
-        SortTerrainDistances(visible);
+        SortTerrainDistances(visible, selection.sortScratch);
         const size_t realCount = visible.size();
         for (const auto& [gkey, group] : lodGroups) {
             const auto groupResult =

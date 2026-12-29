@@ -8,7 +8,7 @@
 namespace perlin::gpu {
     // Squared distances spread fairly evenly across bins for a circular view.
     // Bins partition the sort only. Every comparison still uses the full key.
-    template <typename T> void SortTerrainDistances(std::vector<T>& visible) {
+    template <typename T> void SortTerrainDistances(std::vector<T>& visible, std::vector<T>& scratch) {
         const auto nearer = [](const T& a, const T& b) {
             return a.distance < b.distance;
         };
@@ -36,19 +36,17 @@ namespace perlin::gpu {
             offset = start;
             start += length;
         }
-        // Reuse this selection's allocation between moving frames. This
-        // scratch is discarded together with visible entries on a world reset.
-        visible.resize(2 * count);
-        for (size_t i = 0; i < count; ++i)
-            visible[count + ends[bin(visible[i])]++] = visible[i];
-        T* scratch = visible.data() + count;
+        // Keep the other allocation alive between camera movements. Every bin
+        // writes its full range, so a stable count needs no initialization or copy back.
+        scratch.resize(count);
+        for (const auto& item : visible)
+            scratch[ends[bin(item)]++] = item;
+        visible.swap(scratch);
         start = 0;
         for (size_t end : ends) {
             if (end > start + 1)
-                std::sort(scratch + start, scratch + end, nearer);
+                std::sort(visible.data() + start, visible.data() + end, nearer);
             start = end;
         }
-        std::copy_n(scratch, count, visible.data());
-        visible.resize(count);
     }
 }

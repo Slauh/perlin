@@ -1,3 +1,4 @@
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "client/application/ClientApplication.hpp"
 #include "client/application/CreateApplication.hpp"
 #include "client/application/LaunchOverrides.hpp"
@@ -131,6 +132,10 @@ namespace perlin {
         }
 #endif
         runningRenderer = notifiedRenderer = options.renderer;
+        appliedDeveloper = options.developer;
+        const auto& dev = appliedDeveloper;
+        diagnostics::SetDeveloperProfile(dev.profiling || dev.liveRenderer, dev.profileViews, dev.frameStats,
+                                         dev.gpuMarkers);
         update::Start(options.autoUpdate && !std::getenv("PERLIN_NO_UPDATE") && !args.hidden);
 #ifdef __EMSCRIPTEN__
         if (char* relay = perlin_js_auth_relay()) {
@@ -436,7 +441,7 @@ namespace perlin {
         }
         renderer->RequestFrameCapture(
             [this, path = paths::PackPath(path + ".png")](uint32_t width, uint32_t height, uint32_t pitch,
-                                                        const uint8_t* bgra, bool flipY) {
+                                                          const uint8_t* bgra, bool flipY) {
                 if (!bgra || !width || !height || uint64_t(width) * 4 > pitch ||
                     uint64_t(height) * pitch > SIZE_MAX)
                     return;
@@ -462,7 +467,8 @@ namespace perlin {
                     const auto append = [](void* out, void* data, int count) {
                         static_cast<std::string*>(out)->append(static_cast<const char*>(data), count);
                     };
-                    if (!stbi_write_png_to_func(append, &png, width, height, 3, first, flipY ? -stride : stride)) {
+                    if (!stbi_write_png_to_func(append, &png, width, height, 3, first,
+                                                flipY ? -stride : stride)) {
                         Log("capture", "PNG encoding failed: {}", paths::PackName(path));
                         return;
                     }

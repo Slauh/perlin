@@ -21,7 +21,15 @@ namespace perlin::gpu {
             conduit::format depth = conduit::format::unknown;
             uint32_t samples = 1;
             uint32_t width = 0, height = 0;
-            std::set<uint32_t> attach;
+            // One target and one resolve per colour plus optional depth.
+            std::array<uint32_t, 2 * stream::MaxColors + 1> attachments{};
+            size_t attachmentCount = 0;
+            bool Attached(uint32_t id) const {
+                for (size_t i = 0; i < attachmentCount; ++i)
+                    if (attachments[i] == id)
+                        return true;
+                return false;
+            }
         };
         struct Slot {
             uint32_t texture = 0, sampler = 0, layer = 0;
@@ -35,8 +43,8 @@ namespace perlin::gpu {
 
         ModGpu& g;
         PluginResources& res;
-        std::string plugin;
-        std::string layerName;
+        const std::string& plugin;
+        const std::string& layerName;
         conduit::command_list* list = nullptr;
         const Screen* screen = nullptr;
         Uses* collect = nullptr;
@@ -46,6 +54,10 @@ namespace perlin::gpu {
 
         uint32_t pipelineId = 0;
         Pipeline* pipeline = nullptr;
+        Pipeline* compatiblePipeline = nullptr;
+        // Resource tables cannot change during synchronous layer recording.
+        std::array<Buffer*, 8> vertexBuffers{};
+        Buffer* indexBuffer = nullptr;
         std::array<uint8_t, kUniformMax> uniforms{};
         RingSlice uniformSlice{};
         uint32_t uploadedUniformBytes = 0;

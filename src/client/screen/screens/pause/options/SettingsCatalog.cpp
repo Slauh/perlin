@@ -230,7 +230,7 @@ namespace perlin::screen {
             m.rows.push_back(std::move(main.rows.front()));
             m.rows.back().keywords = "field of view camera";
         }
-        if (wants(Page::Perlin) || wants(Page::Video)) {
+        if (wants(Page::Perlin) || wants(Page::Video) || wants(Page::Developer)) {
             m.Group(Page::Video, "Rendering & Performance");
             BuildPerlinOptions(m, frame);
         }
@@ -603,8 +603,9 @@ namespace perlin::screen {
                 row.label = "Graphics API";
                 row.keywords += " renderer graphics api backend gpu";
 
-                row.description = "Changes take effect on restart.";
-                if (opts.renderer != services.runningRenderer)
+                row.description = opts.developer.liveRenderer ? "Reloads the graphics device in game."
+                                                              : "Changes take effect on restart.";
+                if (!opts.developer.liveRenderer && opts.renderer != services.runningRenderer)
                     row.note = "Restart to apply.";
                 row.numericInput = false;
             }
@@ -851,6 +852,10 @@ namespace perlin::screen {
             o.hand.itemRotY = saved.hand.itemRotY;
             o.hand.itemRotZ = saved.hand.itemRotZ;
             o.hand.itemScale = saved.hand.itemScale;
+            break;
+        case Page::Developer:
+            o.developer = saved.developer;
+            o.renderer = saved.renderer;
             break;
         case Page::Perlin:
             o.joinOlderServers = saved.joinOlderServers;

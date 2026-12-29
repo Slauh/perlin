@@ -77,6 +77,19 @@ namespace perlin::frame {
             static Profiler profiler;
             return profiler;
         }
+        void RefreshSettings() {
+            const bool next = diagnostics::Profile().enabled;
+            if (enabled == next)
+                return;
+            enabled = next;
+            std::ranges::fill(total, 0.0);
+            std::ranges::fill(worst, 0.0);
+            std::ranges::fill(last, 0.0);
+            frameTimes.clear();
+            frames = 0;
+            typicalMs = 0;
+        }
+
         bool Enabled() const {
             return enabled;
         }

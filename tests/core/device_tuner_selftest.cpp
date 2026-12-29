@@ -280,3 +280,24 @@ TEST(DeviceTuner, BadDepthPyramidsAreRejected) {
     EXPECT_EQ(DeviceTuner::BucketFor(1920, 1080), DeviceTuner::BucketFor(1920, 1200))
         << "similar sizes share a bucket";
 }
+
+TEST(DeviceTuner, HudDirectChoiceStaysOnItsOwnDevice) {
+    DeviceTuner tuner;
+    tuner.SetDevice("adapter");
+    tuner.SetBucket(2);
+    for (int frame = 0; frame < 1200; ++frame) {
+        tuner.BeginFrame(44, true);
+        const bool indirect = tuner.Choose(Tunable::HudIndirect, true, true);
+        if (auto sample = tuner.Sample())
+            tuner.Observe(sample, indirect ? 3.0 : 2.0);
+    }
+    ASSERT_TRUE(tuner.Decided(Tunable::HudIndirect));
+    EXPECT_FALSE(tuner.Value(Tunable::HudIndirect));
+    DeviceTuner fresh;
+    fresh.SetDevice("adapter");
+    fresh.SetBucket(2);
+    fresh.Load(tuner.Save());
+    EXPECT_FALSE(fresh.Choose(Tunable::HudIndirect, true, true));
+    fresh.SetDevice("different");
+    EXPECT_TRUE(fresh.Choose(Tunable::HudIndirect, true, true));
+}

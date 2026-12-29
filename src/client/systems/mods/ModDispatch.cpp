@@ -447,20 +447,20 @@ namespace perlin::mods {
                 continue;
             }
             mod.lastWasTask = task;
-            abi::Writer data;
-            if (task) {
-                data.write(job.tasks.front());
-                job.tasks.pop_front();
-            } else {
+            if (!task)
                 mod.lastFrameAt = now;
-                data = payload;
-                if (data.Size() >= sizeof(float))
-                    std::memcpy(data.data.data(), &mod.frameDtAccum, sizeof(float));
-                mod.frameDtAccum = 0;
-            }
             if (!task && !mod.asyncFrames) {
+                // The common case has no skipped frames. Call already copies
+                // into the worker's reusable buffer, so share the source payload.
+                abi::Writer accumulated;
+                const bool merged = mod.frameDtAccum != dt && payload.Size() >= sizeof(float);
+                if (merged) {
+                    accumulated = payload;
+                    std::memcpy(accumulated.data.data(), &mod.frameDtAccum, sizeof(float));
+                }
+                mod.frameDtAccum = 0;
                 bool ignored = false;
-                if (Call(mod, abi::Event::Frame, data, budgetMs, ignored))
+                if (Call(mod, abi::Event::Frame, merged ? accumulated : payload, budgetMs, ignored))
                     available -= static_cast<int64_t>(job.cpuNs);
                 continue;
             }
@@ -469,9 +469,19 @@ namespace perlin::mods {
             available -= static_cast<int64_t>(mod.predictedCostNs);
             {
                 std::lock_guard lock(job.mutex);
+                if (task) {
+                    abi::Writer data;
+                    data.write(job.tasks.front());
+                    job.tasks.pop_front();
+                    job.payload = std::move(data.data);
+                } else {
+                    job.payload = payload.data;
+                    if (job.payload.size() >= sizeof(float))
+                        std::memcpy(job.payload.data(), &mod.frameDtAccum, sizeof(float));
+                    mod.frameDtAccum = 0;
+                }
                 job.snapshot = snapshot;
                 job.event = task ? abi::Event::AsyncTask : abi::Event::Frame;
-                job.payload = std::move(data.data);
                 job.budgetMs = budgetMs;
                 job.deadline = Clock::now() + kStalledEvent;
                 job.done = false;
@@ -497,13 +507,19 @@ namespace perlin::mods {
         std::vector<Plugin*> list;
         {
             std::lock_guard lock(mutex);
+            // Frame dispatch also harvests completed async work for plugins
+            // without frame subscriptions. Other events only need subscribers.
+            if (event == abi::Event::Frame)
+                list.reserve(mods.size());
             for (const auto& mod : mods)
-                if (mod->loaded && !mod->stuck)
+                if (mod->loaded && !mod->stuck && (event == abi::Event::Frame || mod->subs.Has(event)))
                     list.push_back(mod.get());
         }
-        std::ranges::stable_sort(list, [](const Plugin* a, const Plugin* b) {
+        const auto higher = [](const Plugin* a, const Plugin* b) {
             return a->meta.priority > b->meta.priority;
-        });
+        };
+        if (!std::ranges::is_sorted(list, higher))
+            std::ranges::stable_sort(list, higher);
         if (event == abi::Event::Frame) {
             DispatchFrame(list, payload, budgetMs);
             return false;

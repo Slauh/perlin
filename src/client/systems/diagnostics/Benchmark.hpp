@@ -52,6 +52,9 @@ namespace perlin::bench {
     Pose ScenePose(Scene id, double elapsedSeconds);
 
     struct Telemetry {
+        size_t hudVisibleFrames = 0, modGfxFrames = 0;
+        uint64_t modGfxRanges = 0;
+        double hudScreensMs = 0;
         size_t frameWorkers = 0, gpuSamples = 0;
         double beginAcquireMs = 0, selectionMs = 0, entityMs = 0, submitMs = 0, presentMs = 0, pacingMs = 0,
                gpuMs = 0;

@@ -26,6 +26,30 @@ namespace perlin::mods {
         }
     }
 
+    bool ModManager::UpdateGfxLayers(std::vector<GfxLayer>& snapshot) {
+        std::lock_guard lock(mutex);
+        size_t i = 0;
+        bool reorder = false;
+        for (const auto& mod : mods) {
+            if (!mod->loaded || mod->revoked)
+                continue;
+            for (const auto& [name, layer] : mod->reg.gfxLayers) {
+                if (i == snapshot.size()) {
+                    snapshot.push_back(layer);
+                    reorder = true;
+                } else {
+                    auto& prior = snapshot[i];
+                    reorder |= prior.z != layer.z || prior.name != name || prior.plugin != layer.plugin;
+                    prior = layer;
+                }
+                ++i;
+            }
+        }
+        reorder |= snapshot.size() != i;
+        snapshot.resize(i);
+        return reorder;
+    }
+
     void ModManager::RegisterGfxOps() {
         Register(abi::Op::GfxImageLoad, [this](CallContext&, abi::Reader& r, abi::Writer& w) {
             const std::string path = r.str();
@@ -69,6 +93,7 @@ namespace perlin::mods {
             tex.h = height;
             tex.linear = linear;
             tex.version = ++gfxVersion;
+            ++gfxTextureRevision;
             mod->reg.textureBytes += rgba.size();
             tex.rgba = std::make_shared<std::vector<uint8_t>>(std::move(rgba));
             mod->reg.textures[id] = std::move(tex);
@@ -80,7 +105,7 @@ namespace perlin::mods {
             const uint32_t id = r.get<uint32_t>();
             const int32_t x = r.get<int32_t>(), y = r.get<int32_t>(), width = r.get<int32_t>(),
                           height = r.get<int32_t>();
-            std::vector<uint8_t> rgba = r.bytes();
+            const auto rgba = r.bytes_view();
             if (!r.Ok() || width <= 0 || height <= 0 || x < 0 || y < 0 ||
                 rgba.size() != static_cast<size_t>(width) * static_cast<size_t>(height) * 4)
                 return abi::Status::BadArguments;
@@ -127,6 +152,7 @@ namespace perlin::mods {
                 tex.ry1 = std::max(tex.ry1, y + height);
             }
             tex.version = ++gfxVersion;
+            ++gfxTextureRevision;
             return abi::Status::Ok;
         });
 
@@ -142,6 +168,7 @@ namespace perlin::mods {
             mod->reg.textureBytes -=
                 std::min<uint64_t>(mod->reg.textureBytes, it->second.rgba ? it->second.rgba->size() : 0);
             mod->reg.textures.erase(it);
+            ++gfxTextureRevision;
             return abi::Status::Ok;
         });
 
@@ -161,7 +188,10 @@ namespace perlin::mods {
                     return abi::Status::Failed;
                 if (previous != layers.end() && previous->second.data &&
                     std::ranges::equal(*previous->second.data, blob)) {
-                    previous->second.z = z;
+                    if (previous->second.z != z) {
+                        previous->second.z = z;
+                        ++gfxLayerRevision;
+                    }
                     ++mod->reg.gfxUnchanged;
                     return abi::Status::Ok;
                 }
@@ -178,6 +208,7 @@ namespace perlin::mods {
             layer.z = z;
             layer.data = std::move(data);
             layer.serial = ++gfxVersion;
+            ++gfxLayerRevision;
             ++mod->reg.gfxAccepted;
             return abi::Status::Ok;
         });
@@ -220,6 +251,7 @@ namespace perlin::mods {
                 return abi::Status::BadArguments;
             layer.data = std::move(data);
             layer.serial = ++gfxVersion;
+            ++gfxLayerRevision;
             ++reg.gfxAccepted;
             return abi::Status::Ok;
         };
@@ -242,6 +274,11 @@ namespace perlin::mods {
             if (it == layers.end())
                 return abi::Status::NotFound;
             auto& l = it->second;
+            if (l.z == cfg.z && l.visible == cfg.visible && l.streaming == cfg.streaming &&
+                l.translateX == cfg.translateX && l.translateY == cfg.translateY && l.scaleX == cfg.scaleX &&
+                l.scaleY == cfg.scaleY)
+                return abi::Status::Ok;
+            ++gfxLayerRevision;
             l.z = cfg.z;
             l.visible = cfg.visible;
             l.streaming = cfg.streaming;
@@ -287,7 +324,8 @@ namespace perlin::mods {
             if (!r.Ok())
                 return abi::Status::BadArguments;
             std::lock_guard lock(mutex);
-            static_cast<Plugin*>(ctx.user)->reg.gfxLayers.erase(name);
+            if (static_cast<Plugin*>(ctx.user)->reg.gfxLayers.erase(name))
+                ++gfxLayerRevision;
             return abi::Status::Ok;
         });
 

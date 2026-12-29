@@ -143,7 +143,16 @@ namespace {
     TEST(Benchmark, ReportFields) {
         Report report;
         report.telemetry.replayedTerrainFrames = 42;
+        report.telemetry.samples = 2;
+        report.telemetry.hudVisibleFrames = 2;
+        report.telemetry.modGfxFrames = 1;
+        report.telemetry.modGfxRanges = 96;
+        report.telemetry.hudScreensMs = 3;
         const std::string json = ToJson(report);
+        EXPECT_THAT(json, testing::HasSubstr("\"hud_visible_frames\": 2"));
+        EXPECT_THAT(json, testing::HasSubstr("\"mod_gfx_frames\": 1"));
+        EXPECT_THAT(json, testing::HasSubstr("\"mod_gfx_ranges\": 96"));
+        EXPECT_THAT(json, testing::HasSubstr("\"mean_hud_screens_ms\": 1.5"));
         EXPECT_THAT(json, testing::HasSubstr("\"replayed_terrain_frames\": 42"));
         EXPECT_THAT(json, testing::HasSubstr("\"frame_generation\"")) << "json frame generation fields";
         EXPECT_THAT(json, testing::HasSubstr("\"shown_fps\""));

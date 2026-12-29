@@ -315,9 +315,8 @@ namespace perlin {
         if (startupTrace)
             Log("render", "first game frame: HUD initialization");
 #endif
-#ifdef __ANDROID__
-        const auto hudStart = timeAndroid ? Clock::now() : Clock::time_point{};
-#endif
+        const auto hudStart = f.params.measureFrameStages ? Clock::now() : Clock::time_point{};
+        const auto gfxBefore = modHost.SubmittedGfxRanges();
         if (cleanShot)
             captureScreenshotPng();
         else
@@ -327,10 +326,8 @@ namespace perlin {
         syncEmbeddedPause();
         if (!cleanShot)
             updateTouch(f);
-#ifdef __ANDROID__
         using Millis = std::chrono::duration<double, std::milli>;
-        const double hudMs = timeAndroid ? Millis(Clock::now() - hudStart).count() : 0;
-#endif
+        const double hudMs = f.params.measureFrameStages ? Millis(Clock::now() - hudStart).count() : 0;
 #if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
             Log("render", "first game frame: submit and present");
@@ -364,6 +361,11 @@ namespace perlin {
         replayStudio.PublishAutomation();
         const bool measure = submitted && recording && levelRenderer;
         if (measure) {
+            benchmarkTelemetry.hudVisibleFrames += !cleanShot && hudState.visible;
+            benchmarkTelemetry.hudScreensMs += hudMs;
+            const auto ranges = modHost.SubmittedGfxRanges() - gfxBefore;
+            benchmarkTelemetry.modGfxFrames += ranges != 0;
+            benchmarkTelemetry.modGfxRanges += ranges;
             benchmarkTelemetry.Observe(
                 f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),
                 f.live && f.live == session.get() ? f.live->Loading().GrantedRadius() : 0,

@@ -21,6 +21,7 @@ namespace perlin::entity {
         std::span<const ecs::System> systems = bedrockActorSystems();
         bool release189 = false;
         std::unordered_map<uint64_t, entt::entity> byRuntime;
+        std::shared_ptr<const std::vector<uint64_t>> runtimeIds;
         std::unordered_map<int64_t, uint64_t> byUnique;
         std::unordered_map<int64_t, int64_t> pendingRides;
         struct {
@@ -234,6 +235,7 @@ namespace perlin::entity {
         bool solidDirty = true;
 
         void changed() {
+            runtimeIds.reset();
             order.clear();
             solids.clear();
             solidDirty = true;

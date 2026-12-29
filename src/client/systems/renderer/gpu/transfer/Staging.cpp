@@ -584,7 +584,7 @@ namespace perlin::gpu {
         if (settings.parallelUploads && (Api() == api::vulkan || Api() == api::none) && groups.size() >= 4 &&
             copies.size() >= 32) {
             if (!uploadRecorder)
-                uploadRecorder = std::make_unique<parallel_recorder>(3);
+                uploadRecorder = std::make_unique<parallel_recorder>(settings.recordingWorkers);
             // Three workers plus the caller; bound both native command-pool
             // high-water memory and the number of submitted command lists.
             std::array<submission::WorkRange, 4> ranges{};
@@ -723,7 +723,7 @@ namespace perlin::gpu {
         if (!settings.parallelSceneRecording || jobs.size() < 2)
             return {};
         if (!uploadRecorder)
-            uploadRecorder = std::make_unique<parallel_recorder>(3);
+            uploadRecorder = std::make_unique<parallel_recorder>(settings.recordingWorkers);
         return uploadRecorder->record(*device, queue_type::graphics, jobs, true);
     }
 

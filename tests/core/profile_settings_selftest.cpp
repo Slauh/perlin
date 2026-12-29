@@ -120,3 +120,23 @@ TEST(ProfileSettings, ConfiguresTheProfiler) {
     // A very low frame rate must also produce a report after five seconds.
     EXPECT_TRUE(profiler.FinishFrame(Clock::now() - std::chrono::seconds(6)));
 }
+
+TEST(ProfileSettings, DeveloperOverridesPreserveLaunchSettings) {
+    auto saved = ProfileStorage();
+    ConfigureProfile({}, {});
+    SetDeveloperProfile(false, false, true, false);
+    EXPECT_FALSE(Profile().enabled);
+    EXPECT_EQ(Profile().statsSeconds, 5);
+    SetDeveloperProfile(false, true, false, true);
+    EXPECT_TRUE(Profile().enabled);
+    EXPECT_TRUE(Profile().views);
+    EXPECT_TRUE(GpuMarkers());
+    ConfigureProfile(Parse({"--frame-stats", "2"}), {});
+    EXPECT_EQ(Profile().statsSeconds, 2);
+    SetDeveloperProfile(false, false, false, false);
+    EXPECT_FALSE(Profile().views);
+    EXPECT_FALSE(Profile().enabled);
+    EXPECT_FALSE(GpuMarkers());
+    EXPECT_EQ(Profile().statsSeconds, 2);
+    ProfileStorage() = saved;
+}

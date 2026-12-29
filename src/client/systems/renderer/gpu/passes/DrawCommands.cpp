@@ -661,7 +661,9 @@ namespace perlin {
                            UseMultiDraw() && !PERLIN_ENV("PERLIN_NO_INDIRECT_MERGE") &&
                            !diagnostics::Profile().views;
         static const char* skipPipe = std::getenv("PERLIN_SKIP_PIPE");
-        static const bool gpuMarkers = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_MARKERS"));
+        static const bool envMarkers = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_MARKERS"));
+        const bool gpuMarkers = envMarkers || diagnostics::GpuMarkers();
+        const bool pipeMarks = diagnostics::Profile().views;
         const char* activeMarker = nullptr;
         const bool normalizeOffsets = NormalizeDirectOffsets();
         for (size_t i = 0; i < draws.size(); ++i) {
@@ -711,7 +713,6 @@ namespace perlin {
             }
             bool pipelineChanged = false;
             if (dc.pipeline != pipeline) {
-                static const bool pipeMarks = diagnostics::Profile().views;
                 if (pipeMarks)
                     features.Mark(list, gpu.PipelineName(dc.pipeline));
                 list.set_pipeline(dc.pipeline);

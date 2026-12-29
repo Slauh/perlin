@@ -442,7 +442,15 @@ namespace perlin {
                     std::async(std::launch::async, [this, pendingLogin, publicKey, identityPtr] {
                         auto& connection = game.Connection();
 
-                        pendingLogin.wait();
+                        // The speculative sign-in belongs to the account cache.
+                        // A cancelled join need not wait through its retry delays.
+                        while (pendingLogin.wait_for(std::chrono::milliseconds(25)) ==
+                               std::future_status::timeout) {
+                            if (connection.Cancelled())
+                                return std::make_pair(false, std::string("cancelled"));
+                        }
+                        if (connection.Cancelled())
+                            return std::make_pair(false, std::string("cancelled"));
                         {
                             std::lock_guard lock(gLoginMutex);
                             if (const CachedLogin& c = gLogins[connection.accountKey]; Fresh(c)) {

@@ -9,6 +9,7 @@
 #include "util/Strings.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -124,7 +125,14 @@ namespace perlin::ui {
         OnMessageAdded();
     }
 
+    void ChatLog::InvalidateRows() {
+        // A HUD can be reused across sessions, including at the same tick.
+        static std::atomic<uint64_t> next{1};
+        rowRevision = next.fetch_add(1, std::memory_order_relaxed);
+    }
+
     void ChatLog::OnMessageAdded() {
+        InvalidateRows();
         while (messages.size() > kMaxLines)
             messages.pop_front();
         AppendMessage(messages.back());
@@ -152,6 +160,7 @@ namespace perlin::ui {
     }
 
     void ChatLog::Rewrap() {
+        InvalidateRows();
         lines.clear();
         scroll = 0;
         for (const Message& m : messages)
@@ -939,7 +948,6 @@ namespace perlin::ui {
         constexpr uint64_t caretBlinkIntervalMs = 300;
         hud.chatOpen = open;
         hud.chatTooltip.clear();
-        FillRawHistory(hud, tick);
         const int maxLines = open || preview ? PageLines() : std::max(1, layout.unfocusedLines);
         hud.chatScale = layout.scale;
         hud.chatWrapWidth = WrapWidth();
@@ -948,47 +956,65 @@ namespace perlin::ui {
         hud.chatTextAlpha = layout.textAlpha;
         hud.chatBackgroundAlpha = layout.backgroundAlpha;
         const int total = static_cast<int>(lines.size());
-        size_t visibleCount = 0;
-        for (int row = 0; row < maxLines && row + scroll < total; row++) {
-            const Line& line = lines[static_cast<size_t>(total - 1 - (row + scroll))];
-            const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
-            float alpha = 1.0f;
-            if (!open && !preview) {
-                if (ageTicks >= visibleTicks)
-                    continue;
-                alpha = static_cast<float>(std::clamp((1.0 - ageTicks / visibleTicks) * fadeRate, 0.0, 1.0));
-                alpha *= alpha;
-            }
-            if (visibleCount == hud.chatLines.size())
-                hud.chatLines.emplace_back();
-            auto& visible = hud.chatLines[visibleCount++];
-            visible.text = line.text;
-            visible.image = line.image;
-            visible.textOffset = TextOffset(line);
-            visible.alpha = alpha;
-            visible.row = row;
-            if (line.fontVersion != ClickMetricsVersion(font))
-                RebuildClickTargets(line);
-            visible.clicks = line.urlClicks;
-            if (open) {
-                if (!line.coordinateClicksReady) {
-                    for (const Coordinate& coordinate : FindCoordinates(line.text)) {
-                        size_t begin = coordinate.begin, end = coordinate.end;
-                        if (begin > 0 && line.text[begin - 1] == '[')
-                            begin--;
-                        if (end < line.text.size() && line.text[end] == ']')
-                            end++;
-                        line.coordinateClicks.push_back({font.Width(line.text.substr(0, begin)),
-                                                         font.Width(line.text.substr(begin, end - begin)),
-                                                         coordinate.command});
-                    }
-                    line.coordinateClicksReady = true;
+        // Only the rows follow the game tick. Pointer, editor and blink state still run every frame.
+        HudState::ChatSnapshot key{rowRevision,
+                                   tick,
+                                   ClickMetricsVersion(font),
+                                   scroll,
+                                   maxLines,
+                                   hud.chatWrapWidth,
+                                   open,
+                                   preview,
+                                   hud.chatLines.size(),
+                                   hud.rawChat.size()};
+        if (!rowRevision || hud.chatSnapshot != key) {
+            FillRawHistory(hud, tick);
+            size_t visibleCount = 0;
+            for (int row = 0; row < maxLines && row + scroll < total; row++) {
+                const Line& line = lines[static_cast<size_t>(total - 1 - (row + scroll))];
+                const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
+                float alpha = 1.0f;
+                if (!open && !preview) {
+                    if (ageTicks >= visibleTicks)
+                        continue;
+                    alpha =
+                        static_cast<float>(std::clamp((1.0 - ageTicks / visibleTicks) * fadeRate, 0.0, 1.0));
+                    alpha *= alpha;
                 }
-                visible.clicks.insert(visible.clicks.end(), line.coordinateClicks.begin(),
-                                      line.coordinateClicks.end());
+                if (visibleCount == hud.chatLines.size())
+                    hud.chatLines.emplace_back();
+                auto& visible = hud.chatLines[visibleCount++];
+                visible.text = line.text;
+                visible.image = line.image;
+                visible.textOffset = TextOffset(line);
+                visible.alpha = alpha;
+                visible.row = row;
+                if (line.fontVersion != key.metrics)
+                    RebuildClickTargets(line);
+                visible.clicks = line.urlClicks;
+                if (open) {
+                    if (!line.coordinateClicksReady) {
+                        for (const Coordinate& coordinate : FindCoordinates(line.text)) {
+                            size_t begin = coordinate.begin, end = coordinate.end;
+                            if (begin > 0 && line.text[begin - 1] == '[')
+                                begin--;
+                            if (end < line.text.size() && line.text[end] == ']')
+                                end++;
+                            line.coordinateClicks.push_back({font.Width(line.text.substr(0, begin)),
+                                                             font.Width(line.text.substr(begin, end - begin)),
+                                                             coordinate.command});
+                        }
+                        line.coordinateClicksReady = true;
+                    }
+                    visible.clicks.insert(visible.clicks.end(), line.coordinateClicks.begin(),
+                                          line.coordinateClicks.end());
+                }
             }
+            hud.chatLines.resize(visibleCount);
+            key.visible = visibleCount;
+            key.raw = hud.rawChat.size();
+            hud.chatSnapshot = key;
         }
-        hud.chatLines.resize(visibleCount);
         if (const auto* action = HoveredAction(); action && action->hover) {
             // Each line of a tooltip is drawn alone, so repeat the formatting it starts with.
             for (const auto& row : WrapFormattedText(font, action->hover->text, 1 << 20))

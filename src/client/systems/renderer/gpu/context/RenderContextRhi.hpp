@@ -480,6 +480,9 @@ namespace perlin {
             uint32_t uniformChunk = 0, uniformOffset = 0;
         };
         std::array<UiBinding, 1024> uiBindings;
+        gpu::UiInstance lastHudInstance{};
+        gpu::RingSlice lastHudSlice{};
+        bool worldTuningFrame = false;
         bool PrepareUi(const UiBindingKey& key, DrawCall& out);
 
         struct Source {
@@ -586,6 +589,7 @@ namespace perlin {
                 copy.format = format;
                 copy.sampler = sampler;
                 copy.used = used;
+                copy.binaryAlpha = binaryAlpha;
                 return copy;
             }
 
@@ -598,8 +602,8 @@ namespace perlin {
             bool live = false;
         };
         struct UiMeshGpu {
-            std::shared_ptr<const std::vector<UiVertex>> cpuVertices;
-            std::shared_ptr<const std::vector<uint32_t>> cpuIndices;
+            std::shared_ptr<std::vector<UiVertex>> cpuVertices;
+            std::shared_ptr<std::vector<uint32_t>> cpuIndices;
             int page = -1;
             uint32_t vFirst = 0, vCount = 0, iFirst = 0, iCount = 0;
             uint32_t generation = 0;

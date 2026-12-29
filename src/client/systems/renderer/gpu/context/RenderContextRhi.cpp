@@ -494,8 +494,11 @@ namespace perlin {
             s.asyncFreshUploads = advancedQueues;
             s.asyncLiveUploads = advancedQueues;
             s.parallelUploads = advancedQueues && system.logical_cores >= 6;
-            s.parallelSceneRecording =
-                s.parallelUploads && !diagnostics::Profile().views && !PERLIN_ENV("PERLIN_NO_PARALLEL_SCENE");
+            // Command recording can use a single helper on four cores without
+            // also enabling the independent upload pool workload.
+            s.recordingWorkers = system.logical_cores >= 8 ? 3u : system.logical_cores >= 6 ? 2u : 1u;
+            s.parallelSceneRecording = advancedQueues && system.logical_cores >= 4 && !system.mobile() &&
+                                       !PERLIN_ENV("PERLIN_NO_PARALLEL_SCENE");
             s.asyncTerrainCompute = s.allowAsyncCompute && !diagnostics::Profile().views;
             settings = s;
             if (gpu.Init(s, pack, &error)) {
@@ -893,6 +896,7 @@ namespace perlin {
             initialized = true;
             presentApplied = -1;
             features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
+            InitDeviceTuner();
             meshes.Init(gpu);
             if (!CreateStaticResources()) {
                 gpu.Shutdown();
@@ -937,6 +941,7 @@ namespace perlin {
                 s.backup.size() != gpu::ui_texture::PackedBytes(s.w, s.h, s.mips))
                 continue;
             if (MakeTexture(uiTextures[i], s.w, s.h, 1, s.mips, s.format, s.sampler, "ui texture")) {
+                uiTextures[i].binaryAlpha = s.binaryAlpha;
                 size_t offset = 0;
                 for (uint32_t mip = 0; mip < s.mips; ++mip) {
                     const auto w = gpu::ui_texture::MipExtent(s.w, mip),

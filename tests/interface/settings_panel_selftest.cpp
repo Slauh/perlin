@@ -16,6 +16,9 @@ TEST(SettingsPanel, SearchMatchesFoldedText) {
     EXPECT_TRUE(Matches(Fold(""), "Anything"));
     EXPECT_TRUE(Matches(Fold("日本語"), "Language 日本語"));
     static_assert(int(Page::Resources) + 2 == int(Page::Storage));
+    static_assert(int(Page::Storage) + 1 == int(Page::Developer));
+    static_assert(int(Page::Developer) + 1 == int(Page::Perlin));
+    EXPECT_EQ(tiles[int(Page::Developer)], "ui/settings/developer.png");
     EXPECT_EQ(tiles[int(Page::Mouse)], "ui/settings/keyboard_mouse.png");
     EXPECT_EQ(std::string_view(categories[int(Page::Resources)].group), "Content");
     EXPECT_EQ(std::string_view(categories[int(Page::Storage)].group), "System");

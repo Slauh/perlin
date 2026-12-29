@@ -639,7 +639,34 @@ namespace perlin::screen {
                 apis[at].second +
                 (services.options.renderer != services.runningRenderer ? " (restart to apply)" : "");
             if (m.panel) {
-                m.Choice("Renderer", services.options.renderer, std::move(apis));
+                m.Choice("Renderer", services.options.renderer, apis);
+                m.Group(settings::Page::Developer, "Graphics");
+                auto& dev = services.options.developer;
+#if !defined(__EMSCRIPTEN__) && !defined(PERLIN_UWP)
+                m.Toggle("Live API Switching (Experimental)", dev.liveRenderer);
+                m.rows.back().description =
+                    "Reload graphics when the API changes. The game may pause during migration. Enables profiling.";
+                m.Choice("Graphics API", services.options.renderer, std::move(apis));
+                m.rows.back().keywords = "backend renderer directx vulkan opengl";
+                if (services.renderer)
+                    m.rows.back().description = "Active API: " + services.renderer->ActiveRendererId();
+                if (!dev.liveRenderer)
+                    m.rows.back().note = "Restart to apply.";
+#endif
+                m.Group(settings::Page::Developer, "Diagnostics");
+                m.Toggle("Frame Profiling", dev.profiling);
+                m.rows.back().description =
+                    "Log CPU and GPU timings, HUD work, entity costs and slow frames.";
+                if (dev.liveRenderer || dev.profileViews)
+                    m.rows.back().note = "Profiling is also enabled by live switching or per-view timings.";
+                m.Toggle("Per-View GPU Timings", dev.profileViews);
+                m.rows.back().description = "Profile individual passes. This can lower FPS.";
+                m.Toggle("Frame Statistics", dev.frameStats);
+                m.rows.back().description =
+                    "Log FPS and frame time percentiles every five seconds by default.";
+                m.Toggle("GPU Debug Markers", dev.gpuMarkers);
+                m.rows.back().description = "Label draw calls for graphics capture tools.";
+                m.Nav("View Logs...", options_page::kLogs);
             } else
                 m.Slider("Renderer", label, last ? static_cast<float>(at) / static_cast<float>(last) : 0.0f,
                          [this, apis, last](float f) {

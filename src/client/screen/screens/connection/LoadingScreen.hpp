@@ -44,6 +44,7 @@ namespace perlin::screen {
         using OverlayScreen::OverlayScreen;
         bool textMode = false, done = false, modHidden = false;
         std::chrono::steady_clock::time_point startAt;
+        bool cancelArmed = false;
         int chunkBase = 0;
         WorldTransition transition;
     };

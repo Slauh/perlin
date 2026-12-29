@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/passes/ScreenPassPolicy.hpp"
 #include "client/systems/renderer/gpu/passes/SpectatorVisibility.hpp"
 #include "client/systems/renderer/gpu/passes/DepthClearPolicy.hpp"
 #include "client/systems/renderer/gpu/pack/PackPresentationPolicy.hpp"
@@ -124,9 +125,34 @@ namespace perlin {
 
     void RenderContext_rhi::BeginFrame(const FrameParams& paramsIn) {
         indexedAtlasPrepared = false;
+        lastHudSlice = {};
+        worldTuningFrame = false;
         editorPreviewRect = {};
         if (!initialized)
             return;
+        {
+            std::string request;
+            {
+                std::lock_guard lock(switchMutex);
+                request.swap(requestedSwitch);
+            }
+
+            static const int rebuildEvery = [] {
+                const char* v = std::getenv("PERLIN_DEV_REBUILD_FRAMES");
+                return v ? std::max(0, std::atoi(v)) : 0;
+            }();
+            static int rebuildCountdown = rebuildEvery;
+
+            static const bool rebuildOnce = std::getenv("PERLIN_DEV_REBUILD_ONCE") != nullptr;
+            if (rebuildEvery > 0 && --rebuildCountdown <= 0) {
+                rebuildCountdown = rebuildOnce ? INT32_MAX : rebuildEvery;
+                if (!RebuildDevice(conduit::api_id(gpu.Api())))
+                    Log("render", "developer rebuild did not run (frame open: {})", frameOpen);
+            } else if (!request.empty())
+                ApplySwitchTo(request);
+        }
+        if (!initialized)
+            throw gpu::DeviceLost{};
         lateSkyFrame = false;
         replayedTerrain = false;
         terrainTimingSample = {};
@@ -189,27 +215,6 @@ namespace perlin {
         }
         const FrameParams& params = *chosen;
         jpackGathered = false;
-        {
-            std::string request;
-            {
-                std::lock_guard lock(switchMutex);
-                request.swap(requestedSwitch);
-            }
-
-            static const int rebuildEvery = [] {
-                const char* v = std::getenv("PERLIN_DEV_REBUILD_FRAMES");
-                return v ? std::max(0, std::atoi(v)) : 0;
-            }();
-            static int rebuildCountdown = rebuildEvery;
-
-            static const bool rebuildOnce = std::getenv("PERLIN_DEV_REBUILD_ONCE") != nullptr;
-            if (rebuildEvery > 0 && --rebuildCountdown <= 0) {
-                rebuildCountdown = rebuildOnce ? INT32_MAX : rebuildEvery;
-                if (!RebuildDevice(conduit::api_id(gpu.Api())))
-                    Log("render", "developer rebuild did not run (frame open: {})", frameOpen);
-            } else if (!request.empty())
-                ApplySwitchTo(request);
-        }
         int w = 0, h = 0;
         if (surface && (!offscreen || surface->IsHeadless()))
             surface->GetFramebufferSize(w, h);
@@ -624,6 +629,18 @@ namespace perlin {
             PresentClearImage(*list, image);
             return false;
         }
+        bool indirectHud = !noBatch && indirectUi;
+        const size_t hudDraws = views[static_cast<size_t>(View::Gui)].draws.size() +
+                                views[static_cast<size_t>(View::Top)].draws.size();
+        if (worldTuningFrame) {
+            const bool eligible = indirectHud && hudDraws >= 8 && !javaActive && !packActive &&
+                                  !PackRunning() && !frame.frameGenRequested && !offscreen &&
+                                  (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+            const bool selected = tuner.Choose(gpu::Tunable::HudIndirect, eligible, true);
+            if (eligible)
+                indirectHud = selected;
+            tunerSample = tuner.Sample();
+        }
         const auto occlusionSample = gpuCullFrame ? terrain.TimingSample() : gpu::OcclusionSample{};
         features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested ||
                                     bool(occlusionSample) || bool(terrainTimingSample) || bool(tunerSample) ||
@@ -722,18 +739,27 @@ namespace perlin {
                 uiCull.entries.clear();
                 for (View v : {View::Entity, View::Late})
                     BatchUiDraws(v, cull && uiCull.output);
-                for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top,
-                               View::ExportUi})
+                for (View v : {View::Hand, View::HudDoll, View::Doll, View::ExportUi})
                     BatchUiDraws(v, false);
+                if (indirectHud)
+                    for (View v : {View::Gui, View::Debug, View::Top})
+                        BatchUiDraws(v, false);
                 RecordUiCull(*list);
             }
             if (diagnostics::Profile().enabled) {
                 // Entity draw calls submitted vs. recorded after coalescing and batching.
+                static size_t hudIn = 0, hudOut = 0;
+                hudIn += hudDraws;
+                hudOut += views[static_cast<size_t>(View::Gui)].draws.size() +
+                          views[static_cast<size_t>(View::Top)].draws.size();
                 static size_t inSum = 0, outSum = 0, frames = 0;
                 static auto since = std::chrono::steady_clock::now();
                 inSum += entityDrawsIn;
                 outSum += views[static_cast<size_t>(View::Entity)].draws.size();
                 if (++frames >= 120 || std::chrono::steady_clock::now() - since > std::chrono::seconds(5)) {
+                    Log("profile", "HUD draws per frame: submitted {} recorded {} indirect={}",
+                        hudIn / frames, hudOut / frames, indirectHud);
+                    hudIn = hudOut = 0;
                     Log("profile", "entity draws per frame: submitted {} recorded {}", inSum / frames,
                         outSum / frames);
                     inSum = outSum = frames = 0;
@@ -901,6 +927,19 @@ namespace perlin {
         }
         const bool passFusion = AllowPassFusion();
         if (passFusion) {
+            if ((gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
+                stages.size() >= 2 && !editorFit && !generate && !shaderHold.requested &&
+                !shaderHold.active && pendingShots.empty() && pendingSinks.empty()) {
+                auto& base = stages[stages.size() - 2];
+                const auto& tail = stages.back();
+                if (gpu::FlatOverlayTail(base, tail, [&](View view) {
+                        return std::ranges::any_of(views[static_cast<size_t>(view)].draws,
+                                                   &DrawCall::usesDepth);
+                    })) {
+                    base.views.insert(base.views.end(), tail.views.begin(), tail.views.end());
+                    stages.pop_back();
+                }
+            }
             FuseStages(shadowStages);
             FuseStages(stages);
         }

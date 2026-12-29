@@ -307,6 +307,10 @@ namespace perlin::bench {
                 ", \"frame_workers\": " + std::to_string(telemetry.frameWorkers) +
                 ", \"mean_begin_acquire_ms\": " + average(telemetry.beginAcquireMs) +
                 ", \"mean_selection_ms\": " + average(telemetry.selectionMs) +
+                ", \"hud_visible_frames\": " + std::to_string(telemetry.hudVisibleFrames) +
+                ", \"mod_gfx_frames\": " + std::to_string(telemetry.modGfxFrames) +
+                ", \"mod_gfx_ranges\": " + std::to_string(telemetry.modGfxRanges) +
+                ", \"mean_hud_screens_ms\": " + average(telemetry.hudScreensMs) +
                 ", \"mean_entity_ms\": " + average(telemetry.entityMs) +
                 ", \"mean_submit_ms\": " + average(telemetry.submitMs) +
                 ", \"mean_present_ms\": " + average(telemetry.presentMs) +

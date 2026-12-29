@@ -313,7 +313,7 @@ namespace perlin::gpu {
             Frustum frustum{};
             std::array<float, 3> camera{};
             int radius = 0;
-            std::vector<Visible> visible;
+            std::vector<Visible> visible, sortScratch;
             std::vector<const Section*> sections;
             DistantTerrainOrder distantOrder;
             std::array<RunCache, kRenderLayerCount> runs;
