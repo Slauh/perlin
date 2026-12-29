@@ -90,7 +90,16 @@ TEST(TerrainWork, RetiredCaptureOnlyCountsOnceAndNeedsFrequentReuse) {
     ++light.atlas;
     ASSERT_EQ(replay.Select(scene, light), Action::Capture);
     EXPECT_TRUE(replay.PreferCpuRefresh());
-    for (int i = 0; i < 10; ++i)
+    // Straddle the entry threshold for a few updates. A short cluster
+    // should not switch paths twice while the camera remains still.
+    for (int i = 0; i < 4; ++i)
+        refresh(3, 10);
+    auto afterBurst = replay;
+    auto nextLight = light;
+    ++nextLight.atlas;
+    ASSERT_EQ(afterBurst.Select(scene, nextLight), Action::Capture);
+    EXPECT_TRUE(afterBurst.PreferCpuRefresh());
+    for (int i = 0; i < 6; ++i)
         refresh(3, 10);
     ++light.atlas;
     ASSERT_EQ(replay.Select(scene, light), Action::Capture);
