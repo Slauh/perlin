@@ -262,6 +262,33 @@ namespace perlin::test {
         EXPECT_FALSE(rig.player.Gliding()) << "without a rewind window the flag applies immediately";
     }
 
+    TEST_P(MovementEffects, FramesBetweenTicksApplyMotionAndUpdateTheCamera) {
+        Rig rig(GetParam());
+        BlockLibrary blocks;
+        int ticks = 0;
+        const auto frame = [&](float dt) {
+            rig.player.Update(rig.session, rig.controls, rig.camera, blocks, dt, [&] {
+                ++ticks;
+            });
+        };
+        rig.player.ModTeleport(3, 64, 5, false);
+        frame(0.01f);
+        EXPECT_EQ(rig.player.State().x, 3);
+        EXPECT_EQ(rig.camera.x, 3);
+        EXPECT_EQ(rig.camera.z, 5);
+        EXPECT_NEAR(rig.player.PartialTick(), 0.2f, 0.00001f);
+        EXPECT_EQ(ticks, 0);
+        EXPECT_TRUE(rig.sent.empty());
+
+        frame(0.1f);
+        frame(0.0125f);
+        EXPECT_NEAR(rig.player.PartialTick(), 0.45f, 0.00001f);
+        EXPECT_EQ(ticks, 2);
+        ASSERT_EQ(rig.sent.size(), 2);
+        EXPECT_EQ(rig.sent[0].tick, 1);
+        EXPECT_EQ(rig.sent[1].tick, 2);
+    }
+
     TEST_P(MovementEffects, FlightStartsBeforeTheServerAnswers) {
         const int protocol = GetParam();
         // Flight toggles on the second jump and then follows the server's answer.

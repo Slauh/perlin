@@ -171,7 +171,6 @@ namespace perlin {
         ReadToggles(input);
         ReceiveUpdates(session, camera);
 
-        const LevelCollision world(session.NetLevel(), &blocks);
         const session::VersionRules& rules = session.Rules();
         const bool inWorld = session.PlayerInWorld();
         int due = inWorld || rules.ticksBeforeSpawn ? rules.dueTicks(accumulator, dt) : 0;
@@ -181,19 +180,22 @@ namespace perlin {
             session.Movement().authTick += static_cast<uint64_t>(std::exchange(due, 0));
             previous = state;
         }
-        for (; due > 0; --due) {
-            input.SetControlTick(tickCounter);
-            if (!rules.playerTicksFirst)
-                session.Entities().TickInterpolation();
-            Tick(session, input, camera, world, beforeTick);
-            if (rules.playerTicksFirst)
-                session.Entities().TickInterpolation();
-            correctionOffset.Tick();
-            camera.yaw = forcedYaw.value_or(camera.yaw);
-            camera.pitch = forcedPitch.value_or(camera.pitch);
-            eyeLevel.Tick(rules.standingEye - SeatedEyeHeight(session), rules.easesEyeHeight);
+        if (due > 0 || placement) {
+            const LevelCollision world(session.NetLevel(), &blocks);
+            for (; due > 0; --due) {
+                input.SetControlTick(tickCounter);
+                if (!rules.playerTicksFirst)
+                    session.Entities().TickInterpolation();
+                Tick(session, input, camera, world, beforeTick);
+                if (rules.playerTicksFirst)
+                    session.Entities().TickInterpolation();
+                correctionOffset.Tick();
+                camera.yaw = forcedYaw.value_or(camera.yaw);
+                camera.pitch = forcedPitch.value_or(camera.pitch);
+                eyeLevel.Tick(rules.standingEye - SeatedEyeHeight(session), rules.easesEyeHeight);
+            }
+            CheckPlacement(session.NetLevel(), world);
         }
-        CheckPlacement(session.NetLevel(), world);
         PlaceCamera(rules, camera);
     }
 
@@ -258,15 +260,15 @@ namespace perlin {
     }
 
     void LocalPlayer::ReadEquipment(const GameSession& session) {
-        CopyEquipmentInto(session.Carried().inventory, received);
+        const auto& inventory = session.Carried().inventory;
         for (size_t i = 0; i < equipment.hotbar.size(); ++i) {
-            UpdateHudItem(equipment.hotbar[i], received.hotbar[i]);
+            UpdateHudItem(equipment.hotbar[i], inventory.hotbar[i]);
         }
         for (size_t i = 0; i < equipment.armor.size(); ++i) {
-            UpdateHudItem(equipment.armor[i], received.armor[i]);
+            UpdateHudItem(equipment.armor[i], inventory.armor[i]);
         }
-        UpdateHudItem(equipment.offhand, received.offhand);
-        equipment.selected = std::clamp(received.selected, 0, 8);
+        UpdateHudItem(equipment.offhand, inventory.offhand);
+        equipment.selected = std::clamp(inventory.selected, 0, 8);
     }
 
     float LocalPlayer::SeatedEyeHeight(const GameSession& session) const {

@@ -537,6 +537,25 @@ namespace perlin::test {
         EXPECT_EQ(rig.session.Carried().inventory.hotbar[1].count, 3);
     }
 
+    TEST(ItemUsePackets, ACloseQueuedDuringPauseIsSentOnceOnResume) {
+        Rig rig(kBedrockProtocol);
+        proto::ContainerOpenPacket open;
+        open.windowId = static_cast<proto::WindowID>(1);
+        open.windowType = proto::WindowType::Container;
+        ASSERT_TRUE(rig.Inject(open));
+        rig.packetIds.clear();
+        rig.session.World().SetEmbeddedPaused(true);
+        ASSERT_TRUE(rig.session.Inventory().Close());
+        EXPECT_TRUE(rig.session.Inventory().Busy());
+        rig.session.Update();
+        EXPECT_TRUE(rig.packetIds.empty());
+        rig.session.World().SetEmbeddedPaused(false);
+        rig.session.Update();
+        rig.session.Update();
+        EXPECT_FALSE(rig.session.Inventory().Busy());
+        EXPECT_EQ(rig.packetIds, std::vector<uint32_t>{proto::ContainerClosePacket::kId});
+    }
+
     TEST(ItemUsePackets, ClosingSendsEverythingAtOnce) {
         Rig rig(kBedrockProtocol);
         proto::ContainerOpenPacket open;

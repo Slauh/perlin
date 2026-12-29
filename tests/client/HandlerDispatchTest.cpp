@@ -1144,6 +1144,53 @@ namespace {
 }
 
 namespace perlin::test {
+    TEST(HandlerDispatch, EquipmentSurvivesInventoryChangesUntilTheNextRead) {
+        LocalPlayer player;
+        {
+            InventoryRig rig;
+            auto& view = rig.session.Carried().inventory;
+            view.selected = 9;
+            auto& stack = view.hotbar[8];
+            stack.name = "minecraft:crossbow";
+            stack.count = 1;
+            stack.damage = 52;
+            stack.maxDamage = 48;
+            stack.crossbow = {2, CrossbowState::Projectile::Arrow};
+            stack.lore = {"first line", "second line"};
+            stack.contents = {{"minecraft:arrow", 0, 3, "spare arrows"}};
+            view.armor[3] = stack;
+            view.offhand = stack;
+            player.ReadEquipment(rig.session);
+            const auto& equipped = player.Equipped();
+            EXPECT_EQ(equipped.selected, 8);
+            EXPECT_EQ(equipped.held().aux, 48);
+            EXPECT_EQ(equipped.armor[3], ToHudItem(stack));
+            EXPECT_EQ(equipped.offhand, ToHudItem(stack));
+
+            stack.maxDamage = 0;
+            stack.aux = 7;
+            stack.lore.clear();
+            stack.contents.clear();
+            view.armor[3] = {};
+            view.offhand.count = 0;
+            EXPECT_EQ(equipped.held().lore.size(), 2);
+            EXPECT_EQ(equipped.held().contents.size(), 1);
+            player.ReadEquipment(rig.session);
+            EXPECT_EQ(equipped.held().maxDamage, 0);
+            EXPECT_EQ(equipped.held().aux, 7);
+            EXPECT_TRUE(equipped.held().lore.empty());
+            EXPECT_TRUE(equipped.held().contents.empty());
+            EXPECT_EQ(equipped.armor[3], ui::HudItem{});
+            EXPECT_EQ(equipped.offhand, ui::HudItem{});
+        }
+        EXPECT_EQ(player.Equipped().held().name, "minecraft:crossbow");
+        java::GameSession next(java::Version::Release189);
+        next.Carried().inventory.selected = -1;
+        player.ReadEquipment(next);
+        EXPECT_EQ(player.Equipped().selected, 0);
+        EXPECT_EQ(player.Equipped().hotbar[8], ui::HudItem{});
+    }
+
     TEST(HandlerDispatch, EquipmentUpdatesTheRightSlot) {
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             using C = proto::ContainerSlotType;

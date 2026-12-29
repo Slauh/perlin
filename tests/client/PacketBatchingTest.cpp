@@ -63,6 +63,31 @@ namespace perlin {
         };
     }
 
+    TEST_F(PacketBatching, SynchronousHandlersReadFromTheBatch) {
+        proto::SetTimePacket time;
+        time.time = 6000;
+        const auto body = net::Encode(time);
+        PreparedBatch batch;
+        BatchCodec::AppendPacket(batch.bytes, time.kId, body);
+        const auto first = batch.bytes.size() - body.size();
+        time.time = 18000;
+        const auto later = net::Encode(time);
+        BatchCodec::AppendPacket(batch.bytes, time.kId, later);
+        const auto second = batch.bytes.size() - later.size();
+        const auto* bytes = batch.bytes.data();
+        int calls = 0;
+        MovementProtocolTestAccess::Dispatcher(session).OnRaw(
+            time.kId, [&](const uint8_t* data, size_t size) {
+                EXPECT_EQ(data, bytes + (calls == 0 ? first : second));
+                EXPECT_EQ(size, calls == 0 ? body.size() : later.size());
+                ++calls;
+            });
+        MovementProtocolTestAccess::HandleBatch(session, std::move(batch));
+        EXPECT_EQ(calls, 2);
+        EXPECT_EQ(session.World().timeTotal, 18000);
+        EXPECT_EQ(session.Stats().ReceiveTotals().bytes, body.size() + later.size());
+    }
+
     TEST_F(PacketBatching, PacketsOfAFrameShareABatch) {
         EXPECT_TRUE(session.SendRaw(113, {1}));
         EXPECT_TRUE(session.SendRaw(144, std::vector<uint8_t>(90, 2)));

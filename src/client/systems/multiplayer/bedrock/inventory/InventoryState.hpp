@@ -178,6 +178,7 @@ namespace perlin::bedrock {
         void Spread(const std::vector<int>& slots, int mode) override;
 
     private:
+        void SendQueuedRequests(std::chrono::steady_clock::time_point now);
         void SyncShieldItem();
         GameSession& game;
     };

@@ -3,6 +3,7 @@
 #include "client/systems/multiplayer/session/Views.hpp"
 #include <array>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -74,7 +75,7 @@ namespace perlin::session {
         std::string deathCause;
         bool deathPending = false;
 
-        std::map<std::string, float> ownAttributes;
+        std::map<std::string, float, std::less<>> ownAttributes;
         std::array<uint64_t, 2> ownFlagWords{};
         std::array<bool, 2> ownFlagWordsKnown{};
         std::optional<proto::PlayerAttributesEntry> movementAttribute;
