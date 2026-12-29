@@ -975,7 +975,8 @@ namespace perlin {
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 4; c++)
                 inst.modelRows[r][c] = placement[c][r];
-        inst.params[0] = draw.alphaCutoff;
+        // The cutoff is compared with the faded alpha.
+        inst.params[0] = draw.alphaCutoff * opacity;
         inst.params[1] = glint ? 1.0f : 0.0f;
         inst.params[2] = draw.glintStrength * opacity;
         inst.params[3] = static_cast<float>(draw.emissive);

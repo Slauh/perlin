@@ -1066,6 +1066,9 @@ namespace perlin::ui {
         }
         impl->Clear(kSlotOverlay);
     }
+    bool UiBackend::ScreenFadesOut() const {
+        return HasExitOverlay() && impl->Fading(kSlotExit);
+    }
     void UiBackend::SetScreenFades(bool enabled) {
         if (impl)
             impl->screenFades = enabled;
@@ -1249,7 +1252,7 @@ namespace perlin::ui {
         for (const int s : kUiDrawSlots)
             if (impl->slots[s].current && impl->Visible(s))
                 impl->Submit(*impl->slots[s].current, impl->Opacity(s));
-        impl->renderer->SetDollOpacity(impl->Opacity(kSlotOverlay));
+        impl->renderer->SetDollOpacity(impl->Opacity(ScreenFadesOut() ? kSlotExit : kSlotOverlay));
         impl->RenderPackTooltip();
     }
 
