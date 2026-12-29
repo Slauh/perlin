@@ -56,9 +56,20 @@ namespace perlin::ui {
     }
 
     std::string FormSliderText(double v) {
+        // The shortest text that reads back as the same number. std::to_chars does this for float only
+        // from iOS 16.3 and macOS 13.3 on.
+        const float value = static_cast<float>(v);
         char buf[48];
-        const auto end = std::to_chars(buf, buf + sizeof(buf), static_cast<float>(v));
-        return {buf, end.ptr};
+        if (value == std::floor(value) && std::fabs(value) < 1e5f) {
+            std::snprintf(buf, sizeof(buf), "%.0f", static_cast<double>(value));
+            return buf;
+        }
+        for (int digits = 1; digits <= 9; ++digits) {
+            std::snprintf(buf, sizeof(buf), "%.*g", digits, static_cast<double>(value));
+            if (std::strtof(buf, nullptr) == value)
+                break;
+        }
+        return buf;
     }
 
     namespace {

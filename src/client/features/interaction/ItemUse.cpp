@@ -285,8 +285,8 @@ namespace perlin::interaction {
         auto& registry = blockPalette.Registry();
         Click click;
         click.block = block;
-        const bool holdsCrystal = held.name == "minecraft:end_crystal";
-        click.aim = holdsBlock || holdsCrystal ? AimToBuild(f, creative, buildDue) : aimHit;
+        click.aim =
+            holdsBlock || blockuse::SpawnsEntity(held.name) ? AimToBuild(f, creative, buildDue) : aimHit;
         const auto point = PointInBlock(click.aim);
         const auto buildPoint = heldBuild.ClickPoint(
             point, holdsBlock && std::ranges::any_of(registry.States(block), [](const auto& state) {
@@ -302,6 +302,11 @@ namespace perlin::interaction {
             bool loaded = false;
             const uint16_t id = level.GetBlock(cell.x, cell.y, cell.z, loaded);
             return loaded ? registry.Name(id) : std::string();
+        };
+        const auto airAt = [&](glm::ivec3 at) {
+            bool loaded = false;
+            const uint16_t id = level.GetBlock(at.x, at.y, at.z, loaded);
+            return loaded && id == BlockRegistry::kAir;
         };
         static constexpr glm::ivec3 kBeside[6] = {{0, -1, 0}, {0, 1, 0},  {0, 0, -1},
                                                   {0, 0, 1},  {-1, 0, 0}, {1, 0, 0}};
@@ -321,10 +326,9 @@ namespace perlin::interaction {
                                live && held.name == "minecraft:brush" && !live->HeldItemUseOnCooldown());
         click.target.use = result.use;
         click.target.cell = {result.dest[0], result.dest[1], result.dest[2]};
-        if (result.use == blockuse::Use::Nothing && holdsCrystal &&
-            (clickedName == "minecraft:obsidian" || clickedName == "minecraft:bedrock") &&
-            nameAt(cell + glm::ivec3{0, 1, 0}) == "minecraft:air" &&
-            nameAt(cell + glm::ivec3{0, 2, 0}) == "minecraft:air" && !EntityStandsOn(live, cell)) {
+        if (result.use == blockuse::Use::Nothing && blockuse::SpawnsEntityOn(held.name, clickedName) &&
+            airAt(cell + glm::ivec3{0, 1, 0}) && airAt(cell + glm::ivec3{0, 2, 0}) &&
+            !EntityStandsOn(live, cell)) {
             click.target.use = blockuse::Use::Spawn;
             click.target.buildDue = buildDue;
         }

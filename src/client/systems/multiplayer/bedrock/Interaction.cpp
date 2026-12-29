@@ -90,12 +90,9 @@ namespace perlin {
             const uint16_t block = level.GetBlock(clicked[0], clicked[1], clicked[2], loaded);
             if (!loaded)
                 return false;
-            const std::string name = registry.Name(block);
-            if (use == static_cast<int>(blockuse::Use::Interact)) {
-                const int charge = registry.StateInt(block, "respawn_anchor_charge", -1);
-                return held == "minecraft:glowstone" && name == "minecraft:respawn_anchor" && charge >= 0 &&
-                       charge < blockuse::kMaxAnchorCharge;
-            }
+            if (use == static_cast<int>(blockuse::Use::Interact))
+                return blockuse::ChargesAnchor(registry.Name(block),
+                                               registry.StateInt(block, "respawn_anchor_charge", -1), held);
             return use == static_cast<int>(blockuse::Use::Spawn);
         }
 
