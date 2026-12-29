@@ -44,6 +44,21 @@ namespace perlin::worldview {
         rain = glm::mix(previousRainLevel, rainLevel, partial);
         thunder = glm::mix(previousThunderLevel, thunderLevel, partial) * rain;
         modHost.ModClientWeather(rain, thunder);
+        int precipOverride = 0;
+        float precipIntensity = 0.0f;
+        if (modHost.ModClientPrecipitation(precipOverride, precipIntensity)) {
+            if (precipOverride == 1) {
+                f.eyePrecipitation = 0;
+                rain = 0.0f;
+                thunder = 0.0f;
+            } else if (precipOverride == 2) {
+                f.eyePrecipitation = 1;
+                rain = std::max(rain, precipIntensity);
+            } else if (precipOverride == 3) {
+                f.eyePrecipitation = 2;
+                rain = std::max(rain, precipIntensity);
+            }
+        }
         if (replayCtl.Playing() && replayStudio.Scene().weather != 0) {
             rain = replayStudio.Scene().weather >= 2 ? 1.0f : 0.0f;
             thunder = replayStudio.Scene().weather == 3 ? 1.0f : 0.0f;
@@ -395,6 +410,8 @@ namespace perlin::worldview {
             params.biomePrecipitation = f.dimension == Dimension::Overworld ? f.eyePrecipitation : 0;
             params.biomeTemperature = f.eyeClimate->temperature;
             params.biomeDownfall = f.eyeClimate->downfall;
+        } else if (f.dimension == Dimension::Overworld && f.eyePrecipitation != 0) {
+            params.biomePrecipitation = f.eyePrecipitation;
         }
         params.menuBlur = static_cast<float>(std::max(0, options.menuBlur) * screen.menuScale);
         modHost.ApplyModPostEffect(params);

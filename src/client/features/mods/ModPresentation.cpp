@@ -332,6 +332,22 @@ namespace perlin {
         return true;
     }
 
+    bool ModHost::ModClientPrecipitation(int& kind, float& intensity) {
+#if PERLIN_API_REVISION >= 25
+        std::lock_guard lock(modHooks.mutex);
+        if (mods::OverrideNow() >= modHooks.precipitation.first)
+            return false;
+        const abi::ClientPrecipitationData& p = modHooks.precipitation.second;
+        kind = static_cast<int>(p.kind);
+        intensity = p.intensity;
+        return kind != 0;
+#else
+        (void)kind;
+        (void)intensity;
+        return false;
+#endif
+    }
+
     HandSettings ModHost::ModHand() {
         HandSettings hand = deps.options.hand;
         if (deps.options.BetaAnimations())
