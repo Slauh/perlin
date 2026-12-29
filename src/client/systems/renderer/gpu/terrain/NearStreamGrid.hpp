@@ -15,7 +15,34 @@ namespace perlin::gpu {
         struct Cell {
             std::vector<const Block*> blocks;
             float lo[3]{}, hi[3]{};
+            struct Total {
+                uint32_t bucket;
+                uint64_t commands;
+            };
+            std::vector<Total> totals;
+            bool finite = true;
+
+            // Populated only for counted draws on drivers that benefit from
+            // a tight upper bound. Compaction never changes a run's count.
+            void RefreshTotals() {
+                if (!totals.empty())
+                    return;
+                finite = true;
+                for (const auto* block : blocks) {
+                    for (const auto& run : block->runs) {
+                        if (!run.count)
+                            continue;
+                        finite &= run.finite;
+                        auto it = std::ranges::find(totals, run.bucket, &Total::bucket);
+                        if (it == totals.end())
+                            totals.push_back({run.bucket, run.commands});
+                        else
+                            it->commands += run.commands;
+                    }
+                }
+            }
             void Add(const Block& b) {
+                totals.clear();
                 // Removals can leave a larger box until the last block exits.
                 // This conservatively retains work and avoids rescanning the cell.
                 for (int i = 0; i < 3; ++i) {
@@ -118,7 +145,7 @@ namespace perlin::gpu {
     public:
         void Clear() {
             cells.clear();
-            spanning.blocks.clear();
+            spanning = {};
             counts.clear();
             buckets.clear();
         }
@@ -148,11 +175,12 @@ namespace perlin::gpu {
             if (!b.size)
                 return;
             const bool local = Local(b);
-            auto& cell = (local ? cells.at(Id(b)) : spanning).blocks;
-            auto it = std::find(cell.begin(), cell.end(), &b);
-            *it = cell.back();
-            cell.pop_back();
-            if (local && cell.empty())
+            auto& cell = local ? cells.at(Id(b)) : spanning;
+            cell.totals.clear();
+            auto it = std::find(cell.blocks.begin(), cell.blocks.end(), &b);
+            *it = cell.blocks.back();
+            cell.blocks.pop_back();
+            if (local && cell.blocks.empty())
                 cells.erase(Id(b));
             for (const auto& r : b.runs) {
                 if (!r.count)
@@ -178,6 +206,20 @@ namespace perlin::gpu {
         }
         const auto& Counts() const {
             return counts;
+        }
+        template <class Reject, class Add> void CountCommands(Reject reject, Add add) {
+            for (auto& [key, cell] : cells) {
+                cell.RefreshTotals();
+                if (cell.finite && reject(cell))
+                    continue;
+                for (const auto& total : cell.totals)
+                    add(total.bucket, total.commands);
+            }
+            // Spanning LODs and malformed bounds always retain their full budget.
+            for (const auto* block : spanning.blocks)
+                for (const auto& run : block->runs)
+                    if (run.count)
+                        add(run.bucket, run.commands);
         }
         template <class Visit> void Visible(const float (&planes)[6][4], Visit visit) const {
             const FrustumMaskBatch masks(planes);

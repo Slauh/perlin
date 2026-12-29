@@ -427,8 +427,7 @@ namespace perlin::mesh_detail {
             if (neighbour != 0 && cache().Occ(x + f.nx, y + f.ny, z + f.nz) &&
                 !(water && PartialMask(neighbour)) && !(native && f.ny > 0 && !SurfaceBuried()))
                 return true;
-            if (neighbour != 0 && gCullInnerLeaves.load(std::memory_order_relaxed) && IsLeafBlock(blk.id) &&
-                IsLeafBlock(neighbour))
+            if (neighbour != 0 && blk.block->HidesLeafFace(neighbour))
                 return true;
             if (neighbour != 0 && (translucent || IsGlassTile(f.tile)) &&
                 (neighbour == blk.id || (library() && library()->GlassMode() && IsGlassTile(f.tile) &&

@@ -135,6 +135,7 @@ namespace perlin::mesh_detail {
         bool liquidLayer = false;
         bool bubbleColumns = false;
         bool legacyJava = false;
+        bool cullInnerLeaves = false;
         int yBase = 0, yRows = 0;
         int grassBiomeBaseY = 0;
 
@@ -242,7 +243,6 @@ namespace perlin::mesh_detail {
     bool IsLeafBlock(uint16_t id);
     void FaceAxes(const int* normal, int& axis1, int& axis2);
     void FirstCornerOffset(const int* normal, int (&first)[3]);
-    extern std::atomic<bool> gCullInnerLeaves;
     extern thread_local bool tFullbright;
     extern std::atomic<uint32_t> gMemoGlobal;
     void ResetBlockMemo(BlockLibrary* library);
@@ -298,6 +298,10 @@ namespace perlin::mesh_detail {
             uint16_t id = 0;
             bool ready = false;
             bool door = false;
+            bool cullLeaves = false;
+            bool HidesLeafFace(uint16_t neighbour) const {
+                return cullLeaves && (neighbour == id || IsLeafBlock(neighbour));
+            }
             const GeomInfo* geometry = nullptr;
             const BlockAppearance* app = nullptr;
             const ModelEntry* model = nullptr;

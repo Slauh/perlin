@@ -39,7 +39,6 @@ namespace perlin {
         }
         if (options.cullInnerLeaves != cullLeavesApplied) {
             cullLeavesApplied = options.cullInnerLeaves;
-            MesherSetCullInnerLeaves(cullLeavesApplied);
             InvalidateMeshes(true);
         }
         {

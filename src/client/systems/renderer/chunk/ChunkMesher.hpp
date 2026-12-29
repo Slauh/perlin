@@ -40,7 +40,6 @@ namespace perlin {
 
     void MeshProfilePrint();
     void MesherInvalidateCaches();
-    void MesherSetCullInnerLeaves(bool on);
     struct BlockMaterial {
         float opacity = 1.0f;
         bool fullbright = false;
@@ -75,5 +74,5 @@ namespace perlin {
     void BuildChunkMesh(Level& level, const ChunkPos& pos, Tessellator& tess, BlockLibrary* library,
                         BiomeTints* tints, MeshReuse* reuse = nullptr,
                         TerrainLighting terrainLighting = TerrainLighting::Java,
-                        MeshUploadInfo* upload = nullptr);
+                        MeshUploadInfo* upload = nullptr, bool cullInnerLeaves = false);
 }

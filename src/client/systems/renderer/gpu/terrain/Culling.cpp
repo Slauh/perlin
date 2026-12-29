@@ -305,13 +305,14 @@ namespace perlin::gpu {
             std::span<const Record>(mirror.data(), std::min<size_t>(highWater, mirror.size()));
         const auto layers = static_cast<uint32_t>(kLayers.size());
         const auto solid = static_cast<uint32_t>(LayerSlot(RenderLayer::Solid));
+        const bool spatial = nearFirst && entries.size() >= 1024;
+        const bool limitCommands = api == conduit::api::d3d12 && !graphPipeline && BucketFrustumEnabled();
         if (recordChanges || !BucketFrustumEnabled()) {
-            if (nearFirst && entries.size() >= 1024)
+            if (spatial)
                 nearPlan.BuildSpatial(records, nearGrid, in.camera, bucketCount, layers, solid);
             else
                 nearPlan.BuildUncached(records, entries, in.camera, bucketCount, layers, solid, nearFirst);
         } else {
-            const bool spatial = nearFirst && entries.size() >= 1024;
             if (!nearPlan.Matches(records.size(), bucketCount, layers, solid, spatial)) {
                 if (spatial)
                     nearPlan.RebuildSpatial(nearGrid, records.size(), bucketCount, layers, solid);
@@ -322,11 +323,12 @@ namespace perlin::gpu {
                 nearPlan.BuildSpatial(records, nearGrid, in.camera, bucketCount, layers, solid,
                                       in.frustum.planes);
             else {
-                nearPlan.Update(records, in.camera, nearFirst, in.frustum.planes,
-                                api == conduit::api::d3d12 && !graphPipeline);
+                nearPlan.Update(records, in.camera, nearFirst, in.frustum.planes, limitCommands);
                 nearPlan.UpdateCommandBounds(records);
             }
         }
+        if (limitCommands && (spatial || (recordChanges && nearFirst)))
+            nearPlan.LimitByCells(nearGrid, in.frustum.planes, bucketCount);
         if (groupsDirty)
             RebuildGroups();
         frameSlot = gpu->FrameSlot();

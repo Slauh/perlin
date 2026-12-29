@@ -137,8 +137,8 @@ namespace perlin {
                 wantKey.erase(w);
                 Tessellator mesh;
                 mesh.Begin();
-                BuildChunkMesh(level, job.pos, mesh, blocks.get(), biomeTints.get(), nullptr,
-                               terrainLighting);
+                BuildChunkMesh(level, job.pos, mesh, blocks.get(), biomeTints.get(), nullptr, terrainLighting,
+                               nullptr, cullLeavesApplied);
                 mesh.End();
                 if (!context.UpdateChunkMesh(job.pos.x, job.pos.z, mesh, ++meshVersion)) {
                     meshKey.erase(job.pos);
@@ -208,7 +208,8 @@ namespace perlin {
             Level* target = &level;
             batch[batchCount++] = {
                 [this, target, job, gen, remesh, cancelled, prioritize = fastBuild, lib = blocks,
-                 tints = biomeTints, lighting = terrainLighting, lease = MeshJobLease(meshJobsOutstanding)] {
+                 tints = biomeTints, lighting = terrainLighting, cullLeaves = cullLeavesApplied,
+                 lease = MeshJobLease(meshJobsOutstanding)] {
                     const auto obsolete = [&] {
                         return stopping || generation.load() != gen;
                     };
@@ -233,7 +234,7 @@ namespace perlin {
                     mesh->Begin();
                     MeshUploadInfo upload;
                     BuildChunkMesh(*target, job.pos, *mesh, lib.get(), tints.get(), reuse.get(), lighting,
-                                   &upload);
+                                   &upload, cullLeaves);
                     if (cancel())
                         return;
                     if (upload.snapshotKey && !upload.unchanged) {

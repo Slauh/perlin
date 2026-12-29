@@ -348,6 +348,7 @@ namespace perlin::mesh_detail {
             known = {.id = id,
                      .ready = true,
                      .door = IsDoorId(id),
+                     .cullLeaves = cache.cullInnerLeaves && IsLeafBlock(id),
                      .geometry = &GeomFor(id),
                      .app = textured ? LookupApp(library, id) : nullptr,
                      .model = textured ? ModelFor(library, id) : nullptr};

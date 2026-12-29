@@ -2,7 +2,6 @@
 #include "client/systems/renderer/chunk/MeshDemandView.hpp"
 namespace perlin {
     using namespace mesh_detail;
-    std::atomic<bool> mesh_detail::gCullInnerLeaves{false};
     static std::mutex gRemapMutex;
     static std::shared_ptr<const BlockRemapTable> gRemap;
     static std::atomic<uint64_t> gRemapEpoch{0};
@@ -22,9 +21,6 @@ namespace perlin {
     static std::shared_ptr<const BlockRemapTable> CurrentRemap() {
         std::lock_guard lock(gRemapMutex);
         return gRemap;
-    }
-    void MesherSetCullInnerLeaves(bool on) {
-        gCullInnerLeaves.store(on, std::memory_order_relaxed);
     }
     static uint16_t SectionConnectivity(const BlockCache& cache, int sy) {
         return sectionvis::ComputePadded(cache.solid, cache.yBase, sy);
@@ -73,7 +69,7 @@ namespace perlin {
 
     void BuildChunkMesh(Level& level, const ChunkPos& pos, Tessellator& tess, BlockLibrary* library,
                         BiomeTints* tints, MeshReuse* reuse, TerrainLighting terrainLighting,
-                        MeshUploadInfo* upload) {
+                        MeshUploadInfo* upload, bool cullInnerLeaves) {
         if (upload)
             *upload = {};
         const uint64_t t0 = NowUs();
@@ -107,6 +103,7 @@ namespace perlin {
             return;
         }
         cache.legacyJava = bool(snapshot[4]->javaStates);
+        cache.cullInnerLeaves = cullInnerLeaves;
         const int fLo = std::max(yLo - 1, static_cast<int>(Chunk::MIN_Y));
         const int fHi = std::min(yHi + 1, static_cast<int>(Chunk::MIN_Y) + Chunk::HEIGHT - 1);
         cache.FillRaw(snapshot, fLo, fHi, blendGrass);
@@ -177,7 +174,8 @@ namespace perlin {
                   static_cast<uint64_t>(textured) | (static_cast<uint64_t>(haveTints) << 1) |
                       (static_cast<uint64_t>(blendGrass) << 2) |
                       (static_cast<uint64_t>(terrainLighting) << 3) |
-                      (static_cast<uint64_t>(cache.legacyJava) << 8)})
+                      (static_cast<uint64_t>(cache.legacyJava) << 8) |
+                      (static_cast<uint64_t>(cullInnerLeaves) << 9)})
                 reuseKey = (reuseKey ^ v) * 1099511628211ull;
         }
         const bool partial =
