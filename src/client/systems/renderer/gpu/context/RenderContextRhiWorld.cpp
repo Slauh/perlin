@@ -962,8 +962,15 @@ namespace perlin {
         // A full-resolution depth and color read is only useful for substantial
         // geometry. Leave small views, moving lights and custom materials alone.
         static const bool disabled = PERLIN_ENV("PERLIN_NO_TERRAIN_REPLAY") != nullptr;
+        // Stock bloom and spatial AA read the completed world. Replay just
+        // the opaque draws into that same target before entities and effects.
+        // A jittered projection, scaled surface or history pass cannot share it.
+        const bool compatiblePost = desktop && !plan.temporal && !plan.scaled && !plan.blur &&
+                                    !plan.sceneCopy && !frame.modPost.enabled && !JavaChainReady() &&
+                                    post.worldColor && post.worldDepth && post.worldW == world.w &&
+                                    post.worldH == world.h && post.worldFormat == world.colorFormat;
         if (!platform::kDesktop || !candidate || disabled || meshes.UnderMemoryPressure() || javaActive ||
-            packActive || softwareRayTracing || spectatorCullGrace || plan.active ||
+            packActive || softwareRayTracing || spectatorCullGrace || (plan.active && !compatiblePost) ||
             gpu::SafeModeLevel().load() != 0 || frame.frameGenRequested || frame.holdPicture || frame.rgss ||
             (frame.dynCount && frame.dynMode) || shaderHold.requested || shaderHold.active ||
             shadow.building || terrainCrossover.TrialActive() || !screenDepth || !screenTri ||
@@ -1240,8 +1247,9 @@ namespace perlin {
         }
         const bool multiDraw = UseMultiDraw();
         const bool safeMode = gpu::SafeModeLevel().load() != 0;
-        const bool canTime = gpu.Caps().features.timestamp_queries &&
-                             (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+        const bool hasQueries = gpu.Caps().features.timestamp_queries &&
+                                (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+        const bool canTime = hasQueries && features.TimingAvailable();
         const gpu::TerrainPaths paths{
             .compact = !pack && multiDraw && terrain.Ready() && features.On(gpu::GpuFeatures::GpuCull),
             .fixed = !pack && multiDraw && !javaActive && !packActive && !safeMode && fixedCull.Ready(),
@@ -1397,10 +1405,11 @@ namespace perlin {
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                                     gpu.Caps().adapter.type == conduit::adapter_type::integrated) &&
                                    !PERLIN_ENV("PERLIN_OCCLUSION");
-            in.measureOcclusion = !tuneReplay && !terrainCrossover.TrialActive() && canTime &&
-                                  !PERLIN_ENV("PERLIN_OCCLUSION") &&
-                                  !PERLIN_ENV("PERLIN_NO_OCCLUSION_TUNING") && !frame.frameGenRequested &&
-                                  !packActive && !javaActive && !plan.temporal;
+            in.probeOcclusion = !tuneReplay && !terrainCrossover.TrialActive() && hasQueries &&
+                                !PERLIN_ENV("PERLIN_OCCLUSION") &&
+                                !PERLIN_ENV("PERLIN_NO_OCCLUSION_TUNING") && !frame.frameGenRequested &&
+                                !packActive && !javaActive && !plan.temporal;
+            in.measureOcclusion = in.probeOcclusion && canTime;
             in.faceCull = features.On(gpu::GpuFeatures::FaceCull);
             in.depthWidth = dw;
             in.depthHeight = dh;
@@ -1444,15 +1453,16 @@ namespace perlin {
             // Start single-pass and only switch after measured wins on this device.
             const bool stockD3D = gpu.Api() == conduit::api::d3d12 && !nativeRay && !packActive &&
                                   !features.On(gpu::GpuFeatures::Occlusion) &&
-                                  gpu.Caps().features.timestamp_queries && !frame.frameGenRequested &&
-                                  !PERLIN_ENV("PERLIN_NO_TERRAIN_PREPASS");
+                                  gpu.Caps().features.timestamp_queries && features.TimingAvailable() &&
+                                  !frame.frameGenRequested && !PERLIN_ENV("PERLIN_NO_TERRAIN_PREPASS");
             const bool supported =
                 (nativeRay || stockD3D || (gpu.Api() == conduit::api::vulkan && !packActive)) &&
                 !javaActive && !PackRunning() && ProgramIndex(Program::TerrainDepth) >= 0 &&
                 gpu::SafeModeLevel().load() == 0;
-            const bool canMeasure =
-                supported && gpu.Caps().features.timestamp_queries && !terrainCrossover.TrialActive() &&
-                !(gpuCullFrame && terrain.OcclusionTrialBusy()) && !frame.frameGenRequested;
+            const bool canMeasure = supported && gpu.Caps().features.timestamp_queries &&
+                                    features.TimingAvailable() && !terrainCrossover.TrialActive() &&
+                                    !(gpuCullFrame && terrain.OcclusionTrialBusy()) &&
+                                    !frame.frameGenRequested;
             if (!tuneReplay) {
                 tuner.SetBucket((nativeRay ? 64u : 0u) |
                                 gpu::DeviceTuner::BucketFor(views[static_cast<size_t>(View::World)].w,

@@ -536,7 +536,9 @@ TEST_F(GpuContextTest, StationaryTerrainPreservesPixelsAndRespondsToEdits) {
     plane.EnterSection(0);
     const float v[4][3] = {{-2, 0, -2}, {2, 0, -2}, {2, 0, 2}, {-2, 0, 2}};
     const float c[4][3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
-    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    // AddQuad selects a tile from the quad's center in atlas coordinates.
+    constexpr float span = 1.0f / BlockLibrary::kAtlasTiles;
+    const float uv[4][2] = {{0, 0}, {span, 0}, {span, span}, {0, span}};
     plane.AddQuad(v, c, uv, false, 15.0f, 15.0f);
     plane.End();
     // Keep the other columns outside the view and above the culling
@@ -565,6 +567,20 @@ TEST_F(GpuContextTest, StationaryTerrainPreservesPixelsAndRespondsToEdits) {
         ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
     ASSERT_TRUE(ctx.LastGpuWork().replayedTerrain);
     EXPECT_GT(At(rgba, w, w / 2, h / 2).g, 150);
+    // The usual full-resolution bloom pass still runs after terrain, including
+    // on frames that restore opaque color and depth from the previous view.
+    f.bloom = 0.5f;
+    for (size_t i = 0; i < tile.size(); i += 4)
+        std::swap(tile[i], tile[i + 1]);
+    ctx.UpdateAtlasRegion(0, tile.data());
+    ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
+    ASSERT_FALSE(ctx.LastGpuWork().replayedTerrain);
+    ASSERT_TRUE(Red(At(rgba, w, w / 2, h / 2)));
+    const auto withBloom = rgba;
+    for (int i = 0; i < 32 && !ctx.LastGpuWork().replayedTerrain; ++i)
+        ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
+    ASSERT_TRUE(ctx.LastGpuWork().replayedTerrain);
+    EXPECT_EQ(rgba, withBloom);
     ctx.RemoveChunkMesh(0, 0);
     ASSERT_TRUE(Frame(ctx, f, rgba, w, h));
     EXPECT_FALSE(ctx.LastGpuWork().replayedTerrain);

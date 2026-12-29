@@ -61,7 +61,7 @@ namespace perlin::bench {
         size_t scenePeakDrawn = 0, scenePeakConsidered = 0, sceneDrawn = 0, sceneEmptyFrames = 0;
         size_t meshedAtStart = 0, meshedAtEnd = 0, peakPending = 0;
         size_t gpuCullFrames = 0, occlusionFrames = 0, reusedCullFrames = 0, asyncCullFrames = 0,
-               safeModeFrames = 0;
+               safeModeFrames = 0, replayedTerrainFrames = 0;
         size_t localIndexFrames = 0, lateSkyFrames = 0, bloomMaskedFrames = 0, hizDispatches = 0,
                nearFirstFrames = 0;
         uint64_t terrainVertexBytes = 0, terrainIndexBytes = 0, packedVertexBytes = 0;

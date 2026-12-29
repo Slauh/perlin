@@ -326,6 +326,7 @@ namespace perlin::bench {
                 ", \"gpu_cull_frames\": " + std::to_string(telemetry.gpuCullFrames) +
                 ", \"occlusion_frames\": " + std::to_string(telemetry.occlusionFrames) +
                 ", \"reused_cull_frames\": " + std::to_string(telemetry.reusedCullFrames) +
+                ", \"replayed_terrain_frames\": " + std::to_string(telemetry.replayedTerrainFrames) +
                 ", \"async_cull_frames\": " + std::to_string(telemetry.asyncCullFrames) +
                 ", \"safe_mode_frames\": " + std::to_string(telemetry.safeModeFrames) +
                 ", \"local_index_frames\": " + std::to_string(telemetry.localIndexFrames) +

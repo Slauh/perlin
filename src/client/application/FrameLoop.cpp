@@ -391,6 +391,7 @@ namespace perlin {
             benchmarkTelemetry.gpuCullFrames += work.gpuCull;
             benchmarkTelemetry.occlusionFrames += work.occlusion;
             benchmarkTelemetry.reusedCullFrames += work.reusedCull;
+            benchmarkTelemetry.replayedTerrainFrames += work.replayedTerrain;
             benchmarkTelemetry.asyncCullFrames += work.asyncCull;
             benchmarkTelemetry.safeModeFrames += work.safeMode;
             benchmarkTelemetry.localIndexFrames += work.localIndices;

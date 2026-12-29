@@ -60,6 +60,25 @@ namespace perlin::gpu {
         return label + " (version unavailable)";
     }
 
+    // Some D3D12 drivers advertise timestamp queries but never resolve
+    // them. Stop starting trials after repeated invalid completed queries.
+    // The existing occasional log sample can restore timing at any point.
+    class TimestampHealth {
+    public:
+        void Observe(bool resolved) {
+            if (resolved)
+                misses = 0;
+            else if (Available())
+                ++misses;
+        }
+        bool Available() const {
+            return misses < 8;
+        }
+
+    private:
+        unsigned misses = 0;
+    };
+
     class GpuFeatures {
     public:
         enum Feature : uint8_t { GpuCull, Occlusion, FaceCull, ShadowCull, EntityCull, GpuUi, kFeatureCount };
@@ -132,6 +151,9 @@ namespace perlin::gpu {
         bool TimingActive() const {
             return frameTimed;
         }
+        bool TimingAvailable() const {
+            return timestamps.Available();
+        }
         OcclusionTiming TakeOcclusionTiming() {
             auto t = occlusionTiming;
             occlusionTiming = {};
@@ -158,6 +180,7 @@ namespace perlin::gpu {
         std::array<bool, kFeatureCount> state{};
         Level level = Level::Basic;
 
+        TimestampHealth timestamps;
         conduit::query_set_handle queries;
         std::vector<conduit::buffer_handle> readback;
         struct Pending {

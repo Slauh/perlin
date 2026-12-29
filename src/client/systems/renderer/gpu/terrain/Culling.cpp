@@ -243,9 +243,10 @@ namespace perlin::gpu {
         // mostly be behind the camera). Amortize the CPU probe across frames.
         // A sparse lobby on a discrete GPU can pay for a full depth
         // pyramid and a second terrain pass just to reject a few faces.
-        // Bound the CPU probe to small scenes and require working timing
-        // queries. Explicit overrides and large discrete scenes stay as-is.
-        const bool probeDiscrete = !in.adaptiveOcclusion && in.measureOcclusion && liveRecords <= 2048 &&
+        // The small-scene estimate also works while timestamp trials are
+        // suspended. Explicit overrides and large discrete scenes stay as-is.
+        const bool probeDiscrete = !in.adaptiveOcclusion && (in.probeOcclusion || in.measureOcclusion) &&
+                                   liveRecords <= 2048 &&
                                    (api == conduit::api::vulkan || api == conduit::api::d3d12);
         const bool probe = in.adaptiveOcclusion || probeDiscrete;
         if (probe && in.occlusion) {
@@ -320,7 +321,8 @@ namespace perlin::gpu {
                 nearPlan.BuildSpatial(records, nearGrid, in.camera, bucketCount, layers, solid,
                                       in.frustum.planes);
             else {
-                nearPlan.Update(records, in.camera, nearFirst, in.frustum.planes);
+                nearPlan.Update(records, in.camera, nearFirst, in.frustum.planes,
+                                api == conduit::api::d3d12 && !graphPipeline);
                 nearPlan.UpdateCommandBounds(records);
             }
         }
@@ -846,6 +848,7 @@ namespace perlin::gpu {
                 d.maxDraws = submission::DrawBound(bucketNeed[b], bucketCap[b]);
                 if (split)
                     d.maxDraws = nearPlan.CommandLimit(b, nearStream, d.maxDraws);
+                d.maxDraws = nearPlan.VisibleLimit(b, d.maxDraws);
                 d.countOffset = (uint64_t{nearStream ? 3u * bucketCount : late ? bucketCount : 0u} + b) * 4;
                 out.push_back(d);
             }

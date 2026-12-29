@@ -6,6 +6,21 @@
 
 using perlin::gpu::GpuFeatures;
 
+TEST(GpuFeatures, TimestampTrialsPauseAndRecover) {
+    perlin::gpu::TimestampHealth clock;
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int i = 0; i < 7; ++i)
+            clock.Observe(false);
+        EXPECT_TRUE(clock.Available());
+        clock.Observe(true);
+    }
+    for (int i = 0; i < 100; ++i)
+        clock.Observe(false);
+    EXPECT_FALSE(clock.Available());
+    clock.Observe(true);
+    EXPECT_TRUE(clock.Available());
+}
+
 namespace {
 
     GpuFeatures::Profile Desktop() {
