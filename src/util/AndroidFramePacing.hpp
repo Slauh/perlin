@@ -14,6 +14,12 @@
 #endif
 
 namespace perlin::platform {
+    // GLES reuses the oldest slot at the start of the next frame. Leave newer
+    // submissions in flight so input sampling never serializes the whole queue.
+    constexpr uint64_t AndroidInputSlot(uint64_t submitted, uint32_t slots) {
+        return slots && submitted >= slots ? submitted - slots + 1 : 0;
+    }
+
     // Preserve the ten-FPS stops and add common panel rates and multiples.
     inline constexpr std::array androidFrameCaps{
         10,  20,  30,  40,  45,  48,  50,  60,  70,  72,  80,  90,  96,  100, 110, 120, 130, 140, 144,

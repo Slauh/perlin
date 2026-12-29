@@ -152,6 +152,10 @@ namespace perlin {
         }
 
         bool FrameSlotReady() override;
+        void WaitForInputSlot() override {
+            if (initialized)
+                gpu.WaitForInputSlot();
+        }
         void BeginFrame(const FrameParams& params) override;
         void SetReplayEditorPreview(int x, int y, int w, int h) override {
             editorPreviewRect = {x, y, w, h};
@@ -249,7 +253,9 @@ namespace perlin {
         void SetChunkCullRadius(int chunks) override {
             chunkCullRadius = chunks;
         }
-        bool TerrainUnderPressure() const override { return meshes.UnderMemoryPressure(); }
+        bool TerrainUnderPressure() const override {
+            return meshes.UnderMemoryPressure();
+        }
         void TrimChunkCaches() override;
         uint64_t MeshFormatEpoch() const override {
             return meshes.FormatEpoch();

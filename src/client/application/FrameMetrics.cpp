@@ -28,6 +28,9 @@ namespace perlin {
         auto& profiler = frame::Profiler::Get();
         if (const auto slow = profiler.TakeSlowFrame())
             Log("perf", "slow frame at {} s: {}", uptime, *slow);
+        // A failed acquire is part of the gap between frames, not a new frame.
+        if (!submitted)
+            return;
         if (w.last.time_since_epoch().count() == 0) {
             w.start = w.last = now;
             w.cpuStart = performance::CurrentThreadCpuMilliseconds();
@@ -37,11 +40,9 @@ namespace perlin {
         w.frameMs.push_back(
             static_cast<float>(std::chrono::duration<double, std::milli>(now - w.last).count()));
         w.last = now;
-        if (submitted) {
-            if (const double gpu = renderer->LastGpuMs(); gpu >= 0.0) {
-                w.gpuSum += gpu;
-                ++w.gpuFrames;
-            }
+        if (const double gpu = renderer->LastGpuMs(); gpu >= 0.0) {
+            w.gpuSum += gpu;
+            ++w.gpuFrames;
         }
         const double seconds = std::chrono::duration<double>(now - w.start).count();
         // Often while the game starts and joins, then rarely enough for a session of many hours.

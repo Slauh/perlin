@@ -3,6 +3,18 @@
 
 #include <gtest/gtest.h>
 
+TEST(AndroidFrameBudget, InputOnlyWaitsForTheSlotBeingReused) {
+    using perlin::platform::AndroidInputSlot;
+    EXPECT_EQ(AndroidInputSlot(0, 2), 0u);
+    EXPECT_EQ(AndroidInputSlot(1, 2), 0u);
+    EXPECT_EQ(AndroidInputSlot(2, 2), 1u);
+    EXPECT_EQ(AndroidInputSlot(3, 2), 2u);
+    EXPECT_EQ(AndroidInputSlot(5, 3), 3u);
+    EXPECT_EQ(AndroidInputSlot(9, 1), 9u);
+    EXPECT_EQ(AndroidInputSlot(9, 0), 0u);
+    EXPECT_EQ(AndroidInputSlot(0x100000002ull, 2), 0x100000001ull);
+}
+
 TEST(AndroidFrameBudget, FrameCapSlider) {
     using namespace perlin::platform;
     for (int cap : androidFrameCaps)

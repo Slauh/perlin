@@ -333,6 +333,7 @@ namespace perlin {
         virtual bool FrameSlotReady() {
             return true;
         }
+        virtual void WaitForInputSlot() {}
         virtual void BeginFrame(const FrameParams& params) = 0;
         virtual void SetReplayEditorPreview(int, int, int, int) {}
         // True if a complete frame was submitted.

@@ -444,10 +444,18 @@ namespace perlin {
                 platform->isRunning = false;
             }
         }
-        dt = std::chrono::duration<float>(frameStart - previous).count();
+        auto sampleTime = frameStart;
+#if defined(__ANDROID__)
+        if (!args.headless && !replayStudio.Exporting()) {
+            renderer->WaitForInputSlot();
+            // Charge the wait to this frame, but integrate motion between input samples.
+            sampleTime = Clock::now();
+        }
+#endif
+        dt = std::chrono::duration<float>(sampleTime - previous).count();
         // Rendering may clamp a long frame; the Java 20 Hz timer must see elapsed time.
         f.javaSimulationDt = dt;
-        previous = frameStart;
+        previous = sampleTime;
         fgActive = frameGenMultiplier();
         if (dt <= 0.0f || dt > frame::kMaxFrameDelta)
             dt = frame::kDefaultFrameDelta;
