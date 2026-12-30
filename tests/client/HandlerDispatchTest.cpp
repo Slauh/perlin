@@ -10,6 +10,7 @@
 #include "network/java/JavaChunks.hpp"
 #include "network/java/JavaWindows.hpp"
 #include "SelfTestGlobals.hpp"
+#include "InventoryAnswers.hpp"
 #include "ItemFixtures.hpp"
 #include "MovementProtocolFixtures.hpp"
 #include "network/bedrock/PacketHeader.hpp"
@@ -956,13 +957,11 @@ namespace {
             ASSERT_EQ(requests.size(), slots.size()) << "refused split drag: the requests are sent";
             proto::ItemStackResponsePacket reply;
             for (size_t i = 0; i < requests.size(); ++i) {
-                proto::ItemStackResponsesEntry answer;
-                answer.requestId = requests[i].requestId;
-                answer.status = i < refused ? proto::ItemStackResponsesEntryStatus::Ok
-                                            : proto::ItemStackResponsesEntryStatus::Error;
                 if (i < refused)
-                    answer.containers.emplace();
-                reply.responses.push_back(answer);
+                    reply.responses.push_back(test::Accepted(rig.session.Carried().inventory, requests[i]));
+                else
+                    reply.responses.push_back({.status = proto::ItemStackResponsesEntryStatus::Error,
+                                               .requestId = requests[i].requestId});
             }
             Inject(rig.session, reply);
             int placed = 0;
@@ -971,6 +970,44 @@ namespace {
             EXPECT_EQ(placed, static_cast<int>(refused) * 9)
                 << "refused split drag: the stacks return to the last accepted request";
             EXPECT_EQ(rig.session.Carried().inventory.cursor.count, 64 - placed);
+            EXPECT_FALSE(rig.session.Inventory().Busy());
+        }
+    }
+
+    // Menus of servers accept a click and list no slot: nothing has moved.
+    TEST(HandlerDispatch, AcceptedClickWithoutSlotsMovesNothing) {
+        using namespace perlin;
+        using C = proto::ContainerSlotType;
+        const auto acceptNothing = [](InventoryRig& rig, int32_t request) {
+            proto::ItemStackResponsePacket reply;
+            reply.responses.push_back(
+                {.status = proto::ItemStackResponsesEntryStatus::Ok,
+                 .requestId = request,
+                 .containers = std::vector<proto::ItemStackResponsesEntryContainersEntry>{}});
+            Inject(rig.session, reply);
+        };
+        for (const bool closed : {false, true}) {
+            InventoryRig rig;
+            rig.Open(proto::WindowType::Container);
+            rig.Store(1, C::Container, 4, 1, 42);
+            rig.session.Inventory().ClickSlot(inventory::kChest0 + 4, false);
+            ASSERT_EQ(rig.requests.size(), 1);
+            EXPECT_EQ(rig.session.Carried().inventory.cursor.count, 1);
+            const int32_t click = rig.requests[0].requestId;
+            if (closed)
+                rig.session.Inventory().Close();
+            acceptNothing(rig, click);
+            if (closed) {
+                for (const auto& request : std::vector(rig.requests))
+                    if (request.requestId != click)
+                        acceptNothing(rig, request.requestId);
+            } else
+                EXPECT_EQ(rig.session.Carried().inventory.chest[4].count, 1)
+                    << "the button is back in its slot";
+            const auto view = rig.session.Carried().inventory;
+            EXPECT_TRUE(view.cursor.Empty()) << "no item stays on the cursor, closed: " << closed;
+            EXPECT_TRUE(std::ranges::all_of(view.hotbar, &session::ItemStackInfo::Empty));
+            EXPECT_TRUE(std::ranges::all_of(view.main, &session::ItemStackInfo::Empty));
             EXPECT_FALSE(rig.session.Inventory().Busy());
         }
     }

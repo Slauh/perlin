@@ -5,6 +5,7 @@
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include <array>
+#include <bitset>
 #include <chrono>
 #include <deque>
 #include <functional>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace perlin::bedrock {
@@ -79,6 +81,12 @@ namespace perlin::bedrock {
             perlin::inventory::PredictionJournal<inventory::kTotal> journal;
             const proto::ItemV4& Raw(int address) const;
             const session::ItemStackInfo& Info(int address) const;
+            proto::ItemV4& Raw(int address) {
+                return const_cast<proto::ItemV4&>(std::as_const(*this).Raw(address));
+            }
+            session::ItemStackInfo& Info(int address) {
+                return const_cast<session::ItemStackInfo&>(std::as_const(*this).Info(address));
+            }
         };
         uint64_t containerGeneration = 0;
 
@@ -140,6 +148,10 @@ namespace perlin::bedrock {
         void RollbackInventory(const InvSnapshot& snapshot);
         // Requests sent together build on each other: refusing one takes back every later one too.
         void RollbackRequests(int32_t refused);
+        // An accepted request only keeps the slots that its answer lists.
+        void DropUnlistedPredictions(int32_t accepted, const std::bitset<inventory::kTotal>& listed);
+        // The cursor outlives every window.
+        bool OfClosedWindow(const InvSnapshot& snapshot, int address) const;
         void ForgetInventoryRequests(bool rollback);
         bool BuildLegacyInventory(const InvSnapshot& before, proto::InventoryTransactionPacket& packet);
         int WearableSwapSlot(int heldAddress, bool creative);

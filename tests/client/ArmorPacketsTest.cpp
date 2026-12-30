@@ -1,3 +1,4 @@
+#include "InventoryAnswers.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "network/Stream.hpp"
@@ -75,11 +76,7 @@ namespace {
             if (requests.empty())
                 return;
             perlin::proto::ItemStackResponsePacket p;
-            perlin::proto::ItemStackResponsesEntry response;
-            response.status = perlin::proto::ItemStackResponsesEntryStatus::Ok;
-            response.requestId = requests.back().requestId;
-            response.containers.emplace();
-            p.responses.push_back(response);
+            p.responses.push_back(perlin::test::Accepted(session.Carried().inventory, requests.back()));
             Inject(session, p);
         }
 

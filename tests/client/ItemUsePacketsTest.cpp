@@ -1,3 +1,4 @@
+#include "InventoryAnswers.hpp"
 #include "MovementProtocolFixtures.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "network/Stream.hpp"
@@ -112,12 +113,10 @@ namespace {
             if (requests.empty())
                 return;
             proto::ItemStackResponsePacket p;
-            proto::ItemStackResponsesEntry response;
-            response.requestId = requests.back().requestId;
-            response.status = status;
             if (status == proto::ItemStackResponsesEntryStatus::Ok)
-                response.containers.emplace();
-            p.responses.push_back(response);
+                p.responses.push_back(test::Accepted(session.Carried().inventory, requests.back()));
+            else
+                p.responses.push_back({.status = status, .requestId = requests.back().requestId});
             Inject(p);
         }
 

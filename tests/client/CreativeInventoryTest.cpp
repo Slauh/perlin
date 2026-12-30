@@ -1,5 +1,6 @@
 #include "ScreenFixture.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
+#include "InventoryAnswers.hpp"
 #include "SelfTestGlobals.hpp"
 #include "ScreenFixture.hpp"
 #include "client/screen/screens/inventory/CreativeScreen.hpp"
@@ -169,11 +170,7 @@ namespace {
             if (requests.empty())
                 return;
             proto::ItemStackResponsePacket p;
-            proto::ItemStackResponsesEntry response;
-            response.status = proto::ItemStackResponsesEntryStatus::Ok;
-            response.requestId = requests.back().requestId;
-            response.containers.emplace();
-            p.responses.push_back(response);
+            p.responses.push_back(test::Accepted(session.Carried().inventory, requests.back()));
             Inject(p);
         }
 

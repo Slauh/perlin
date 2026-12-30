@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
+#include "InventoryAnswers.hpp"
 #include "MovementProtocolFixtures.hpp"
 #include "network/Stream.hpp"
 #include "network/java/1.20.1/Java1201.hpp"
@@ -269,11 +270,7 @@ namespace perlin::test {
         EXPECT_EQ(requests[0].actions[3].count, 4);
         if (!requests.empty()) {
             proto::ItemStackResponsePacket ack;
-            proto::ItemStackResponsesEntry response;
-            response.status = proto::ItemStackResponsesEntryStatus::Ok;
-            response.requestId = requests.front().requestId;
-            response.containers.emplace();
-            ack.responses.push_back(response);
+            ack.responses.push_back(Accepted(crafting.Carried().inventory, requests.front()));
             Inject(crafting, ack);
         }
         inventory.slot = 1;

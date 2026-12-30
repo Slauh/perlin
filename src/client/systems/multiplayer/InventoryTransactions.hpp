@@ -53,6 +53,9 @@ namespace perlin::inventory {
         bool Owns(std::size_t slot, uint64_t current) const {
             return changed.test(slot) && revision[slot] == current;
         }
+        uint64_t Before(std::size_t slot) const {
+            return changed.test(slot) ? revision[slot] - 1 : revision[slot];
+        }
     };
 
     constexpr int SlotCapacity(int address, int itemCapacity) {

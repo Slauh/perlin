@@ -294,17 +294,24 @@ namespace perlin {
                     }
                     Log("inventory", "request {} rejected, status {}", r.requestId,
                         static_cast<int>(r.status));
-                } else if (r.containers) {
-                    for (const auto& c : *r.containers) {
+                } else {
+                    std::bitset<inventory::kTotal> listed;
+                    bool resolved = true;
+                    std::span<const ItemStackResponsesEntryContainersEntry> containers;
+                    if (r.containers)
+                        containers = *r.containers;
+                    for (const auto& c : containers) {
                         for (const auto& s : c.slots) {
                             const int slot = perlin::inventory::ResponseAddress(
                                 c.slotType.containerId, s.slot,
                                 {slots.chestOpen, slots.horseOpen, slots.furnaceKind, slots.chestSlots});
-                            if (slot < 0)
+                            if (slot < 0) {
+                                resolved = false;
                                 continue;
+                            }
+                            listed.set(static_cast<size_t>(slot));
                             if (before && (before->stateRevision != items.itemStateRevision ||
-                                           (slot >= inventory::kCraft0 &&
-                                            before->containerGeneration != items.containerGeneration) ||
+                                           items.OfClosedWindow(*before, slot) ||
                                            before->journal.revision[slot] != items.itemSlotRevisions[slot]))
                                 continue;
                             auto& info = items.Info(slot);
@@ -334,6 +341,8 @@ namespace perlin {
                             ++items.itemSlotRevisions[slot];
                         }
                     }
+                    if (resolved)
+                        items.DropUnlistedPredictions(r.requestId, listed);
                     items.RecomputeOutput();
                 }
                 if (debug && r.status == ItemStackResponsesEntryStatus::Ok)

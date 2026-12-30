@@ -153,13 +153,18 @@ namespace perlin {
         }
     }
 
+    bool bedrock::InventoryState::OfClosedWindow(const InvSnapshot& snapshot, int address) const {
+        return address >= inventory::kCraft0 && address != inventory::kCursor &&
+               snapshot.containerGeneration != containerGeneration;
+    }
+
     void bedrock::InventoryState::RollbackInventory(const InvSnapshot& snapshot) {
         if (snapshot.stateRevision != itemStateRevision)
             return;
         bool craftChanged = false;
         const auto sharedSlots = std::min(chestRaw.size(), snapshot.chest.size());
         for (int a = 0; a < inventory::kChest0 + static_cast<int>(sharedSlots); ++a) {
-            if (a >= inventory::kCraft0 && snapshot.containerGeneration != containerGeneration)
+            if (OfClosedWindow(snapshot, a))
                 continue;
             if (!snapshot.journal.Owns(a, itemSlotRevisions[a]))
                 continue;
@@ -196,6 +201,34 @@ namespace perlin {
                 it = snapshots.erase(it);
             } else
                 ++it;
+        }
+    }
+
+    void bedrock::InventoryState::DropUnlistedPredictions(int32_t accepted,
+                                                          const std::bitset<inventory::kTotal>& listed) {
+        const auto found = snapshots.find(accepted);
+        if (found == snapshots.end() || found->second.stateRevision != itemStateRevision)
+            return;
+        const InvSnapshot& before = found->second;
+        const int end = inventory::kChest0 + static_cast<int>(std::min(chestRaw.size(), before.chest.size()));
+        for (int a = 0; a < end; ++a) {
+            if (!before.journal.changed.test(a) || listed.test(a) || a == inventory::kOutput ||
+                OfClosedWindow(before, a))
+                continue;
+            // Later requests were predicted on top of this one.
+            for (auto later = snapshots.begin(); later != found; ++later) {
+                InvSnapshot& next = later->second;
+                if (a < inventory::kChest0 + static_cast<int>(next.chest.size()) &&
+                    next.journal.Before(a) == before.journal.revision[a]) {
+                    next.Raw(a) = before.Raw(a);
+                    next.Info(a) = before.Info(a);
+                }
+            }
+            if (before.journal.Owns(a, itemSlotRevisions[a])) {
+                Raw(a) = before.Raw(a);
+                Info(a) = before.Info(a);
+                ++itemSlotRevisions[a];
+            }
         }
     }
 
