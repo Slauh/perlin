@@ -2,7 +2,11 @@
 
 #include "client/ui/HudData.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -37,6 +41,27 @@ namespace perlin::ui {
             props = node->props;
         cache.emplace(full, props);
         return props;
+    }
+
+    // When the next evaluation can differ while the data stays the same.
+    inline double NextMotion(const AnimHost& host, uint64_t eventsBefore) {
+        if (host.nextEventSerial != eventsBefore || host.destroyedAdded || host.replayNeeded)
+            return host.now;
+        double due = std::numeric_limits<double>::infinity();
+        for (const auto& [key, track] : host.recs) {
+            if (track.finished || track.seen != host.epoch)
+                continue;
+            if (!track.started) {
+                // It waits for an event, unless it was put off to the next evaluation.
+                if (track.activation >= host.now)
+                    return host.now;
+                continue;
+            }
+            if (!track.sheets.empty() || track.stepFrom != track.stepTo)
+                return host.now;
+            due = std::min(due, track.stepStart + track.stepDuration);
+        }
+        return std::isfinite(due) ? due : host.now;
     }
 
     // The size animation of a screen's entrance ends at the whole parent. A model of a pack with a size

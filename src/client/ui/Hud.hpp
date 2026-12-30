@@ -73,6 +73,7 @@ namespace perlin::ui {
         void FireUiEvent(const std::string& name) {
             animHost.Fire(name);
             animHost.animating = true;
+            nextMotion = 0;
         }
         int OverlayScale() const {
             return scale;
@@ -141,7 +142,7 @@ namespace perlin::ui {
         AnimHost animHost;
         std::unordered_map<std::string, json::Value> animCache;
         FactoryTemplates factoryTemplates;
-        double lastAnimEval = 0;
+        double lastAnimEval = 0, nextMotion = 0;
         std::string dataDir, vanillaRoot;
         uint64_t lastSignature = 0;
         // What the last emitted scene was made from: an evaluation whose layout digest and HUD

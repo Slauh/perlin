@@ -1,5 +1,6 @@
 #include "../support/TempDirectory.hpp"
 #include "client/ui/Hud.hpp"
+#include "client/ui/UiAnimation.hpp"
 #include "util/ResourcePaths.hpp"
 #include "util/Resources.hpp"
 
@@ -146,6 +147,40 @@ TEST_F(HiddenPanelsTest, StayWholeWhenAnotherControlReadsThem) {
         "target_property_name":"#kept"}]}},)");
     ASSERT_TRUE(tree);
     EXPECT_EQ(DeferHiddenPanels(*tree), 0u);
+}
+
+TEST(HudAnimations, WaitingTracksNameTheirNextChange) {
+    perlin::json::Value document;
+    std::string error;
+    ASSERT_TRUE(perlin::json::Value::Parse(R"({"namespace":"hud",
+        "stay":{"anim_type":"wait","duration":2,"next":"@hud.fade"},
+        "fade":{"anim_type":"alpha","from":1,"to":0,"duration":1},
+        "text":{"type":"panel","anims":["@hud.stay"]}})",
+                                           document, error));
+    auto library = jsonui::engine::UiLibrary::WithDocument({}, std::move(document));
+    BuildReport report;
+    auto tree = BuildTree(*library, "hud.text", EngineRootVariables(), report);
+    ASSERT_TRUE(tree);
+    HudState state;
+    HudData data(state);
+    AnimHost host;
+    AnimationCache definitions;
+    UiServices services;
+    services.anim = &host;
+    services.animDef = [&](const std::string& ref, const std::string& ns) {
+        return ResolveAnimation(*library, definitions, ref, ns);
+    };
+    EvaluationCache cache;
+    const auto next = [&](double now) {
+        host.now = now;
+        const auto events = host.nextEventSerial;
+        EvaluateTree(*tree, data, services, cache, 320, 180);
+        return NextMotion(host, events);
+    };
+    EXPECT_EQ(next(10), 10.0) << "the first evaluation opens the screen";
+    EXPECT_EQ(next(10.1), 12.0);
+    EXPECT_TRUE(host.animating);
+    EXPECT_EQ(next(12.5), 12.5) << "a fade changes at every tick";
 }
 
 TEST(HudElementRects, CoverWhatAnElementDraws) {

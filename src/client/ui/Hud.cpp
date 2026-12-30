@@ -217,6 +217,7 @@ namespace perlin::ui {
         hudCursor.reset();
         ClearHudElementRects();
         lastItemNameSerial = 0;
+        nextMotion = 0;
         // A pending file probe still owns a reference to the published library.
         // Leave it running when keeping that library. PollRebuild will consume it.
         if (keepVanilla && tree && builtPackDirsKnown && builtPackDirs.empty() && !reloadRequested &&
@@ -581,10 +582,11 @@ namespace perlin::ui {
         }
 
         animHost.now = now;
-        const bool animTick = animHost.animating && now - lastAnimEval >= 1.0 / 60.0;
+        const bool animTick = animHost.animating && now >= nextMotion && now - lastAnimEval >= 1.0 / 60.0;
         const uint64_t signature = signatures.scene;
-        const uint64_t currentFontVersion = uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
-                                            (uint64_t(TextTokenRevision() + patches::BindingRevision()) << 20);
+        const uint64_t currentFontVersion =
+            uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
+            (uint64_t(TextTokenRevision() + patches::BindingRevision()) << 20);
         const uint64_t currentFilterVersion = HudFilterVersion();
         const bool refiltered = filterVersion != currentFilterVersion;
         // Language, fonts and UI assets are read outside HudData.
@@ -603,7 +605,7 @@ namespace perlin::ui {
         // A native redraw (e.g. fading chat lines) still emits the current HUD.
         // Only a settled JSONUI tree with unchanged bindings may skip layout.
         const LNode* evaluated = evalCache.Tree();
-        if (!paintOnly || invalidated || animHost.animating || !evaluated || evaluated->hasArtworkAnimation) {
+        if (!paintOnly || invalidated || animTick || !evaluated || evaluated->hasArtworkAnimation) {
             lastAnimEval = now;
             services.contentGeneration = generation;
             frame::ProfileScope profile(frame::Profiler::HudLayout);
@@ -612,7 +614,9 @@ namespace perlin::ui {
             const bool explain = diagnostics::Profile().enabled;
             evalCache.collectVolatileReasons = explain;
             const auto start = std::chrono::steady_clock::now();
+            const auto eventsBefore = animHost.nextEventSerial;
             evaluated = EvaluateTree(*tree, data, services, evalCache, guiW, guiH);
+            nextMotion = NextMotion(animHost, eventsBefore);
             // New controls can start consuming another column. Use the actual
             // samples the layout saw, including the exact values of fades.
             if (reads != data.Reads())
