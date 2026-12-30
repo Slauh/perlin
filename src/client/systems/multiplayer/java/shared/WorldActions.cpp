@@ -668,6 +668,8 @@ namespace perlin {
             loaded.capeWidth = data->capeWidth;
             loaded.capeHeight = data->capeHeight;
             loaded.capeRgba = data->capeRgba;
+            loaded.capeFrames = data->capeFrames;
+            loaded.providerCape = data->providerCape;
             loaded.slimArms = data->slim;
             loaded.skinId = data->skinId;
             loaded.capeId = data->capeRgba.empty() ? "" : std::to_string(data->serial);
@@ -675,11 +677,29 @@ namespace perlin {
         }
     }
 
-    void java::WorldActions::QueueSkin(const std::string& uuid, const java::Textures& textures) {
+    void java::WorldActions::QueueSkin(const std::string& uuid, const java::Textures& original) {
         auto& play = game.javaPlay;
-
         if (uuid.empty())
             return;
+        auto textures = original;
+        textures.capeOverride.clear();
+        const auto provider = game.Connection().capeProvider.load();
+        if (provider == 1) {
+            const auto& players = game.ServerUi().tabPlayers;
+            const auto found = std::ranges::find(players, uuid, &session::TabPlayer::uuid);
+            const auto name = found != players.end() ? found->name :
+                              uuid == game.Connection().playerUuid ? game.Connection().playerName : "";
+            if (!name.empty() && name.size() <= 16 &&
+                name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == name.npos)
+                textures.capeOverride = "optifine:" + name;
+        } else if (provider == 2 || provider == 3) {
+            auto id = java::CanonicalUuid(uuid);
+            if (!id.empty()) {
+                if (provider == 3)
+                    std::erase(id, '-');
+                textures.capeOverride = (provider == 2 ? "labymod:" : "minecraftcapes:") + id;
+            }
+        }
         if (auto old = play.skinRequests.find(uuid);
             old != play.skinRequests.end() && old->second == textures) {
             if (auto cached = play.skinCache.find(SkinCacheKey(textures)); cached != play.skinCache.end())
@@ -720,6 +740,15 @@ namespace perlin {
 
     void java::WorldActions::PumpSkins() {
         auto& play = game.javaPlay;
+        const int provider = game.Connection().capeProvider.load();
+        if (provider != play.capeProvider) {
+            play.capeProvider = provider;
+            play.skinQueue.clear();
+            const auto previous = std::move(play.skinRequests);
+            play.skinRequests.clear();
+            for (const auto& [uuid, textures] : previous)
+                QueueSkin(uuid, textures);
+        }
 
         const auto publish = [&](const Textures& textures,
                                  const std::shared_ptr<const entity::SkinData>& data) {

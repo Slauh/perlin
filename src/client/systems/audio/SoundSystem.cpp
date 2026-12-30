@@ -528,8 +528,55 @@ namespace perlin::audio {
 
     uint64_t SoundSystem::PlayNamed(const std::string& name, const glm::dvec3& position, float volume,
                                     float pitch, bool positional, const PlaybackOptions& playback) {
-        if (javaMode && javaDefinitions.contains(name.starts_with("minecraft:") ? ShortName(name) : name))
-            return Play(name, volume, pitch, position, positional, nullptr, playback);
+        if (javaMode) {
+            const auto key = name.starts_with("minecraft:") ? ShortName(name) : name;
+            if (javaDefinitions.contains(key) || FindDefinition(key))
+                return Play(name, volume, pitch, position, positional, nullptr, playback);
+            // A Java server can send modern registry names while the active sound bank is Bedrock.
+            // Prefer an explicit pack event, preserving its pitch, gain and silent overrides.
+            struct Alias { const char* event; const char* fallback; };
+            static const std::unordered_map<std::string, Alias> aliases = {
+                {"block.end_portal_frame.fill", {"EnderEyePlaced", "block.end_portal_frame.fill"}},
+                {"block.end_portal.spawn", {"EndPortalCreated", "block.end_portal.spawn"}},
+                {"item.bucket.fill", {"BucketFillWater", "bucket.fill_water"}},
+                {"item.bucket.fill_lava", {"BucketFillLava", "bucket.fill_lava"}},
+                {"item.bucket.empty", {"BucketEmptyWater", "bucket.empty_water"}},
+                {"item.bucket.empty_lava", {"BucketEmptyLava", "bucket.empty_lava"}},
+                {"block.chest.open", {"ChestOpen", "random.chestopen"}},
+                {"block.chest.close", {"ChestClosed", "random.chestclosed"}},
+                {"block.ender_chest.open", {"EnderChestOpen", "random.enderchestopen"}},
+                {"block.ender_chest.close", {"EnderChestClosed", "random.enderchestclosed"}},
+                {"entity.experience_orb.pickup", {"Orb", "random.orb"}},
+                {"entity.player.levelup", {"LevelUp", "random.levelup"}},
+                {"entity.player.splash", {"Splash", "random.splash"}},
+                {"entity.player.swim", {"Swim", "random.swim"}},
+                {"entity.generic.explode", {"Explode", "random.explode"}},
+                {"entity.item.pickup", {"Pop", "random.pop"}},
+                {"entity.arrow.shoot", {"Bow", "random.bow"}},
+                {"entity.arrow.hit", {"BowHit", "random.bowhit"}},
+                {"item.flintandsteel.use", {"Ignite", "fire.ignite"}},
+                {"block.fire.extinguish", {"Fizz", "random.fizz"}},
+                {"block.anvil.use", {"AnvilUsed", "random.anvil_use"}},
+                {"block.anvil.land", {"AnvilLand", "random.anvil_land"}},
+                {"block.glass.break", {"Glass", "random.glass"}},
+            };
+            if (auto match = aliases.find(key); match != aliases.end()) {
+                if (const auto* event = events->FindIndividual(match->second.event))
+                    return event->Valid() ? Play(event->sound, volume, pitch, position, positional, event, playback) : 0;
+                return Play(match->second.fallback, volume, pitch, position, positional, nullptr, playback);
+            }
+            if (key.starts_with("block.")) {
+                const auto split = key.rfind('.');
+                if (split > 6) {
+                    const auto material = key.substr(6, split - 6);
+                    const auto action = key.substr(split + 1);
+                    EventSound event;
+                    if ((action == "hit" || action == "break" || action == "place" || action == "step" ||
+                         action == "fall") && FindBlockEvent(material, action, event))
+                        return event.Valid() ? Play(event.sound, volume, pitch, position, positional, &event, playback) : 0;
+                }
+            }
+        }
         if (!javaMode)
             if (const auto* event = events->FindNamed(name))
                 return event->Valid()
@@ -563,11 +610,21 @@ namespace perlin::audio {
 
     bool SoundSystem::PlayLevelSound(const std::string& eventId, const glm::dvec3& position, int32_t extra,
                                      const std::string& entityType, bool baby, bool global) {
-        const std::string key = EventKey(eventId);
+        std::string key = EventKey(eventId);
+        if (key == "breakblock")
+            key = "break";
+        else if (key == "placeblock")
+            key = "place";
         if (key.empty() || key == "undefined")
             return false;
         const bool positional = !global;
         static const std::unordered_map<std::string, const char*> kDirect = {
+            {"endereyeplaced", "block.end_portal_frame.fill"},
+            {"endportalcreated", "block.end_portal.spawn"},
+            {"bucketfillwater", "bucket.fill_water"},
+            {"bucketfilllava", "bucket.fill_lava"},
+            {"bucketemptywater", "bucket.empty_water"},
+            {"bucketemptylava", "bucket.empty_lava"},
             {"explode", "random.explode"},
             {"thunder", "ambient.weather.thunder"},
             {"lightningimpact", "ambient.weather.lightning.impact"},
@@ -614,7 +671,7 @@ namespace perlin::audio {
             {"itemgoldenspearuse", "item.spear.use"},
             {"itemdiamondspearuse", "item.spear.use"},
             {"itemnetheritespearuse", "item.spear.use"}};
-        if (!entityType.empty() && entityType != "minecraft:") {
+        if (!entityType.empty() && entityType != ":" && entityType != "minecraft:") {
             if (key == "step" || key == "land" || key == "jump" || key == "fall" || key == "heavystep") {
                 EventSound own;
                 const std::string material =

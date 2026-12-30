@@ -312,6 +312,9 @@ namespace perlin {
             case 1022:
                 sound("random.anvil_land");
                 break;
+            case 1038:
+                sound("block.end_portal.spawn");
+                break;
             case 2000:
                 particle(11, 10, .2f);
                 break;

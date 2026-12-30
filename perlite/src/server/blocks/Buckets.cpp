@@ -86,6 +86,12 @@ namespace perlin::server {
             const auto block = blocks.Read(at);
             if (!block)
                 return false;
+            const auto& rule = table[*block];
+            if (rule.fluid != Kind::None && rule.fluidDepth == 0 && by.Y() + dy * t >= at.y + 8.0 / 9.0) {
+                const auto above = blocks.Read(at.Up());
+                if (!above || table[*above].fluid != rule.fluid)
+                    continue;
+            }
             if (Scoop(by, at))
                 return true;
             if (table[*block].fluid == Kind::None && BlockSolid(*block))
@@ -104,6 +110,7 @@ namespace perlin::server {
         if (!lava && !boils && mob.empty() && waterlog::Holds(*target) &&
             blocks.ReadLiquid(at) == BlockRegistry::kAir) {
             blocks.WriteLiquid(at, waterlog::Water());
+            Play(at, "BucketEmptyWater");
             fluids.Wake(at);
             Exchange(by, "minecraft:bucket");
             return true;

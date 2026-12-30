@@ -132,6 +132,7 @@ namespace perlin::java {
         };
         std::deque<SkinRequest> skinQueue;
         std::vector<SkinJob> skinJobs;
+        int capeProvider = 0;
         std::map<std::string, java::Textures> skinRequests;
         std::map<std::string, std::shared_ptr<const entity::SkinData>> skinCache;
         std::map<std::string, int64_t> scoreIds;

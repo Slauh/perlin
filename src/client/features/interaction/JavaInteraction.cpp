@@ -187,7 +187,7 @@ namespace perlin::interaction {
             }
             for (; presses.pick > 0; --presses.pick) {
                 const auto& aim = hands.aimHit;
-                if (aim.kind == AimHit::Kind::Block) {
+                if (!aim.fluidHit && aim.kind == AimHit::Kind::Block) {
                     live.Actions().SendPickBlock(aim.bx, aim.by, aim.bz);
                 } else if (aim.kind == AimHit::Kind::Entity) {
                     live.Actions().SendPickEntity(aim.entity);
@@ -293,7 +293,7 @@ namespace perlin::interaction {
             at + glm::ivec3(kFaceOffset[face][0], kFaceOffset[face][1], kFaceOffset[face][2]);
         if (BlockId(stateAt(live, front)) == physics::block::Fire) {
             live.javaWorld.PredictBreak(front.x, front.y, front.z);
-            services.sounds.PlayBlockEvent("minecraft:fire", "break", glm::dvec3(front) + 0.5);
+            services.sounds.PlayLocalBreak("minecraft:fire", glm::dvec3(front) + 0.5);
             return;
         }
         finishMining(live, at);
@@ -391,7 +391,7 @@ namespace perlin::interaction {
         if (ticksToNextSwing > 0 || hands.ItemInUse()) {
             return;
         }
-        if (!down || hands.aimHit.kind != AimHit::Kind::Block) {
+        if (!down || hands.aimHit.fluidHit || hands.aimHit.kind != AimHit::Kind::Block) {
             stopMining(live);
             return;
         }
@@ -448,7 +448,7 @@ namespace perlin::interaction {
             }
             return;
         }
-        if (aim.kind == AimHit::Kind::Block && stateAt(live, aimedBlock(aim)) != 0) {
+        if (!aim.fluidHit && aim.kind == AimHit::Kind::Block && stateAt(live, aimedBlock(aim)) != 0) {
             startMining(live, aimedBlock(aim), aimedFace(aim));
             if (cooldown) {
                 swing(live);

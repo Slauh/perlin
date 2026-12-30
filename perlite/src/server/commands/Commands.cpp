@@ -668,7 +668,13 @@ namespace perlin::server {
                 const size_t cut = name.find_first_of("[{");
                 if (cut != std::string::npos)
                     name.resize(cut);
-                const std::string full = "minecraft:" + StripNamespace(str::Lower(name));
+                std::string full = "minecraft:" + StripNamespace(str::Lower(name));
+                if (p.kind == ArgKind::Item && !(scope.config && scope.config->Beta())) {
+                    if (full == "minecraft:boat")
+                        full = "minecraft:oak_boat";
+                    else if (full == "minecraft:chest_boat")
+                        full = "minecraft:oak_chest_boat";
+                }
                 if (scope.config && scope.config->Beta() &&
                     !(p.kind == ArgKind::Block ? beta_content::Block(full) : beta_content::Item(full))) {
                     st.status = 1;

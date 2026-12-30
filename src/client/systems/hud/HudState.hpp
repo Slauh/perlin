@@ -191,6 +191,7 @@ namespace perlin::ui {
             std::vector<Click> clicks;
             ChatImage image;
             float textOffset = 0;
+            std::string sender, headKey;
             uint64_t message = 0;
             motion::ChatPose pose{};
         };

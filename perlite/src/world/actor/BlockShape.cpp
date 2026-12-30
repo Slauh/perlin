@@ -38,7 +38,8 @@ namespace perlin::server {
                 shape |= kHarmful;
             if (containsAny(n, {"glass", "leaves", "fence", "bars", "slab", "stairs"}))
                 shape |= kSeenThrough;
-            if (n.contains("water") || n.contains("lava")) {
+            if (n == "minecraft:water" || n == "minecraft:flowing_water" ||
+                n == "minecraft:lava" || n == "minecraft:flowing_lava") {
                 shape |= kLiquid;
             } else if (id != 0 && !n.ends_with(":air")) {
                 static const char* const passable[] = {

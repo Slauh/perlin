@@ -652,6 +652,11 @@ namespace perlin::ui {
                                         (1 - edgeFade * v[motion::Edge] * .01f);
                     const float start = x + inset + line.textOffset * z;
                     const float base = top + (s.chatLineHeight - 9) * .5f * z;
+                    if (!line.headKey.empty()) {
+                        ImageStyle icon;
+                        icon.alpha = alpha;
+                        w.Image(x + inset, base + z, 8 * z, 8 * z, 2, "mchead:" + line.headKey, icon);
+                    }
                     if (!line.image.texture.empty()) {
                         ImageStyle style;
                         style.alpha = alpha * line.image.alpha;
@@ -705,6 +710,11 @@ namespace perlin::ui {
                     if (s.chatBackgroundAlpha > 0.0f)
                         w.Rect(0, top, (width + 8) * sc, lineH * sc, 1, 0, 0, 0,
                                s.chatBackgroundAlpha);
+                    if (!l.headKey.empty()) {
+                        ImageStyle icon;
+                        icon.alpha = a;
+                        w.Image(4 * sc, textTop, 8 * sc, 8 * sc, 2, "mchead:" + l.headKey, icon);
+                    }
                     if (!l.image.texture.empty()) {
                         ImageStyle style;
                         style.alpha = a * l.image.alpha;

@@ -232,6 +232,7 @@ namespace perlin::entity {
             bool ownSpyglassScope = false;
             bool selfShadow = false;
             int capePhysics = 1;
+            bool providerElytra = false;
             std::string ownUsedItem;
         };
         struct SceneCounts {
@@ -505,6 +506,7 @@ namespace perlin::entity {
         };
         std::unordered_map<int64_t, DynamicMapTexture> mapTextures;
         std::unordered_map<uint64_t, uint32_t> skinTextures, faceTextures, capeTextures, capeModelTextures;
+        std::unordered_map<uint64_t, size_t> capeFrame, capeModelFrame;
         std::unordered_map<uint64_t, std::weak_ptr<const SkinData>> skinOwners;
         void PruneSkinCaches();
         // Map nodes survive rehash. Only the render thread erases them,

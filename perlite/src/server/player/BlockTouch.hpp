@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 namespace perlin::server {
+    class BlockWorld;
     // What a block does to a player who stands in, on or behind it.
     namespace touch {
         enum Flag : uint32_t {
@@ -28,6 +30,7 @@ namespace perlin::server {
     // The flags of every block, found by its name once.
     class BlockTouches {
     public:
+        std::optional<uint32_t> At(const BlockWorld& blocks, int dimension, double x, double y, double z) const;
         uint32_t operator[](uint16_t block) const {
             if ((flags[block] & kKnown) == 0)
                 flags[block] = Resolve(block) | kKnown;

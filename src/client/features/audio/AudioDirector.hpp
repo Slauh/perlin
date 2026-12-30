@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include "client/systems/audio/MusicPlayer.hpp"
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -42,11 +43,12 @@ namespace perlin::audio {
             std::function<SoundSystem::PackAssets()> packAssets{};
         };
 
-        explicit AudioDirector(Deps d) : deps(std::move(d)), music(deps.random) {}
+        explicit AudioDirector(Deps d) : deps(std::move(d)) {}
         AudioDirector(const AudioDirector&) = delete;
         AudioDirector& operator=(const AudioDirector&) = delete;
 
         void Update(GameSession* live, double now, float dt, bool background = false);
+        void StopMusic() { music.Stop(); }
         void FillSubtitles(ui::HudState& hud);
         void NoteLocalPlace(int x, int y, int z, Clock::time_point at) {
             lastLocalPlace = {x, y, z, at};
@@ -62,7 +64,7 @@ namespace perlin::audio {
         Deps deps;
         Subtitles subtitles;
         MovementSounds movement;
-        MusicScheduler music;
+        MusicPlayer music;
         LocalPlace lastLocalPlace;
         bool opened = false;
         bool hooked = false;

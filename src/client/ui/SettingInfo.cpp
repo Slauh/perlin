@@ -91,7 +91,7 @@ namespace perlin::ui {
             {"Held Item Light", "", "", "Brightness of the light cast by items you hold, such as torches.",
              1},
             {"Dynamic Lights", "", "",
-             "Held and dropped light sources illuminate the world around them. Fancy updates more often.", 2},
+             "Fast snaps up to 4 lights to blocks. Fancy uses up to 8 moving lights with smooth falloff and costs more GPU time.", 2},
             {"Third Person Crosshair", "perlin.options.thirdCrosshair", "",
              "Show the crosshair in third-person views.", 0},
             {"Perlin User Badges", "perlin.options.perlinBadges", "",

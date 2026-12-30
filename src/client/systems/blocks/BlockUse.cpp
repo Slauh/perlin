@@ -205,10 +205,14 @@ namespace perlin::blockuse {
     }
 
     bool SpawnsEntity(std::string_view heldName) {
+        if (heldName == "minecraft:boat" || heldName.ends_with("_boat") || heldName.ends_with("_raft"))
+            return true;
         return std::ranges::contains(kEntityItems, heldName, &EntityItem::item);
     }
 
     bool SpawnsEntityOn(std::string_view heldName, std::string_view blockName) {
+        if (heldName == "minecraft:boat" || heldName.ends_with("_boat") || heldName.ends_with("_raft"))
+            return blockName == "minecraft:water" || blockName == "minecraft:flowing_water";
         return std::ranges::any_of(kEntityItems, [&](const EntityItem& entry) {
             return entry.item == heldName && std::ranges::contains(entry.blocks, blockName);
         });

@@ -242,6 +242,11 @@ namespace perlin {
         updateCameraEffects(f);
         updateSleepingCamera(f);
         f.cameraDetached = cameraDetached;
+        if (f.live && f.live->gameEdition() == SessionEdition::Java) {
+            const auto& source = options.javaCapeProvider;
+            f.live->Connection().capeProvider.store(source == "optifine" ? 1 : source == "labymod" ? 2 :
+                                                    source == "minecraftcapes" ? 3 : 0);
+        }
         view.SampleEyeEnvironment(f, stage(), options.BedrockRendering());
 #if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)

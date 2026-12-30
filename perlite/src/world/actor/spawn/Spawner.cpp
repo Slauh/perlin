@@ -2,6 +2,7 @@
 #include "world/actor/spawn/Spawner.hpp"
 
 #include "world/actor/Turn.hpp"
+#include "world/actor/interaction/Boats.hpp"
 #include "world/actor/access/Budget.hpp"
 #include "world/actor/access/Level.hpp"
 #include "world/actor/access/Outbox.hpp"
@@ -162,6 +163,29 @@ namespace perlin::server::actor {
         return dragon;
     }
 
+    entt::handle Spawner::boat(const std::string& item, Position position, float yaw, uint64_t savedId) const {
+        const int variant = boatVariant(item);
+        if (variant < 0 || !BlockCatalog::Instance().ItemByName(item))
+            return {};
+        const auto hull = [](const char* type) {
+            MobDef def = thing(type, 1.375f);
+            def.height = 0.5625f;
+            return def;
+        };
+        static const auto plain = hull("minecraft:boat");
+        static const auto chest = hull("minecraft:chest_boat");
+        const auto& def = item.contains("chest") ? chest : plain;
+        const uint64_t id = savedId ? savedId : newId();
+        if (!savedId && world->ctx().get<Level>().server.events.EntitySpawn(
+                            def.id, id, position.x, position.y, position.z, false))
+            return {};
+        auto entity = restore(id, def, position);
+        entity.emplace<Boat>(item);
+        entity.emplace<Variant>(variant);
+        entity.get<Rotation>() = {yaw, yaw, 0};
+        return entity;
+    }
+
     entt::handle Spawner::crystal(double x, double y, double z, bool showBase) const {
         static const MobDef def = thing("minecraft:ender_crystal", 2.0f);
         const auto crystal = place(newId(), def, {x, y, z});
@@ -307,6 +331,8 @@ namespace perlin::server::actor {
         if (!world->all_of<DroppedItem>(actor)) {
             world->ctx().get<Roster>().byId.erase(id);
         }
+        if (world->all_of<Boat>(actor))
+            setDriver(*world, actor, 0);
         world->destroy(actor);
     }
 }

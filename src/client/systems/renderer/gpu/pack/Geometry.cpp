@@ -66,6 +66,7 @@ namespace perlin::gpu {
         scene.viewHeight = static_cast<int>(height);
         tracker.Update(params, config, scene, frameState);
         frameState.frameCounter = static_cast<int>(completedFrames & 0x7fffffffu);
+        frameState.dynamicMode = params.dynMode;
         frameState.dynamicCount = params.dynMode ? std::clamp(params.dynCount, 0, 8) : 0;
         std::memcpy(frameState.dynamicLights, params.dynLights, sizeof(frameState.dynamicLights));
 

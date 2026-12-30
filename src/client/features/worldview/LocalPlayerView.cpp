@@ -217,6 +217,8 @@ namespace perlin::worldview {
             data->capeWidth = loaded.capeWidth;
             data->capeHeight = loaded.capeHeight;
             data->capeRgba = loaded.capeRgba;
+            data->capeFrames = loaded.capeFrames;
+            data->providerCape = loaded.providerCape;
             data->slim = loaded.slimArms;
             ownSkin = std::move(data);
             ownSkinKey = key;

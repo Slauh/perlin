@@ -1,3 +1,4 @@
+#include "world/actor/interaction/Boats.hpp"
 #include "world/actor/view/ActorPackets.hpp"
 
 #include "network/session/Session.hpp"
@@ -258,6 +259,8 @@ namespace perlin::server::actor {
         const auto& health = world->get<Health>(actor);
         proto::AddEntityPacket packet;
         packet.uniqueId = static_cast<int64_t>(id);
+        if (const auto* boat = world->try_get<Boat>(actor); boat && boat->driver)
+            packet.links.push_back(boatLink(id, boat->driver, true));
         packet.runtimeId = id;
         packet.entityType = def.wireId ? def.wireId : def.id;
         packet.position = vector(world->get<Position>(actor));

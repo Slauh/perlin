@@ -17,6 +17,7 @@ namespace perlin::screen {
                                 clickReady] = f;
         m.title = i18n::TrHeading("options.sounds.title", "Music & Sounds");
         m.Volume("soundCategory.master", "Master Volume", services.options.sound.master);
+        m.Toggle("Background Music", services.options.backgroundMusic);
         m.Volume("soundCategory.music", "Music", services.options.sound.music);
         m.Volume("soundCategory.record", "Jukebox/Note Blocks", services.options.sound.record);
         m.Volume("soundCategory.weather", "Weather", services.options.sound.weather);
@@ -361,6 +362,10 @@ namespace perlin::screen {
         m.rows.back().wide = true;
         { m.Header(i18n::TrOr("perlin.options.header.skin", "Skin Layers")); }
         m.Toggle(i18n::TrOr("options.modelPart.cape", "Cape"), services.options.skinParts.cape);
+        m.Choice("Java Cape Priority", services.options.javaCapeProvider,
+                 {{"vanilla", "Vanilla"}, {"optifine", "OptiFine"}, {"labymod", "LabyMod"},
+                  {"minecraftcapes", "MinecraftCapes"}});
+        m.Toggle("Provider Cape on Elytra", services.options.providerElytra);
         m.Choice("Cape Physics", services.options.capePhysics,
                  {{"noshoulder", "No Shoulder"}, {"shoulder", "Shoulder"}, {"off", "Off"}});
         m.Toggle(i18n::TrOr("options.modelPart.jacket", "Jacket"), services.options.skinParts.jacket);

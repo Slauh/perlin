@@ -21,6 +21,9 @@ namespace perlin::screen {
                 m.Header("Display");
 #ifndef PERLIN_MOBILE
             m.Toggle(i18n::TrOr("options.fullscreen", "Fullscreen"), options.fullscreen);
+#if !defined(PERLIN_UWP) && !defined(__EMSCRIPTEN__)
+            m.Toggle("Borderless Fullscreen", options.borderlessFullscreen);
+#endif
 #endif
             m.FrameRateControls(panel, options.vsync, options.maxFps, options.backgroundFps,
                                 options.frameGen != "off");
@@ -137,7 +140,7 @@ namespace perlin::screen {
                          options.heldLight = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 15.0f));
                      });
             m.Choice("Dynamic Lights", options.dynamicLights,
-                     {{"off", "Off"}, {"fast", "Fast (4 lights)"}, {"fancy", "Fancy (8 lights)"}});
+                     {{"off", "Off"}, {"fast", "Fast (block light)"}, {"fancy", "Fancy (smooth)"}});
         }
 
         void AddVideoCamera(OptionsModel& m, Options& options) {
@@ -350,7 +353,7 @@ namespace perlin::screen {
         m.title = i18n::TrHeading("options.videoTitle", "Video Settings");
         auto modes = services.fullscreenModes();
         const auto selected = services.options.fullscreenMode;
-        if (!modes.modes.empty()) {
+        if (!services.options.borderlessFullscreen && !modes.modes.empty()) {
             const float fraction = modes.Fraction(selected);
             const auto label = display::SelectionLabel(modes, selected);
             if (m.panel) {

@@ -77,6 +77,9 @@ namespace perlin::jshader {
         Add("perlinDynamicLights", 32, [=](C c, float* o) {
             std::memcpy(o, F(c).dynamicLights, 32 * sizeof(float));
         });
+        Add("perlinDynamicMode", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).dynamicMode);
+        });
         Add("perlinDynamicCount", 1, [=](C c, float* o) {
             o[0] = static_cast<float>(F(c).dynamicCount);
         });

@@ -89,8 +89,8 @@ namespace perlin::server {
             speed *= std::pow(0.3, std::min(who.EffectLevel(effect::MiningFatigue), 4));
         }
         const ItemStack& helmet = who.Inventory().armor[0];
-        const auto atEyes = blocks.Read(BlockPos::Containing(who.DimensionId(), who.X(), who.Y(), who.Z()));
-        if (atEyes && (touches[*atEyes] & touch::Water) != 0 &&
+        const auto atEyes = touches.At(blocks, who.DimensionId(), who.X(), who.Y(), who.Z());
+        if (atEyes && (*atEyes & touch::Water) != 0 &&
             (beta || helmet.Empty() || helmet.Enchant(enchant::AquaAffinity) <= 0))
             speed /= 5.0;
         if (!who.OnGround() && !who.Is<player::Flying>())

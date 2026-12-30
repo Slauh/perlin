@@ -175,6 +175,7 @@ namespace perlin::worldview {
                 ein.modLines = &modHost.modAdv.frameLines;
         }
         modHost.PrepareModRender(ein);
+        ein.providerElytra = options.providerElytra;
         ein.capePhysics = options.capePhysics == "shoulder" ? 2 : options.capePhysics == "off" ? 0 : 1;
         describeOwnPlayer(f, ein);
         ein.spectatorView = f.live && f.live->Spectator();
@@ -205,7 +206,7 @@ namespace perlin::worldview {
             ein.hitboxes = debugOverlay.state.hitboxes;
             ein.playerPos = glm::dvec3(camera.x, camera.y - 1.62, camera.z);
         }
-        if (interaction.aimHit.kind == AimHit::Kind::Block && (options.showHud || f.preview.showOutline)) {
+        if (!interaction.aimHit.fluidHit && interaction.aimHit.kind == AimHit::Kind::Block && (options.showHud || f.preview.showOutline)) {
             ein.bedrockOutline = options.BedrockRendering();
             if (ein.bedrockOutline) {
                 if (!f.live && !previewLevel)
@@ -396,13 +397,17 @@ namespace perlin::worldview {
             if (params.fullbright)
                 return glm::vec3(1.0f);
             const auto& entry = staticLight(p);
-            const int extra =
-                dyn.empty() ? 0 : static_cast<int>(dynlight::LevelAt(dyn, p + glm::dvec3(0.0, 0.5, 0.0)));
+            const float extra = dyn.empty() ? 0.f : dynlight::LevelAt(dyn, p + glm::dvec3(0.0, 0.5, 0.0));
             if (!bedrock && extra <= entry.block)
                 return entry.colour;
-            const int block = std::max(entry.block, extra);
+            const float level = std::max(float(entry.block), extra);
+            const int block = static_cast<int>(level);
             const uint8_t* px =
                 params.lightmap + (static_cast<size_t>(entry.sky) * kLightmapSize + block) * 4;
+            if (block < 15 && level > block) {
+                const float t = level - block;
+                return glm::mix(glm::vec3(px[0], px[1], px[2]), glm::vec3(px[4], px[5], px[6]), t) / 255.f;
+            }
             return {px[0] / 255.0f, px[1] / 255.0f, px[2] / 255.0f};
         };
         ein.lightLevels = [&, staticLight](const glm::dvec3& p) -> glm::ivec2 {

@@ -1,3 +1,4 @@
+#include <chrono>
 #include "client/systems/entity/EntityView.hpp"
 #include "client/systems/entity/ActorJobs.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
@@ -357,6 +358,8 @@ namespace perlin::entity {
         for (auto& cache : voxelGeometry)
             cache.clear();
         skinOwners.clear();
+        capeFrame.clear();
+        capeModelFrame.clear();
         for (auto& geometry : orbGeometry)
             geometry = {};
     }
@@ -381,6 +384,8 @@ namespace perlin::entity {
                 continue;
             }
             const uint64_t serial = it->first;
+            capeFrame.erase(serial);
+            capeModelFrame.erase(serial);
             for (auto* cache : {&skinTextures, &faceTextures, &capeTextures, &capeModelTextures}) {
                 const auto texture = cache->find(serial);
                 if (texture != cache->end()) {
@@ -426,10 +431,26 @@ namespace perlin::entity {
                                                    s.face->frames > 1);
                 return id;
             }
-            if (key == "capemodel" && s.capeWidth > 0) {
-                auto& id = capeModelTextures[s.serial];
-                if (!id) {
-                    std::vector<uint8_t> swapped = s.capeRgba;
+            if ((key == "cape" || key == "capemodel") && s.capeWidth > 0 && s.capeHeight > 0) {
+                const bool model = key == "capemodel";
+                auto& id = (model ? capeModelTextures : capeTextures)[s.serial];
+                const size_t size = static_cast<size_t>(s.capeWidth) * s.capeHeight * 4;
+                const uint8_t* pixels = s.capeRgba.data();
+                if (s.capeFrames && s.capeFrames->size() >= size) {
+                    using namespace std::chrono;
+                    const auto time = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+                    const auto frame = static_cast<size_t>(time / 100) % (s.capeFrames->size() / size);
+                    auto& last = (model ? capeModelFrame : capeFrame)[s.serial];
+                    if (id && last == frame)
+                        return id;
+                    last = frame;
+                    pixels = s.capeFrames->data() + frame * size;
+                } else if (id || s.capeRgba.size() < size) {
+                    return id;
+                }
+                std::vector<uint8_t> swapped;
+                if (model) {
+                    swapped.assign(pixels, pixels + size);
                     const int sc = std::max(1, s.capeWidth / 64);
                     for (int y = sc; y < 17 * sc && y < s.capeHeight; y++)
                         for (int x = 0; x < 10 * sc && 12 * sc + x < s.capeWidth; x++) {
@@ -443,14 +464,12 @@ namespace perlin::entity {
                                 std::swap(swapped[a + static_cast<size_t>(c)],
                                           swapped[b + static_cast<size_t>(c)]);
                         }
-                    id = renderer->UiCreateTexture(s.capeWidth, s.capeHeight, swapped.data(), false);
+                    pixels = swapped.data();
                 }
-                return id;
-            }
-            if (key == "cape" && s.capeWidth > 0) {
-                auto& id = capeTextures[s.serial];
                 if (!id)
-                    id = renderer->UiCreateTexture(s.capeWidth, s.capeHeight, s.capeRgba.data(), false);
+                    id = renderer->UiCreateTexture(s.capeWidth, s.capeHeight, pixels, false);
+                else
+                    renderer->UiUpdateTexture(id, 0, 0, s.capeWidth, s.capeHeight, pixels, s.capeWidth * 4);
                 return id;
             }
         }

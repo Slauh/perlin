@@ -347,6 +347,7 @@ namespace perlin::worldview {
         auto& dynMode = f.dynMode;
         auto& previewLevel = stage.loop.previewLevel;
         auto& frameEntities = stage.loop.frameEntities;
+        dyn.clear();
         dynMode = options.dynamicLights == "fancy" ? 2 : options.dynamicLights == "fast" ? 1 : 0;
         if (dynMode && (live || previewLevel)) {
             const std::vector<entity::Entity>& lightEntities = frameEntities;
@@ -370,6 +371,12 @@ namespace perlin::worldview {
             // Explicit, permitted plugin lights work even with automatic held-item lights off.
             if (!dynMode)
                 dynMode = 2;
+            if (dynMode == 1) {
+                for (auto& light : dyn) {
+                    light.pos = glm::floor(light.pos) + glm::dvec3(.5);
+                    light.blockAligned = true;
+                }
+            }
             dynlight::Select(dyn, glm::dvec3(camera.x, camera.y, camera.z), dynMode == 1 ? 4 : 8);
         }
     }

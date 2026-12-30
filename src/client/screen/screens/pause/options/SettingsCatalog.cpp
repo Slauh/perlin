@@ -695,6 +695,7 @@ namespace perlin::screen {
             o.frameGen = saved.frameGen;
             o.fullscreenMode = saved.fullscreenMode;
             o.fullscreen = saved.fullscreen;
+            o.borderlessFullscreen = saved.borderlessFullscreen;
             panel.pendingLimits = {saved.vsync, saved.maxFps, saved.backgroundFps};
             o.guiScale = saved.guiScale;
             o.gamma = saved.gamma;
@@ -822,6 +823,7 @@ namespace perlin::screen {
             o.sound.muteUnfocused = saved.sound.muteUnfocused;
             o.sound.master = saved.sound.master;
             o.sound.music = saved.sound.music;
+            o.backgroundMusic = saved.backgroundMusic;
             o.sound.record = saved.sound.record;
             o.sound.weather = saved.sound.weather;
             o.sound.block = saved.sound.block;
@@ -841,6 +843,8 @@ namespace perlin::screen {
             }
             o.skinParts = saved.skinParts;
             o.capePhysics = saved.capePhysics;
+            o.javaCapeProvider = saved.javaCapeProvider;
+            o.providerElytra = saved.providerElytra;
             o.skins3d = saved.skins3d;
             o.hand.show = saved.hand.show;
             o.hand.bobHand = saved.hand.bobHand;

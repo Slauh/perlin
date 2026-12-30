@@ -3,6 +3,7 @@
 #include "world/actor/access/Level.hpp"
 #include "world/actor/access/Roster.hpp"
 #include "world/actor/component/Components.hpp"
+#include "world/actor/component/Boat.hpp"
 #include "world/actor/mob/MobComponents.hpp"
 #include "world/actor/mob/MobDef.hpp"
 #include "world/actor/mob/MobRegistry.hpp"
@@ -23,6 +24,8 @@ namespace perlin::server::actor {
         constexpr int kLongTime = 1728000;
 
         bool saves(const entt::const_handle& actor) {
+            if (actor.all_of<Boat>())
+                return true;
             return actor.all_of<Creature, Persistent>() && !actor.any_of<Dragon, Dying>() &&
                    actor.get<Health>().current > 0 && !actor.get<Definition>().def->wireId;
         }
@@ -46,6 +49,8 @@ namespace perlin::server::actor {
             const auto& health = mob.get<Health>();
             value.SetLong("UniqueId", static_cast<int64_t>(mob.get<ActorId>().value));
             value.SetString("identifier", mob.get<Definition>().def->id);
+            if (const auto* boat = mob.try_get<Boat>())
+                value.SetString("BoatItem", boat->item);
             value.Set("X", real(position.x));
             value.Set("Y", real(position.y));
             value.Set("Z", real(position.z));
@@ -168,6 +173,11 @@ namespace perlin::server::actor {
                 const auto* known = MobRegistry::Instance().Find(type);
                 const Position position{saved.Real("X", NAN), saved.Real("Y", NAN), saved.Real("Z", NAN)};
                 const auto id = freeId(saved);
+                if (id && insideWorld(position) && (type == "minecraft:boat" || type == "minecraft:chest_boat")) {
+                    const Reader read(saved);
+                    return static_cast<bool>(Spawner(world).boat(saved.String("BoatItem"), position,
+                                              read.number("Yaw", 0, -360, 360), *id));
+                }
                 if (!known || type == "minecraft:ender_dragon" || !id || !insideWorld(position) ||
                     saved.String("Owner").size() > 256 || saved.String("CustomName").size() > 256) {
                     return false;

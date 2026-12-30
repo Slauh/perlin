@@ -604,6 +604,7 @@ namespace perlin::screen {
                kChatMaxHeight);
         pixels("options.chat.height.unfocused", "Unfocused Height", c.unfocusedHeight, 160.0f, 20.0f,
                kChatMaxHeight);
+        m.Toggle("Chat Heads", c.heads);
         m.Toggle(i18n::TrOr("perlin.options.chat.bottom", "Bottom Chat"), c.bottom);
         OptRow reset{i18n::TrOr("controls.reset", "Reset"), "", -1.0f, [this](float, bool click) {
                          if (click)

@@ -55,6 +55,7 @@ namespace perlin::jshader {
         float jitter[2] = {0, 0};
         float dynamicLights[8][4] = {};
         int dynamicCount = 0;
+        int dynamicMode = 0;
         bool dimensionNether = false, dimensionEnd = false;
         int dimensionId = 0;
         float skyBrightnessSmooth = 1.0f;

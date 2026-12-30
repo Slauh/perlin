@@ -12,8 +12,9 @@ namespace perlin::movement::vehicle {
         }
 
         float liquidTop(const physics::BlockShape& block, int y) {
-            const int ninths = block.fluidDepth < 8 ? block.fluidDepth + 1 : 1;
-            return static_cast<float>(y + 1) - (static_cast<float>(ninths) / 9.0f + -0.11111111f);
+            const float height = block.fluidLevel > 0 ? block.fluidLevel :
+                                 block.fluidDepth < 8 ? (8 - block.fluidDepth) / 9.f : 1.f;
+            return static_cast<float>(y) + height;
         }
     }
 

@@ -111,6 +111,8 @@ namespace perlin::entity {
         std::string geometryJson;
         std::string geometryName;
         std::shared_ptr<const PersonaFace> face;
+        std::shared_ptr<const std::vector<uint8_t>> capeFrames;
+        bool providerCape = false;
     };
 
     namespace flag {

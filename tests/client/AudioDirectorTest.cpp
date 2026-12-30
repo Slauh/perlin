@@ -13,6 +13,31 @@ namespace {
         s.InjectIncoming(P::kId, net::Encode(packet));
     }
 
+    TEST(AudioDirector, BreakEchoesFollowTheCell) {
+        using namespace std::chrono_literals;
+        audio::BreakSounds history;
+        const auto t = std::chrono::steady_clock::now();
+        history.Played(-1.5, 64.5, 3.5, true, t);
+        history.Played(-0.5, 64.5, 3.5, true, t + 30ms);
+        EXPECT_TRUE(history.Echo(-2, 64, 3, t + 180ms));
+        EXPECT_FALSE(history.Echo(-2, 65, 3, t + 180ms));
+        EXPECT_FALSE(history.Echo(-2, 64, 3, t + 810ms));
+        history.Played(5, 65, 4, false, t);
+        EXPECT_TRUE(history.Echo(5.5, 65.5, 4.5, t + 10ms));
+        EXPECT_FALSE(history.Echo(5.5, 65.5, 4.5, t + 100ms));
+    }
+
+    TEST(AudioDirector, MusicGroupsDoNotIncludeCreditsOrRecords) {
+        using namespace perlin::audio;
+        EXPECT_EQ(MusicFor("menu/menu1.ogg"), MusicScene::Menu);
+        EXPECT_EQ(MusicFor("game/calm1.ogg"), MusicScene::Game);
+        EXPECT_EQ(MusicFor("game/creative/creative1.ogg"), MusicScene::Creative);
+        EXPECT_EQ(MusicFor("game/nether/nether_wastes/nether1.ogg"), MusicScene::Nether);
+        EXPECT_EQ(MusicFor("game/end/end.ogg"), MusicScene::End);
+        EXPECT_EQ(MusicFor("game/end/credits.ogg"), MusicScene::Off);
+        EXPECT_EQ(MusicFor("records/cat.ogg"), MusicScene::Off);
+    }
+
     struct Rig {
         Options options;
         audio::AudioEngine engine;

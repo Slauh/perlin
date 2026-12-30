@@ -38,6 +38,7 @@ namespace perlin::ui {
             int unfocusedLines = 10;
             float textAlpha = 1.0f;
             float backgroundAlpha = 0.5f;
+            bool heads = false;
         };
         void SetLayout(const Layout& next);
         void SetChatPresentation(const std::vector<std::string>& expressions,
@@ -115,6 +116,7 @@ namespace perlin::ui {
             std::string url;
         };
         struct Line {
+            std::string sender;
             std::string text;
             uint64_t added;
             // The time of its first picture, 0 before that.

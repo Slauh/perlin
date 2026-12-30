@@ -1,3 +1,5 @@
+#include "world/actor/interaction/Boats.hpp"
+#include "server/level/ActorWorlds.hpp"
 #include "network/session/Session.hpp"
 #include "network/session/handler/Handlers.hpp"
 #include "server/blocks/BlockWorld.hpp"
@@ -60,7 +62,14 @@ namespace perlin::server::handler {
         who.SendHeldSelection();
     }
 
-    void openInventory(const proto::InteractPacket& packet, Session& who) {
+    void openInventory(const proto::InteractPacket& packet, Session& who, ActorWorlds& actors) {
+        if (packet.actionId == proto::InteractPacketActionId::LeaveVehicle) {
+            auto& world = actors.In(who.DimensionId()).World();
+            const auto boat = world.ctx().get<actor::Roster>().find(packet.targetEntityId);
+            if (boat != entt::null && world.all_of<actor::Boat>(boat) && world.get<actor::Boat>(boat).driver == who.Id())
+                actor::setDriver(world, boat, 0);
+            return;
+        }
         if (packet.actionId != proto::InteractPacketActionId::OpenInventory) {
             return;
         }

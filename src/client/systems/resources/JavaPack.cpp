@@ -514,6 +514,21 @@ namespace perlin::javapack {
         };
 
         bool Hud(const std::string& name, std::vector<Source>& out) {
+            if (name.starts_with("boss_bar_")) {
+                constexpr std::string_view rows[] = {"pink", "blue", "red", "green", "yellow", "purple",
+                                                      "white", "notched_6", "notched_10", "notched_12", "notched_20"};
+                const auto sprite = name.substr(9);
+                const auto row = std::ranges::find(rows, sprite.substr(0, sprite.rfind('_')));
+                if (row == std::end(rows))
+                    return false;
+                const bool fill = sprite.ends_with("_progress");
+                Add(out, "textures/gui/sprites/boss_bar/" + sprite + ".png");
+                AddSheet(out, "textures/gui/bars.png", 0, static_cast<int>(row - rows) * 10 + (fill ? 5 : 0),
+                         182, 5);
+                if (row - rows < 7)
+                    AddSheet(out, "textures/gui/icons.png", 0, fill ? 79 : 74, 182, 5);
+                return true;
+            }
             if (name.starts_with("panorama_") && name.size() == 10 && name[9] >= '0' && name[9] <= '5') {
                 Add(out, "textures/gui/title/background/" + name + ".png");
                 return true;

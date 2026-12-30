@@ -55,9 +55,9 @@ namespace perlin::java {
                 return {};
         return "/texture/" + std::string(url);
     }
-    inline bool DecodeTextureBase64(std::string_view encoded, std::string& out) {
+    inline bool DecodeTextureBase64(std::string_view encoded, std::string& out, size_t limit = 65536) {
         out.clear();
-        if (encoded.empty() || encoded.size() > 65536 || encoded.size() % 4 != 0)
+        if (encoded.empty() || encoded.size() > limit || encoded.size() % 4 != 0)
             return false;
         auto value = [](char c) -> int {
             if (c >= 'A' && c <= 'Z')
@@ -93,9 +93,10 @@ namespace perlin::java {
     struct Textures {
         std::string skin, cape;
         bool slim = false;
+        std::string capeOverride{};
         bool operator==(const Textures&) const = default;
         bool Empty() const {
-            return skin.empty() && cape.empty();
+            return skin.empty() && cape.empty() && capeOverride.empty();
         }
     };
     inline Textures ParseTextures(std::string_view encoded, std::string_view uuid) {

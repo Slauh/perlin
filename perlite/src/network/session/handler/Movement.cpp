@@ -1,3 +1,5 @@
+#include "world/actor/interaction/Boats.hpp"
+#include "server/level/ActorWorlds.hpp"
 #include "network/session/GameplayRules.hpp"
 #include "network/session/Session.hpp"
 #include "network/session/handler/Handlers.hpp"
@@ -63,7 +65,7 @@ namespace perlin::server::handler {
     }
 
     bool moveByInput(const proto::PlayerAuthInputPacket& packet, Session& who, PluginEvents& events,
-                     Equipment& equipment) {
+                     Equipment& equipment, ActorWorlds& actors) {
         const auto& at = packet.position;
         const bool possible = std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z) &&
                               std::isfinite(packet.pitch) && std::isfinite(packet.yaw) &&
@@ -73,7 +75,25 @@ namespace perlin::server::handler {
         }
         auto& stride = who.Get<player::Stride>();
         stride.drop = who.Y();
-        who.SetPosition(at.x, at.y, at.z, packet.pitch, packet.yaw);
+        if (packet.predictedVehicle && packet.vehicleRotation) {
+            auto& world = actors.In(who.DimensionId()).World();
+            const auto entity = world.ctx().get<actor::Roster>().find(*packet.predictedVehicle);
+            if (entity == entt::null || !world.all_of<actor::Boat>(entity) ||
+                world.get<actor::Boat>(entity).driver != who.Id())
+                return false;
+            auto& pos = world.get<actor::Position>(entity);
+            const auto& level = world.ctx().get<actor::Level>();
+            const auto [pitch, yaw] = *packet.vehicleRotation;
+            if (!std::isfinite(pitch) || !std::isfinite(yaw) || std::hypot(pos.x - at.x, pos.z - at.z) > 2.5 ||
+                std::abs(pos.y - at.y) > 4 || !level.loaded(at.x, at.z) || level.solid(at.x, at.y + 0.3, at.z))
+                return false;
+            pos = {at.x, at.y, at.z};
+            world.get<actor::Rotation>(entity) = {yaw, yaw, 0};
+            who.SetPosition(at.x, at.y + Session::kEyeHeight, at.z, packet.pitch, packet.yaw);
+            who.StopFalling();
+        } else {
+            who.SetPosition(at.x, at.y, at.z, packet.pitch, packet.yaw);
+        }
         stride.drop -= who.Y();
         if (const bool sneaks = has(packet, Input::Sneaking); sneaks != who.Sneaking()) {
             who.Set<player::Sneaking>(sneaks);
@@ -128,9 +148,7 @@ namespace perlin::server::handler {
             return;
         }
         const auto touching = [&](double above) {
-            const auto block = blocks.Read(BlockPos::Containing(
-                who.DimensionId(), who.X(), who.Y() - Session::kEyeHeight + above, who.Z()));
-            return block ? std::optional(touches[*block]) : std::nullopt;
+            return touches.At(blocks, who.DimensionId(), who.X(), who.Y() - Session::kEyeHeight + above, who.Z());
         };
         const uint32_t feet = touching(0.1).value_or(0);
         const bool inWater = (feet & (touch::Water | touch::Bubbles)) != 0;

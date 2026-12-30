@@ -143,9 +143,10 @@ namespace perlin::ui {
 
     void ChatLog::SetLayout(const Layout& next) {
         const int oldWrap = WrapWidth();
+        const bool headsChanged = layout.heads != next.heads;
         layout = next;
         layout.scale = std::max(0.05f, layout.scale);
-        if (WrapWidth() == oldWrap)
+        if (!headsChanged && WrapWidth() == oldWrap)
             return;
         Rewrap();
     }
@@ -279,13 +280,23 @@ namespace perlin::ui {
         const std::vector<std::string> urls = FindUrls(text);
         WrappedUrlCursor cursor;
         std::vector<WrappedSourceRange> ranges;
-        const auto pieces = WrapFormattedText(font, text, WrapWidth(), actions.empty() ? nullptr : &ranges);
+        std::string sender;
+        if (layout.heads && !centered) {
+            const auto clean = StripFormatCodes(text);
+            const auto end = clean.find("> ");
+            if (clean.starts_with("<") && end > 1 && end <= 65)
+                sender = clean.substr(1, end - 1);
+        }
+        const int width = std::max(1, WrapWidth() - (sender.empty() ? 0 : 10));
+        const auto pieces = WrapFormattedText(font, text, width, actions.empty() ? nullptr : &ranges);
         for (size_t row = 0; row < pieces.size(); ++row) {
             const auto& piece = pieces[row];
             if (scroll > 0)
                 scroll++;
             Line line{};
             line.text = piece;
+            if (row == 0)
+                line.sender = sender;
             line.added = tick;
             line.message = wrappingMessage;
             line.centered = centered;
@@ -891,6 +902,8 @@ namespace perlin::ui {
     }
 
     float ChatLog::TextOffset(const Line& line) const {
+        if (!line.sender.empty())
+            return 10.f;
         return line.centered ? std::max(0.0f, (WrapWidth() - font.Width(line.text)) * 0.5f) : 0.0f;
     }
 
@@ -998,6 +1011,8 @@ namespace perlin::ui {
                     hud.chatLines.emplace_back();
                 auto& visible = hud.chatLines[visibleCount++];
                 visible.text = line.text;
+                visible.sender = line.sender;
+                visible.headKey.clear();
                 visible.image = line.image;
                 visible.textOffset = TextOffset(line);
                 visible.alpha = alpha;

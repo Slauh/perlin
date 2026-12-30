@@ -66,7 +66,7 @@ namespace perlin::audio {
     }
 
     bool AudioDirector::EchoesLocalPlace(const session::SoundRequest& r, const std::string& lowered) const {
-        if (lowered != "place" && lowered != "itemuseon")
+        if (lowered != "place" && lowered != "placeblock" && lowered != "itemuseon")
             return false;
         if (Clock::now() - lastLocalPlace.at >= std::chrono::milliseconds(900))
             return false;
@@ -82,6 +82,12 @@ namespace perlin::audio {
                 deps.noteSound(r);
             switch (r.kind) {
             case session::SoundRequest::Kind::Named: {
+                const bool breaking = !r.global && !r.handle &&
+                    (r.name.starts_with("dig.") ||
+                     ((r.name.starts_with("block.") || r.name.starts_with("minecraft:block.")) &&
+                      r.name.ends_with(".break")));
+                if (breaking && deps.sounds.breaks.Echo(r.x, r.y, r.z))
+                    break;
                 if (r.serverInitiated && !r.bypassListenerRangeCheck) {
                     const glm::vec3 delta = glm::vec3(at) - glm::vec3(listenerPosition);
                     const float range = 16.0f * (r.volume > 1.0f ? r.volume : 1.0f);
@@ -92,6 +98,8 @@ namespace perlin::audio {
                                                r.handle.has_value(), r.playbackPositionSeconds,
                                                r.javaSource.has_value()};
                 uint64_t id = deps.sounds.PlayNamed(r.name, at, r.volume, r.pitch, !r.global, playback);
+                if (breaking && id != 0)
+                    deps.sounds.breaks.Played(r.x, r.y, r.z, false);
                 if (id == 0 && live.gameEdition() == SessionEdition::Java &&
                     (r.name == "game.player.hurt" || r.name == "game.player.die"))
                     id = deps.sounds.PlayNamed("damage.hit", at, r.volume, r.pitch, !r.global, playback);
@@ -111,7 +119,11 @@ namespace perlin::audio {
                 });
                 if (EchoesLocalPlace(r, lowered))
                     break;
-                deps.sounds.PlayLevelSound(r.name, at, r.extra, r.entityType, r.baby, r.global);
+                const bool breaking = (lowered == "break" || lowered == "breakblock") && !r.global;
+                if (breaking && deps.sounds.breaks.Echo(r.x, r.y, r.z))
+                    break;
+                if (deps.sounds.PlayLevelSound(r.name, at, r.extra, r.entityType, r.baby, r.global) && breaking)
+                    deps.sounds.breaks.Played(r.x, r.y, r.z, false);
                 break;
             }
             case session::SoundRequest::Kind::Stop:
@@ -199,10 +211,11 @@ namespace perlin::audio {
                 {l.text, !deps.options.sound.directional ? 0 : l.direction, l.brightness});
     }
 
-    void AudioDirector::Update(GameSession* live, double now, float dt, bool background) {
+    void AudioDirector::Update(GameSession* live, double, float dt, bool background) {
         OpenOnce();
         if (soundSession != live) {
             deps.sounds.CancelPending();
+            deps.sounds.breaks = {};
             for (const uint64_t voice : serverVoices)
                 deps.engine.Stop(voice);
             serverSounds.clear();
@@ -230,11 +243,16 @@ namespace perlin::audio {
                               deps.packAssets ? deps.packAssets() : SoundSystem::PackAssets{});
         UpdateListener(live, background);
         deps.sounds.PumpPending();
-        const Camera& c = deps.camera;
-        music.Update(now, live && deps.options.sound.music > 0.0f, [&] {
-            const std::string event = live->GameType() == 1 ? "music.game.creative" : "music.game";
-            return deps.sounds.PlayNamed(event, {c.x, c.y, c.z}, 1.0f, 1.0f, false);
-        });
+        MusicScene scene = MusicScene::Off;
+        if (deps.options.backgroundMusic && deps.engine.DeviceOpen() && deps.options.sound.music > 0 && deps.options.sound.master > 0) {
+            scene = MusicScene::Menu;
+            if (live) {
+                const int dimension = live->World().DimensionId();
+                scene = dimension == 1 ? MusicScene::Nether : dimension == 2 ? MusicScene::End :
+                        live->GameType() == 1 ? MusicScene::Creative : MusicScene::Game;
+            }
+        }
+        music.Update(deps.engine, scene);
         if (live) {
             DispatchRequests(*live);
             UpdateMovement(*live, dt);

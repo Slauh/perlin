@@ -50,7 +50,7 @@ namespace perlin::server {
 
         // Movement.cpp
         bool moveByInput(const proto::PlayerAuthInputPacket& packet, Session& who, PluginEvents& events,
-                         Equipment& equipment);
+                         Equipment& equipment, ActorWorlds& actors);
         void changeStance(const proto::PlayerAuthInputPacket& packet, Session& who);
         void moveAndFall(const proto::PlayerAuthInputPacket& packet, Session& who, const BlockWorld& blocks,
                          const BlockTouches& touches, PlayerDamage& damage);
@@ -81,7 +81,7 @@ namespace perlin::server {
         void selectSlot(const proto::MobEquipmentPacket& packet, Session& who, Equipment& equipment);
         void pickBlock(const proto::BlockPickRequestPacket& packet, Session& who, const BlockWorld& blocks,
                        Equipment& equipment);
-        void openInventory(const proto::InteractPacket& packet, Session& who);
+        void openInventory(const proto::InteractPacket& packet, Session& who, ActorWorlds& actors);
         void closeWindow(const proto::ContainerClosePacket& packet, Session& who, ContainerWindows& windows);
         void toggleCrafterSlot(const proto::ToggleCrafterSlotRequestPacket& packet, Session& who,
                                ContainerWindows& windows);

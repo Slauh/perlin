@@ -132,6 +132,11 @@ namespace perlin::dynlight {
     float LevelAt(const std::vector<Light>& lights, const glm::dvec3& p) {
         float best = 0.0f;
         for (const Light& l : lights) {
+            if (l.blockAligned) {
+                const auto delta = glm::abs(l.pos - (glm::floor(p) + glm::dvec3(.5)));
+                best = std::max(best, std::floor(l.level - float(delta.x + delta.y + delta.z)));
+                continue;
+            }
             const glm::dvec3 delta = l.pos - p;
             const double squared = glm::dot(delta, delta);
             // A distance of at least 16 cannot contribute for a level <= 15.

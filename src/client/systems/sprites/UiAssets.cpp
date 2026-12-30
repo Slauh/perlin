@@ -233,6 +233,46 @@ namespace perlin::ui {
             for (const auto& name : UiImageCandidates(VanillaImage(rel)))
                 if (LoadTexture(root + "/" + name, out))
                     return true;
+        if (rel.starts_with("textures/ui/boss_bar_") && rel.rfind('_') > 21) {
+            const bool fill = rel.ends_with("_progress");
+            const auto key = rel.substr(21, rel.rfind('_') - 21);
+            const bool notch = key.starts_with("notched_");
+            if (!notch) {
+                const auto suffix = fill ? "_progress" : "_background";
+                if (FindImage("textures/ui/bossbar_" + key + suffix, out, includeVanilla) ||
+                    FindImage("textures/ui/boss_bar" + std::string(suffix), out, includeVanilla))
+                    return true;
+            }
+            // Fallback for packs that supply neither sprites nor an atlas.
+            constexpr std::pair<const char*, unsigned> palette[] = {
+                {"pink", 0xec00b8}, {"blue", 0x436aff}, {"red", 0xe73434}, {"green", 0x42ce37},
+                {"yellow", 0xf5c934}, {"purple", 0xab34ed}, {"white", 0xffffff}};
+            unsigned rgb = 0xec00b8;
+            for (const auto& [name, color] : palette)
+                if (key == name)
+                    rgb = color;
+            out.width = 182;
+            out.height = 5;
+            out.pixels.assign(182 * 5 * 4, 0);
+            const int count = key == "notched_6" ? 6 : key == "notched_10" ? 10 : key == "notched_12" ? 12 : 20;
+            constexpr int shade[] = {80, 255, 200, 152, 80};
+            for (int y = 0; y < 5; ++y)
+                for (int x = 0; x < 182; ++x) {
+                    auto* dst = &out.pixels[(y * 182 + x) * 4];
+                    if (notch) {
+                        if (x && x * count / 182 != (x - 1) * count / 182)
+                            dst[3] = 180;
+                        continue;
+                    }
+                    if ((x == 0 || x == 181) && (y == 0 || y == 4))
+                        continue;
+                    const int light = (x == 0 || x == 181 ? 50 : shade[y]) * (fill ? 100 : 32) / 100;
+                    for (int c = 0; c < 3; ++c)
+                        dst[c] = static_cast<uint8_t>(((rgb >> (16 - c * 8)) & 255) * light / 255);
+                    dst[3] = 255;
+                }
+            return true;
+        }
         // The game keeps its crosshair in the corner of the icon sheet.
         Texture icons;
         if (!rel.starts_with("textures/ui/cross_hair") ||

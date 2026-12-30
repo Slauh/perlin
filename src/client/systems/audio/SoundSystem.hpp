@@ -1,5 +1,6 @@
 #pragma once
 #include <deque>
+#include "client/systems/audio/BreakSounds.hpp"
 #include "util/TaskGroup.hpp"
 #include "client/systems/audio/AudioEngine.hpp"
 #include "client/systems/audio/SoundEvents.hpp"
@@ -83,6 +84,11 @@ namespace perlin::audio {
                             const std::string& entityType, bool baby, bool global);
         bool PlayBlockEvent(const std::string& blockName, const std::string& event,
                             const glm::dvec3& position, float volumeScale = 1.0f);
+        BreakSounds breaks;
+        void PlayLocalBreak(const std::string& block, const glm::dvec3& at) {
+            if (PlayBlockEvent(block, "break", at))
+                breaks.Played(at.x, at.y, at.z, true);
+        }
         bool PlayEntityEvent(const std::string& entityType, const std::string& event,
                              const glm::dvec3& position, bool baby = false);
         void CancelPending() {

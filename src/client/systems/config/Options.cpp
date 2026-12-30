@@ -78,6 +78,10 @@ namespace perlin {
         };
         // The same object in the file. One struct can have no more than 128 members for Glaze.
         struct StoredExtra {
+            bool borderlessFullscreen = false;
+            bool backgroundMusic = false;
+            bool providerElytra = false;
+            std::string javaCapeProvider = "vanilla";
             int androidThermalThreshold = 0;
             int androidThermalFps = 45;
             motion::Settings uiMotion{};
@@ -611,6 +615,12 @@ namespace perlin {
         o.touchInvertY = extra.touchInvertY;
         o.touchCircle = extra.touchCircle;
         o.touchLayout = extra.touchLayout;
+        o.borderlessFullscreen = extra.borderlessFullscreen;
+        o.backgroundMusic = extra.backgroundMusic;
+        o.providerElytra = extra.providerElytra;
+        if (extra.javaCapeProvider == "optifine" || extra.javaCapeProvider == "labymod" ||
+            extra.javaCapeProvider == "minecraftcapes")
+            o.javaCapeProvider = extra.javaCapeProvider;
         o.fullscreen = stored.fullscreen;
         o.fullscreenMode = display::Normalize(stored.fullscreenMode);
         o.chat = stored.chat;
@@ -765,6 +775,10 @@ namespace perlin {
         extra.touchCircle = touchCircle;
         stored.mobileTune = mobileTune;
         extra.touchLayout = touchLayout;
+        extra.borderlessFullscreen = borderlessFullscreen;
+        extra.backgroundMusic = backgroundMusic;
+        extra.providerElytra = providerElytra;
+        extra.javaCapeProvider = javaCapeProvider;
         stored.fullscreen = fullscreen;
         stored.fullscreenMode = display::Normalize(fullscreenMode);
         stored.centerCursor = centerCursor;

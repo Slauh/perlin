@@ -22,6 +22,7 @@ namespace perlin {
         std::vector<std::pair<glm::dvec3, glm::dvec3>> shape;
 
         bool buildAssist = false;
+        bool fluidHit = false;
     };
 
     glm::vec3 EntityClickPoint(const glm::dvec3& eye, const glm::dvec3& direction, const glm::dvec3& feet,

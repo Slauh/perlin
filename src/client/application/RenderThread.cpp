@@ -265,6 +265,7 @@ namespace perlin {
 
     void ClientApplication::tearDownRenderThread() {
         startupUntil = {};
+        audioDirector.StopMusic();
         audioEngine.Close();
         StopSampleProfiler();
         entityRenderer.Shutdown();

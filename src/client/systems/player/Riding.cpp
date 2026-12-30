@@ -140,7 +140,12 @@ namespace perlin {
         if (!passenger) {
             return;
         }
-        const auto seat = riding ? session.Movement().ownSeatOffset : std::nullopt;
+        auto seat = riding ? session.Movement().ownSeatOffset : std::nullopt;
+        if (riding && isBoat(ridden) && !seat) {
+            passenger->seat = ridden.pos + glm::dvec3(0, 0.35, 0);
+            passenger->seatKnown = false;
+            return;
+        }
         passenger->seatKnown = seat.has_value();
         if (seat) {
             passenger->seat = entity::motion::BedrockPlayerSeat(ridden.pos, ridden.yaw, *seat);

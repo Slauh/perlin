@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,8 @@ namespace perlin {
         std::string capeId;
         // The name of the skin tells other players that this one uses Perlin.
         bool perlinBadge = false;
+        std::shared_ptr<const std::vector<uint8_t>> capeFrames;
+        bool providerCape = false;
         bool hasSkin() const {
             return !skinRgba.empty();
         }

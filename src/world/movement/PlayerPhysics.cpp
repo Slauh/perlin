@@ -82,11 +82,19 @@ namespace perlin::physics {
                            static_cast<int>(std::floor(state.z)));
     }
 
+    static uint32_t MaterialAtHeight(const World& world, const bds::BlockPosition& p, double bottom) {
+        const auto cell = world.Query(p[0], p[1], p[2]);
+        if (cell.fluid && bottom >= p[1] + static_cast<double>(cell.fluidLevel) &&
+            world.Query(p[0], p[1] + 1, p[2]).fluid != cell.fluid)
+            return 0;
+        return FluidMaterial(cell);
+    }
+
     bool TouchesFluid(const World& world, const Box& box, uint32_t material) {
         return bds::CollectLiquidCells(
             collision::CollisionBox(box), material, false,
             [&](bds::BlockPosition position) {
-                return FluidMaterial(world.Query(position[0], position[1], position[2]));
+                return MaterialAtHeight(world, position, box.y0);
             },
             [](bds::BlockPosition, uint8_t) {});
     }
@@ -106,7 +114,7 @@ namespace perlin::physics {
                     return known[i].material;
                 }
             }
-            const uint32_t material = FluidMaterial(world.Query(at[0], at[1], at[2]));
+            const uint32_t material = MaterialAtHeight(world, at, body.y0);
             if (count < known.size()) {
                 known[count++] = {at, material};
             }

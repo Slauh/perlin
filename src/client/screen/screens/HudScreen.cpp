@@ -146,6 +146,7 @@ namespace perlin::screen {
 
     void HudScreen::FillHudChat(ui::HudState& s) {
         ui::ChatLog::Layout layout = ui::ChatLayoutFor(options.chat);
+        layout.heads = options.chat.heads;
         s.animateChat = options.betterUiAnimations;
         s.chatMotion = options.uiMotion.chat;
         const bool preview = pause.IsOpen() && pause.OnChatSettings();
@@ -315,16 +316,8 @@ namespace perlin::screen {
         s.tabEntries.clear();
         s.tabHeader.clear();
         s.tabFooter.clear();
-        if (!s.tabOpen)
-            return;
         ui::UiAssets& assets = uiAssets;
-        std::string badgeKey;
-        if (options.perlinBadges && ui::PerlinBadgeSource().width > 0) {
-            badgeKey = "perlin:badge";
-            if (!assets.HasHead(badgeKey))
-                assets.SetHead(badgeKey, ui::PerlinBadgeSource());
-        }
-        for (const session::TabPlayer& p : PartsOf(s.style).tabPlayers(live, s)) {
+        const auto head = [&](const session::TabPlayer& p) {
             std::string key = "default";
             if (p.skin && ui::SkinHasHead(p.skin->skinWidth, p.skin->skinHeight)) {
                 key = p.uuid + ":" + std::to_string(p.skin->serial);
@@ -333,6 +326,28 @@ namespace perlin::screen {
             } else if (!assets.HasHead(key)) {
                 assets.SetHead(key, ui::DefaultHeadTexture());
             }
+            return key;
+        };
+        if (options.chat.heads) {
+            const auto& players = live.ServerUi().tabPlayers;
+            for (auto& line : s.chatLines) {
+                if (line.sender.empty())
+                    continue;
+                const auto p = std::ranges::find(players, line.sender, &session::TabPlayer::name);
+                line.headKey = p == players.end() ? std::string{} : head(*p);
+                line.textOffset = line.headKey.empty() ? 0.f : 10.f;
+            }
+        }
+        if (!s.tabOpen)
+            return;
+        std::string badgeKey;
+        if (options.perlinBadges && ui::PerlinBadgeSource().width > 0) {
+            badgeKey = "perlin:badge";
+            if (!assets.HasHead(badgeKey))
+                assets.SetHead(badgeKey, ui::PerlinBadgeSource());
+        }
+        for (const session::TabPlayer& p : PartsOf(s.style).tabPlayers(live, s)) {
+            const auto key = head(p);
             const bool perlinUser = p.name == live.Connection().playerName
                                         ? options.showPerlinBadge
                                         : p.skin && brand::IsPerlinSkinId(p.skin->skinId);

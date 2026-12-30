@@ -2,6 +2,7 @@
 #include "pt_integrator.slang"
 #include "block_sampling.slang"
 #include "terrain_clip.slang"
+#include "dynamic_lights.slang"
 struct PtVertex {
     [[vk::location(0)]] vec3 position : TEXCOORD0;
     [[vk::location(1)]] vec4 normal : TEXCOORD1;
@@ -23,17 +24,8 @@ PtVarying ptVertex(PtVertex v) {
     o.uv=v.uv;
     o.color=vec4(clamp(v.color.rgb/(v.normal.w > 0.001 ? v.normal.w : 1.0),0.0,1.0),v.color.a);
     o.light=clamp(floor(v.lightTile.xy*255.0+0.5)/240.0,0.0,1.0);
-    if (u_dynParams.x > 0.5 && o.light.x*240.0 < u_dynParams.w) {
-        vec3 cell = floor(v.position)+vec3_splat(0.5)-u_camera.xyz;
-        float level=o.light.x*15.0;
-        [loop] for (int i=0;i<min(8,int(u_dynParams.y));++i) {
-            vec3 offset=cell-u_dynLights[i].xyz;
-            float reach=u_dynLights[i].w-level;
-            float d2=dot(offset,offset);
-            if (reach>0.0 && d2<reach*reach) level=u_dynLights[i].w-sqrt(d2);
-        }
-        o.light.x=saturate(level/15.0);
-    }
+    if (u_dynParams.x == 1.0 && o.light.x * 240.0 < u_dynParams.w)
+        o.light.x = max(o.light.x, fastBlockLevel(o.rel) / 15.0);
     o.tile=floor(v.lightTile.z*255.0+0.5)+256.0*floor(v.lightTile.w*255.0+0.5);
     return o;
 }
@@ -44,6 +36,8 @@ vec3 ptSceneRadiance(vec2 uv) {
     return mapped * exp2(-u_packSettings[0].x) / max(0.35,1.0-0.55*ptLuminance(mapped));
 }
 vec4 ptTerrain(PtVarying v, int layer) {
+    vec2 light = v.light;
+    light.x = fancyBlockLevel(v.rel, light.x * 15.0) / 15.0;
     vec4 tex=sampleBlock(v.uv,v.tile);
     vec3 face=ptNormal(v.rel);
     vec3 dx=dFdx(v.rel), dy=dFdy(v.rel);
@@ -54,7 +48,7 @@ vec4 ptTerrain(PtVarying v, int layer) {
     float lava=max(step(abs(v.tile-u_tiles.y),0.5),step(abs(v.tile-u_tiles.w),0.5));
     PtMaterial m=ptMaterial(tex.rgb*v.color.rgb,v.tile,v.uv,lava,true);
     if (u_skyParams.z < 0.5) {
-        vec2 lm=clamp(v.light*240.0/256.0+vec2_splat(0.5/16.0),vec2_splat(0.5/16.0),vec2_splat(15.5/16.0));
+        vec2 lm=clamp(light*240.0/256.0+vec2_splat(0.5/16.0),vec2_splat(0.5/16.0),vec2_splat(15.5/16.0));
         return vec4(ptDisplay(m.albedo*(ptDecode(texture2DLod(s_lightmap,lm,0.0).rgb)*1.5+vec3_splat(m.emission*4.0))),alpha);
     }
     vec3 n=face;
@@ -68,7 +62,7 @@ vec4 ptTerrain(PtVarying v, int layer) {
                         face*m.tangentNormal.z);
     }
     if (layer == 2 && alpha < 0.995) m.roughness=min(m.roughness,0.16);
-    vec3 color=ptSurface(v.rel,face,n,m,v.light);
+    vec3 color=ptSurface(v.rel,face,n,m,light);
     if (layer == 2 && alpha < 0.995) {
         // Thin dielectric. Keep the original scene for depth discontinuities,
         // transparent overlays and surfaces already between the glass and eye.
@@ -87,5 +81,5 @@ vec4 ptTerrain(PtVarying v, int layer) {
             }
         }
     }
-    return vec4(ptAerial(color,v.rel,v.light.y),layer == 2 ? alpha : 1.0);
+    return vec4(ptAerial(color,v.rel,light.y),layer == 2 ? alpha : 1.0);
 }

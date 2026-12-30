@@ -29,8 +29,7 @@ namespace perlin::server::player {
             around.underWorld = !s.ChangingDimension() && feet < RangeOf(dimension).minY - 64;
             if (!mode.Untouchable()) {
                 const auto touch = [&](double y) {
-                    const auto block = world->blocks.Read(BlockPos::Containing(dimension, s.X(), y, s.Z()));
-                    return block ? world->touches[*block] : 0u;
+                    return world->touches.At(world->blocks, dimension, s.X(), y, s.Z()).value_or(0);
                 };
                 around.feet = touch(feet + 0.1);
                 around.body = touch(feet + 1.0);

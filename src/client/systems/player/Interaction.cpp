@@ -160,12 +160,14 @@ namespace perlin {
         for (int i = 0; i < 64 && traveled <= reach; i++) {
             std::vector<physics::Box>& boxes = selectionScratch;
             bool targetable = world.Selection(cell.x, cell.y, cell.z, boxes);
+            const auto solids = boxes.size();
             if (fluids != FluidAim::None) {
                 const physics::BlockShape shape = world.Query(cell.x, cell.y, cell.z);
                 const bool hit = shape.fluid != 0 &&
                                  (fluids == FluidAim::Water ? shape.fluid == 1 : shape.fluidDepth == 0);
                 if (hit) {
-                    boxes.push_back({0, 0, 0, 1, 1, 1});
+                    const bool covered = world.Query(cell.x, cell.y + 1, cell.z).fluid == shape.fluid;
+                    boxes.push_back({0, 0, 0, 1, covered ? 1.0f : shape.fluidLevel, 1});
                     targetable = true;
                 }
             }
@@ -173,25 +175,29 @@ namespace perlin {
                 double bestT = std::numeric_limits<double>::infinity();
                 int bestFace = 1;
                 glm::dvec3 lo(0), hi(0);
-                const auto test = [&](const glm::dvec3& l, const glm::dvec3& h) {
+                bool fluidHit = false;
+                const auto test = [&](const glm::dvec3& l, const glm::dvec3& h, bool fluid) {
                     double t;
                     int f;
                     if (RayBox(eye, dir, l, h, reach, t, f) && t < bestT) {
                         bestT = t;
                         bestFace = f;
+                        fluidHit = fluid;
                         lo = l;
                         hi = h;
                     }
                 };
                 const glm::dvec3 base(cell);
                 for (const physics::Box& x : boxes)
-                    test(base + glm::dvec3(x.x0, x.y0, x.z0), base + glm::dvec3(x.x1, x.y1, x.z1));
+                    test(base + glm::dvec3(x.x0, x.y0, x.z0), base + glm::dvec3(x.x1, x.y1, x.z1),
+                         &x == &boxes.back() && boxes.size() > solids);
                 if (bestT <= reach) {
                     best.kind = AimHit::Kind::Block;
                     best.bx = cell.x;
                     best.by = cell.y;
                     best.bz = cell.z;
                     best.face = bestFace;
+                    best.fluidHit = fluidHit;
                     best.distance = bestT;
                     best.point = eye + dir * bestT;
                     best.boxLo = lo;

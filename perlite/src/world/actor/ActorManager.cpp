@@ -1,3 +1,4 @@
+#include "world/actor/interaction/Boats.hpp"
 #include "world/actor/ActorManager.hpp"
 
 #include "world/actor/access/Budget.hpp"
@@ -113,6 +114,7 @@ namespace perlin::server {
         auto& level = world.ctx().get<Level>();
         const auto& tick = actorTick();
         level.beginTurns();
+        tickBoats(world);
         ecs::run(tick.before, world);
         takeTurns(turn, world.ctx().get<Roster>().actors);
         ecs::run(tick.after, world);

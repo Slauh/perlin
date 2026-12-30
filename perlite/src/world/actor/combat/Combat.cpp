@@ -11,6 +11,8 @@
 #include "world/actor/combat/MobLoot.hpp"
 #include "world/actor/component/Components.hpp"
 #include "world/actor/mob/MobDef.hpp"
+#include "world/actor/mob/MobItems.hpp"
+#include "world/actor/component/Boat.hpp"
 #include "world/actor/spawn/Spawner.hpp"
 #include "world/level/end/DragonFight.hpp"
 
@@ -158,7 +160,7 @@ namespace perlin::server::actor {
 
     bool Combat::attack(Session& by, uint64_t id, float damage, float knockback) const {
         const auto actor = world->ctx().get<Roster>().find(id);
-        if (actor == entt::null || !world->any_of<Creature, EndCrystal>(actor)) {
+        if (actor == entt::null || !world->any_of<Creature, EndCrystal, Boat>(actor)) {
             return false;
         }
         const auto& position = world->get<Position>(actor);
@@ -168,6 +170,13 @@ namespace perlin::server::actor {
         const double reach = world->all_of<Dragon>(actor) ? 7.0 + 8.0 : 7.0;
         if (dx * dx + dy * dy + dz * dz > reach * reach) {
             return false;
+        }
+        if (const auto* boat = world->try_get<Boat>(actor)) {
+            auto& level = world->ctx().get<Level>();
+            if (!by.Creative() && level.rule("doentitydrops"))
+                level.dropItem(stackOf(boat->item, 1), position.x, position.y, position.z, 0, 0.1, 0);
+            Spawner(*world).remove(actor);
+            return true;
         }
         return hurt(actor, {damage, by.X(), by.Z(), &by, knockback});
     }

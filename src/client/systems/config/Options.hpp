@@ -71,6 +71,7 @@ namespace perlin {
         // Android and iOS.
         bool bottom = !platform::kMobile;
         int scrollSpeed = 3;
+        bool heads = false;
     };
 
     struct SkinParts {
@@ -110,6 +111,10 @@ namespace perlin {
         int maxFps = kDefaultFpsCap;
         bool vsync = kDefaultVsync;
         bool fullscreen = false;
+        bool borderlessFullscreen = false;
+        bool backgroundMusic = false;
+        bool providerElytra = false;
+        std::string javaCapeProvider = "vanilla";
         display::FullscreenMode fullscreenMode;
         bool centerCursor = false;
         bool autoUpdate = true;

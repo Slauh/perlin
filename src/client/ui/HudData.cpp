@@ -838,6 +838,7 @@ namespace perlin::ui {
                 mixq(l.pose.reveal);
             }
             mixf(l.textOffset);
+            mixs(l.headKey);
             if (!l.image.texture.empty()) {
                 mixs(l.image.texture);
                 mixf(l.image.x);

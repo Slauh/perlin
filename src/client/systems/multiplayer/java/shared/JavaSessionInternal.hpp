@@ -24,6 +24,7 @@ namespace perlin::java_session_detail {
     }
 
     inline std::string SkinCacheKey(const java::Textures& t) {
-        return t.skin + "|" + t.cape + (t.slim ? "|slim" : "|classic");
+        return t.skin + "|" + t.cape + (t.slim ? "|slim" : "|classic") +
+               (t.capeOverride.empty() ? "" : "|" + t.capeOverride);
     }
 }

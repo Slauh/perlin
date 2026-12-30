@@ -253,6 +253,7 @@ namespace perlin::jshader {
             add({"iris_ModelViewMat", "mat4", "", 0});
             add({"gbufferModelViewInverse", "mat4", "", 0});
             add({"perlinDynamicLights", "vec4", "8", 8});
+            add({"perlinDynamicMode", "float", "", 0});
             add({"perlinDynamicCount", "float", "", 0});
         }
         {
@@ -617,7 +618,10 @@ namespace perlin::jshader {
         float level = iris_UV2Raw.x / 16.0;
         for (int i = 0; i < clamp(int(perlinDynamicCount), 0, 8); ++i) {
             vec4 light = perlinDynamicLights[i];
-            level = max(level, light.w - length(relative - light.xyz));
+            vec3 delta = relative - light.xyz;
+            float distanceToLight = perlinDynamicMode == 1.0
+                ? dot(abs(floor(delta + vec3(0.5001))), vec3(1.0)) : length(delta);
+            level = max(level, light.w - distanceToLight);
         }
         iris_UV2.x = clamp(level * 16.0, 0.0, 240.0);
     }

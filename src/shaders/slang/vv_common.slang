@@ -43,23 +43,7 @@
 
 #define CLOUD_THICKNESS max(S_CLOUD_THICKNESS, 1.0)
 
-float dynamicLevel(vec3 rel)
-{
-    // Camera-relative sphere covers the entire active light set.
-    [branch] if (u_camera.w > 0.0 && dot(rel, rel) > u_camera.w)
-        return 0.0;
-    float best = 0.0;
-    int count = clamp(int(floor(u_dynParams.y + 0.5)), 0, 8);
-    VV_LOOP for (int i = 0; i < count; i++)
-    {
-        vec3 d = rel - u_dynLights[i].xyz;
-        float reach = u_dynLights[i].w - best;
-        float d2 = dot(d, d);
-        if (reach > 0.0 && d2 < reach * reach)
-            best = max(best, u_dynLights[i].w - sqrt(d2));
-    }
-    return clamp(best, 0.0, 15.0);
-}
+#include "dynamic_lights.slang"
 
 float linearFog(float distance, float fogStart, float fogEnd)
 {

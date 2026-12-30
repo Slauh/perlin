@@ -1270,7 +1270,8 @@ namespace perlin::entity {
                     continue;
                 Layer layer;
                 layer.glint = e.armorEnchanted[slot];
-                layer.texture = (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0)
+                layer.texture = (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0 &&
+                                 (!e.skin->providerCape || in.providerElytra))
                                     ? std::string("#cape")
                                     : texture;
                 layer.material = assets.Material("entity_alphatest", nativeArmor);

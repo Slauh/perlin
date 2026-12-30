@@ -27,6 +27,13 @@ namespace perlin::server {
                    BlockCatalog::Instance().KnownHash(BlockRegistry::Instance().Hash(block));
         }
 
+        void PlacedSound(const PlayerList& players, const Session& by, const BlockPos& at, uint16_t block) {
+            const auto hash = BlockRegistry::Instance().Hash(block);
+            for (Session* listener : players.In(at.dimension))
+                if (listener != &by)
+                    listener->PlaySound("Place", at.x + 0.5, at.y + 0.5, at.z + 0.5, hash);
+        }
+
         void TakeOne(Session& by) {
             if (by.Creative())
                 return;
@@ -100,6 +107,7 @@ namespace perlin::server {
         if (!by.InReach(at.x, at.y, at.z) || Occupied(at, whole) || events.BlockPlace(by, at, item.name))
             return false;
         blocks.Write(at, whole);
+        PlacedSound(players, by, at, whole);
         TakeOne(by);
         return true;
     }
@@ -169,6 +177,7 @@ namespace perlin::server {
             if (plan.water)
                 blocks.WriteLiquid(plan.at, waterlog::Water());
         }
+        PlacedSound(players, by, at, block);
         containers.Unpack(at, held, aim.face);
         TakeOne(by);
         return true;

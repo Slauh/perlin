@@ -1,3 +1,4 @@
+#include "world/actor/interaction/Boats.hpp"
 #include "world/actor/interaction/Interaction.hpp"
 
 #include "network/session/Session.hpp"
@@ -311,7 +312,7 @@ namespace perlin::server::actor {
     bool interact(entt::registry& world, Session& by, uint64_t id) {
         const auto& level = world.ctx().get<Level>();
         const entt::handle mob(world, world.ctx().get<Roster>().find(id));
-        if (!mob || !mob.all_of<Creature>() || mob.any_of<Dying, Dragon>() || !by.InGame() || by.Dead() ||
+        if (!mob || !mob.any_of<Creature, Boat>() || mob.any_of<Dying, Dragon>() || !by.InGame() || by.Dead() ||
             by.Visitor() || by.Spectator() || by.DimensionId() != level.dimension) {
             return false;
         }
@@ -319,6 +320,15 @@ namespace perlin::server::actor {
         const double dx = at.x - by.X(), dy = at.y - (by.Y() - kEyeHeight), dz = at.z - by.Z();
         if (dx * dx + dy * dy + dz * dz > 36 || !level.loaded(at.x, at.z)) {
             return false;
+        }
+        if (mob.all_of<Boat>()) {
+            if (by.Sneaking() || mob.get<Boat>().driver)
+                return false;
+            for (auto e : world.view<Boat>())
+                if (world.get<Boat>(e).driver == by.Id())
+                    return false;
+            setDriver(world, mob.entity(), by.Id());
+            return true;
         }
         const ItemStack held = by.Inventory().Held();
         const auto* item = held.Empty() ? nullptr : BlockCatalog::Instance().ItemById(held.networkId);

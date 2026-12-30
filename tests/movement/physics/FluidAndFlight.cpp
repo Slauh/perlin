@@ -61,7 +61,11 @@ TEST(FluidPhysics, EnteringWaterSplashesOnce) {
     state = {};
     state.y = 0.5f;
     Step(state, Controls{}, attr, world);
-    EXPECT_TRUE(state.inWater);
+    EXPECT_FALSE(state.inWater) << "the player is above the shallow water surface";
+    state = {};
+    state.y = 0.05f;
+    Step(state, Controls{}, attr, world);
+    EXPECT_TRUE(state.inWater) << "the player's feet intersect shallow water";
 }
 
 TEST(FluidPhysics, HoneySlowsTheSlide) {

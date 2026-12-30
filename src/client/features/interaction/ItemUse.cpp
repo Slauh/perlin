@@ -213,7 +213,7 @@ namespace perlin::interaction {
     void Player::PressItemKeys(GameSession& live) {
         if (inputManager.Pressed(Action::PickBlock)) {
             entity::Entity picked;
-            if (aimHit.kind == AimHit::Kind::Block)
+            if (!aimHit.fluidHit && aimHit.kind == AimHit::Kind::Block)
                 live.Actions().SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
             else if (aimHit.kind == AimHit::Kind::Entity && live.Entities().Find(aimHit.entity, picked))
                 live.Actions().SendPickEntity(picked.runtimeId);

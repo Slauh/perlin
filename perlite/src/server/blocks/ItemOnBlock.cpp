@@ -7,12 +7,15 @@
 #include "server/level/Portals.hpp"
 #include "server/player/PlayerList.hpp"
 #include "world/actor/mob/MobRegistry.hpp"
+#include "world/actor/component/Boat.hpp"
+#include "world/level/block/Waterlog.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/block/Blocks.hpp"
 #include "world/level/end/DragonFight.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace perlin::server {
     namespace {
@@ -31,6 +34,36 @@ namespace perlin::server {
 
     bool ItemOnBlock::Use(Session& by, const BlockPos& at, int face, const CatalogItem& item) {
         const std::string& n = item.name;
+        if (actor::boatVariant(n) >= 0) {
+            const auto base = blocks.Read(at);
+            if (!base)
+                return false;
+            const bool onWater = waterlog::IsWater(*base);
+            const auto spot = onWater ? at : at.Beside(face);
+            const auto below = blocks.Read(spot);
+            const auto above = blocks.Read(spot.Up());
+            if (!below || !above || BlockSolid(*above) || (!onWater && BlockSolid(*below)) ||
+                !by.InReach(spot.x, spot.y, spot.z))
+                return false;
+            const int depth = bedrock::Blocks::Get().Int(*below, "liquid_depth").value_or(0);
+            const double height = waterlog::IsWater(*below) ? (depth >= 8 ? 1.0 : (8 - depth) / 9.0) - 0.15 : 0;
+            auto& dimension = actors.In(at.dimension);
+            const actor::Position pos{spot.x + 0.5, spot.y + height, spot.z + 0.5};
+            for (const auto other : dimension.World().view<actor::Boat>()) {
+                const auto& p = dimension.World().get<actor::Position>(other);
+                if (std::abs(p.x - pos.x) < 1.375 && std::abs(p.z - pos.z) < 1.375 && std::abs(p.y - pos.y) < 0.6)
+                    return false;
+            }
+            if (!dimension.Spawn().boat(n, pos, by.Yaw() + 90.f))
+                return false;
+            TakeOne(by);
+            for (Session* s : players.In(at.dimension))
+                if (onWater)
+                    s->PlaySound("Splash", pos.x, pos.y, pos.z);
+                else
+                    s->PlaySound("Place", pos.x, pos.y, pos.z, BlockRegistry::Instance().Hash(*base));
+            return true;
+        }
         if (n == "minecraft:bucket")
             return buckets.Fill(by);
         if (n.ends_with("_bucket"))
@@ -112,6 +145,8 @@ namespace perlin::server {
             return false;
         blocks.Write(at, all.With(frame, "end_portal_eye_bit", true));
         TakeOne(by);
+        for (Session* s : players.In(at.dimension))
+            s->PlaySound("EnderEyePlaced", at.x + 0.5, at.y + 0.5, at.z + 0.5);
         OpenEndPortal(at);
         return true;
     }
@@ -134,6 +169,8 @@ namespace perlin::server {
                 for (int px = -1; px <= 1; px++)
                     for (int pz = -1; pz <= 1; pz++)
                         blocks.Write(centre.Offset(px, 0, pz), portal);
+                for (Session* s : players.In(centre.dimension))
+                    s->PlaySound("EndPortalCreated", centre.x + 0.5, centre.y + 0.5, centre.z + 0.5);
                 return;
             }
     }

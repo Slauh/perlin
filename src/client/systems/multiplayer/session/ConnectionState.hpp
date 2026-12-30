@@ -69,6 +69,7 @@ namespace perlin::session {
         xbox::Credentials onlineCreds;
         std::shared_ptr<xbox::Account> account;
         std::string accountKey;
+        std::atomic<int> capeProvider{0};
         std::string playerName = "Perlin";
         LoadedSkin skin;
         std::shared_ptr<::evp_pkey_st> swapKey;

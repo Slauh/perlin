@@ -27,6 +27,7 @@ namespace perlin::server::actor {
         entt::handle mob(const std::string& identifier, double x, double y, double z, bool persistent = true,
                          const SpawnLook* look = nullptr) const;
         entt::handle dragon(double x, double y, double z) const;
+        entt::handle boat(const std::string& item, Position position, float yaw, uint64_t savedId = 0) const;
         entt::handle crystal(double x, double y, double z, bool showBase) const;
         entt::handle fallingBlock(double x, double y, double z, uint16_t block) const;
         entt::handle tnt(double x, double y, double z, int fuse) const;

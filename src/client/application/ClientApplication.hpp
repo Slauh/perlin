@@ -512,6 +512,7 @@ namespace perlin {
             StreamingMemory terrainMemory;
             Clock::time_point lastTrim = Clock::now();
             int appliedFullscreen = -1;
+            bool appliedBorderless = false;
             display::FullscreenMode appliedFullscreenMode;
             Clock::time_point fullscreenSettle{};
             Clock::time_point minimizedSince{};

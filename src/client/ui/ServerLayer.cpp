@@ -12,53 +12,6 @@
 
 namespace perlin::ui {
     namespace {
-        const char* BarColor(int c) {
-
-            static const char* const colors[] = {"#808080", "#5555ff", "#ff5555", "#55ff55",
-                                                 "#ffff55", "#aa00aa", "#ffffff", "#ff55ff"};
-            return colors[std::clamp(c, 0, 7)];
-        }
-
-        // The 1.8.9 boss bar sprites from textures/gui/icons.png (182x5 at v=74 and v=79),
-        // stored as horizontal runs: {row, x0, x1, rgb}.
-        struct BossRun {
-            int row, x0, x1;
-            uint32_t rgb;
-        };
-        constexpr BossRun kBossBack[] = {
-            {0, 1, 181, 0x26001e},   {1, 0, 1, 0x26001e},     {1, 1, 2, 0x570044},
-            {1, 2, 3, 0x4e003d},     {1, 3, 179, 0x490039},   {1, 179, 180, 0x4e003d},
-            {1, 180, 181, 0x570044}, {1, 181, 182, 0x26001e}, {2, 0, 1, 0x26001e},
-            {2, 1, 2, 0x490039},     {2, 2, 3, 0x400032},     {2, 3, 179, 0x39002c},
-            {2, 179, 180, 0x400032}, {2, 180, 181, 0x490039}, {2, 181, 182, 0x26001e},
-            {3, 0, 1, 0x26001e},     {3, 1, 2, 0x570044},     {3, 2, 3, 0x4e003d},
-            {3, 3, 179, 0x490039},   {3, 179, 180, 0x4e003d}, {3, 180, 181, 0x570044},
-            {3, 181, 182, 0x26001e}, {4, 1, 181, 0x26001e}};
-        constexpr BossRun kBossFill[] = {
-            {0, 1, 2, 0x2d0023},     {0, 2, 4, 0x3c002f},     {0, 4, 177, 0x4a003a},
-            {0, 177, 179, 0x3c002f}, {0, 179, 181, 0x2d0023}, {1, 0, 1, 0x2d0023},
-            {1, 1, 2, 0x6e0056},     {1, 2, 180, 0xec00b8},   {1, 180, 181, 0x7c0061},
-            {1, 181, 182, 0x2d0023}, {2, 0, 1, 0x2d0023},     {2, 1, 2, 0x89006b},
-            {2, 2, 177, 0xb90090},   {2, 177, 178, 0xbd0093}, {2, 178, 180, 0xad0087},
-            {2, 180, 181, 0x89006b}, {2, 181, 182, 0x2d0023}, {3, 0, 1, 0x2d0023},
-            {3, 1, 2, 0x73005a},     {3, 2, 180, 0x8c006d},   {3, 180, 181, 0x6e0056},
-            {3, 181, 182, 0x2d0023}, {4, 1, 2, 0x2d0023},     {4, 2, 4, 0x3c002f},
-            {4, 4, 177, 0x4a003a},   {4, 177, 179, 0x3c002f}, {4, 179, 181, 0x2d0023}};
-
-        void BossSprite(SceneBuilder& out, const BossRun* runs, size_t count, float x, float y, int width,
-                        const char* z) {
-            char color[8];
-            for (size_t i = 0; i < count; i++) {
-                const BossRun& r = runs[i];
-                const int x1 = std::min(r.x1, width);
-                if (x1 <= r.x0)
-                    continue;
-                std::snprintf(color, sizeof(color), "#%06x", static_cast<unsigned>(r.rgb));
-                kit::Rect(out, x + static_cast<float>(r.x0), y + static_cast<float>(r.row),
-                          static_cast<float>(x1 - r.x0), 1, color, z);
-            }
-        }
-
         // FontRenderer.getStringWidth: section codes take no space, bold adds 1 to each glyph,
         // and a colour code or reset ends bold.
         int VanillaWidth(std::string_view text) {
@@ -98,36 +51,34 @@ namespace perlin::ui {
         doc.scene.theme = Theme::Server;
         SceneBuilder out(doc.scene.nodes);
         float y = 12.0f;
-        if (data.style == HudStyle::Java && !data.bars.empty()) {
-            // GuiIngame.renderBossHealth: one bar at (w/2 - 91, 12), filled to (int)(health * 183)
-            // pixels, and the name centred above it at y = 2 in white with a shadow.
-            const auto& bar = data.bars.front();
-            const int x = guiW / 2 - 91;
-            BossSprite(out, kBossBack, std::size(kBossBack), static_cast<float>(x), 12.0f, 182, "1");
-            const int filled = static_cast<int>(std::clamp(bar.progress, 0.0f, 1.0f) * 183.0f);
-            if (filled > 0)
-                BossSprite(out, kBossFill, std::size(kBossFill), static_cast<float>(x), 12.0f, filled, "2");
-            const int textW = VanillaWidth(bar.title);
-            const float tx = static_cast<float>(guiW / 2 - textW / 2);
-            kit::Label(out, tx, 2.0f, static_cast<float>(textW + 2), "t s",
-                       kit::Formatted(bar.title, "#ffffff"), "3");
-        }
+        constexpr const char* colors[] = {"pink", "blue", "red", "green", "yellow", "purple", "white"};
+        constexpr const char* overlays[] = {"", "notched_6", "notched_10", "notched_12", "notched_20"};
         for (const auto& bar : data.bars) {
-            if (data.style == HudStyle::Java)
+            if (y + 5 > guiH)
                 break;
-            const float w = 182.0f, x = (guiW - w) / 2.0f;
-            Text(out, bar.title, x - 100, y - 10, w + 200, "c");
-            kit::Rect(out, x, y, w, 5, "#202020e0", "1");
-            kit::Rect(out, x, y, w * std::clamp(bar.progress, 0.0f, 1.0f), 5, BarColor(bar.color), "2");
-            if (bar.overlay > 0) {
-                const int segments = bar.overlay == 1   ? 6
-                                     : bar.overlay == 2 ? 10
-                                     : bar.overlay == 3 ? 12
-                                                        : 20;
-                for (int i = 1; i < segments; i++)
-                    kit::Rect(out, x + w * static_cast<float>(i) / static_cast<float>(segments), y, 1, 5,
-                              "#000000a0", "4");
-            }
+            const float x = static_cast<float>(guiW / 2 - 91);
+            const bool java = data.style == HudStyle::Java;
+            const int color = !java && bar.color == 7 ? 0 : std::clamp(bar.color, 0, 6);
+            const int filled = std::clamp(static_cast<int>(std::clamp(bar.progress, 0.f, 1.f) *
+                                                           (java ? 183.f : 182.f)), 0, 182);
+            const auto draw = [&](const char* kind, bool progress, const char* layer) {
+                if (progress && !filled)
+                    return;
+                auto& sprite = kit::Image(out, x, y, 182, 5, std::string("textures/ui/boss_bar_") + kind +
+                                          (progress ? "_progress" : "_background"), layer);
+                if (progress && filled < 182)
+                    sprite.clipDirection = "left " + std::to_string(filled / 182.f);
+            };
+            const bool notches = bar.overlay > 0 && bar.overlay <= 4;
+            draw(colors[color], false, "1");
+            if (notches)
+                draw(overlays[bar.overlay], false, "2");
+            draw(colors[color], true, "3");
+            if (notches)
+                draw(overlays[bar.overlay], true, "4");
+            const int textW = VanillaWidth(bar.title);
+            kit::Label(out, static_cast<float>(guiW / 2 - textW / 2), y - 10, static_cast<float>(textW + 2),
+                       "t s", kit::Formatted(bar.title, "#ffffff"), "5");
             y += 19.0f;
         }
         if (data.scoreboard) {
@@ -169,7 +120,7 @@ namespace perlin::ui {
         std::string s =
             std::to_string(guiW) + "x" + std::to_string(guiH) + (data.style == HudStyle::Java ? "|j|" : "|");
         for (const auto& b : data.bars)
-            s += b.title + "," + std::to_string(static_cast<int>(b.progress * 183.0f)) + "," +
+            s += b.title + "," + std::to_string(static_cast<int>(b.progress * (data.style == HudStyle::Java ? 183.0f : 182.0f))) + "," +
                  std::to_string(b.color) + "," + std::to_string(b.overlay) + ";";
         if (data.scoreboard) {
             s += "|sb:" + data.scoreboardTitle;

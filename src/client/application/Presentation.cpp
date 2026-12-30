@@ -236,13 +236,20 @@ namespace perlin {
         if (!args.headless) {
             int& appliedFullscreen = frameLocals.appliedFullscreen;
             Clock::time_point& fullscreenSettle = frameLocals.fullscreenSettle;
+            if (appliedFullscreen >= 0 && !frameLocals.appliedBorderless && options.borderlessFullscreen) {
+                options.fullscreen = true;
+                options.Save();
+            }
+            frameLocals.appliedBorderless = options.borderlessFullscreen;
             if (inputManager.Pressed(Action::Fullscreen)) {
                 options.fullscreen = !options.fullscreen;
                 options.Save();
             }
             const bool windowFullscreen = platform->IsFullscreen();
             const auto fsNow = Clock::now();
-            const auto selectedMode = display::Normalize(options.fullscreenMode);
+            // An empty SDL display mode keeps the desktop resolution and refresh rate.
+            const auto selectedMode = options.borderlessFullscreen ? display::FullscreenMode{}
+                                                                   : display::Normalize(options.fullscreenMode);
             const bool fullscreenChanged =
                 appliedFullscreen < 0 || static_cast<bool>(appliedFullscreen) != options.fullscreen;
             const bool modeChanged = frameLocals.appliedFullscreenMode != selectedMode;

@@ -36,9 +36,10 @@ with tempfile.TemporaryDirectory() as temp:
     for name in ('terrain_solid', 'terrain_cutout', 'terrain_translucent'):
         terrain = (root / 'out' / (name + '.slang')).read_text()
         assert 'light.x < u_dynParams.w' in terrain
-        assert 'dynamicLevel(relative)' in terrain
+        assert 'dynamicLevel(v_lightRelative)' in terrain
+        assert 'fastBlockLevel(relative)' in terrain and 'output.v_lightRelative' in terrain
         vivid = (pathlib.Path(__file__).resolve().parents[2] /
                  'src/shaders/slang/programs' / ('vv_' + name + '.slang')).read_text()
         assert 'light.x < u_dynParams.w' in vivid
-        assert 'dynamicLevel(cell)' in vivid
+        assert 'fastBlockLevel(relative)' in vivid and 'fancyBlockLevel(input.v_rel' in vivid
 print('Weather shader generation regression passed')

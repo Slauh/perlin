@@ -38,17 +38,19 @@ vec2 v_texcoord0 : TEXCOORD0;
 vec2 v_lightmapUV : TEXCOORD1;
 float v_fogAmount : COLOR2;
 float v_layer : TEXCOORD3;
+vec3 v_lightRelative : TEXCOORD2;
 '''
-TERRAIN_IO = 'v_color0, v_texcoord0, v_lightmapUV, v_fogAmount, v_layer'
-TERRAIN_CALL = 'v_color0, v_texcoord0, v_lightmapUV, vec2_splat(0.0), vec4(u_fogColor.rgb, v_fogAmount), v_layer'
+TERRAIN_IO = 'v_color0, v_texcoord0, v_lightmapUV, v_fogAmount, v_layer, v_lightRelative'
+TERRAIN_CALL = 'v_color0, v_texcoord0, litUV, vec2_splat(0.0), vec4(u_fogColor.rgb, v_fogAmount), v_layer'
 TERRAIN_ARGS = 'vec4 v_color0, vec2 v_texcoord0, vec2 v_lightmapUV, vec2 v_ditheringAndMaskTinting, vec4 v_fog, float v_layer'
 TERRAIN_VERTEX = '''void main()
 {
     vec3 relative;
     gl_Position = rdTerrainClip(a_position, relative);
     vec2 light = floor(a_texcoord1.xy * 255.0 + 0.5);
-    if (u_dynParams.x > 0.5 && light.x < u_dynParams.w)
-        light.x = max(light.x, dynamicLevel(relative) * 16.0);
+    v_lightRelative = relative;
+    if (u_dynParams.x == 1.0 && light.x < u_dynParams.w)
+        light.x = max(light.x, fastBlockLevel(relative) * 16.0);
     v_color0 = a_color0;
     v_texcoord0 = a_texcoord0;
     v_layer = floor(a_texcoord1.z * 255.0 + 0.5) + floor(a_texcoord1.w * 255.0 + 0.5) * 256.0;
@@ -194,7 +196,12 @@ vec4 rdLightmap(vec2 uv) {
 }
 """
         write(name + '.sc', '$input ' + TERRAIN_IO + '\n' + COMMON + DEFINES + prefix + body +
-              '\nvoid main() { gl_FragColor = rdMain(' + TERRAIN_CALL + '); }\n', 'RenderChunk.' + render_pass)
+              '''
+void main() {
+    vec2 litUV = v_lightmapUV;
+    if (u_dynParams.x > 1.5 && litUV.x * 256.0 - 8.0 < u_dynParams.w)
+        litUV.x = max(litUV.x, (dynamicLevel(v_lightRelative) + 0.5) / 16.0);
+    gl_FragColor = rdMain(''' + TERRAIN_CALL + '); }\n', 'RenderChunk.' + render_pass)
 
     write('varying_ui.def.sc', UI_VARYING)
     ui_inputs = '$input a_position, a_color0, a_texcoord0, i_data0, i_data1, i_data2, i_data3, i_data4, i_data5, i_data6, i_data7\n$output '

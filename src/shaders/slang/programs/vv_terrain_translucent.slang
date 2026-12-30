@@ -69,11 +69,8 @@ void stageMain()
 
     v_fog = vec2(length(relative), max(length(relative.xz), abs(relative.y)));
     vec2 light = floor(a_texcoord1.xy * 255.0 + 0.5);
-    if (u_dynParams.x > 0.5 && light.x < u_dynParams.w)
-    {
-        vec3 cell = floor(a_position) + vec3_splat(0.5) - u_camera.xyz;
-        light.x = max(light.x, floor(dynamicLevel(cell)) * 16.0);
-    }
+    if (u_dynParams.x == 1.0 && light.x < u_dynParams.w)
+        light.x = max(light.x, fastBlockLevel(relative) * 16.0);
     v_rel = relative;
     v_light = clamp(light / 240.0, 0.0, 1.0);
     v_color0 = vec4(unshadeTerrainTint(a_color0.rgb, a_normal.w), a_color0.a);
@@ -507,6 +504,7 @@ float4 fsMain(FsIn input) : SV_Target
     fs_stage::v_light = input.v_light;
     fs_stage::v_foliage = input.v_foliage;
     fs_stage::v_haze = input.v_haze;
+    fs_stage::v_light.x = fancyBlockLevel(input.v_rel, input.v_light.x * 15.0) / 15.0;
     fs_stage::stageMain();
     return fs_stage::gl_FragColor;
 }

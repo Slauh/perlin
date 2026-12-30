@@ -312,6 +312,9 @@ namespace perlin::interaction {
         }
 
         bool MayStartBreaking(GameSession& live, const ui::HudItem& held, const std::string& blockName) {
+            if (blockName == "minecraft:water" || blockName == "minecraft:flowing_water" ||
+                blockName == "minecraft:lava" || blockName == "minecraft:flowing_lava")
+                return false;
             if (live.Spectator() || !live.Player().MayMine())
                 return false;
             constexpr int kUseWorldGameMode = 5;
@@ -363,7 +366,7 @@ namespace perlin::interaction {
         live.Actions().SendBreakAction(0, x, y, z, face);
         live.Actions().SendBreakAction(1, x, y, z, face);
         live.NetLevel().SetBlock(fire.x, fire.y, fire.z, 0);
-        sounds.PlayBlockEvent(name, "break", glm::dvec3(fire) + 0.5);
+        sounds.PlayLocalBreak(name, glm::dvec3(fire) + 0.5);
         vibrateBlockBroken();
         return true;
     }
@@ -385,6 +388,10 @@ namespace perlin::interaction {
         bool loaded = false;
         const uint16_t id = live.NetLevel().GetBlock(x, y, z, loaded);
         if (!loaded || id == 0)
+            return false;
+        const auto& name = blockPalette.Registry().Name(id);
+        if (name == "minecraft:water" || name == "minecraft:flowing_water" ||
+            name == "minecraft:lava" || name == "minecraft:flowing_lava")
             return false;
         if (dispatchModInteract(abi::InteractKind::StartBreak, x, y, z, face, 0))
             return false;
@@ -434,7 +441,7 @@ namespace perlin::interaction {
 
     void Player::ShowBlockBreak(GameSession& live, int x, int y, int z, const std::string& blockName) {
         if (!blockName.empty())
-            sounds.PlayBlockEvent(blockName, "break", glm::dvec3(x + 0.5, y + 0.5, z + 0.5));
+            sounds.PlayLocalBreak(blockName, glm::dvec3(x + 0.5, y + 0.5, z + 0.5));
         bool loaded = false;
         const uint16_t id = live.NetLevel().GetBlock(x, y, z, loaded);
         if (loaded && id != 0)
@@ -520,7 +527,7 @@ namespace perlin::interaction {
     }
 
     bool Player::MinesAimedBlock(GameSession& live, const ui::HudItem& held) const {
-        if (aimHit.kind != AimHit::Kind::Block ||
+        if (aimHit.fluidHit || aimHit.kind != AimHit::Kind::Block ||
             (SessionGameMode(live) == ui::GameMode::Creative && held.name.ends_with("_sword")))
             return false;
         bool loaded = false;
@@ -614,7 +621,7 @@ namespace perlin::interaction {
             return;
         }
         std::optional<helddestroy::Target> target;
-        if (aimHit.kind == AimHit::Kind::Block)
+        if (!aimHit.fluidHit && aimHit.kind == AimHit::Kind::Block)
             target = helddestroy::Target{{aimHit.bx, aimHit.by, aimHit.bz}, aimHit.face};
         if (!button.pressed) {
             heldDestroy.Sample(target, player.TravelDistance(), player.TraveledLastTick());
@@ -629,7 +636,7 @@ namespace perlin::interaction {
 
     void Player::BreakSurvival(GameSession& live, const ui::HudItem& held) {
         const auto actor = player.Actor();
-        const bool aims = aimHit.kind == AimHit::Kind::Block && !live.World().Adventure().immutableWorld;
+        const bool aims = !aimHit.fluidHit && aimHit.kind == AimHit::Kind::Block && !live.World().Adventure().immutableWorld;
         if (aims)
             actor.emplace_or_replace<AimedBlock>(glm::ivec3{aimHit.bx, aimHit.by, aimHit.bz}, aimHit.face);
         else
