@@ -1,6 +1,7 @@
 #include "test_util.hpp"
 #include "network/session/GameplayRules.hpp"
 #include "protocol/Packets.hpp"
+#include "server/blocks/BlockPlacement.hpp"
 #include "world/inventory/Inventory.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include <cmath>
@@ -12,6 +13,11 @@ namespace proto = perlin::proto;
 
 int main(int argc, char** argv) {
     using namespace gameplay;
+    for (int floor = -60; floor < 320; ++floor) {
+        const double eye = static_cast<float>(floor) + 1.62f;
+        CHECK(!StandsIn({0, 1, floor - 1, 0}, 0.9, eye, 0.5)); // the next block of a bridge
+        CHECK(StandsIn({0, 1, floor, 0}, 0.9, eye, 0.5));
+    }
     CHECK(SprintIntent(false, true, false, false, true));
     CHECK(SprintIntent(true, false, false, false, true));
     CHECK(!SprintIntent(true, false, true, true, true));

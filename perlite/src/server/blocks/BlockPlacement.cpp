@@ -85,7 +85,9 @@ namespace perlin::server {
             const auto whole = DoubledSlab(at, block, face == kDown || (face != kUp && clickY > 0.5));
             return (whole && PlaceSlabHalf(by, at, *whole, *item)) || refuse();
         }
-        PlacementAim aim{.face = face, .clickY = clickY, .yaw = by.Yaw(),
+        PlacementAim aim{.face = face,
+                         .clickY = clickY,
+                         .yaw = by.Yaw(),
                          .feet = {by.X() - at.x - 0.5, by.Y() - 1.62 - at.y, by.Z() - at.z - 0.5}};
         auto& registry = BlockRegistry::Instance();
         if (registry.Name(block) == "minecraft:end_rod")
@@ -157,10 +159,7 @@ namespace perlin::server {
 
     bool BlockPlacement::Occupied(const BlockPos& at, uint16_t block) const {
         return BlockSolid(block) && std::ranges::any_of(players.In(at.dimension), [&](const Session* s) {
-                   const double feet = s->Y() - 1.62;
-                   return !s->Spectator() && !s->Dead() && s->X() + 0.3 > at.x && s->X() - 0.3 < at.x + 1 &&
-                          s->Z() + 0.3 > at.z && s->Z() - 0.3 < at.z + 1 && feet + 1.8 > at.y &&
-                          feet < at.y + 1;
+                   return !s->Spectator() && !s->Dead() && StandsIn(at, s->X(), s->Y(), s->Z());
                });
     }
 
@@ -191,9 +190,8 @@ namespace perlin::server {
         }
         const bool fits = std::ranges::all_of(planned, [&](const PlannedBlock& plan) {
             const auto there = blocks.Read(plan.at);
-            return by.Rules().CanBuild(plan.at.y) && there &&
-                   table[*there].Is(BlockRules::Replaceable) && !Occupied(plan.at, plan.block) &&
-                   support.Holds(plan.at, plan.block, planned);
+            return by.Rules().CanBuild(plan.at.y) && there && table[*there].Is(BlockRules::Replaceable) &&
+                   !Occupied(plan.at, plan.block) && support.Holds(plan.at, plan.block, planned);
         });
         if (!fits || events.BlockPlace(by, at, item.name)) {
             if (planned.size() > 1)
