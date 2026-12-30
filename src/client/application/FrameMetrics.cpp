@@ -4,6 +4,7 @@
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
 #include "client/systems/renderer/FrameLoop.hpp"
+#include "client/ui/Hud.hpp"
 #include "util/GamePerformance.hpp"
 #include "util/Log.hpp"
 #include "util/PerformancePolicy.hpp"
@@ -12,15 +13,35 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace perlin {
+    namespace {
+        // What decides how much the graphics card has to draw.
+        std::string GraphicsSettings(const Options& o) {
+            char text[320];
+            std::snprintf(
+                text, sizeof text,
+                "distance %d, resolution %d%%, upscaler %s, antialiasing %d, shadows %d (distance %d "
+                "quality %d), fancy %d, clouds %d, dynamic lights %s, bloom %.2f, motion blur %.2f, "
+                "shader pack %d, custom sky %d",
+                o.renderDistance, o.renderResolution, o.upscaler.c_str(), o.antiAliasing, o.shadows,
+                o.shadowDistance, o.shadowQuality, o.fancyGraphics, o.clouds ? o.cloudRange : 0,
+                o.dynamicLights.c_str(), static_cast<double>(o.bloom), static_cast<double>(o.motionBlur),
+                !o.shaderPack.empty(), o.customSkies);
+            return text;
+        }
+    }
+
     void ClientApplication::recordPerfLine(const FrameContext& f, bool submitted) {
         struct Window {
             std::vector<float> frameMs; // reused: no allocation once warm
             std::chrono::steady_clock::time_point start{}, last{};
             double cpuStart = 0, gpuSum = 0;
             uint32_t gpuFrames = 0;
+            std::string settings;
         };
         static Window w;
         const auto now = std::chrono::steady_clock::now();
@@ -62,6 +83,12 @@ namespace perlin {
         for (auto it = w.frameMs.end() - static_cast<std::ptrdiff_t>(worst); it != w.frameMs.end(); ++it)
             slowest += *it;
         slowest /= static_cast<double>(worst);
+        const auto percentile = [&](size_t percent) {
+            const auto at = w.frameMs.begin() + static_cast<std::ptrdiff_t>(w.frameMs.size() * percent / 100);
+            std::nth_element(w.frameMs.begin(), at, w.frameMs.end());
+            return static_cast<double>(*at);
+        };
+        const double p50 = percentile(50), p95 = percentile(95);
         const double frameMs = total / frames;
         const double cpuMs = (cpuNow - w.cpuStart) / frames;
         const double sampledGpuMs = renderer->TakeLogGpuMs();
@@ -77,16 +104,25 @@ namespace perlin {
         char line[256];
         std::snprintf(
             line, sizeof line,
-            "fps %.1f frame %.2f ms cpu %.2f ms gpu %.2f ms bound %s low1%% %.1f res %dx%d scale %.0f%%",
-            frames / seconds, frameMs, cpuMs, gpuMs, bound, slowest > 0 ? 1000.0 / slowest : 0.0, f.width,
-            f.height, static_cast<double>(f.params.renderScale) * 100.0);
+            "fps %.1f frame %.2f ms p50 %.2f p95 %.2f cpu %.2f ms gpu %.2f ms bound %s low1%% %.1f res %dx%d "
+            "scale %.0f%%",
+            frames / seconds, frameMs, p50, p95, cpuMs, gpuMs, bound, slowest > 0 ? 1000.0 / slowest : 0.0,
+            f.width, f.height, static_cast<double>(f.params.renderScale) * 100.0);
+        const auto layout = hud ? hud->TakeLayoutWork() : ui::Hud::LayoutWork{};
+        const size_t passes = std::max<size_t>(layout.passes, 1);
         Log("perf",
-            "{} renderer {}; at {} s; {}; chunks {}, entities {}, memory {} MB; "
+            "{} renderer {}; at {} s; {}; hud layouts {} with {} controls, {} rebuilt; "
+            "chunks {}, entities {}, memory {} MB; "
             "vsync={} refresh_hz={} max_fps={} effective_cap={} away={} background_fps={}",
-            line, renderer->RendererName(), uptime, profiler.Summary().Take(), levelRenderer->MeshedChunks(),
+            line, renderer->RendererName(), uptime, profiler.Summary().Take(), layout.passes,
+            layout.controls / passes, layout.rebuilt / passes, levelRenderer->MeshedChunks(),
             loop->frameEntities.size(), sysinfo::ProcessMemory() >> 20, options.vsync,
             platform ? platform->DisplayRefreshHz() : 0.0, options.maxFps, cap, loop->frameStatsAway,
             options.backgroundFps);
+        if (auto settings = GraphicsSettings(options); settings != w.settings) {
+            Log("perf", "settings: {}", settings);
+            w.settings = std::move(settings);
+        }
 #if defined(__ANDROID__)
         platform::ForgetSurvivedCrash();
 #endif

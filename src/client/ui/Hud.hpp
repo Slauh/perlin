@@ -14,6 +14,7 @@
 #include <glm/vec2.hpp>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 
 namespace perlin {
     class RenderContext;
@@ -93,6 +94,13 @@ namespace perlin::ui {
         size_t Rebuilds() const {
             return rebuilds;
         }
+        struct LayoutWork {
+            size_t passes = 0, controls = 0, rebuilt = 0;
+        };
+        // Since the last call.
+        LayoutWork TakeLayoutWork() {
+            return std::exchange(layoutWork, {});
+        }
         void Reload() {
             reloadRequested = true;
         }
@@ -129,6 +137,7 @@ namespace perlin::ui {
         std::unique_ptr<Node> tree;
         // The previous HUD evaluation; unchanged controls are reused instead of rebuilt each tick.
         EvaluationCache evalCache;
+        LayoutWork layoutWork;
         SceneEmitter emitter;
         std::unique_ptr<Node> crosshairTree;
         SceneEmitter cursorEmitter;

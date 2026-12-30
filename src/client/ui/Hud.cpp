@@ -617,6 +617,9 @@ namespace perlin::ui {
             const auto eventsBefore = animHost.nextEventSerial;
             evaluated = EvaluateTree(*tree, data, services, evalCache, guiW, guiH);
             nextMotion = NextMotion(animHost, eventsBefore);
+            layoutWork.passes++;
+            layoutWork.controls += evalCache.rebuiltControls + evalCache.reusedControls;
+            layoutWork.rebuilt += evalCache.rebuiltControls;
             // New controls can start consuming another column. Use the actual
             // samples the layout saw, including the exact values of fades.
             if (reads != data.Reads())
