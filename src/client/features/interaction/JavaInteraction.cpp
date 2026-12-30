@@ -433,6 +433,7 @@ namespace perlin::interaction {
             entity::Entity target;
             const bool known = live.Entities().Find(aim.entity, target);
             live.javaPlayer.SendAttack(aim.entity);
+            hands.NoteAttack(live, !cooldown || live.javaPlayer.AttackStrength(0.5f) > 0.9f, !cooldown);
             if (spear) {
                 services.handRenderer.SpearJab(held.name);
             }

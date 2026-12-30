@@ -36,6 +36,10 @@ namespace perlin::screen {
         void ApplyServerOptions(GameSession& live);
 
         bool ShowsWorkbench() const;
+        // The window has a crafting grid, with the list of recipes beside it.
+        bool HasRecipeBook() const;
+        void SetRecipeBook(GameSession& live, bool open, std::string tab, std::string search,
+                           bool craftableOnly);
         // Whether the window leaves room for the player's model, which the HUD draws.
         bool ShowsPlayer(bool creativeMode);
         bool ShowsMount() const;

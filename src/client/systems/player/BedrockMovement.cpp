@@ -194,15 +194,18 @@ namespace perlin {
             self, still ? 0.0f : input.Axis(Action::Forward, Action::Back),
             still ? 0.0f : input.Axis(Action::Right, Action::Left));
         actors.get<movement::JumpInput>(self).update(!asleep && input.IsDown(Action::Jump));
-        actors.get<movement::SneakInput>(self).update(sneakToggle ? sneakLatch : input.IsDown(Action::Sneak));
+        const bool commanded = input.Commanded(Action::Sneak).has_value();
+        actors.get<movement::SneakInput>(self).update(
+            sneakToggle && !commanded ? sneakLatch : input.IsDown(Action::Sneak));
         actors.get<movement::SprintInput>(self).update(
-            !session.World().betaWorld && (sprintToggle ? sprintLatch || input.InjectedDown(Action::Sprint)
+            !session.World().betaWorld && (sprintToggle && !commanded ? sprintLatch || input.InjectedDown(Action::Sprint)
                                                         : input.IsDown(Action::Sprint)));
         movement::setFlag<movement::TouchInput>(actors, self, input.Device() == InputDevice::Touch);
         actors.emplace_or_replace<movement::Look>(self, camera.yaw, camera.pitch);
         if (!session.World().betaWorld && itemSlow && input.IsDown(Action::Use) &&
             (!itemSlowUntil || tickCounter < itemSlowUntil))
-            actors.emplace_or_replace<movement::ItemUseSlowdown>(self, itemSlowModifier);
+            actors.emplace_or_replace<movement::ItemUseSlowdown>(
+                self, moveTune[movement::MoveRule::ItemSlowdown].value_or(itemSlowModifier));
         else
             actors.remove<movement::ItemUseSlowdown>(self);
     }
@@ -223,7 +226,9 @@ namespace perlin {
             actors, self, abilities.MayFly() && !session.Spectator() && !Riding());
         movement::setFlag<movement::Instabuild>(actors, self, abilities.Instabuild());
         movement::setFlag<movement::FreezeImmune>(actors, self, WearsLeather(session) || PlaysAs(session, 6));
-        actors.get<movement::SneakSpeed>(self).swiftSneak = session.Carried().SwiftSneakEnchant();
+        auto& sneakSpeed = actors.get<movement::SneakSpeed>(self);
+        sneakSpeed.swiftSneak = session.Carried().SwiftSneakEnchant();
+        sneakSpeed.chosen = moveTune[movement::MoveRule::SneakFactor];
         movement::setFlag<movement::Immobile>(actors, self, abilities.IsImmobile());
         movement::setFlag<movement::WasFlying>(actors, self, Flying());
         movement::setFlag<movement::Creative>(actors, self, PlaysAs(session, 1));
@@ -244,17 +249,30 @@ namespace perlin {
         actors.emplace_or_replace<physics::Attributes>(self, ServerAttributes(session));
     }
 
-    void LocalPlayer::ApplyMods(physics::Attributes& attributes) {
+    void LocalPlayer::ApplyMods(GameSession& session, physics::Attributes& attributes) {
+        gameMoves = movement::readMoves(actors, self);
+        gameMoves[movement::MoveRule::ItemSlowdown] = itemSlowModifier;
+        gameMoves[movement::MoveRule::SneakFactor] = std::fmin(
+            static_cast<float>(std::max(session.Carried().SwiftSneakEnchant(), 0)) * 0.15f + 0.3f, 1.0f);
+        const bool changed = movement::changes(moveTune);
         struct {
             bool flying, noClip;
             float gravityScale = 1, jumpScale = 1;
         } tuned{Flying(), actors.all_of<movement::Spectator>(self)};
+        const float gameSpeed = attributes.speed;
         mods::PresentationOverrides::Get().ApplyMovement(tuned, attributes);
         movement::setFlag<movement::NoClip>(actors, self, tuned.noClip);
         if (tuned.gravityScale != 1 || tuned.jumpScale != 1)
             actors.emplace_or_replace<movement::MovementScale>(self, tuned.gravityScale, tuned.jumpScale);
         else
             actors.remove<movement::MovementScale>(self);
+        if (changed) {
+            // The speed of a mod counts on top of the walking speed.
+            const float speedScale = gameSpeed > 0 ? attributes.speed / gameSpeed : 1.0f;
+            attributes.speed = gameSpeed;
+            movement::tuneMoves(actors, self, gameMoves, moveTune);
+            attributes.speed *= speedScale;
+        }
     }
 
     LocalPlayer::TickTrace LocalPlayer::Trace(uint64_t tick) const {
@@ -355,7 +373,7 @@ namespace perlin {
             attributes.underwaterSpeed = 0.02f;
             attributes.waterWalkSpeedEnchant = 0;
         }
-        ApplyMods(attributes);
+        ApplyMods(session, attributes);
         if (simulate) {
             auto& starting = actors.get_or_emplace<movement::StartingEffects>(self).effects;
             starting.insert(starting.end(), upcoming.movementEffects.begin(), upcoming.movementEffects.end());

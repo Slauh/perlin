@@ -23,10 +23,11 @@ namespace perlin {
         bool SameServerLayer(const ui::ServerLayerData& a, const ui::ServerLayerData& b) {
             using Bar = ui::ServerLayerData::Bar;
             return a.style == b.style && a.scoreboard == b.scoreboard && a.toast == b.toast &&
-                   a.toastTitle == b.toastTitle && a.toastMessage == b.toastMessage &&
+                   a.changes == b.changes && a.toastTitle == b.toastTitle &&
+                   a.toastMessage == b.toastMessage &&
                    std::ranges::equal(a.bars, b.bars, [](const Bar& x, const Bar& y) {
                        return x.title == y.title && x.progress == y.progress && x.color == y.color &&
-                              x.overlay == y.overlay;
+                              x.overlay == y.overlay && x.local == y.local;
                    });
         }
     }
@@ -124,6 +125,7 @@ namespace perlin {
 
         if (data.bars.size() > 8)
             data.bars.resize(8);
+        modHost.TuneModServerLayer(data);
         std::shared_ptr<const session::ScoreboardView> scoreboard;
         if (data.style == ui::HudStyle::Bedrock && !pause.IsOpen() && !packDraws("scoreboard")) {
             scoreboard = live->ScoreboardSnapshot();
@@ -162,7 +164,7 @@ namespace perlin {
         }
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
         glm::vec2 pointer = screen::PointerOrPreview(input);
-        bool pressed = false, shift = false;
+        bool pressed = false, shift = false, rightPressed = false;
         // A complete click can occur between two frames. Use the press position,
         // even when the pointer has already moved away by the time we render.
         for (const auto& event : inputManager.TakeGuiButtons()) {
@@ -172,12 +174,19 @@ namespace perlin {
                 shift = event.shift;
                 break;
             }
+            if (event.type == InputEvent::MouseDown && event.key == Mouse::Right) {
+                pointer = {event.x, event.y};
+                rightPressed = true;
+            }
         }
         hud.Overlay().MouseMove(gui.ToGui(pointer.x), gui.ToGui(pointer.y));
         hud.UpdateOverlay(fbW, fbH, options.guiScale);
         const bool down = input.IsMouseDown(0);
         const bool scrollConsumed = chat.DragHistory(static_cast<float>(gui.h), gui.ToGui(pointer.x),
                                                      gui.ToGui(pointer.y), pressed, down);
+        if (rightPressed && !pressed && !scrollConsumed)
+            if (const std::string link = hud.Overlay().HoverLink(); link.starts_with("link:mod:"))
+                modHost.ClickModChat(link.substr(9), true, live);
         if (scrollConsumed || !pressed)
             return;
         const auto* hovered = shift ? chat.HoveredAction() : nullptr;
@@ -196,6 +205,8 @@ namespace perlin {
                     platform->OpenUrl(url);
             } else if (link.starts_with("link:java:suggest:") && live) {
                 chat.Open(link.substr(18), detail::MsNow());
+            } else if (link.starts_with("link:mod:")) {
+                modHost.ClickModChat(link.substr(9), false, live);
             } else if (link.starts_with("link:java:copy:") && platform) {
                 platform->SetClipboard(link.substr(15));
             } else if (link.starts_with("link:java:run:") && live &&

@@ -28,4 +28,6 @@ namespace perlin::server::api {
     std::optional<ItemStack> StackOf(const abi::ServerItem& item);
     abi::ServerEntity EntityOf(const entt::handle& actor, int dimension = kOverworld);
     abi::BlockInfo InfoOf(uint16_t block);
+    // The default block of a name; nothing when there is no such block.
+    std::optional<uint16_t> PlainBlock(const std::string& named);
 }

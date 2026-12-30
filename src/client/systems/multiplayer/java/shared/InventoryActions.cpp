@@ -530,6 +530,11 @@ namespace perlin {
         return view;
     }
 
+    void java::InventoryActions::KeepActorItem(uint64_t actor, int slot, const java::Slot& item) {
+        if (perlin::session::ActorItems::Keep())
+            game.ActorItems().Set(actor, slot, DescribeItem(item), java::TagOf(item));
+    }
+
     void java::InventoryActions::SyncInventory() {
         auto& window = game.javaPlay.inventory;
         auto& panel = game.Carried().window;
@@ -727,6 +732,7 @@ namespace perlin {
             if (!in.ok)
                 return false;
             auto spec = rules.window(type, count);
+            auto kind = type.substr(type.find(':') == std::string::npos ? 0 : type.find(':') + 1);
             if (spec && horse >= 0) {
                 entity::Entity e;
                 if (!game.Entities().Find(static_cast<uint64_t>(horse), e) || e.type != "minecraft:horse")
@@ -747,6 +753,8 @@ namespace perlin {
             game.Carried().inventory.chestTitle = std::move(title);
             game.Carried().inventory.furnaceKind = spec->kind == java::WindowKind::Furnace ? 0 : -1;
             panel.chestJustOpened = !panel.workbenchOpen;
+            game.Carried().contents.type = std::move(kind);
+            game.Carried().contents.block.reset();
             SyncInventory();
             return true;
         }
@@ -826,6 +834,8 @@ namespace perlin {
                 screens.WindowChanged(true);
                 awaitWindowSync = false;
                 SyncInventory();
+                if (!panel.workbenchOpen)
+                    ++game.Carried().contents.serial;
             }
             return true;
         }

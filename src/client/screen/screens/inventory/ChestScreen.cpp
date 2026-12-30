@@ -16,6 +16,7 @@
 #include "client/systems/text/TextTokens.hpp"
 #include "client/ui/TenFont.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
+#include "client/ui/UiPatches.hpp"
 #include "util/Env.hpp"
 #include "util/Paths.hpp"
 #include "util/Platform.hpp"
@@ -67,7 +68,7 @@ namespace perlin::ui {
                                                                                          : v.furnace.burn));
                     return true;
                 }
-                return false;
+                return patches::Binding(name, out);
             }
 
             int CollectionSize(const std::string& collection) const override {
@@ -458,6 +459,7 @@ namespace perlin::ui {
             roots.push_back(data + "/ui");
             roots.push_back(data + "/ui_defaults");
             roots.push_back(vanilla + "/ui");
+            patches::AddRoots(roots);
             library.SetRoots(roots);
             factoryTemplates.Clear();
             trees.clear();
@@ -510,7 +512,7 @@ namespace perlin::ui {
         // Reuse unchanged slot controls. Item artwork, cursor and tooltip still read the live view.
         services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ assets.Generation() ^
                                      ((uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
-                                       (uint64_t(TextTokenRevision()) << 20))
+                                       (uint64_t(TextTokenRevision() + patches::BindingRevision()) << 20))
                                       << 8);
         animations.Sample();
         layout = EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW),

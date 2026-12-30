@@ -329,6 +329,65 @@ namespace {
         }
     }
 
+    TEST(ChunkVisibility, HiddenSectionsLeaveEveryListAndReturn) {
+        constexpr uint32_t kSectionIndices = 6 * kRenderLayerCount;
+        Store store;
+        Access::Synthetic(store, 1);
+        store.TrackChanges(true);
+        Query query;
+        query.Apply(store);
+        const RunSet whole = Runs(store, false);
+        const auto epoch = store.MeshEpoch(), generation = store.Generation();
+
+        // Nothing is meshed there, so nothing is published.
+        const std::array<glm::ivec3, 2> absent{{{9, 0, 9}, {0, 40, 0}}};
+        store.SetHiddenSections(absent);
+        EXPECT_EQ(store.MeshEpoch(), epoch);
+        EXPECT_EQ(store.Generation(), generation);
+
+        const std::array<glm::ivec3, 3> cells{{{0, 3, 0}, {0, 3, 0}, {1, 7, -1}}};
+        store.SetHiddenSections(cells);
+        EXPECT_GT(store.MeshEpoch(), epoch) << "cached lists are keyed on the mesh epoch";
+        EXPECT_GT(store.Generation(), generation) << "cached shadows are keyed on the generation";
+        query.Apply(store);
+        const RunSet some = Runs(store, false);
+        EXPECT_EQ(Indices(whole) - Indices(some), 2u * kSectionIndices);
+        for (const auto& run : some[0]) {
+            const auto& chunk = store.ChunkMap().at(Store::KeyOf(0, 0));
+            const uint32_t hidden = chunk.iOff[0] + 3 * 6;
+            if (run.page == static_cast<uint32_t>(chunk.page))
+                EXPECT_FALSE(run.first <= hidden && hidden < run.first + run.count);
+        }
+        uint32_t shadow = 0;
+        store.ChunkMap().at(Store::KeyOf(0, 0)).EachLayerRange(0, [&](uint32_t, uint32_t count) {
+            shadow += count;
+        });
+        EXPECT_EQ(shadow, 48u - 6u);
+
+        std::vector<Store::Change> changes;
+        bool cleared = false;
+        store.TakeChanges(changes, cleared);
+        EXPECT_EQ(changes.size(), 2u) << "the GPU culling pass gets only the two columns";
+
+        size_t seen = 0, hidden = 0, drawn = 0;
+        store.VisitSections({All(), 0.f, 0.f, 20, false}, 0, 0, -1,
+                            [&](const glm::ivec3&, bool isDrawn, bool isHidden) {
+                                ++seen;
+                                hidden += isHidden;
+                                drawn += isDrawn;
+                            });
+        EXPECT_EQ(seen, 9u * 8u);
+        EXPECT_EQ(hidden, 2u);
+        EXPECT_EQ(drawn, seen - hidden);
+
+        const auto same = store.MeshEpoch();
+        store.SetHiddenSections(cells);
+        EXPECT_EQ(store.MeshEpoch(), same) << "the same list costs no rebuild";
+        store.SetHiddenSections({});
+        query.Apply(store);
+        EXPECT_TRUE(Same(whole, Runs(store, false))) << "an empty list restores the exact draws";
+    }
+
     TEST(ChunkVisibility, DepthRejectionDoesNotModifyProbeColumns) {
         Store store;
         Access::Synthetic(store, 0);

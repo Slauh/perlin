@@ -1,6 +1,7 @@
 #include "client/systems/multiplayer/session/CarriedItems.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace perlin::session {
@@ -14,6 +15,31 @@ namespace perlin::session {
             }
             return highest;
         }
+    }
+
+    const ItemStackInfo* StackAt(const InventoryView& view, int address) {
+        const auto in = [&](const auto& stacks, int first) -> const ItemStackInfo* {
+            const int index = address - first;
+            return index >= 0 && index < static_cast<int>(std::size(stacks)) ? &stacks[index] : nullptr;
+        };
+        if (address == inventory::kOffhand)
+            return &view.offhand;
+        if (address == inventory::kOutput)
+            return &view.output;
+        if (address == inventory::kCursor)
+            return &view.cursor;
+        if (address >= inventory::kChest0)
+            return in(view.chest, inventory::kChest0);
+        if (address >= inventory::kHorse0)
+            return in(view.horse, inventory::kHorse0);
+        if (address >= inventory::kWork0)
+            return in(view.work, inventory::kWork0);
+        if (address >= inventory::kCraft0)
+            return in(view.craft, inventory::kCraft0);
+        if (address >= inventory::kArmor0)
+            return in(view.armor, inventory::kArmor0);
+        return address >= inventory::kHotbarCount ? in(view.main, inventory::kHotbarCount)
+                                                  : in(view.hotbar, 0);
     }
 
     const ItemStackInfo& CarriedItems::Held() const {

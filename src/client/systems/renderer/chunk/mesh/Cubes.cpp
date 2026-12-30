@@ -325,8 +325,12 @@ namespace perlin::mesh_detail {
         }
 
         void EmitWaterFaces() {
-            const bool biomeWater = liquidKind == 1 && m.haveTints && UsesBedrockStyle(m.terrainLighting);
-            const auto color = biomeWater ? m.tints->Water(*blk.biomeName) : std::array<float, 3>{};
+            const bool chosen = liquidKind == 1 && m.colors && m.colors->water;
+            const bool biomeWater =
+                chosen || (liquidKind == 1 && m.haveTints && UsesBedrockStyle(m.terrainLighting));
+            const auto color = chosen       ? *m.colors->water
+                               : biomeWater ? m.tints->Water(*blk.biomeName)
+                                            : std::array<float, 3>{};
             const auto water = [&](Style s) {
                 if (biomeWater) {
                     s.r = color[0];

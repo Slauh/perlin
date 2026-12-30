@@ -474,7 +474,32 @@ namespace perlin::audio {
             MixLocked(out, frames);
     }
 
-    void AudioEngine::MixLocked(float* out, int frames) {
+    void AudioEngine::SetDsp(Category category, const std::optional<DspSettings>& settings) {
+        Bus& bus = buses[static_cast<size_t>(category)];
+        std::unique_ptr<BusDsp> changed;
+        {
+            std::lock_guard lock(mutex);
+            if (settings && bus.dsp) {
+                bus.dsp->Set(*settings);
+                return;
+            }
+        }
+        // Its memory is taken and given back while the audio thread goes on.
+        if (settings)
+            changed = std::make_unique<BusDsp>(rate, *settings);
+        std::lock_guard lock(mutex);
+        bus.dsp.swap(changed);
+    }
+
+    float* AudioEngine::BusLocked(Category category, float* mixed) {
+        Bus& bus = buses[static_cast<size_t>(category)];
+        return bus.dsp && category != Category::Master ? bus.stereo.data() : mixed;
+    }
+
+    void AudioEngine::MixLocked(float* mixed, int frames) {
+        for (Bus& bus : buses)
+            if (bus.dsp)
+                bus.stereo.assign(static_cast<size_t>(frames) * 2, 0.0f);
         Volumes gains;
         glm::dvec3 origin;
         float mixYaw;
@@ -495,6 +520,7 @@ namespace perlin::audio {
                     v.fade = 0.0f;
                 continue;
             }
+            float* const out = BusLocked(v.category, mixed);
             const Pcm& pcm = *v.pcm;
             const size_t total = pcm.Frames();
             float left = 1.0f, rightGain = 1.0f;
@@ -616,6 +642,7 @@ namespace perlin::audio {
                                     }),
                      voices.end());
         for (Stream& st : streams) {
+            float* const out = BusLocked(st.params.category, mixed);
             const int ch = st.params.channels;
             const size_t total = (st.buffer.size() - st.head) / static_cast<size_t>(ch);
             const double step = static_cast<double>(st.params.rate) / static_cast<double>(rate);
@@ -679,9 +706,19 @@ namespace perlin::audio {
                 st.head = 0;
             }
         }
+        for (size_t c = 0; c < buses.size(); ++c) {
+            Bus& bus = buses[c];
+            if (!bus.dsp || c == static_cast<size_t>(Category::Master))
+                continue;
+            bus.dsp->Process(bus.stereo.data(), frames);
+            for (size_t i = 0; i < bus.stereo.size(); ++i)
+                mixed[i] += bus.stereo[i];
+        }
+        if (Bus& all = buses[static_cast<size_t>(Category::Master)]; all.dsp)
+            all.dsp->Process(mixed, frames);
         for (int i = 0; i < frames; ++i) {
-            float& left = out[i * 2];
-            float& rightSample = out[i * 2 + 1];
+            float& left = mixed[i * 2];
+            float& rightSample = mixed[i * 2 + 1];
             NormalizeStereo(left, rightSample);
             left *= master;
             rightSample *= master;
@@ -691,7 +728,7 @@ namespace perlin::audio {
             const auto keep = std::min(n, 4096u);
             const auto start = static_cast<uint32_t>((monitorSequence + n - keep) % 4096);
             const auto first = std::min(4096u - start, keep);
-            const float* source = out + 2 * (n - keep);
+            const float* source = mixed + 2 * (n - keep);
             std::copy_n(source, 2 * first, monitor.begin() + 2 * start);
             std::copy_n(source + 2 * first, 2 * (keep - first), monitor.begin());
             monitorSequence += n;

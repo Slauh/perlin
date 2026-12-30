@@ -72,6 +72,8 @@ namespace perlin::gpu {
             std::array<uint32_t, kRenderLayerCount> iOff{};
             std::array<uint32_t, kRenderLayerCount> layerCount{};
             std::vector<Section> sections;
+            // Every section while a plugin hides some of them; empty otherwise.
+            std::vector<Section> allSections;
             std::vector<SectionDepth> sectionDepth;
             const SectionDepth* DepthOf(const Section& section) const {
                 if (sectionDepth.empty())
@@ -116,6 +118,20 @@ namespace perlin::gpu {
                 }
                 for (size_t layer = 0; layer < kRenderLayerCount; ++layer)
                     contiguous[layer] = contiguous[layer] && next[layer] == layerCount[layer];
+            }
+            // Leaves the sections at these heights out of every draw list.
+            void HideSections(std::span<const int> heights);
+            // The index ranges of a layer without hidden sections: emit(first, count).
+            template <class Emit> void EachLayerRange(size_t layer, Emit&& emit) const {
+                if (!layerCount[layer])
+                    return;
+                if (allSections.empty()) {
+                    emit(iOff[layer], layerCount[layer]);
+                    return;
+                }
+                for (const Section& section : sections)
+                    if (section.count[layer])
+                        emit(iOff[layer] + section.start[layer], section.count[layer]);
             }
         };
         struct Visible {
@@ -211,6 +227,19 @@ namespace perlin::gpu {
         GatheredTerrain GatherDirectTerrain(RenderLayer layer, std::span<const Run> runs,
                                             uint32_t indexBudget);
         bool SectionReached(int sx, int sy, int sz, bool caveCulling) const;
+        // Sections that plugins leave out of the picture. Replaces the previous list; a column that is
+        // meshed again keeps them hidden. Only columns whose list changed are published again.
+        void SetHiddenSections(std::span<const glm::ivec3> cells);
+        struct SectionView {
+            Frustum frustum{};
+            float camX = 0, camZ = 0;
+            int cullRadius = 0;
+            bool caveCulling = false;
+        };
+        // Every meshed section in this many columns around the centre, all of them for a negative radius:
+        // visit(cell, drawn, hidden).
+        void VisitSections(const SectionView& view, int cx, int cz, int radius,
+                           const std::function<void(const glm::ivec3&, bool, bool)>& visit) const;
 
         // The returned view borrows either the worker result or the supplied
         // conversion scratch. Upload consumes it before either can be reused.
@@ -301,8 +330,9 @@ namespace perlin::gpu {
         bool Empty() const {
             return chunks.empty() && lods.empty();
         }
+        // Changes with the meshes and with the sections that plugins hide.
         uint64_t Generation() const {
-            return generation;
+            return generation + hiddenRevision;
         }
         uint64_t VertexBytes() const;
         uint64_t PackedVertexBytes() const;
@@ -447,6 +477,9 @@ namespace perlin::gpu {
         uint32_t patternQuads = 0;
         std::vector<std::pair<Arena, int>> retiredPatterns;
         MeshMap chunks;
+        // Sorted heights of the hidden sections of each column.
+        std::unordered_map<int64_t, std::vector<int>> hiddenSections;
+        uint64_t hiddenRevision = 0;
         // Scan compact bounds before dereferencing mesh data. Bounds stay
         // constant for the lifetime of an upload.
         struct Candidate {

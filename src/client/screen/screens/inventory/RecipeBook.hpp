@@ -3,6 +3,8 @@
 
 #include <chrono>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace perlin {
@@ -19,6 +21,9 @@ namespace perlin::ui {
 
         bool open = false;
         bool onlyCraftable = false;
+        // Set by plugins: part of a name or id, and a creative tab. Empty shows all.
+        std::string search, tab;
+        static bool ValidTab(std::string_view tab);
 
         // The list is read again at the next refresh.
         void Expire() {
@@ -28,7 +33,8 @@ namespace perlin::ui {
             page = 0;
         }
         bool NeedsRecipes(TimePoint now) const;
-        void SetRecipes(std::vector<session::RecipeEntry> recipes, TimePoint now);
+        // `live` knows which tab an item is in.
+        void SetRecipes(std::vector<session::RecipeEntry> recipes, TimePoint now, const GameSession* live);
         // Puts the current page into the view.
         void Show(InventoryView& view);
         // Whether the control belongs to the book.

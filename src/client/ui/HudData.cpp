@@ -3,6 +3,7 @@
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/i18n/Lang.hpp"
 #include "client/ui/UiExpr.hpp"
+#include "client/ui/UiPatches.hpp"
 #include "network/Transport.hpp"
 
 #include <algorithm>
@@ -387,7 +388,7 @@ namespace perlin::ui {
             return set(B(false));
         if (name == "#hud_text_background_alpha"sv)
             return set(N(kHudTextBackgroundOpacity));
-        return false;
+        return patches::Binding(name, out);
     }
 
     namespace {
@@ -545,7 +546,7 @@ namespace perlin::ui {
                 FactoryItem f{"hud_actionbar_text", {}, {}, -1, {}, 0};
                 // What a server writes is text, never an expression of the pack.
                 f.vars["$actionbar_text"] = json::Value::MakeLiteralString(s.actionBar);
-                f.vars["$actionbar_text_background_alpha"] = json::Value(0.0);
+                f.vars["$actionbar_text_background_alpha"] = json::Value(s.pluginActionBar ? 0.6 : 0.0);
                 f.collection = "hud_actionbar_instance";
                 f.identity = "actionbar:" + std::to_string(s.actionBarSerial);
                 f.age = s.actionBarAge;
@@ -730,7 +731,7 @@ namespace perlin::ui {
         mix(s.hudOpacity);
         mix(s.hudTextBackground);
         mix(s.hudContrast);
-        mix(s.actionBarBackground);
+        mix(s.actionBarBackground || s.pluginActionBar);
         for (const HudEffect& e : s.effects) {
             mix(static_cast<uint64_t>(e.id));
             mix(static_cast<uint64_t>(e.amplifier));
@@ -821,6 +822,7 @@ namespace perlin::ui {
         mix(s.chatAtTop);
         mix(s.chatBelowDoll);
         mix(s.chatScrolled);
+        mixf(s.chatScrollPart);
         mix(s.chatInMotion);
         if (s.chatInMotion && !s.chatLines.empty())
             for (const int value : s.chatMotion.values)
@@ -838,6 +840,17 @@ namespace perlin::ui {
                 mixq(l.pose.reveal);
             }
             mixf(l.textOffset);
+            if (l.view != ChatLineView{}) {
+                mixf(l.view.dx);
+                mixf(l.view.dy);
+                mixf(l.view.scale);
+                mixf(l.view.alpha);
+                mix(static_cast<uint64_t>(l.view.background) |
+                    (static_cast<uint64_t>(l.view.customBackground) << 32));
+            }
+            for (const auto& paint : l.paints)
+                mix((static_cast<uint64_t>(paint.begin) << 48) ^ (static_cast<uint64_t>(paint.end) << 32) ^
+                    paint.argb);
             mixs(l.headKey);
             if (!l.image.texture.empty()) {
                 mixs(l.image.texture);

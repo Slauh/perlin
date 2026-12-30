@@ -92,10 +92,12 @@ namespace perlin::screen {
 
     void InventoryScreen::ApplyServerOptions(GameSession& live) {
         const auto options = live.ServerUi().InventoryOptions();
-        if (optionsSession != &live || options.serial == 0) {
+        if (optionsSession != &live || (options.serial == 0 && optionsSerialSeen != 0)) {
             optionsSession = &live;
             optionsSerialSeen = 0;
             book.onlyCraftable = false;
+            book.search.clear();
+            book.tab.clear();
         }
         const bool workbench = ShowsWorkbench();
         if (options.serial == 0 || (options.serial == optionsSerialSeen && workbench == optionsWorkbench))
@@ -360,8 +362,26 @@ namespace perlin::screen {
         if (!book.open)
             return;
         if (book.NeedsRecipes(now))
-            book.SetRecipes(edition->Recipes(live, grid), now);
+            book.SetRecipes(edition->Recipes(live, grid), now, live);
         book.Show(view);
+    }
+
+    bool InventoryScreen::HasRecipeBook() const {
+        return IsOpen() && window && !jsonPanel && window->CraftingGrid() > 0;
+    }
+
+    void InventoryScreen::SetRecipeBook(GameSession& live, bool open, std::string tab, std::string search,
+                                        bool craftableOnly) {
+        if (book.open != open) {
+            book.open = open;
+            edition->RecipeBookToggled(live, open);
+        }
+        if (book.tab != tab || book.search != search || book.onlyCraftable != craftableOnly)
+            book.TurnToFirstPage();
+        book.tab = std::move(tab);
+        book.search = std::move(search);
+        book.onlyCraftable = craftableOnly;
+        book.Expire();
     }
 
     void InventoryScreen::UpdateWindow(InventoryFrame& frame, ui::InventoryView& view,
@@ -404,6 +424,7 @@ namespace perlin::screen {
         auto& overlay = frame.hud.Overlay();
         const auto at = frame.pointer;
         const bool current = drawn && drawn->guiW == frame.guiW && drawn->guiH == frame.guiH &&
+                             drawn->tooltip == ui::TooltipRevision() &&
                              drawn->view.packScreen == shownScreen && drawn->view.packRevision == revision &&
                              drawn->view.view == view;
         if (current && overlay.HasOverlay() && !(packLayout && chestUi.NeedsAnimationFrame(at.x, at.y)))

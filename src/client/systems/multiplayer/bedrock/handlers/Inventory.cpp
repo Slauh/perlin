@@ -43,6 +43,8 @@ namespace perlin {
             chestRaw[c] = raw;
             ++itemSlotRevisions[inventory::kChest0 + c];
         }
+        if (pending.whole)
+            ++game.Carried().contents.serial;
     }
 
     void bedrock::InventoryState::StoreInventoryItems(WindowIDVarint window,
@@ -120,6 +122,8 @@ namespace perlin {
                                       size_t{inventory::kMaxContainerSlots});
             SetChestSize(std::max(game.Carried().inventory.chestSlots, static_cast<int>(end)));
         }
+        if (whole && (chestWin || horseWin))
+            ++game.Carried().contents.serial;
         for (size_t i = 0; i < std::min(items.size(), size_t{inventory::kMaxContainerSlots}); i++) {
             if (chestWin) {
                 const int c = firstSlot + static_cast<int>(i);
@@ -468,6 +472,33 @@ namespace perlin {
         });
     }
 
+    namespace {
+        const char* WindowName(WindowType type) {
+            switch (type) {
+            case WindowType::Furnace:
+                return "furnace";
+            case WindowType::BlastFurnace:
+                return "blast_furnace";
+            case WindowType::Smoker:
+                return "smoker";
+            case WindowType::Hopper:
+                return "hopper";
+            case WindowType::Dropper:
+                return "dropper";
+            case WindowType::Dispenser:
+                return "dispenser";
+            case WindowType::MinecartChest:
+                return "chest_minecart";
+            case WindowType::ChestBoat:
+                return "chest_boat";
+            case WindowType::Horse:
+                return "horse";
+            default:
+                return "chest";
+            }
+        }
+    }
+
     void bedrock::Handlers::BindContainer(GameSession& game) {
         game.On<ContainerOpenPacket>([&game](const ContainerOpenPacket& p) {
             auto& items = game.inventoryState;
@@ -510,6 +541,9 @@ namespace perlin {
             } else {
                 slots.horseOpen = false;
             }
+            auto& contents = game.Carried().contents;
+            contents.type = WindowName(p.windowType);
+            contents.block.reset();
             slots.chestOpen = false;
             slots.virtualContainer = false;
             slots.chestFitRows = false;
@@ -521,6 +555,7 @@ namespace perlin {
                 slots.furnaceKind = p.windowType == WindowType::Furnace        ? 0
                                     : p.windowType == WindowType::BlastFurnace ? 1
                                                                                : 2;
+                contents.block = {p.coordinates.x, p.coordinates.y, p.coordinates.z};
                 items.SetChestSize(3);
                 items.chestWindow = static_cast<int>(p.windowId);
                 game.Carried().window.chestJustOpened = true;
@@ -568,6 +603,13 @@ namespace perlin {
                                    : has("shulker_box") ? "container.shulkerbox"
                                    : has("barrel")      ? "container.barrel"
                                                         : "container.chest";
+                if (wt == WindowType::Container)
+                    contents.type = has("ender_chest")   ? "ender_chest"
+                                    : has("shulker_box") ? "shulker_box"
+                                    : has("barrel")      ? "barrel"
+                                                         : "chest";
+                if (!actorOwned && wt != WindowType::MinecartChest && wt != WindowType::ChestBoat)
+                    contents.block = {p.coordinates.x, p.coordinates.y, p.coordinates.z};
                 slots.chestFitRows = actorOwned;
                 if (actorOwned) {
 
@@ -626,6 +668,8 @@ namespace perlin {
             game.Carried().inventory.horseOpen = false;
             game.Carried().inventory.furnaceKind = -1;
             items.chestSlotType = ContainerSlotType::VirtualContainer;
+            game.Carried().contents.type = "virtual";
+            game.Carried().contents.block.reset();
             game.Carried().inventory.chestTitle = p.title.empty() ? "container.chest" : p.title;
             game.Carried().inventory.chestCustomName.clear();
             game.Carried().inventory.chestFitRows = true;
@@ -641,6 +685,8 @@ namespace perlin {
                 items.chestRaw[c] = c < static_cast<int>(p.content.size()) ? p.content[c] : ItemV4{};
                 game.Carried().inventory.chest[c] = items.ConvertItemStack(items.chestRaw[c]);
             }
+            if (!p.content.empty())
+                ++game.Carried().contents.serial;
             items.ApplyPendingWindow();
         });
         game.On<VirtualContainerClosePacket>([&game](const VirtualContainerClosePacket& p) {

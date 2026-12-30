@@ -57,8 +57,8 @@ namespace perlin::hand {
                 offset += velocity * step;
             }
         }
-        glm::mat4 view() const {
-            return Rx(offset.x) * Ry(offset.y);
+        glm::mat4 view(float strength = 1.0f) const {
+            return Rx(offset.x * strength) * Ry(offset.y * strength);
         }
 
     private:

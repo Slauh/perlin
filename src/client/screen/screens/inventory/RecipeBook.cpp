@@ -1,16 +1,23 @@
 #include "client/screen/screens/inventory/RecipeBook.hpp"
 
+#include "client/screen/screens/inventory/CreativeCatalogView.hpp"
 #include "client/screen/screens/inventory/windows/WindowDrawing.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"
+#include "client/systems/sprites/UiAssets.hpp"
+#include "util/Strings.hpp"
 
 #include <algorithm>
+#include <array>
+#include <unordered_set>
 
 namespace perlin::ui {
     namespace {
         constexpr auto refreshInterval = std::chrono::milliseconds(300);
         constexpr int columns = 5, rows = 4, perPage = columns * rows;
         constexpr int width = 147;
+        // In the order of creative::kTabCategories.
+        constexpr std::array<std::string_view, 4> tabNames{"construction", "equipment", "items", "nature"};
 
         constexpr int BookLeft(int guiW) {
             return (guiW - width) / 2 - 86;
@@ -21,7 +28,34 @@ namespace perlin::ui {
         return now - refreshed > refreshInterval;
     }
 
-    void RecipeBook::SetRecipes(std::vector<session::RecipeEntry> recipes, TimePoint now) {
+    bool RecipeBook::ValidTab(std::string_view tab) {
+        return tab.empty() || std::ranges::contains(tabNames, tab);
+    }
+
+    void RecipeBook::SetRecipes(std::vector<session::RecipeEntry> recipes, TimePoint now,
+                                const GameSession* live) {
+        if (!search.empty()) {
+            const std::string wanted = str::Lower(search);
+            std::erase_if(recipes, [&](const auto& recipe) {
+                return !str::Lower(recipe.out.name).contains(wanted) &&
+                       !str::Lower(UiAssets::Instance().ItemName(recipe.out.name, recipe.out.aux))
+                            .contains(wanted);
+            });
+        }
+        // Java servers send no list of the tabs.
+        if (const auto* catalog = live ? &live->Carried().creative : nullptr;
+            !tab.empty() && catalog && !catalog->items.empty()) {
+            const int category = creative::kTabCategories[static_cast<size_t>(
+                std::ranges::find(tabNames, tab) - tabNames.begin())];
+            std::unordered_set<std::string> members;
+            for (const auto& item : catalog->items)
+                if (item.group >= 0 && static_cast<size_t>(item.group) < catalog->groups.size() &&
+                    catalog->groups[static_cast<size_t>(item.group)].category == category)
+                    members.insert(item.info.name);
+            std::erase_if(recipes, [&](const auto& recipe) {
+                return !members.contains(recipe.out.name);
+            });
+        }
         std::ranges::stable_partition(recipes, &session::RecipeEntry::craftable);
         if (onlyCraftable)
             std::erase_if(recipes, [](const auto& recipe) {

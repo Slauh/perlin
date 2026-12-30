@@ -57,6 +57,7 @@ perlite_test(beta_scheduling_test)
 perlite_test(beta_region_workers)
 perlite_test(server_actor_api_test)
 perlite_test(actor_systems_test)
+perlite_test(server_volume_test)
 if(PERLITE_WASM_CLANG)
     set(content_guest "${CMAKE_CURRENT_BINARY_DIR}/content_${PERLITE_TEST_WASM_TARGET}.wasm")
     add_custom_command(OUTPUT "${content_guest}"
@@ -67,8 +68,18 @@ if(PERLITE_WASM_CLANG)
     add_custom_target(content_guest_module DEPENDS "${content_guest}")
     perlite_test(content_registry_test ARGS "${content_guest}")
     add_dependencies(content_registry_test content_guest_module)
+    set(bus_guest "${CMAKE_CURRENT_BINARY_DIR}/bus_${PERLITE_TEST_WASM_TARGET}.wasm")
+    add_custom_command(OUTPUT "${bus_guest}"
+        COMMAND "${PERLITE_WASM_CLANG}" --target=${PERLITE_TEST_WASM_TARGET} -O2 -nostdlib -ffreestanding
+                -fno-builtin -fvisibility=hidden -Wl,--no-entry -Wl,--export-dynamic -Wl,--allow-undefined
+                -I "${PERLIN_API_SDK_DIR}" -o "${bus_guest}" "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/bus_server.c"
+        DEPENDS fixtures/bus_server.c "${PERLIN_API_SDK_DIR}/perlin.h" "${PERLIN_API_SDK_DIR}/perlin_abi.h" VERBATIM)
+    add_custom_target(bus_guest_module DEPENDS "${bus_guest}")
+    perlite_test(server_plugin_bus_test ARGS "${bus_guest}")
+    add_dependencies(server_plugin_bus_test bus_guest_module)
 else()
     perlite_test(content_registry_test)
+    perlite_test(server_plugin_bus_test)
 endif()
 perlite_test(bedrock_worldgen_test)
 perlite_test(bedrock_simulation_test)

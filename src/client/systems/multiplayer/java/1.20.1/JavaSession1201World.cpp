@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/java/GameSession.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/multiplayer/java/shared/JavaSessionInternal.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include "network/java/JavaPlayState.hpp"
@@ -702,6 +703,8 @@ namespace perlin {
                     game.Player().NoteKnockback(game.javaPlay.position[0] - origin->x,
                                                 game.javaPlay.position[2] - origin->z);
             } else {
+                if (const auto source = cause ? cause : direct)
+                    mods::ActorWatch::Get().NameAttacker(source - 1);
                 game.Entities().Hurt(victim);
             }
 

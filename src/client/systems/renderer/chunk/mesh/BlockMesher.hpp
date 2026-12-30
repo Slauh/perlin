@@ -278,6 +278,10 @@ namespace perlin::mesh_detail {
         bool SameGlass(uint16_t id, uint16_t neighbour, int baseTile) const;
         void MeshCell(int x, int y, int z, int pass);
 
+        void SetColors(const BlockRemapTable::Colors& chosen) {
+            colors = &chosen;
+        }
+
     private:
         // What the tint lookup needs to know about a texture name, worked out once per name.
         struct TexFacts {
@@ -355,6 +359,10 @@ namespace perlin::mesh_detail {
         std::array<float, 4> BiomeTintFor(BlockCtx& blk, const std::string& tex, int tile, bool isTop);
         std::array<float, 4> BiomeTintFor(BlockCtx& blk, const std::string& tex, int tile, bool isTop,
                                           const TexFacts& facts);
+        // Without the colours of plugins.
+        std::array<float, 4> NaturalTintFor(BlockCtx& blk, const std::string& tex, int tile, bool isTop,
+                                            const TexFacts& facts);
+        const BlockRemapTable::Colors* colors = nullptr;
         std::array<float, 3> GrassAnchorTint(int x, int y, int z);
         std::array<float, 4> BlendGrassTint(int x, int y, int z);
         std::array<float, 4> SumGrassTint(int gx, int gy, int gz, int dx, int dy, int dz);

@@ -1,5 +1,6 @@
 #include "client/systems/particle/BlockHitEvent.hpp"
 #include "client/features/mods/ModTiming.hpp"
+#include "client/features/mods/ModVisuals.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
 #include "client/systems/blocks/JavaGrass.hpp"
 #include "client/features/worldview/EntityPass.hpp"
@@ -37,6 +38,7 @@ namespace perlin::worldview {
         const bool firstPerson = camera.mode == PerspectiveMode::FirstPerson && !f.cameraDetached;
         if (f.self)
             entities.push_back(*f.self);
+        modHost.ApplyModActors(entities);
         FilterEntitiesForReplay(entities);
         // The camera of a spectated actor is inside its head.
         if (const uint64_t watched = live && f.cameraDetached ? live->WatchedActor() : 0) {
@@ -47,6 +49,7 @@ namespace perlin::worldview {
         entity::EntityRenderer::FrameIn ein = BuildEntityFrameIn(f, stage, firstPerson);
         AttachBlockCracks(f, stage, ein);
         AttachEntityLighting(f, stage, entityLevel, ein);
+        modHost.PrepareModScene(ein);
         TickParticles(f, stage, entityLevel, ein, entities);
         {
             frame::ProfileScope p(frame::Profiler::Entities);
@@ -175,6 +178,8 @@ namespace perlin::worldview {
                 ein.modLines = &modHost.modAdv.frameLines;
         }
         modHost.PrepareModRender(ein);
+        modHost.PrepareModCull(ein);
+        modHost.PrepareModActors(ein);
         ein.providerElytra = options.providerElytra;
         ein.capePhysics = options.capePhysics == "shoulder" ? 2 : options.capePhysics == "off" ? 0 : 1;
         describeOwnPlayer(f, ein);
@@ -206,8 +211,8 @@ namespace perlin::worldview {
             ein.hitboxes = !f.worldCapture && debugOverlay.state.hitboxes;
             ein.playerPos = glm::dvec3(camera.x, camera.y - 1.62, camera.z);
         }
-        if (!f.worldCapture && !interaction.aimHit.fluidHit && interaction.aimHit.kind == AimHit::Kind::Block &&
-            (options.showHud || f.preview.showOutline)) {
+        if (!f.worldCapture && !interaction.aimHit.fluidHit &&
+            interaction.aimHit.kind == AimHit::Kind::Block && (options.showHud || f.preview.showOutline)) {
             ein.bedrockOutline = options.BedrockRendering();
             if (ein.bedrockOutline) {
                 if (!f.live && !previewLevel)
@@ -405,11 +410,14 @@ namespace perlin::worldview {
             const int block = static_cast<int>(level);
             const uint8_t* px =
                 params.lightmap + (static_cast<size_t>(entry.sky) * kLightmapSize + block) * 4;
+            glm::vec3 lit = glm::vec3(px[0], px[1], px[2]) / 255.f;
             if (block < 15 && level > block) {
                 const float t = level - block;
-                return glm::mix(glm::vec3(px[0], px[1], px[2]), glm::vec3(px[4], px[5], px[6]), t) / 255.f;
+                lit = glm::mix(glm::vec3(px[0], px[1], px[2]), glm::vec3(px[4], px[5], px[6]), t) / 255.f;
             }
-            return {px[0] / 255.0f, px[1] / 255.0f, px[2] / 255.0f};
+            if (!params.dynColored || extra <= entry.block)
+                return lit;
+            return dynlight::Tint(entry.colour, lit, dynlight::ColorAt(dyn, p + glm::dvec3(0.0, 0.5, 0.0)));
         };
         ein.lightLevels = [&, staticLight](const glm::dvec3& p) -> glm::ivec2 {
             if (params.fullbright)
@@ -445,8 +453,15 @@ namespace perlin::worldview {
                                    const std::vector<entity::Entity>& entities) {
         auto& dt = f.dt;
         auto& live = f.live;
-        const int amount = options.particleAmount;
+        const mods::Visuals& look = modHost.ModVisuals();
+        const int amount =
+            look.limits.particles >= 0 ? std::min(look.limits.particles, 200) : options.particleAmount;
         const unsigned hidden = particles.SetDensity(amount, options.particleRates);
+        const mods::ParticleAmounts& wanted = look.particles;
+        const auto rates = mods::ScaleRates(options.particleRates, wanted, look.show.breakParticles);
+        // Effects that arrive in one piece were already counted by name.
+        particles.SetDensity(
+            amount, mods::ScaleRates(options.particleRates, {wanted.named, 1.0f}, look.show.breakParticles));
         dataParticles.SetDensity(!options.packParticles ? 0 : amount);
         particleLevel = &entityLevel;
         particle::WorldAccess pw;
@@ -514,7 +529,9 @@ namespace perlin::worldview {
         dataParticles.PollConfiguration();
         if (live) {
             size_t javaBudget = 4096;
-            for (const session::ParticleEvent& pe : live->Events().TakeParticles()) {
+            auto effects = live->Events().TakeParticles();
+            modHost.FilterModEffects(effects);
+            for (const session::ParticleEvent& pe : effects) {
                 // The offsets of -0.9 to -0.5 in these effects fit an origin at the eyes.
                 const auto eyesOf = [](const Body& body) {
                     return body.feet + glm::dvec3(0, body.height * 0.9, 0);
@@ -581,12 +598,17 @@ namespace perlin::worldview {
             }
         }
 
-        for (const auto& request : entityRenderer.TakeParticleRequests())
+        auto requests = entityRenderer.TakeParticleRequests();
+        modHost.FilterModEffects(requests);
+        for (const auto& request : requests)
             if (request.levelEvent != 0)
                 particles.SpawnLevelEvent(request.levelEvent, request.at, 0);
             else if (!dataParticles.Spawn(request.effect, request.at, {}, request.preScript))
                 particles.SpawnNamed(request.effect, request.at);
         frame::ProfileScope particleScope(frame::Profiler::Particles);
+        for (int tick = 0; tick < f.viewTicks; ++tick)
+            modHost.SpawnModDust(particles, glm::dvec3(camera.x, camera.y, camera.z));
+        particles.SetDensity(amount, rates);
         for (int tick = 0; tick < f.viewTicks; ++tick)
             particles.Tick(pw, glm::dvec3(camera.x, camera.y, camera.z));
         particles.UpdateDebris(f.localPaused ? 0.0f : std::min(dt, 0.1f), pw);
@@ -602,6 +624,9 @@ namespace perlin::worldview {
                 continue;
 
             if (burner.isSelf && ein.firstPerson)
+                continue;
+            if (ein.pluginCull && ein.pluginCull->actor && !burner.isSelf &&
+                ein.pluginCull->actor(burner) != entity::PluginCull::Actor::Draw)
                 continue;
             entity::EntityRenderer::FrameIn::FireSprite sprite;
             sprite.pos = burner.pos;
@@ -619,8 +644,9 @@ namespace perlin::worldview {
             fireSprites.push_back(sprite);
         }
         ein.fire = &fireSprites;
-        ein.particles = &particleQuads;
-        ein.dataParticles = (amount && options.packParticles) ? &dataParticles : nullptr;
+        ein.particles = look.show.particles ? &particleQuads : nullptr;
+        ein.dataParticles =
+            (amount && options.packParticles && look.show.particles) ? &dataParticles : nullptr;
         // Only lighting is needed after simulation. The collision cache is local to this pass.
         dataWorld.solid = {};
         ein.dataWorld = std::move(dataWorld);
@@ -671,7 +697,8 @@ namespace perlin::worldview {
         }
         {
             frame::ProfileScope weatherScope(frame::Profiler::Weather);
-            weather.Draw(wx);
+            if (modHost.ModVisuals().show.weather)
+                weather.Draw(wx);
         }
         if (wx.enabled && rain > 0.1f && f.params.biomePrecipitation != 0 &&
             f.params.biomePrecipitation != 2) {

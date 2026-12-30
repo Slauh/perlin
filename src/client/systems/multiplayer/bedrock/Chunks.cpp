@@ -285,7 +285,7 @@ namespace perlin {
                 if (!context || ((bx >> 4) == context->order.x && (bz >> 4) == context->order.z &&
                                  loadOrder.MayWriteSection(context->order, by >> 4) &&
                                  !HasNewerChunkBlockEntity(*context, bx, by, bz)))
-                    game.BlockEntities().Set(bx, by, bz, nbt);
+                    game.BlockEntities().Set(bx, by, bz, nbt, {data + at, used});
             }
             at += used;
         }

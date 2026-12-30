@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/java/GameSession.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "network/java/JavaChunks.hpp"
 #include "network/java/1.12.2/Java1122SessionWire.hpp"
 #include "network/java/1.12.2/Java1122Registry.hpp"
@@ -337,6 +338,7 @@ namespace perlin {
                     return true;
                 perlin::session::ParticleEvent particles;
                 particles.totemTarget = eid;
+                mods::ActorWatch::Get().Add(mods::note::Totem{eid});
                 game.Events().PushParticle(std::move(particles));
                 perlin::session::SoundRequest sound;
                 sound.name = "random.totem";
@@ -440,6 +442,8 @@ namespace perlin {
                     return true;
                 }
                 active.push_back({effect, amp, duration, now, false, particles, true});
+            } else {
+                mods::ActorWatch::Get().EffectSent(eid, effect, amp, duration, true);
             }
             return true;
         }
@@ -450,6 +454,8 @@ namespace perlin {
                 std::erase_if(game.Player().activeEffects, [&](const auto& e) {
                     return e.id == effect;
                 });
+            } else if (in.ok) {
+                mods::ActorWatch::Get().EffectSent(eid, effect, 0, 0, false);
             }
             return in.ok;
         }

@@ -31,6 +31,7 @@ namespace perlin::server {
         void BlockChanged(const BlockChange& change);
         void ChunkGenerated(int dimension, ChunkPos pos);
         void ModChannel(const Session& from, const std::string& channel, const std::string& body);
+        void ProjectileHit(const abi::EventProjectileHit& hit);
         void FormShown(const Session& to, uint32_t form, abi::FormKind kind);
         void ContentActors(uint64_t tick);
         bool ItemUse(Session& who, const ItemStack& item, bool offhand, bool onBlock, int x, int y, int z,

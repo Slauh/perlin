@@ -17,6 +17,7 @@ UNIFORMS_BEGIN
     vec4 u_cloudColor;
     vec4 u_dynParams;
     vec4 u_dynLights[8];
+    vec4 u_dynColors[8]; // rgb, w: what a light loses for each block
     vec4 u_uiParams;
     vec4 u_uiOverlay;
     vec4 u_uiGlintA;

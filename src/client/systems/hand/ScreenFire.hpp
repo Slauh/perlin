@@ -16,4 +16,6 @@ namespace perlin::hand {
     // `view` is the camera's view around the eye. Yaw and pitch are the player's, in degrees.
     ScreenFire bedrockScreenFire(const glm::mat4& view, float yaw, float pitch);
     ScreenFire javaScreenFire();
+    // A height of 1 is the usual one and 0 puts the flames below the picture. Negative values change nothing.
+    void styleScreenFire(ScreenFire& fire, float height, float opacity);
 }

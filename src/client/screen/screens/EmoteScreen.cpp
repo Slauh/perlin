@@ -177,7 +177,7 @@ namespace perlin::screen {
         }
         if (menu.browsing) {
             if (grab >= 0)
-                menu.scroll = wheel.DragScroll(menu, pointer(host.input.MouseX(), host.input.MouseY()).second, grab);
+                menu.scroll = wheel.DragScroll(menu, pointer(host.input.ScreenX(), host.input.ScreenY()).second, grab);
             else if (const float steps = host.inputManager.Scroll(); steps != 0.f) {
                 scrollRemainder += steps;
                 const int rows = static_cast<int>(scrollRemainder);
@@ -208,7 +208,7 @@ namespace perlin::screen {
         }
         if (previous != menu.State())
             pressed = {};
-        const auto hover = hit(host.input.MouseX(), host.input.MouseY());
+        const auto hover = hit(host.input.ScreenX(), host.input.ScreenY());
         if (opening || resized || previous != menu.State() || slots != before || hover != highlighted ||
             !hud.Overlay().HasOverlay()) {
             highlighted = hover;
@@ -221,7 +221,7 @@ namespace perlin::screen {
         }
         // The pointer drives the native buttons' hover look (Browse, arrows, Clear slot, Done); the
         // overlay only redraws when the hovered control changes.
-        const auto [mx, my] = pointer(host.input.MouseX(), host.input.MouseY());
+        const auto [mx, my] = pointer(host.input.ScreenX(), host.input.ScreenY());
         hud.Overlay().MouseMove(mx, my);
         hud.UpdateOverlay(frame.fbW, frame.fbH, host.options.guiScale);
         return Claim::Frame;

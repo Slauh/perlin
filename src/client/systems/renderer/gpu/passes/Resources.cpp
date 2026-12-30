@@ -430,6 +430,26 @@ namespace perlin {
             else
                 shots.swap(pendingShots);
         }
+        CopyCapture(list, target, std::move(sinks), std::move(shots));
+    }
+
+    void RenderContext_rhi::RequestStageCapture(CaptureSink sink, bool withHud) {
+        std::lock_guard lock(captureMutex);
+        pendingStages[withHud ? 1 : 0].push_back(std::move(sink));
+    }
+
+    void RenderContext_rhi::ResolveStageCapture(conduit::command_list& list, const Target& target,
+                                                size_t stage) {
+        std::vector<CaptureSink> sinks;
+        {
+            std::lock_guard lock(captureMutex);
+            sinks.swap(pendingStages[stage]);
+        }
+        CopyCapture(list, target, std::move(sinks), {});
+    }
+
+    void RenderContext_rhi::CopyCapture(conduit::command_list& list, const Target& target,
+                                        std::vector<CaptureSink> sinks, std::vector<std::string> shots) {
         if (sinks.empty() && shots.empty())
             return;
         const uint32_t w = target.w, h = target.h;

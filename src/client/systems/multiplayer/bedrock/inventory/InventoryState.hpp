@@ -128,6 +128,8 @@ namespace perlin::bedrock {
         struct InventoryMover;
         void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
         session::ItemStackInfo ConvertItemStack(const proto::ItemV4& raw);
+        // Remembers a stack of an actor for plugins; see session::ActorItems.
+        void KeepActorItem(uint64_t actor, int slot, const proto::ItemV4& raw);
         void StoreInventoryItems(proto::WindowIDVarint window,
                                  const std::optional<proto::FullContainerName>& container, int firstSlot,
                                  std::span<const proto::ItemV4> items, bool whole);

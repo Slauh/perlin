@@ -3,6 +3,7 @@
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/SceneKit.hpp"
 #include "client/ui/draw/Color.hpp"
+#include "client/ui/draw/LayerLook.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -120,8 +121,17 @@ namespace perlin::ui {
         SceneDoc doc;
         doc.scene.theme = Theme::Plugin;
         SceneBuilder out(doc.scene.nodes);
-        for (const mods::UiLayer& layer : layers)
+        for (const mods::UiLayer& layer : layers) {
+            const std::string key = layer.plugin + "/" + layer.name;
+            // A box of its own only for layers that a plugin moves, fades, clips or blends.
+            const bool viewed = draw::FindLayerLook(key) != nullptr;
+            if (viewed)
+                kit::Begin(out, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "hud-view", {}, "0")
+                    .key = std::string(draw::kLayerView) + key;
             Emit(layer, out);
+            if (viewed)
+                out.End();
+        }
         return doc;
     }
 }

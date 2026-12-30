@@ -30,6 +30,11 @@ namespace perlin {
         }
         for (size_t i = 0; i < kActionCount; i++)
             if (Matches(static_cast<Action>(i), binding)) {
+                const auto action = static_cast<Action>(i);
+                suppressed.set(i, hooks && hooks->action && !blocked &&
+                                      hooks->action(action, binding, true, false));
+                if (Kept(action))
+                    continue;
                 pressed.set(i);
                 if (ctrl)
                     ctrlPressed.set(i);
@@ -45,6 +50,163 @@ namespace perlin {
             failsafe = true;
     }
 
+    void InputManager::SetPluginHooks(std::shared_ptr<const PluginHooks> wanted) {
+        hooks = std::move(wanted);
+        input.WatchPads(hooks && hooks->pad);
+        input.WatchFingers(hooks && hooks->finger);
+        if (!hooks || !hooks->pad)
+            for (int axis = 0; axis < Input::kPadAxisCount; ++axis)
+                input.MutePadAxis(axis, false);
+    }
+
+    void InputManager::PollFingers() {
+        if (!input.fingersWaiting.load(std::memory_order_acquire))
+            return;
+        FingerEvent finger;
+        while (input.fingersIn.try_dequeue(finger)) {
+            using Phase = FingerEvent::Phase;
+            bool taken = hooks && hooks->finger && finger.phase != Phase::Cancel && hooks->finger(finger);
+            const auto known = std::ranges::find(takenFingers, finger.id);
+            if (known != takenFingers.end()) {
+                // The game never saw this finger go down.
+                taken = true;
+                if (finger.phase == Phase::Up || finger.phase == Phase::Cancel)
+                    takenFingers.erase(known);
+            } else if (finger.phase == Phase::Down && taken) {
+                takenFingers.push_back(finger.id);
+            } else if (finger.phase == Phase::Up || finger.phase == Phase::Cancel) {
+                taken = false;
+            }
+            if (finger.phase == Phase::Cancel) {
+                takenFingers.clear();
+                taken = false;
+            }
+            if (!taken)
+                input.fingersOut.enqueue(finger);
+            input.fingersWaiting.fetch_sub(1, std::memory_order_acq_rel);
+        }
+    }
+
+    void InputManager::Consume(const InputEvent& event, bool on) {
+        switch (event.type) {
+        case InputEvent::MouseDown:
+        case InputEvent::MouseUp:
+            input.ConsumeMouse(event.key, on);
+            if (on)
+                polledButtons.reset(event.key);
+            break;
+        case InputEvent::KeyDown:
+        case InputEvent::KeyUp:
+            input.ConsumeKey(event.key, on);
+            break;
+        case InputEvent::PadDown:
+        case InputEvent::PadUp:
+            input.ConsumePad(event.key, on);
+            break;
+        default:
+            break;
+        }
+    }
+
+    bool InputManager::TakenInScreen(const InputEvent& event, const Binding& binding, bool down) {
+        // Key bindings are being changed, or the keys are none of the plugins' business.
+        if (rebinding || input.PadCapture() || privateScreen)
+            return false;
+        const bool repeat = event.type == InputEvent::KeyRepeat;
+        bool taken = event.type != InputEvent::PadDown && event.type != InputEvent::PadUp && hooks &&
+                     hooks->screen && hooks->screen(event);
+        // A key that writes text is no action.
+        if (!input.Keyboard())
+            for (size_t i = 0; i < kActionCount; ++i) {
+                const auto action = static_cast<Action>(i);
+                if (!Matches(action, binding))
+                    continue;
+                if (!repeat) {
+                    const bool cancelled = hooks && hooks->action && hooks->action(action, binding, down, true);
+                    suppressed.set(i, down && cancelled);
+                }
+                taken |= down && Kept(action);
+            }
+        return taken && down && !(event.type != InputEvent::MouseDown && event.key == Key::Escape);
+    }
+
+    bool InputManager::TakenByPlugin(const InputEvent& event) {
+        switch (event.type) {
+        case InputEvent::PadButton:
+            dropPad = hooks && hooks->pad && hooks->pad(event.device, event.key, -1, event.down, event.x) &&
+                      event.down;
+            return true;
+        case InputEvent::PadAxis: {
+            const bool taken =
+                hooks && hooks->pad && hooks->pad(event.device, -1, event.key, false, event.x);
+            if (event.y != 0.0f)
+                input.MutePadAxis(event.key, taken);
+        }
+            return true;
+        case InputEvent::PadEnd:
+            // The platform turned a shoulder button into wheel steps already.
+            if (dropPad && event.x != 0.0f)
+                AtomicAdd(input.otherWheel, -event.x);
+            dropPad = false;
+            return true;
+        default:
+            break;
+        }
+        Binding binding;
+        bool down = false;
+        switch (event.type) {
+        case InputEvent::KeyDown:
+        case InputEvent::KeyRepeat:
+            down = true;
+            [[fallthrough]];
+        case InputEvent::KeyUp:
+            binding = Binding::KeyboardKey(event.key);
+            break;
+        case InputEvent::MouseDown:
+            down = true;
+            [[fallthrough]];
+        case InputEvent::MouseUp:
+            binding = Binding::MouseButton(event.key);
+            break;
+        case InputEvent::PadDown:
+            down = true;
+            [[fallthrough]];
+        case InputEvent::PadUp:
+            binding = Binding::PadButton(event.key);
+            break;
+        case InputEvent::Char:
+            return dropText;
+        default:
+            return false;
+        }
+        const bool repeat = event.type == InputEvent::KeyRepeat;
+        if (!repeat)
+            Consume(event, false);
+        dropText = false;
+        if (dropPad && down) {
+            Consume(event, true);
+            return true;
+        }
+        if (!hooks && consumed.none() && suppressed.none())
+            return false;
+        if (input.TextMode()) {
+            if (!TakenInScreen(event, binding, down))
+                return false;
+            if (!repeat)
+                Consume(event, true);
+            dropText = binding.device == Binding::Device::Keyboard;
+            return true;
+        }
+        if (!down)
+            for (size_t i = 0; i < kActionCount; ++i)
+                if (Matches(static_cast<Action>(i), binding)) {
+                    suppressed.reset(i);
+                    if (hooks && hooks->action && !blocked && !rebinding)
+                        hooks->action(static_cast<Action>(i), binding, false, false);
+                }
+        return false;
+    }
+
     void InputManager::PollLookAndScroll() {
         const float mouseX = input.MouseX();
         const float mouseY = input.MouseY();
@@ -52,6 +214,10 @@ namespace perlin {
         const auto wheel = input.TakeWheelSources();
         scroll = wheel.Total();
         nonMouseScroll = wheel.other;
+        const float sideways = input.TakeWheelSideways();
+        if (hooks && hooks->wheel && !grabMouse && (scroll != 0.0f || sideways != 0.0f) &&
+            hooks->wheel(sideways, scroll))
+            scroll = nonMouseScroll = 0.0f;
         if (grabMouse && scroll != 0.0f) {
             PluginInput wheelEvent;
             wheelEvent.type = PluginInput::Type::Wheel;
@@ -107,6 +273,7 @@ namespace perlin {
         typed.clear();
         guiButtons.clear();
         pluginEvents.clear();
+        PollFingers();
         while (input.events.try_dequeue(event)) {
             if (event.type == InputEvent::MouseDown || event.type == InputEvent::MouseUp) {
                 if (event.key < 0 || event.key >= Input::kMouseButtonCount)
@@ -183,6 +350,8 @@ namespace perlin {
                     continue;
                 }
             }
+            if (TakenByPlugin(event))
+                continue;
             if (event.type == InputEvent::MouseDown && event.key == Mouse::Left &&
                 (input.TextMode() || input.FreeCursor() || !input.Captured()))
                 menuPress = true;
@@ -248,7 +417,54 @@ namespace perlin {
         return holds[static_cast<size_t>(action)] > std::chrono::steady_clock::now();
     }
 
+    std::optional<bool> InputManager::Commanded(Action action) const {
+        if (!move)
+            return std::nullopt;
+        switch (action) {
+        case Action::Forward:
+            return move->axes.forward > 0.0f;
+        case Action::Back:
+            return move->axes.forward < 0.0f;
+        case Action::Right:
+            return move->axes.strafe > 0.0f;
+        case Action::Left:
+            return move->axes.strafe < 0.0f;
+        case Action::Jump:
+            return move->jump;
+        case Action::Sneak:
+            return move->sneak;
+        case Action::Sprint:
+            return move->sprint;
+        default:
+            return std::nullopt;
+        }
+    }
+
+    MoveCommand InputManager::DeviceMove() const {
+        if (blocked || (input.TextMode() && !screenMovement))
+            return {};
+        MoveCommand out;
+        if (Device() == InputDevice::Touch && (input.TouchMoveX() != 0.0f || input.TouchMoveY() != 0.0f))
+            out.axes = {input.TouchMoveX(), -input.TouchMoveY()};
+        else if (Device() == InputDevice::Gamepad)
+            out.axes = {PadMovementValue(Action::Right) - PadMovementValue(Action::Left),
+                        PadMovementValue(Action::Forward) - PadMovementValue(Action::Back)};
+        if (out.axes.strafe == 0.0f && out.axes.forward == 0.0f) {
+            const auto value = [&](Action action) {
+                return DeviceDown(action, false) ? 1.0f : 0.0f;
+            };
+            out.axes = {value(Action::Right) - value(Action::Left),
+                        value(Action::Forward) - value(Action::Back)};
+        }
+        out.jump = DeviceDown(Action::Jump, true);
+        out.sneak = DeviceDown(Action::Sneak, true);
+        out.sprint = DeviceDown(Action::Sprint, true);
+        return out;
+    }
+
     bool InputManager::IsDown(Action action) const {
+        if (Commanded(action))
+            return IsDownUnfrozen(action);
         if (modFreeze && Freezable(action))
             return false;
         return IsDownUnfrozen(action);
@@ -258,10 +474,17 @@ namespace perlin {
         return IsDownImpl(action, true);
     }
 
+    namespace {
+        bool WalkingAction(Action action) {
+            return action == Action::Forward || action == Action::Back || action == Action::Left ||
+                   action == Action::Right || action == Action::Jump || action == Action::Sprint;
+        }
+    }
+
     bool InputManager::ActionAllowed(Action action, bool applyServerLocks) const {
         if (blocked && action != Action::DebugScreen)
             return false;
-        if (input.TextMode())
+        if (input.TextMode() && !(screenMovement && WalkingAction(action)))
             return false;
         if (!applyServerLocks || !locks)
             return true;
@@ -330,10 +553,16 @@ namespace perlin {
     bool InputManager::IsDownImpl(Action action, bool applyServerLocks, bool includeAnalog) const {
         if (!ActionAllowed(action, applyServerLocks))
             return false;
+        if (const auto wanted = Commanded(action))
+            return *wanted;
         if (controlled)
             return controlTick < controlUntil && controlActions.test(static_cast<size_t>(action));
         if (holds[static_cast<size_t>(action)] > std::chrono::steady_clock::now())
             return true;
+        return !Kept(action) && DeviceDown(action, includeAnalog);
+    }
+
+    bool InputManager::DeviceDown(Action action, bool includeAnalog) const {
         if (MovementAction(action) && includeAnalog && Device() == InputDevice::Gamepad &&
             PadMovementValue(action) > 0)
             return true;
@@ -374,12 +603,16 @@ namespace perlin {
     }
 
     MoveAxes InputManager::AnalogMovement(bool applyServerLocks) const {
+        // A keyboard has no stick to report.
+        if (move)
+            return Device() == InputDevice::Mouse ? MoveAxes{} : Movement(applyServerLocks);
         if (modFreeze || controlled)
             return {};
         MoveAxes result;
         if (Device() == InputDevice::Gamepad) {
             const auto value = [&](Action action) {
-                return ActionAllowed(action, applyServerLocks) ? PadMovementValue(action) : 0.0f;
+                return ActionAllowed(action, applyServerLocks) && !Kept(action) ? PadMovementValue(action)
+                                                                                : 0.0f;
             };
             result = {value(Action::Right) - value(Action::Left),
                       value(Action::Forward) - value(Action::Back)};
@@ -407,6 +640,13 @@ namespace perlin {
     }
 
     MoveAxes InputManager::Movement(bool applyServerLocks) const {
+        if (move) {
+            const auto axis = [&](float amount, Action positive, Action negative) {
+                return ActionAllowed(amount < 0 ? negative : positive, applyServerLocks) ? amount : 0.0f;
+            };
+            return {axis(move->axes.strafe, Action::Right, Action::Left),
+                    axis(move->axes.forward, Action::Forward, Action::Back)};
+        }
         const MoveAxes analog = AnalogMovement(applyServerLocks);
         if (analog.strafe != 0 || analog.forward != 0)
             return analog;

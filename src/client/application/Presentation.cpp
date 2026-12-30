@@ -115,7 +115,7 @@ namespace perlin {
         const auto elapsedAnimationTicks = (frameStart - animationAt) / BlockLibrary::kAnimationTick;
         if (elapsedAnimationTicks > 0) {
             animationAt += elapsedAnimationTicks * BlockLibrary::kAnimationTick;
-            animationStep += static_cast<uint64_t>(elapsedAnimationTicks);
+            animationStep += modHost.TextureSteps(static_cast<uint64_t>(elapsedAnimationTicks));
             // Keep time advancing in menus, but upload only the current sample when the world returns.
             if (platform::kOs != platform::Os::Android || f.live || loop->previewLevel) {
                 frame::ProfileScope profile(frame::Profiler::TileAnimation);

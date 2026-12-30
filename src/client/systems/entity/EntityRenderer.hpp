@@ -1,5 +1,7 @@
 #pragma once
 #include "client/systems/attachable/Attachable.hpp"
+#include "client/systems/entity/PluginCull.hpp"
+#include "client/systems/entity/ActorOutline.hpp"
 #include "client/systems/entity/AnimationSet.hpp"
 #include "client/systems/entity/HurtOverlay.hpp"
 #include "client/systems/entity/ItemTumble.hpp"
@@ -19,6 +21,7 @@
 #include "client/systems/entity/EntityAssets.hpp"
 #include "client/systems/actor/EntityTracker.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
+#include "client/systems/hud/HudState.hpp"
 
 #include <algorithm>
 #include <array>
@@ -81,6 +84,10 @@ namespace perlin::entity {
 
         struct FrameIn {
             std::optional<ItemPhysics> itemPhysics;
+            ItemTune itemTune;
+            float hurtSeconds = 0.5f;
+            // Whether armor flashes too. Empty when the look of the game decides.
+            std::optional<bool> hurtArmor;
             // The colours that a mod gives to the hurt flash.
             struct HurtTint {
                 std::optional<std::array<float, 4>> body, armor;
@@ -169,20 +176,61 @@ namespace perlin::entity {
                 bool hidden = false;
                 glm::vec3 scale{1.0f};
                 float tint[4] = {1, 1, 1, 1};
+                float alpha = 1;    // below one the whole actor lets the world through
+                float emissive = 0; // from the light around it to full brightness
                 std::string texture;
                 int nameTag = 0;
                 std::string nameText;
             };
             // Also called from the frame workers.
             std::function<const ModStyle*(const Entity&)> modStyle;
+            // Null when no plugin runs.
+            PluginCull* pluginCull = nullptr;
 
             struct ModMesh {
                 std::vector<UiVertex> vertices;
                 glm::dvec3 origin{0.0};
                 uint32_t texture = 0;
                 bool depthTest = true;
+                uint32_t mesh = 0; // a mesh that its owner keeps, in place of the vertices
             };
             const std::vector<ModMesh>* modMeshes = nullptr;
+
+            // What plugins put over the look of an actor. Colours are red, green, blue and alpha.
+            struct ModLook {
+                float overlay[4] = {0, 0, 0, 0};
+                float alpha = 1.0f, armorAlpha = 1.0f;
+                bool fullbright = false, wireframe = false;
+                uint32_t texture = 0;
+                // Width in pixels, none at zero.
+                float outlineWidth = 0.0f;
+                uint32_t outlineColour = 0xFFFFFFFFu;
+                bool outlineThroughWalls = false;
+            };
+            std::function<std::optional<ModLook>(const Entity&)> modLook;
+            // Leans a doll around its middle, in degrees.
+            float dollPitch = 0.0f;
+            struct ModTag {
+                bool hidden = false, self = false;
+                std::string text;
+                float scale = 1.0f, dy = 0.0f;
+                std::optional<uint32_t> background;
+            };
+            std::function<const ModTag*(const Entity&)> modTag;
+            struct ModText {
+                ScriptShapes::Label label;
+                // The position is an offset from this actor.
+                std::optional<uint64_t> actor;
+                double maxDistance = 0.0;
+            };
+            const std::vector<ModText>* modTexts = nullptr;
+            struct ModItem {
+                ui::HudItem item;
+                glm::dvec3 at{0.0};
+                glm::mat3 pose{1.0f};
+                int light = -1;
+            };
+            const std::vector<ModItem>* modItems = nullptr;
 
             struct AttachedMesh {
                 std::vector<UiVertex> vertices;
@@ -269,6 +317,12 @@ namespace perlin::entity {
                         const int clip[4], std::optional<float> facing = std::nullopt,
                         DollTarget target = DollTarget::Overlay);
 
+        // As drawn: what is left of the hurt flash, and how long the death and the use of an item last.
+        struct Reactions {
+            int hurt = 0, death = 0, use = 0;
+        };
+        Reactions ReactionTicks(uint64_t runtimeId) const;
+
         size_t Drawn() const {
             return drawn;
         }
@@ -317,6 +371,7 @@ namespace perlin::entity {
             // Model-space bounds depend only on the immutable skin and pose.
             mutable bool skinBoundsReady = false;
             mutable std::array<float, 4> skinBounds{0, 0, 0, -1};
+            mutable glm::vec3 skinLo{0.0f}, skinHi{0.0f};
             void MeasureSkin() const;
             std::string texture;
             bool translucent = false;
@@ -349,6 +404,7 @@ namespace perlin::entity {
         void Draw(const Entity& e, const ActorLook& look, const View& v, std::span<const Layer> layers,
                   float scale, const FrameIn& in, const FrameIn::ModStyle* style = nullptr,
                   bool paperDoll = false);
+        struct PreparedActor;
         const FpState* fp = nullptr;
         std::optional<attachable::RigHands> packHands;
         // Apart from the body in the world, which the same pack moves in another way.
@@ -356,6 +412,8 @@ namespace perlin::entity {
         bool shadowOnlyPass = false;
         void DrawModMeshes(const FrameIn& in);
         void DrawAttachedMeshes(const std::vector<Entity>& entities, const FrameIn& in);
+        void RecordActor(const Entity& e, const PreparedActor& actor, bool drawn, PluginCull& cull);
+        static void HangingBounds(const Entity& e, glm::dvec3& lo, glm::dvec3& hi);
         const glm::mat4* fpModel = nullptr;
         const glm::mat4* dollModel = nullptr;
         const int* dollClip = nullptr;
@@ -377,6 +435,7 @@ namespace perlin::entity {
             enum class Pose { Unchecked, Reuse, Built, Failed };
             Pose pose = Pose::Unchecked;
             float scale = 1.0f;
+            PluginCull::Actor plugin = PluginCull::Actor::Draw;
         };
         AnimationSet animations;
         void ChooseAnimations(const FrameIn& in) {
@@ -446,11 +505,26 @@ namespace perlin::entity {
             glm::dvec3 at;
             bool sneaking = false;
             std::string badgeName;
-            // Set for the texts of a server's scripts.
+            // Set for the texts of a server's scripts and of plugins.
             const ScriptShapes::Label* script = nullptr;
+            float scale = 1.0f, opacity = 1.0f;
+            std::optional<uint32_t> background;
         };
         ScriptShapes::Drawing scriptDrawing;
         void QueueScriptShapes(const std::vector<Entity>& entities, const FrameIn& in);
+        std::vector<ScriptShapes::Label> modLabels;
+        void QueueModTexts(const std::vector<Entity>& entities, const FrameIn& in);
+        void DrawModItems(const FrameIn& in);
+        std::vector<FrameIn::ModMesh> outlineMeshes;
+        // Shows the posed quads of an actor as edges, or as an outline around all of them.
+        struct ModShape {
+            ActorOutline outline;
+            float nearest = 0.0f;
+        };
+        ModShape modShape;
+        void AddModQuads(const Layer& layer, const glm::mat4& model, const FrameIn::ModLook& look,
+                         const float* tint, const FrameIn& in);
+        void FinishModOutline(const FrameIn::ModLook& look, const FrameIn& in);
         std::vector<Tag> tags;
         std::vector<NametagLayout> tagLayouts;
         void DrawNametags(const FrameIn& in);

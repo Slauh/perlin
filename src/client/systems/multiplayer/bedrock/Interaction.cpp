@@ -698,6 +698,8 @@ namespace perlin {
     bool bedrock::Interactions::DropSelected(int count) {
         auto& items = game.inventoryState;
         const int slot = std::clamp(game.Carried().inventory.selected, 0, 8);
+        if (game.Carried().Locked(slot))
+            return false;
         if (items.legacyInventory)
             return items.SendDropRequest(slot, count);
         const ItemV4 held = items.Raw(slot);

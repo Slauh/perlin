@@ -514,14 +514,14 @@ namespace perlin::entity {
             const ScriptShapes::Label* script = tag.script;
             const uint32_t defaultBackground = PackColor(glm::vec3(0.0f), 0.25f);
             const uint32_t ink = script ? script->colour : 0xFFFFFFFFu;
-            const NametagLayout::Key key{font.Version(),
-                                         font.Revision(),
-                                         font.JavaMetrics(),
-                                         script || in.nametagBackground,
-                                         in.nametagShadow,
-                                         ((ink & 0xFFu) << 16) | (ink & 0xFF00u) | ((ink >> 16) & 0xFFu),
-                                         script ? script->background.value_or(defaultBackground)
-                                                : defaultBackground};
+            const NametagLayout::Key key{
+                font.Version(),
+                font.Revision(),
+                font.JavaMetrics(),
+                script || tag.background || in.nametagBackground,
+                in.nametagShadow,
+                ((ink & 0xFFu) << 16) | (ink & 0xFF00u) | ((ink >> 16) & 0xFFu),
+                (script ? script->background : tag.background).value_or(defaultBackground)};
             const auto& badgeName = badgeTexture ? tag.badgeName : empty;
             auto& layout = SelectNametagLayout(tagLayouts, overflow, key, tag.text, badgeName, frameSerial);
             auto& bgV = layout.bgV;
@@ -653,7 +653,7 @@ namespace perlin::entity {
                     layout.text = tag.text;
             }
             glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(tag.at.x, tag.at.y, tag.at.z));
-            const float scale = script ? kScale * script->scale : kScale;
+            const float scale = kScale * (script ? script->scale : tag.scale);
             const glm::mat3 facing =
                 script && script->orientation ? *script->orientation : glm::mat3(right, up, -forward);
             for (int axis = 0; axis < 3; ++axis)
@@ -685,7 +685,7 @@ namespace perlin::entity {
                 draw.emissive = 2;
                 if (texture)
                     draw.nametagOpacity =
-                        script ? 1.0f : NametagLayout::TextOpacity(tag.sneaking, java, seeThrough);
+                        script ? tag.opacity : NametagLayout::TextOpacity(tag.sneaking, java, seeThrough);
                 renderer->UiSubmit(UiLayer::WorldLate, draw);
             };
             // Both visibility passes use the same mesh. Only instance data changes.

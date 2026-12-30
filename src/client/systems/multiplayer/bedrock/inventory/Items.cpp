@@ -221,6 +221,13 @@ namespace perlin {
         return info;
     }
 
+    void bedrock::InventoryState::KeepActorItem(uint64_t actor, int slot, const ItemV4& raw) {
+        if (!session::ActorItems::Keep())
+            return;
+        const auto* tag = bedrock::actions::NbtOf(raw);
+        game.ActorItems().Set(actor, slot, ConvertItemStack(raw), tag ? *tag : std::vector<uint8_t>{});
+    }
+
     bool bedrock::InventoryState::ItemOnCooldown(const ItemV4& item,
                                                  std::optional<itemcooldown::Type> action) const {
         if (item.networkId == 0 || item.count == 0)

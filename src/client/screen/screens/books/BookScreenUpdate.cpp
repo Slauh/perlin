@@ -108,7 +108,7 @@ namespace perlin::screen {
         }
         const float wheel = host.inputManager.Scroll();
         if (wheel != 0 && !book->signing && book->pendingUrl.empty()) {
-            size_t side = book->spread && gui.ToGui(host.input.MouseX()) >= gui.w / 2.f ? 1 : 0;
+            size_t side = book->spread && gui.ToGui(host.input.ScreenX()) >= gui.w / 2.f ? 1 : 0;
             auto& scroll = book->scroll[side];
             if (wheel > 0)
                 scroll = scroll > 0 ? scroll - 1 : 0;
@@ -136,7 +136,7 @@ namespace perlin::screen {
             }
             signature = key;
         }
-        const float x = gui.ToGui(host.input.MouseX()), y = gui.ToGui(host.input.MouseY());
+        const float x = gui.ToGui(host.input.ScreenX()), y = gui.ToGui(host.input.ScreenY());
         hud.Overlay().MouseMove(x, y);
         hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
         const auto hovered =

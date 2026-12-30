@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/session/LocalPlayerState.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "world/level/GameMode.hpp"
 #include "world/movement/StatusEffect.hpp"
 
@@ -332,6 +333,8 @@ namespace perlin::session {
     void LocalPlayerState::NoteHurt() {
         const auto now = std::chrono::steady_clock::now();
         lastHurtAt = now;
+        if (mods::ActorWatch::Get().HidesHurt(0))
+            return;
         const bool recentKnock =
             knockAt.time_since_epoch().count() != 0 && now - knockAt < std::chrono::milliseconds(150);
         hurtSource.known = recentKnock;

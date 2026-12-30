@@ -29,6 +29,7 @@
 #include "client/systems/player/component/bedrock/UpcomingUpdates.hpp"
 #include "client/systems/player/component/java/WalkDistance.hpp"
 #include "client/systems/player/EyeLevel.hpp"
+#include "client/systems/player/MoveRules.hpp"
 #include "client/systems/player/PlayerFov.hpp"
 #include "client/systems/player/VehiclePose.hpp"
 #include "client/systems/player/PlayerCorrectionOffset.hpp"
@@ -221,6 +222,15 @@ namespace perlin {
             actors.get<movement::NearbyMobs>(self).boxes.swap(boxes);
         }
 
+        // What plugins change in the Bedrock step. The Java step never reads it.
+        void SetMoveTune(const movement::MoveTune& tune) {
+            moveTune = tune;
+        }
+        // What the game used in the last Bedrock tick, before any plugin changed it.
+        const movement::MoveValues& GameMoves() const {
+            return gameMoves;
+        }
+
         void ModMotion(bool add, double x, double y, double z, bool ax, bool ay, bool az);
         void ModTeleport(double x, double y, double z, bool keepVelocity);
         void ReplayPlace(double px, double py, double pz) {
@@ -317,7 +327,7 @@ namespace perlin {
                          const physics::World& world);
         void ReadInput(GameSession& session, const InputManager& input, const Camera& camera);
         void ReadSession(GameSession& session, const std::vector<session::EffectState>& effects);
-        void ApplyMods(physics::Attributes& attributes);
+        void ApplyMods(GameSession& session, physics::Attributes& attributes);
         TickTrace Trace(uint64_t tick) const;
         void ShowVehicle(GameSession& session);
         void Tick(GameSession& session, const InputManager& input, const Camera& camera,
@@ -392,6 +402,8 @@ namespace perlin {
         bool itemSlow = false;
         float itemSlowModifier = 0.35f;
         uint64_t itemSlowUntil = 0;
+        movement::MoveTune moveTune;
+        movement::MoveValues gameMoves = movement::kUsualMoves;
         float eyeOffset = static_cast<float>(physics::kStandEye);
         EyeLevel eyeLevel;
         uint64_t itemUseStart = 0;

@@ -34,6 +34,7 @@ UNIFORMS_BEGIN
     vec4 u_lightSky;
     vec4 u_dynParams;
     vec4 u_dynLights[8];
+    vec4 u_dynColors[8]; // rgb, w: what a light loses for each block
 UNIFORMS_END
 SAMPLER2D(s_lightmap, 2, 3);
 SAMPLER2D(s_shadow, 4, 5);

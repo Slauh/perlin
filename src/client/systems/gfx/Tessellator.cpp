@@ -490,7 +490,9 @@ namespace perlin {
             quad[i] = {v[i][0],
                        v[i][1],
                        v[i][2],
-                       sameColor ? quad[i - 1].rgba : PackColor(c[i][0], c[i][1], c[i][2], alpha),
+                       sameColor ? quad[i - 1].rgba
+                                 : PackColor(c[i][0] * materialTint[0], c[i][1] * materialTint[1],
+                                             c[i][2] * materialTint[2], alpha),
                        (uv[i][0] * kTiles - column - kInset) / kSpan,
                        (uv[i][1] * kTiles - row - kInset) / kSpan,
                        sameLight            ? quad[i - 1].light

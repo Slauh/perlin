@@ -181,6 +181,7 @@ namespace perlin {
                 return false;
             const auto name = rules.itemName(item);
             const auto details = java::DescribeSlot(item);
+            game.javaInventory.KeepActorItem(eid, slot >= 2 && slot <= 5 ? 7 - slot : slot, item);
             if (slot == 0)
                 entities.SetHeld(eid, name, item.damage, details.headTexture);
             else if (slot == 1)

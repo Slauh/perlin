@@ -37,6 +37,8 @@ namespace perlin::java {
         java::Slot PlayerStack(int playerSlot) const;
         bool HandleWindowPacket(uint32_t id, java::Reader& in);
         perlin::session::ItemStackInfo DescribeItem(const java::Slot& item);
+        // Remembers a stack of an actor for plugins; see session::ActorItems.
+        void KeepActorItem(uint64_t actor, int slot, const java::Slot& item);
         void SyncInventory();
         bool Click(int addr, int button, int mode);
         void ResetWindow();

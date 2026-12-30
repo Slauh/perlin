@@ -104,7 +104,8 @@ namespace perlin {
 
     void ModHost::RebuildBlockRemap() {
         modRev2.remapState = {};
-        if (modRev2.remaps.empty() && modRev2.materials.empty()) {
+        const bool styled = StylesModTerrain();
+        if (modRev2.remaps.empty() && modRev2.materials.empty() && !styled) {
             MesherSetBlockRemap(nullptr);
             modRev2.remapPaletteCount = 0;
             return;
@@ -213,7 +214,9 @@ namespace perlin {
                     ++modRev2.remapState.hidden;
                 }
         }
-        modRev2.remapState.active = true;
+        if (styled)
+            StyleModTerrain(*table, names);
+        modRev2.remapState.active = !modRev2.remaps.empty() || !modRev2.materials.empty();
         modRev2.remapState.fullbright = fullbright;
         MesherSetBlockRemap(std::move(table));
     }
@@ -247,6 +250,7 @@ namespace perlin {
 
     bool ModHost::DetachCamera(float dt, glm::vec3 eye, PerspectiveMode& mode, bool& showSelf) {
         std::lock_guard lock(modRev2.mutex);
+        FollowCameraPath(eye);
         const abi::CameraDetachState& d = modRev2.detach;
         if (mods::OverrideNow() >= modRev2.detachUntil || d.mode == abi::CameraMode::Attached) {
             if (modRev2.detachActive) {
@@ -344,6 +348,7 @@ namespace perlin {
             auto& out = modRev2.frameBones[key.second];
             out.insert(out.end(), set.bones.begin(), set.bones.end());
         }
+        PoseModActors();
         in.modBones = modRev2.frameBones.empty() ? nullptr : &modRev2.frameBones;
         if (modRev2.detachActive && now < modRev2.detachUntil) {
             const abi::CameraDetachState& d = modRev2.detach;
@@ -371,8 +376,7 @@ namespace perlin {
         }
         anim::gFirstPersonStyle.store(first, std::memory_order_relaxed);
         anim::gThirdPersonStyle.store(third, std::memory_order_relaxed);
-        if ((!modRev2.remaps.empty() || !modRev2.materials.empty()) &&
-            BlockRegistry::Instance().Size() != modRev2.remapPaletteCount)
+        if (modRev2.remapPaletteCount && BlockRegistry::Instance().Size() != modRev2.remapPaletteCount)
             RebuildBlockRemap();
     }
 

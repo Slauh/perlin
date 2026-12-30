@@ -4,6 +4,8 @@
 #include "client/systems/bindings/KeyMapping.hpp"
 #include "client/systems/input/TouchControls.hpp"
 #include "client/platform/AppPlatform.hpp"
+#include "client/platform/sdl/SdlDevices.hpp"
+#include "client/systems/input/Input.hpp"
 #include "client/platform/sdl/CursorCapturePolicy.hpp"
 #include "client/platform/sdl/DisplayMetrics.hpp"
 #include "client/platform/sdl/AndroidSurfaceState.hpp"
@@ -75,6 +77,12 @@ private:
     void OnMouseButtonDown(const SDL_MouseButtonEvent& button, perlin::Input* input);
     void OnMouseButtonUp(const SDL_MouseButtonEvent& button, perlin::Input* input);
     void OnFinger(const SDL_Event& event, perlin::Input* input);
+    void ApplyFinger(const perlin::FingerEvent& finger, perlin::Input& input);
+    perlin::platform::DeviceAccess* Devices() override {
+        return &devices;
+    }
+    perlin::platform::SdlDevices devices;
+    float padWheel = 0.0f; // what the last gamepad button added to the wheel
     void SetTouchMode(bool on);
     void PumpGamepad();
     struct SDL_Gamepad* gamepad = nullptr;

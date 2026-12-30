@@ -7,5 +7,6 @@ namespace perlin::mods {
         int openView = pause_view::kNoRequest;
         int openPage = options_page::kMain;
         std::string settingsFor;
+        int openPanel = -1; // page of the settings, a screen::settings::Page
     };
 }

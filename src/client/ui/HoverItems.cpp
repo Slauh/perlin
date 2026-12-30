@@ -74,6 +74,8 @@ namespace perlin::ui {
                 last = action.hover.get();
                 java::ChatHover text;
                 for (const auto& line : BuildItemTooltip(Describe(*last), advanced, {}, true)) {
+                    if (line.block)
+                        continue;
                     if (!text.text.empty())
                         text.text += '\n';
                     java::Code(text.text, 'r');

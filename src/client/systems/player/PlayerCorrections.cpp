@@ -1,5 +1,6 @@
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/player/MovementState.hpp"
 #include "client/systems/player/correction/AttributeCorrection.hpp"
 #include "client/systems/player/correction/EffectCorrection.hpp"
@@ -162,7 +163,11 @@ namespace perlin {
     }
 
     void LocalPlayer::ReceiveJavaMotion(GameSession&, Camera& camera, const session::ServerMotion& motion) {
+        auto& watch = mods::ActorWatch::Get();
         if (motion.hasVelocity && !motion.teleport) {
+            const glm::dvec3 pushed{motion.javaVelocity[0], motion.javaVelocity[1], motion.javaVelocity[2]};
+            if (!motion.javaAddVelocity || pushed != glm::dvec3(0.0))
+                watch.Add(mods::note::Knockback{pushed, motion.javaAddVelocity});
             physics::java189::ApplyVelocity(
                 state, {motion.javaVelocity[0], motion.javaVelocity[1], motion.javaVelocity[2]},
                 motion.javaAddVelocity);
@@ -178,8 +183,10 @@ namespace perlin {
             javaCameraPitch = camera.pitch;
         }
         if (motion.teleport) {
+            const glm::dvec3 before{state.x, state.y, state.z};
             physics::java189::ApplyPositionCorrection(state, motion.pos[0], motion.pos[1], motion.pos[2],
                                                       motion.javaRelativeAxes);
+            watch.Add(mods::note::Correction{motion.tick, {state.x, state.y, state.z}, before, true});
             previous = state;
             history.ticks.clear();
             correctionOffset = {};
@@ -193,6 +200,8 @@ namespace perlin {
         if (Riding())
             return;
         if (motion.stampedVelocity) {
+            mods::ActorWatch::Get().Add(
+                mods::note::Knockback{{motion.velocity[0], motion.velocity[1], motion.velocity[2]}});
             ReplayFrom(session,
                        movement::correctMotion(
                            history, upcoming, session.Movement().rewindHistorySize,
@@ -211,6 +220,9 @@ namespace perlin {
             if (motion.poseChanged)
                 MoveNow(session, motion);
             if (motion.hasVelocity) {
+                if (!motion.teleport && !motion.correction)
+                    mods::ActorWatch::Get().Add(
+                        mods::note::Knockback{{motion.velocity[0], motion.velocity[1], motion.velocity[2]}});
                 state.vx = motion.velocity[0];
                 state.vy = motion.velocity[1];
                 state.vz = motion.velocity[2];
@@ -233,6 +245,8 @@ namespace perlin {
         const float dz = static_cast<float>(motion.pos[2]) - static_cast<float>(state.z);
         if (!(std::sqrt(dx * dx + dy * dy + dz * dz) < kReplayedDistance))
             return false;
+        mods::ActorWatch::Get().Add(mods::note::Correction{
+            motion.tick, {motion.pos[0], motion.pos[1], motion.pos[2]}, {state.x, state.y, state.z}, true});
         const size_t first = movement::insertTeleport(history, upcoming, motion);
         if (first < history.ticks.size())
             ++teleportSerial;
@@ -252,6 +266,9 @@ namespace perlin {
             if (PERLIN_ENV("PERLIN_BLOCK_DEBUG") || correctionReplays <= kLogged ||
                 correctionReplays % 100 == 0)
                 LogMismatch(session.NetLevel(), *predicted, motion);
+            const auto& ours = predicted->after.get<physics::State>();
+            mods::ActorWatch::Get().Add(mods::note::Correction{
+                motion.tick, {motion.pos[0], motion.pos[1], motion.pos[2]}, {ours.x, ours.y, ours.z}});
             const physics::State shown = state, shownPrevious = previous;
             movement::place(predicted->after.edit<physics::State>(), motion);
             const LevelCollision world(session.NetLevel(), blocksPtr);
@@ -293,6 +310,10 @@ namespace perlin {
             state.horizontalCollision = state.horizontalCollisionX = state.horizontalCollisionZ = false;
             state.verticalCollision = state.collision = false;
         }
+        mods::ActorWatch::Get().Add(mods::note::Correction{motion.tick,
+                                                           {motion.pos[0], motion.pos[1], motion.pos[2]},
+                                                           {state.x, state.y, state.z},
+                                                           motion.teleport});
         state.x = motion.pos[0];
         state.y = motion.pos[1];
         state.z = motion.pos[2];

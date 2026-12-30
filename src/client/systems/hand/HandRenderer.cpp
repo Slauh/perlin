@@ -25,9 +25,14 @@
 #include <cstdlib>
 #include <optional>
 
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 namespace perlin {
     using namespace hand;
     namespace {
+        using HeldPoseKind = HandSettings::HeldPose::Kind;
+
         glm::mat4 playerOffset(float x, float y, float z, float rx, float ry, float rz, float scale,
                                float side) {
             return T(side * x, y, z) * Rx(rx) * Ry(side * ry) * Rz(side * rz) * S(scale);
@@ -133,6 +138,12 @@ namespace perlin {
                                  const float* armHurtColor, glm::vec4 tint) {
         if (!renderer || !texture || quads.empty())
             return;
+        if (worldPass && worldAlpha < 1.0f) {
+            if (worldAlpha <= 0.0f)
+                return;
+            tint.a *= worldAlpha;
+            alphaCutoff *= worldAlpha;
+        }
         const glm::mat3 normalMatrix(model);
         const bool packLit = renderer->JavaPackDrawing() && !(worldPass && dollClip);
         const auto shade = [&](const glm::vec3& qn) {
@@ -233,6 +244,8 @@ namespace perlin {
             draw.overlay[3] = whiteFlash;
         } else if (armHurtColor) {
             std::copy_n(armHurtColor, 4, draw.overlay);
+        } else if (worldPass && worldOverlay) {
+            std::copy_n(worldOverlay, 4, draw.overlay);
         }
         if (bedrockRendering && !packLit)
             for (int i = 0; i < 3; ++i)
@@ -354,6 +367,13 @@ namespace perlin {
         worldPass = true;
         DrawItemModel(model, cell, light, false, whiteFlash);
         worldPass = false;
+    }
+
+    HandRenderer::WorldLook HandRenderer::WorldModel(const ui::HudItem& item) {
+        if (!renderer || item.Empty())
+            return {};
+        const Model& model = ItemModel(item);
+        return model.valid ? WorldLook{model.quads, model.texture} : WorldLook{};
     }
 
     void HandRenderer::DrawActivatedItem(const ui::HudItem& item, const glm::mat4& pose) {
@@ -650,6 +670,37 @@ namespace perlin {
         return view * ItemOffset(right);
     }
 
+    glm::mat4 HandRenderer::Pass::ItemSize(bool main) const {
+        const auto& axes = main ? settings.mainAxes : settings.offAxes;
+        return glm::scale(glm::mat4(1.0f), settings.scale * glm::vec3(axes[0], axes[1], axes[2]));
+    }
+
+    HandRenderer::Pass HandRenderer::Swung(const Pass& pass, const Held& held) {
+        Motion rest = held.motion;
+        rest.swing = 0.0f;
+        const auto place = [&](const Motion& motion) {
+            return held.item.Empty()
+                       ? pass.steps.arm(glm::mat4(1.0f), motion, pass.in.Slim(), pass.settings.scale)
+                       : pass.steps.itemSwing(glm::mat4(1.0f), motion);
+        };
+        const glm::mat4 still = place(rest), moved = place(held.motion);
+        const glm::mat4 way = moved * glm::inverse(still);
+        const float amount = pass.settings.swingAngle;
+        // Around the point where the hand rests, so that a long way does not throw it out of the picture.
+        const glm::vec3 pivot(still[3]);
+        const glm::vec3 shift = glm::vec3(way * glm::vec4(pivot, 1.0f)) - pivot;
+        const glm::quat turn = glm::normalize(glm::quat_cast(glm::mat3(way)));
+        const float angle = glm::angle(turn);
+        const float shortest = angle > glm::pi<float>() ? angle - glm::two_pi<float>() : angle;
+        const glm::mat4 longer = glm::translate(glm::mat4(1.0f), pivot + shift * amount) *
+                                 glm::mat4_cast(glm::angleAxis(shortest * amount, glm::axis(turn))) *
+                                 glm::translate(glm::mat4(1.0f), -pivot) * glm::inverse(way);
+        Pass out = pass;
+        out.view = pass.view * longer;
+        out.armView = pass.armView * longer;
+        return out;
+    }
+
     glm::mat4 HandRenderer::Pass::AttachmentSpace(bool right) const {
         return armView * ItemOffset(right);
     }
@@ -689,7 +740,15 @@ namespace perlin {
             .swingWhileBlocking = !pass.in.Classic(),
         };
         std::optional<ui::HudItem> drawnItem;
-        if (!pass.in.betaAnimations && InUse(held)) {
+        if (const ShownPose& shown = shownPoses[main ? 0 : 1]; shown.kind != HeldPoseKind::Default) {
+            const float ticks = static_cast<float>(shown.ticks) + partial;
+            constexpr float kEatTicks = 32.0f;
+            pose.swordRaised = shown.kind == HeldPoseKind::SwordBlock;
+            if (shown.kind == HeldPoseKind::Eat)
+                pose.eatRemaining = kEatTicks - std::fmod(ticks, kEatTicks);
+            if (shown.kind == HeldPoseKind::Bow)
+                pose.bowTicks = ticks;
+        } else if (!pass.in.betaAnimations && InUse(held)) {
             if (use.drawing && look.kind == ItemKind::Bow) {
                 const float drawn = static_cast<float>(usedTicks) - 1.0f;
                 pose.bowTicks = std::max(0.0f, drawn + partial);
@@ -708,7 +767,7 @@ namespace perlin {
         if (look.kind == ItemKind::Skull && model.special)
             m = java189Skull(m, scale);
         else
-            m = m * S(scale) * java189ItemSpace(model.block);
+            m = m * pass.ItemSize(main) * java189ItemSpace(model.block);
         DrawItemModel(model, m, pass.in.light, item.enchanted);
     }
 
@@ -766,7 +825,7 @@ namespace perlin {
         const float bob = main ? in.breathingBob : 0.0f;
         const auto wrist =
             entity::bedrock::FirstPersonWrist(motion.swing, motion.equip, !motion.right, in.Slim(), bob);
-        const auto scale = S(pass.settings.scale);
+        const auto scale = pass.ItemSize(main);
         const auto model =
             (rigged ? pass.ItemSpace(motion.right) * (motion.right ? in.packHands->right : in.packHands->left)
                     : pass.AttachmentSpace(motion.right) * wrist) *
@@ -825,7 +884,7 @@ namespace perlin {
         const bool left = !right, slim = in.Slim();
         const float bob = main ? in.breathingBob : 0.0f, partial = in.partial;
         const glm::mat4 space = pass.AttachmentSpace(right), view = pass.ItemSpace(right);
-        const glm::mat4 scale = S(pass.settings.scale);
+        const glm::mat4 scale = pass.ItemSize(main);
         const glm::mat4 spriteScale = T(0.5f, 0.5f, 0.5f) * scale * T(-0.5f, -0.5f, -0.5f);
         const float useTicks = ShownUseTicks(held, partial);
         const float drawnTicks = use.shieldRaised ? -1.0f : useTicks;
@@ -925,7 +984,7 @@ namespace perlin {
         if (!model.valid || model.block || model.special)
             return false;
         currentItem = held.item.name;
-        const glm::mat4 scaled = T(0.5f, 0.5f, 0.5f) * S(pass.settings.scale) * T(-0.5f, -0.5f, -0.5f);
+        const glm::mat4 scaled = T(0.5f, 0.5f, 0.5f) * pass.ItemSize(held.main) * T(-0.5f, -0.5f, -0.5f);
         DrawItemModel(model, grip * scaled, pass.in.light, held.item.enchanted);
         return true;
     }
@@ -986,7 +1045,7 @@ namespace perlin {
     void HandRenderer::DrawDisplayed(const Pass& pass, const Held& held, glm::mat4 m, bool leftHand,
                                      std::string_view sprite) {
         const ui::HudItem& item = held.item;
-        const float scale = pass.settings.scale;
+        const glm::mat4 size = pass.ItemSize(held.main);
         currentItem = item.name;
         const itemdisplay::Context context =
             ShieldRaised(held) ? itemdisplay::Context::HandUse : itemdisplay::Context::Hand;
@@ -1001,15 +1060,15 @@ namespace perlin {
         const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, item.aux, context);
         if (display.found) {
             // The player's hand scale sits between the item's transform and its recentring.
-            m = m * itemdisplay::Apply(display.FirstPerson(leftHand), leftHand) * S(scale) *
+            m = m * itemdisplay::Apply(display.FirstPerson(leftHand), leftHand) * size *
                 T(-0.5f, -0.5f, -0.5f);
             if (display.hasLocal && !model.special)
                 m = m * display.local;
         } else if (model.block) {
-            m = m * Ry(leftHand ? -45.0f : 45.0f) * S(0.4f) * S(scale) * T(-0.5f, -0.5f, -0.5f);
+            m = m * Ry(leftHand ? -45.0f : 45.0f) * S(0.4f) * size * T(-0.5f, -0.5f, -0.5f);
         } else {
             m = m * T((leftHand ? -1.0f : 1.0f) * (1.13f / 16.0f), 3.2f / 16.0f, 1.13f / 16.0f) *
-                (Ry(-90.0f) * Rz(25.0f)) * S(0.68f) * S(scale) * T(-0.5f, -0.5f, -0.5f);
+                (Ry(-90.0f) * Rz(25.0f)) * S(0.68f) * size * T(-0.5f, -0.5f, -0.5f);
         }
         DrawItemModel(model, m, pass.in.light, item.enchanted);
     }
@@ -1178,10 +1237,15 @@ namespace perlin {
         return {offHand.item, offHand.look, false, {swing, equip, pass.settings.leftHanded}};
     }
 
-    void HandRenderer::DrawHand(const Pass& pass, const Held& held) {
+    void HandRenderer::DrawHand(const Pass& usual, const Held& held) {
+        const bool swung = usual.settings.swingAngle != 1.0f && held.motion.swing > 0.0f;
+        const Pass pass = swung ? Swung(usual, held) : usual;
         const FrameIn& in = pass.in;
         if (!held.item.Empty()) {
-            if (SwordRaised(held) && pass.steps.item != &HandRenderer::DrawJava189Item) {
+            const bool posed = shownPoses[held.main ? 0 : 1].kind != HeldPoseKind::Default;
+            if (posed) {
+                DrawJava189Item(pass, held);
+            } else if (SwordRaised(held) && pass.steps.item != &HandRenderer::DrawJava189Item) {
                 if (!DrawPackModel(pass, held))
                     DrawJava189Item(pass, held);
             } else {
@@ -1261,11 +1325,12 @@ namespace perlin {
         if (!s.sway || in.betaAnimations)
             return;
         if (!in.Classic()) {
-            in.viewEffect = in.viewEffect * turnSway.view();
+            in.viewEffect = in.viewEffect * turnSway.view(s.swayStrength);
             return;
         }
         const float xb = Lerp(in.partial, xBobO, xBob), yb = Lerp(in.partial, yBobO, yBob);
-        in.viewEffect = in.viewEffect * Rx((in.pitch - xb) * 0.1f) * Ry((yaw - yb) * 0.1f);
+        in.viewEffect = in.viewEffect * Rx((in.pitch - xb) * 0.1f * s.swayStrength) *
+                        Ry((yaw - yb) * 0.1f * s.swayStrength);
     }
 
     void HandRenderer::Render(const FrameIn& in, const HandSettings& s) {
@@ -1283,8 +1348,8 @@ namespace perlin {
         Pass pass{in, s, steps[static_cast<size_t>(style)], in.viewEffect, in.viewEffect};
         if (s.viewBobbing && s.bobHand && !in.betaAnimations && !in.Classic())
             pass.armView = glm::translate(
-                pass.view,
-                entity::bedrock::ArmWalk(in.walkDistance, stepStrength.value() * s.bobStrength, in.Slim()));
+                pass.view, entity::bedrock::ArmWalk(
+                               in.walkDistance, stepStrength.value() * s.bobStrength * s.handBob, in.Slim()));
         const Swings swings = showSwing ? (this->*pass.steps.swings)(in.partial) : Swings{};
         const glm::vec2 equip(1.0f - Lerp(in.partial, mainHand.oHeight, mainHand.height),
                               1.0f - Lerp(in.partial, offHand.oHeight, offHand.height));

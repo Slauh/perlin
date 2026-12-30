@@ -82,6 +82,7 @@
 #include "client/systems/replay/ReplayController.hpp"
 #include "client/systems/replay/Timeline.hpp"
 #include "client/systems/resources/PackInfo.hpp"
+#include "client/platform/DesktopServices.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/ShaderPackCache.hpp"
 #include "client/systems/resources/TexturePack.hpp"
@@ -279,6 +280,14 @@ namespace perlin {
         // Whether the token is of the form on screen and it still waits for an answer.
         bool FormTaken(uint64_t token) const;
         abi::Status pluginApplicationOp(abi::Op op, abi::Reader& r, abi::Writer& w);
+        // Devices, packs, the server list and the system.
+        abi::Status pluginSystemOp(abi::Op op, abi::Reader& r, abi::Writer& w);
+        std::unique_ptr<platform::DesktopServices> desktop; // from the first question on
+        abi::Status pluginScreenOp(abi::Op op, abi::Reader& r, abi::Writer& w);
+        const char* screenRoute() const;
+        bool serverScreen() const;
+        bool screenTypes() const;
+        bool openScreenRoute(std::string_view route);
         void startBenchmark(bench::Settings settings);
         void updateBenchmark(FrameContext& f);
         void finishBenchmark();

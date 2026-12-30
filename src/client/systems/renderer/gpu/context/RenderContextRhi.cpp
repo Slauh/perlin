@@ -130,6 +130,8 @@ namespace perlin {
             {"terrain_surface_shade", nullptr, gpu::VertexLayout::Position},
             {"terrain_surface_bake", nullptr, gpu::VertexLayout::Position},
             {"terrain_surface_copy", nullptr, gpu::VertexLayout::Position},
+            {"ui_effect", nullptr, gpu::VertexLayout::UiInstanced},
+            {"mod_grade", nullptr, gpu::VertexLayout::Position},
         };
 
         bool LoadPackBytes(std::vector<uint8_t>& out) {

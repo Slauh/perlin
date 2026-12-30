@@ -1,5 +1,6 @@
 #pragma once
 #include "vv_resources.slang"
+#include "dynamic_tint.slang"
 #if VV_HLSL
 #define VV_LOOP [loop]
 #define VV_BRANCH [branch]

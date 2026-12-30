@@ -10,6 +10,7 @@
 #include "client/ui/TenFont.hpp"
 #include "client/ui/UiExpr.hpp"
 
+#include "client/ui/HudOverrides.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/systems/text/TextTokens.hpp"
@@ -22,6 +23,7 @@
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
+#include "client/ui/UiPatches.hpp"
 #include <unordered_set>
 
 #include <algorithm>
@@ -309,6 +311,7 @@ namespace perlin::ui {
         roots.push_back(vanilla + "/ui");
         // Roots ahead of Perlin's defaults: server packs, the active resource pack, the data folder.
         const std::vector<std::string> packRoots(roots.begin(), roots.end() - 2);
+        patches::AddRoots(roots);
         auto& library = *ready->library;
         library.DeferFormatColors();
         library.SetRoots(std::move(roots));
@@ -478,6 +481,8 @@ namespace perlin::ui {
             }
             reloadRequested = true;
         }
+        if (const uint32_t wanted = patches::Revision(); std::exchange(patchRevision, wanted) != wanted)
+            reloadRequested = true;
         if (!reloadRequested || packs.Mounting() || probeLaunched)
             return false;
         const uint32_t generation = packs.Generation();
@@ -578,7 +583,7 @@ namespace perlin::ui {
         const bool animTick = animHost.animating && now - lastAnimEval >= 1.0 / 60.0;
         const uint64_t signature = signatures.scene;
         const uint64_t currentFontVersion = uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
-                                            (uint64_t(TextTokenRevision()) << 20);
+                                            (uint64_t(TextTokenRevision() + patches::BindingRevision()) << 20);
         const uint64_t currentFilterVersion = HudFilterVersion();
         const bool refiltered = filterVersion != currentFilterVersion;
         // Language, fonts and UI assets are read outside HudData.
@@ -644,7 +649,9 @@ namespace perlin::ui {
             lastEmitSignature = signature;
             hudCursor.reset();
             ClearHudElementRects();
-            emitter.actionBarBackground = state.actionBarBackground;
+            SeenHudControls().clear();
+            ++SeenHudControlsVersion();
+            emitter.actionBarBackground = state.actionBarBackground || state.pluginActionBar;
             document = emitter.Emit(*evaluated, guiW, guiH);
             RecordCursorRect();
             document.scene.opacityPercent = state.hudOpacity;

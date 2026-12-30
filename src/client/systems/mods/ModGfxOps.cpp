@@ -50,6 +50,47 @@ namespace perlin::mods {
         return reorder;
     }
 
+    uint32_t ModManager::ShareGfxTexture(const std::string& plugin, uint32_t id, int width, int height,
+                                         bool linear, std::vector<uint8_t> rgba) {
+        if (width <= 0 || height <= 0 || width > static_cast<int>(abi::kGfxMaxTextureSide) ||
+            height > static_cast<int>(abi::kGfxMaxTextureSide) ||
+            rgba.size() != static_cast<size_t>(width) * static_cast<size_t>(height) * 4)
+            return 0;
+        std::lock_guard lock(mutex);
+        for (const auto& mod : mods) {
+            if (mod->name != plugin || mod->revoked)
+                continue;
+            auto& reg = mod->reg;
+            const auto found = reg.textures.find(id);
+            if (id ? found == reg.textures.end() : reg.textures.size() >= abi::kGfxMaxTextures)
+                return 0;
+            const uint64_t old = id && found->second.rgba ? found->second.rgba->size() : 0;
+            const uint64_t bytes = reg.textureBytes - std::min(reg.textureBytes, old) + rgba.size();
+            if (bytes > abi::kGfxMaxTextureBytes)
+                return 0;
+            if (!id)
+                id = reg.nextTexture++;
+            Plugin::Registrations::Tex next;
+            next.w = width;
+            next.h = height;
+            next.linear = linear;
+            next.version = ++gfxVersion;
+            next.rgba = std::make_shared<std::vector<uint8_t>>(std::move(rgba));
+            reg.textures[id] = std::move(next);
+            reg.textureBytes = bytes;
+            ++gfxTextureRevision;
+            return id;
+        }
+        return 0;
+    }
+
+    bool ModManager::HasLayer(const std::string& plugin, const std::string& name) const {
+        std::lock_guard lock(const_cast<std::mutex&>(mutex));
+        return std::ranges::any_of(mods, [&](const auto& mod) {
+            return mod->name == plugin && (mod->reg.layers.contains(name) || mod->reg.gfxLayers.contains(name));
+        });
+    }
+
     void ModManager::RegisterGfxOps() {
         Register(abi::Op::GfxImageLoad, [this](CallContext&, abi::Reader& r, abi::Writer& w) {
             const std::string path = r.str();

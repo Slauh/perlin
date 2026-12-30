@@ -57,7 +57,7 @@ namespace perlin::screen {
             if (!hud.Overlay().SetOverlay(ui::BuildBedScreen(label, gui.w, gui.h), error))
                 Log("ui", "bed screen: {}", error);
         }
-        hud.Overlay().MouseMove(gui.ToGui(host.input.MouseX()), gui.ToGui(host.input.MouseY()));
+        hud.Overlay().MouseMove(gui.ToGui(host.input.ScreenX()), gui.ToGui(host.input.ScreenY()));
         hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
         const bool down = host.input.MenuPrimaryDown();
 

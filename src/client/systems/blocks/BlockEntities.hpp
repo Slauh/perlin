@@ -4,8 +4,10 @@
 #include "world/movement/ShulkerLid.hpp"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -31,6 +33,7 @@ namespace perlin {
         bool paired = false;
         int pairX = 0, pairZ = 0;
         std::string nbt;
+        std::vector<uint8_t> bytes; // the same in network NBT, when it is kept
         std::string headTexture;
         int skullType = -1;
         int facing = -1;
@@ -45,7 +48,12 @@ namespace perlin {
 
     class BlockEntityStore {
     public:
-        void Set(int x, int y, int z, const json::Value& nbt);
+        // The bytes that the server wrote are only kept for plugins.
+        static std::atomic<bool>& KeepBytes() {
+            static std::atomic<bool> keep{false};
+            return keep;
+        }
+        void Set(int x, int y, int z, const json::Value& nbt, std::span<const uint8_t> bytes = {});
         bool Get(int x, int y, int z, BlockEntity& out) const;
         bool ReadChangedNbt(int x, int y, int z, std::string& snapshot) const;
         void Remove(int x, int y, int z);

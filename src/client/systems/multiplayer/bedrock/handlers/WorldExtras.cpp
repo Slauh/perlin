@@ -130,7 +130,7 @@ namespace perlin {
             if (!chunks.ChunkInputCurrent())
                 return;
             const int y = static_cast<int32_t>(p.position.y);
-            game.BlockEntities().Set(p.position.x, y, p.position.z, json);
+            game.BlockEntities().Set(p.position.x, y, p.position.z, json, p.nbt.bytes);
             chunks.RecordChunkBlockEntityUpdate(p.position.x, y, p.position.z);
         });
 
