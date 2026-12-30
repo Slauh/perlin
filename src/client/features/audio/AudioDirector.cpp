@@ -119,7 +119,9 @@ namespace perlin::audio {
                 });
                 if (EchoesLocalPlace(r, lowered))
                     break;
-                const bool breaking = (lowered == "break" || lowered == "breakblock") && !r.global;
+                const bool breaking = (lowered == "break" || lowered == "breakblock" ||
+                                       lowered == "extinguishfire" || lowered == "extinguish.fire") &&
+                                      !r.global;
                 if (breaking && deps.sounds.breaks.Echo(r.x, r.y, r.z))
                     break;
                 if (deps.sounds.PlayLevelSound(r.name, at, r.extra, r.entityType, r.baby, r.global) && breaking)

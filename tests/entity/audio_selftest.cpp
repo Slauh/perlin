@@ -355,6 +355,10 @@ TEST_F(AudioTest, SoundSystem) {
     EXPECT_EQ(lastSubtitle, "random.burp");
     EXPECT_TRUE(sounds.PlayLevelSound("TotemUsed", {}, 0, "", false, false));
     EXPECT_EQ(lastSubtitle, "random.totem");
+    sounds.LoadDefinitionsText(R"({"sound_definitions":{"random.fizz":{"sounds":["sounds/step/stone1"]}}})");
+    sounds.PlayLocalExtinguish({1.5, 0.5, -2.5});
+    EXPECT_EQ(lastSubtitle, "random.fizz") << "putting out a fire hisses";
+    EXPECT_TRUE(sounds.breaks.Echo(1.5, 0.5, -2.5)) << "the sound the server sends for it is an echo";
 
     const fs::path low = root / "low", high = root / "high";
     for (const auto& pack : {low, high}) {
