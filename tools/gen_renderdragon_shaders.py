@@ -273,7 +273,7 @@ void main()
     prefix = UI_UNIFORMS + functions + '#undef SOURCE_INPUT_TYPE0__SAMPLED\n#define SOURCE_INPUT_TYPE0__CONSTANT 1\n#define MatColor0 vec4_splat(0.0)\n#undef OverlayColor\n#define OverlayColor vec4_splat(0.0)\n'
     fragment('fs_entity_glint', 'Entity', 'Glint', UI_IO, UI_ARGS, prefix,
              UI_IO,
-             'color.rgb *= texture2D(s_uiTex, v_texcoord0).a; color.a = 0.0;', samples)
+             'color.rgb *= texture2D(s_uiTex, v_texcoord0).a; if (u_uiGlintB.a > 0.0) color.rgb *= mix(vec3_splat(1.0), u_uiGlintB.rgb, u_uiGlintB.a); color.a = 0.0;', samples)
     for name, render_pass in [('fs_particle', 'Transparent'), ('fs_particle_cutout', 'AlphaTest')]:
         fragment(name, 'Particle', render_pass, UI_IO, UI_ARGS, UI_UNIFORMS + functions, UI_IO,
                  'if (u_uiParams.x > 0.0 && color.a < u_uiParams.x) discard;', samples)
