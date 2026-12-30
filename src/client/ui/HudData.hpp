@@ -34,6 +34,8 @@ namespace perlin::ui {
     };
 
     void PrepareHudBindings(Node& node);
+    // Leaves out what stands in the panels of the HUD that are hidden, and returns how many can be.
+    size_t DeferHiddenPanels(Node& root);
     Vars EngineRootVariables();
     // Bedrock fills $container_title with the container's raw name: there is no title binding.
     Vars ChestTitleVariables(const std::string& title);

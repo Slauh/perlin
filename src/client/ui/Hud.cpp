@@ -362,6 +362,7 @@ namespace perlin::ui {
             if (RestoreOverlays(library, *ready->tree))
                 Log("ui", "the pack replaced the HUD content, restored Perlin's overlays");
             PrepareHudBindings(*ready->tree);
+            DeferHiddenPanels(*ready->tree);
             BuildReport crossReport;
             ready->crosshair = BuildTree(library, "hud_crosshair.hud_crosshair_screen", EngineRootVariables(),
                                          crossReport, true);

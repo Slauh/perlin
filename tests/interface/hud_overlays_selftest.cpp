@@ -86,6 +86,68 @@ TEST_F(HudOverlaysTest, SurviveAnOrderOfTheRoot) {
     EXPECT_TRUE(restored);
 }
 
+namespace {
+    class HiddenPanelsTest : public testing::Test {
+    protected:
+        std::unique_ptr<Node> build(const std::string& reader = {}) {
+            const auto layout = [](const std::string& name, const std::string& shown) {
+                return "{\"" + name + R"(":{"type":"panel","bindings":[{"binding_name":")" + shown +
+                       R"(","binding_name_override":"#visible"}],"controls":[
+                           {"slot":{"type":"label","text":"#level_number","bindings":[
+                               {"binding_name":"#level_number"}]}}]}})";
+            };
+            std::ofstream(sandbox.Path() / "hud_screen.json")
+                << R"({"namespace":"hud","hud_screen":{"type":"screen","controls":[)" + reader +
+                       layout("survival", "#hotbar_with_xp_bar") + "," +
+                       layout("creative", "#hotbar_no_xp_bar") + "," +
+                       layout("touch", "#hud_visible_centered_touch") + "]}}";
+            library.SetRoots({sandbox.Path().string()});
+            EXPECT_TRUE(library.Scan());
+            BuildReport report;
+            return BuildTree(library, "hud.hud_screen", EngineRootVariables(), report, true);
+        }
+
+        // The controls in each panel, and the names of the panels that show.
+        std::string built(const Node& tree) {
+            const auto* frame = EvaluateTree(tree, data, services, cache, 320, 180);
+            std::string text;
+            for (const auto& panel : frame->kids)
+                text += panel->id + (panel->visible ? "+" : "-") + std::to_string(panel->kids.size()) + " ";
+            return text;
+        }
+
+        const perlin::test::TempDirectory sandbox;
+        UiLibrary library;
+        HudState state;
+        HudData data{state};
+        UiServices services;
+        EvaluationCache cache;
+    };
+}
+
+TEST_F(HiddenPanelsTest, KeepTheirPlaceButNotTheirContent) {
+    auto tree = build();
+    ASSERT_TRUE(tree);
+    EXPECT_EQ(built(*tree), "survival+1 creative-1 touch-1 ");
+    cache.Reset();
+    EXPECT_EQ(DeferHiddenPanels(*tree), 3u);
+    EXPECT_EQ(built(*tree), "survival+1 creative-0 touch-0 ");
+    state.mode = GameMode::Creative;
+    EXPECT_EQ(built(*tree), "survival-0 creative+1 touch-0 ");
+    state.xpLevel = 7;
+    state.mode = GameMode::Survival;
+    EXPECT_EQ(built(*tree), "survival+1 creative-0 touch-0 ");
+    EXPECT_EQ(cache.Tree()->kids.front()->kids.front()->text, "7") << "it shows what changed meanwhile";
+}
+
+TEST_F(HiddenPanelsTest, StayWholeWhenAnotherControlReadsThem) {
+    auto tree = build(R"({"reader":{"type":"panel","bindings":[{"binding_type":"view",
+        "source_control_name":"slot","source_property_name":"#level_number",
+        "target_property_name":"#kept"}]}},)");
+    ASSERT_TRUE(tree);
+    EXPECT_EQ(DeferHiddenPanels(*tree), 0u);
+}
+
 TEST(HudElementRects, CoverWhatAnElementDraws) {
     HudState state;
     state.guiW = 427;

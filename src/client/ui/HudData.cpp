@@ -7,12 +7,15 @@
 #include "network/Transport.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <initializer_list>
 #include <cmath>
 #include <cstring>
 #include <ranges>
+#include <span>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -84,6 +87,122 @@ namespace perlin::ui {
                     node.bindingSignatures[i] = binding.Dump();
             }
         }
+    }
+
+    namespace {
+        // The layouts of other platforms, which never show here.
+        constexpr auto kForeignLayouts =
+            std::to_array({"#hud_visible_centered_touch"sv, "#hud_visible_not_centered"sv,
+                           "#hotbar_visible_not_centered"sv, "#hotbar_visible_not_centered_resizable"sv});
+        // Each of them shows a hotbar of its own, one at a time.
+        constexpr auto kHotbarLayouts =
+            std::to_array({"#hotbar_with_xp_bar"sv, "#hotbar_no_xp_bar"sv, "#hotbar_with_locator_bar"sv});
+
+        bool Names(std::span<const std::string_view> names, std::string_view name) {
+            return std::ranges::find(names, name) != names.end();
+        }
+
+        std::string_view Text(const json::Value& object, const char* key) {
+            const auto* value = object.Find(key);
+            return value ? std::string_view(value->StringOrEmpty()) : std::string_view{};
+        }
+
+        // The value of the host that alone shows or hides a control.
+        std::string_view ShownBy(const Node& node) {
+            std::string_view shown;
+            for (const auto& binding : node.bindings) {
+                if (Text(binding, "target_property_name") == "#visible"sv)
+                    return {};
+                const auto name = Text(binding, "binding_name");
+                const auto written = Text(binding, "binding_name_override");
+                if ((written.empty() ? name : written) != "#visible"sv)
+                    continue;
+                const auto type = Text(binding, "binding_type");
+                if (!shown.empty() || binding.Find("binding_condition") || binding.Find("ignored") ||
+                    (!type.empty() && type != "global"sv))
+                    return {};
+                shown = name;
+            }
+            return shown;
+        }
+
+        template <class Visit> void VisitBelow(const Node& node, const Visit& visit) {
+            const auto enter = [&](const Node& child) {
+                visit(child);
+                VisitBelow(child, visit);
+            };
+            for (const auto& child : node.children)
+                enter(*child);
+            if (node.gridTemplate)
+                enter(*node.gridTemplate);
+            for (const auto& factory : node.factoryControls)
+                if (factory.second)
+                    enter(*factory.second);
+        }
+
+        // Whether a control comes out the same when it was not there for a while.
+        bool StartsAfresh(const Node& node) {
+            if (!node.factoryControls.empty() || node.props.Find("anims"))
+                return false;
+            for (const char* key : {"alpha", "offset", "size", "uv", "color", "clip_ratio"})
+                if (const auto* value = node.props.Find(key);
+                    value && (value->IsObject() || value->StringOrEmpty().starts_with('@')))
+                    return false;
+            return std::ranges::all_of(node.bindings, [](const json::Value& binding) {
+                const auto condition = Text(binding, "binding_condition");
+                return condition.empty() || condition == "none"sv || condition == "always"sv ||
+                       condition == "visible"sv || condition == "always_when_visible"sv;
+            });
+        }
+    }
+
+    // Keeps the panels themselves, which other controls can look up, but not what stands in them.
+    size_t DeferHiddenPanels(Node& root) {
+        std::vector<std::pair<const Node*, std::string_view>> reads;
+        std::vector<Node*> panels;
+        bool readable = true;
+        const auto collectReads = [&](const Node& node) {
+            for (const auto& binding : node.bindings)
+                if (const auto name = Text(binding, "source_control_name"); !name.empty()) {
+                    reads.emplace_back(&node, name);
+                    readable = readable && name.find_first_of("($#@/") == std::string_view::npos;
+                }
+        };
+        collectReads(root);
+        VisitBelow(root, collectReads);
+        if (!readable)
+            return 0;
+        const auto collect = [&](const auto& self, Node& node) -> void {
+            for (auto& child : node.children) {
+                const auto shown = ShownBy(*child);
+                if (Names(kForeignLayouts, shown) || Names(kHotbarLayouts, shown))
+                    panels.push_back(child.get());
+                self(self, *child);
+            }
+        };
+        collect(collect, root);
+        size_t deferred = 0;
+        for (Node* panel : panels) {
+            if (panel->props.Find("enabled"))
+                continue;
+            bool plain = StartsAfresh(*panel);
+            std::unordered_set<const Node*> inside;
+            std::unordered_set<std::string_view> names;
+            VisitBelow(*panel, [&](const Node& node) {
+                inside.insert(&node);
+                names.insert(node.name);
+                plain = plain && StartsAfresh(node);
+            });
+            const bool readElsewhere = std::ranges::any_of(reads, [&](const auto& read) {
+                return names.contains(read.second) && !inside.contains(read.first);
+            });
+            if (readElsewhere || (!plain && !Names(kForeignLayouts, ShownBy(*panel))))
+                continue;
+            panel->props.Set("enabled", json::Value(std::string("#visible")));
+            panel->deferDisabledPanel = true;
+            ++deferred;
+        }
+        return deferred;
     }
 
     // Packs multiplex HUD fields over a single title stream. A control that compares
@@ -265,8 +384,7 @@ namespace perlin::ui {
         }
         if (name == "#hud_visible_centered"sv || name == "#hud_visible_centered_gui_elements"sv)
             return set(B(hud));
-        if (name == "#hud_visible_centered_touch"sv || name == "#hud_visible_not_centered"sv ||
-            name == "#hotbar_visible_not_centered"sv || name == "#hotbar_visible_not_centered_resizable"sv)
+        if (Names(kForeignLayouts, name))
             return set(B(false));
         if (name == "#editor_chat_visible"sv)
             return set(B(true));
