@@ -16,6 +16,7 @@ namespace perlin::gpu {
 
         struct Bucket {
             uint32_t page, firstCommand, commands;
+            int64_t distance;
         };
 
         bool Init(Gpu& gpu);
@@ -74,6 +75,7 @@ namespace perlin::gpu {
         std::vector<Bucket> previousBuckets;
         std::vector<uint64_t> builtPages;
         std::array<std::vector<Bucket>, 3> buckets;
+        CullOrigin origin;
         uint64_t builtGeneration = ~0ull, builtCave = ~0ull;
         bool builtCaveEnabled = false, dispatchPending = false, commandsInitialized = false;
         Params params{}, cachedParams{};

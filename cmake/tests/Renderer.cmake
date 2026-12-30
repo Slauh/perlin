@@ -71,6 +71,7 @@ perlin_test_program(perlin_renderer_tests SOURCES
     tests/renderer/pack_path_selftest.cpp
     tests/renderer/pack_frame_work_selftest.cpp
     tests/renderer/pack_stability_selftest.cpp
+    tests/renderer/pack_geometry_probe_selftest.cpp
     tests/renderer/pack_visibility_selftest.cpp
     tests/renderer/pack_terrain_color_selftest.cpp
     tests/renderer/mod_presentation_selftest.cpp

@@ -142,7 +142,10 @@ namespace perlin {
             return vertices;
         }
 
-        std::vector<uint8_t> packVertices;
+        // Both hold the corners of every quad in draw order, layer after layer, so
+        // an upload only copies them. The worker that built the mesh fills them.
+        std::vector<uint8_t> packVertices, orderedVertices;
+        uint32_t orderedStride = 0;
         float boundsLo = 0.0f, boundsHi = 0.0f;
         bool boundsKnown = false;
         struct HalfLayout {
@@ -180,6 +183,12 @@ namespace perlin {
         uint64_t packStamp = 0;
         const std::vector<uint32_t>& Indices(RenderLayer value) const {
             return indices[static_cast<size_t>(value)];
+        }
+        size_t QuadCount() const {
+            size_t quads = 0;
+            for (const auto& list : indices)
+                quads += list.size() / 6;
+            return quads;
         }
         const std::vector<MeshSection>& Sections() const {
             return sections;

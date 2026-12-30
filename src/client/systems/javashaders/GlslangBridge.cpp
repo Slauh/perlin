@@ -1,5 +1,7 @@
 #include "client/systems/javashaders/GlslangBridge.hpp"
 #include "client/systems/javashaders/Biomes.hpp"
+#include "client/systems/javashaders/PassPolicy.hpp"
+#include "client/systems/javashaders/TransformInternal.hpp"
 
 #include <glslang/Include/glslang_c_interface.h>
 #include <glslang/Public/ResourceLimits.h>
@@ -92,6 +94,19 @@ namespace perlin::jshader {
         return out;
     }
 
+    bool DrawPartitionIndependent(const std::string& text, Stage stage, const MacroMap& macros) {
+        if (DrawPartitionIndependent(text))
+            return true;
+        TransformOptions options;
+        options.macros = macros;
+        int version = 0;
+        bool compat = false;
+        std::string body, error;
+        transform::ExtractVersion(text, version, compat, body);
+        const std::string active = PreprocessGlsl(transform::BuildPrefix(options) + body, stage, error);
+        return !active.empty() && DrawPartitionIndependent(active);
+    }
+
     bool CompileToSpirv(const std::string& glsl, Stage stage, std::vector<uint32_t>& spirv,
                         std::string& log) {
         Init();
@@ -125,7 +140,7 @@ namespace perlin::jshader {
 
     template <size_t N>
     static bool CompileLinkedGraphics(const ProgramResult& source,
-                                       std::array<std::vector<uint32_t>, N>& spirv, std::string& log) {
+                                      std::array<std::vector<uint32_t>, N>& spirv, std::string& log) {
         Init();
         if (!source.ok() || source.Stages().size() != N) {
             log = "incomplete multi-stage graphics program";
@@ -177,8 +192,8 @@ namespace perlin::jshader {
         return true;
     }
 
-    bool CompileTessellationToSpirv(const ProgramResult& source,
-                                    std::array<std::vector<uint32_t>, 4>& spirv, std::string& log) {
+    bool CompileTessellationToSpirv(const ProgramResult& source, std::array<std::vector<uint32_t>, 4>& spirv,
+                                    std::string& log) {
         if (!source.tessellated)
             return false;
         if (CompileLinkedGraphics(source, spirv, log))
@@ -217,8 +232,8 @@ namespace perlin::jshader {
         return true;
     }
 
-    bool CompileGeometryToSpirv(const ProgramResult& source,
-                                 std::array<std::vector<uint32_t>, 3>& spirv, std::string& log) {
+    bool CompileGeometryToSpirv(const ProgramResult& source, std::array<std::vector<uint32_t>, 3>& spirv,
+                                std::string& log) {
         return source.geometryEnabled && CompileLinkedGraphics(source, spirv, log);
     }
 

@@ -1,3 +1,4 @@
+#include "client/systems/javashaders/PassPolicy.hpp"
 #include "client/systems/javashaders/Transform.hpp"
 
 #include <gtest/gtest.h>
@@ -131,5 +132,22 @@ void main() {
     EXPECT_EQ(fallback.bindings.sampled, ~uint64_t{0});
     EXPECT_EQ(fallback.bindings.images, ~0u);
     EXPECT_EQ(fallback.bindings.buffers, ~0u);
+}
+#endif
+
+#if PERLIN_TESS_TEST_NATIVE
+TEST(JavaGeometry, OnlyActiveCodeDependsOnTheDraws) {
+    const std::string text = R"(#version 130
+#ifdef VOXELS
+uniform writeonly image2D img;
+void store() { imageStore(img, ivec2(0), vec4(0)); }
+#endif
+void main() { gl_Position = ftransform(); }
+)";
+    EXPECT_FALSE(DrawPartitionIndependent(text));
+    EXPECT_TRUE(DrawPartitionIndependent(text, Stage::Vertex, {}));
+    EXPECT_FALSE(DrawPartitionIndependent(text, Stage::Vertex, {{"VOXELS", "1"}}));
+    EXPECT_FALSE(DrawPartitionIndependent("#version 130\n#if (\ngl_VertexID\n#endif\n", Stage::Vertex, {}))
+        << "text that cannot be preprocessed counts as dependent";
 }
 #endif

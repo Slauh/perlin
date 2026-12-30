@@ -20,6 +20,16 @@ struct PushData
 
 groupshared float tile[64];
 
+// The farthest of four depths, with 1 at the camera. Shader packs store the
+// distance the other way round. Their values are coarser far away, so move
+// the result back by more than the rounding error.
+float farthest(float4 d)
+{
+    if (push.fromDepth == 2u)
+        return max(1.0f - max(max(d.x, d.y), max(d.z, d.w)) - 3e-7f, 0.0f);
+    return min(min(d.w, d.z), min(d.x, d.y));
+}
+
 float reduceSource(uint x, uint y)
 {
     uint x1 = min(x + 1u, push.srcWidth - 1u);
@@ -32,13 +42,12 @@ float reduceSource(uint x, uint y)
         // Aim halfway between texel centers. Clamp replicates the last
         // column and row for odd dimensions, just like the four loads.
         float2 uv = float2(x + 1u, y + 1u) / float2(push.srcWidth, push.srcHeight);
-        float4 depths = depthTex.GatherRed(depthClamp, uv);
-        return min(min(depths.w, depths.z), min(depths.x, depths.y));
+        return farthest(depthTex.GatherRed(depthClamp, uv));
 #else
-        return min(min(depthTex.Load(int3(int(x), int(y), 0)),
-                       depthTex.Load(int3(int(x1), int(y), 0))),
-                   min(depthTex.Load(int3(int(x), int(y1), 0)),
-                       depthTex.Load(int3(int(x1), int(y1), 0))));
+        return farthest(float4(depthTex.Load(int3(int(x), int(y), 0)),
+                               depthTex.Load(int3(int(x1), int(y), 0)),
+                               depthTex.Load(int3(int(x), int(y1), 0)),
+                               depthTex.Load(int3(int(x1), int(y1), 0))));
 #endif
     }
     uint row0 = push.srcOffset + y * push.srcWidth;

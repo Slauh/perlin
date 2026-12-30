@@ -11,6 +11,7 @@
 #include "client/systems/renderer/gpu/terrain/TerrainReplay.hpp"
 #include "client/systems/renderer/gpu/terrain/GpuTerrain.hpp"
 #include "client/systems/renderer/gpu/terrain/GpuChunkCull.hpp"
+#include "client/systems/renderer/gpu/terrain/TerrainGather.hpp"
 #include "client/systems/renderer/gpu/device/GpuFeatures.hpp"
 #include "client/systems/renderer/gpu/pack/JavaPack.hpp"
 #include "client/systems/renderer/gpu/device/GpuCore.hpp"
@@ -119,8 +120,22 @@ namespace perlin {
             // An atlas refresh racing conversion must never label vertices
             // computed with the old UV grid as current.
             const auto stamp = jpackStamp.load();
-            tess.packVertices.clear();
-            jpack->Convert(tess, tess.packVertices);
+            thread_local std::vector<uint8_t> converted;
+            jpack->Convert(tess, converted);
+            const auto& vertices = tess.Vertices();
+            const auto count = static_cast<uint32_t>(vertices.size());
+            const size_t bytes = count ? converted.size() / count : 0;
+            const uint32_t stride = meshes.VertexStride();
+            const auto indices = [&](RenderLayer layer) {
+                return std::span<const uint32_t>(tess.Indices(layer));
+            };
+            gpu::OrderTerrainQuads(tess.packVertices, bytes, indices, [&](uint8_t* out, auto quads) {
+                gpu::GatherTerrainBytes(out, converted.data(), count, quads, bytes, bytes);
+            });
+            gpu::OrderTerrainQuads(tess.orderedVertices, stride, indices, [&](uint8_t* out, auto quads) {
+                gpu::GatherTerrainVertices(out, vertices, quads, stride, false);
+            });
+            tess.orderedStride = stride;
             tess.packStamp = stamp;
         }
         JavaPackLoad JavaShaderPackLoad() const override {
@@ -979,6 +994,7 @@ namespace perlin {
 
         void ConvertDepth(const float in[16], float out[16]) const;
         static glm::mat4 ReverseDepth(const glm::mat4& clipFromWorld);
+        gpu::GpuTerrain::FrameInput PackCullInput(const Frustum& frustum, bool caves) const;
         static conduit::compare_op ReverseOp(conduit::compare_op op);
         static bool StageReversed(const Stage& stage);
         void UploadLightmap(const uint8_t* pixels);

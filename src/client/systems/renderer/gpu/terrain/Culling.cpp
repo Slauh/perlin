@@ -287,6 +287,7 @@ namespace perlin::gpu {
         const bool selected = occlusionTuner.Select(
             scene, eligible && in.measureOcclusion && (worthwhile || probeDiscrete), worthwhile);
         occluding = eligible && selected && EnsureHiz(in.depthWidth, in.depthHeight);
+        forwardDepth = in.forwardDepth;
         if (eligible && selected && !occluding)
             occlusionTuner.Reset();
         if (in.adaptiveOcclusion && in.occlusion && (!occlusionReported || occluding != occlusionActive)) {
@@ -498,8 +499,8 @@ namespace perlin::gpu {
             // A depth gather covers 2x2 pixels. Fuse four gathers in registers before
             // exchanging data across lanes. Later batches read the regular buffer.
             const bool paired = level == 0 && hizPaired;
-            HizPush push{sw, sh, dw, dh, level ? hizOffsets[level - 1] : 0u, level == 0 ? 1u : 0u,
-                         batch, paired ? 1u : 0u, {}};
+            HizPush push{sw, sh, dw, dh, level ? hizOffsets[level - 1] : 0u,
+                         level == 0 ? (forwardDepth ? 2u : 1u) : 0u, batch, paired ? 1u : 0u, {}};
             std::copy_n(hizOffsets.data() + level, batch, push.dstOffsets);
             list.push_constants(&push, sizeof push);
             const uint32_t span = paired ? 16u : 8u;

@@ -1196,6 +1196,27 @@ namespace perlin {
         return true;
     }
 
+    gpu::GpuTerrain::FrameInput RenderContext_rhi::PackCullInput(const Frustum& frustum, bool caves) const {
+        gpu::GpuTerrain::FrameInput in;
+        in.frustum = frustum;
+        in.clipFromWorld = ReverseDepth(glm::make_mat4(frame.viewProjection));
+        const auto geometry = jpack->Geometry();
+        // Packs draw into images whose first row is at the bottom.
+        if (geometry == gpu::PackGeometry::Flipped)
+            for (int col = 0; col < 4; ++col)
+                in.clipFromWorld[col][1] = -in.clipFromWorld[col][1];
+        std::copy_n(frame.cameraPosition, 3, in.camera);
+        in.cullRadius = chunkCullRadius;
+        in.caveCulling = caves;
+        in.faceCull = features.On(gpu::GpuFeatures::FaceCull) && jpack->FaceCulling();
+        in.forwardDepth = true;
+        in.depthWidth = jpack->DepthWidth();
+        in.depthHeight = jpack->DepthHeight();
+        in.occlusion = !spectatorCullGrace && features.On(gpu::GpuFeatures::Occlusion) &&
+                       (geometry == gpu::PackGeometry::Upright || geometry == gpu::PackGeometry::Flipped);
+        return in;
+    }
+
     void RenderContext_rhi::DrawChunkMeshes(const Frustum& frustum, float camX, float camZ) {
         if (!initialized || !frameOpen)
             return;
@@ -1342,25 +1363,31 @@ namespace perlin {
             pack ? gpu::PackTerrainFrustum(frustum, jpack->FrustumCulling()) : frustum;
         sectionView = {terrainFrustum, camX, camZ, chunkCullRadius, caveCulling && !pack};
         if (pack) {
-            // Fixed-slot commands index the same expanded vertices as the pack's CPU path.
-            // No depth/face/cave rejection or unordered translucent draws are used here.
+            // The commands index the same expanded vertices as the pack's CPU path.
+            // Translucent draws keep their order on the CPU.
+            const bool packCaves = caveCulling && jpack->CaveCulling();
+            if (packCaves && meshes.Chunks())
+                meshes.UpdateCave(camX, frame.cameraPosition[1], camZ, frame.timeSeconds);
             if (!cpuTerrain && jpack->GpuTerrainEligible() && multiDraw &&
                 !PERLIN_ENV("PERLIN_NO_GPU_CULL") && gpu::SafeModeLevel().load() == 0 &&
                 meshes.Chunks() >= 64 && gpu.Caps().adapter.type != conduit::adapter_type::cpu) {
-                if (!fixedCull.Ready() && !packFixedCullAttempted) {
+                if (terrain.Ready() && features.On(gpu::GpuFeatures::GpuCull) &&
+                    !PERLIN_ENV("PERLIN_NO_PACK_CULL"))
+                    gpuCullFrame = terrain.Prepare(PackCullInput(terrainFrustum, packCaves));
+                if (!gpuCullFrame && !fixedCull.Ready() && !packFixedCullAttempted) {
                     packFixedCullAttempted = true;
                     if (!fixedCull.Init(gpu))
                         fixedCull.Shutdown();
                 }
-                if (fixedCull.PipelineReady())
+                if (!gpuCullFrame && fixedCull.PipelineReady())
                     fixedCullFrame =
-                        fixedCull.Prepare(meshes, terrainFrustum, camX, camZ, chunkCullRadius, false);
+                        fixedCull.Prepare(meshes, terrainFrustum, camX, camZ, chunkCullRadius, packCaves);
             }
             // The compute pass handles opaque visibility. Only sort transparent geometry on the CPU.
-            selectTerrain(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, false,
-                          frame.timeSeconds, fixedCullFrame);
+            selectTerrain(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, packCaves,
+                          frame.timeSeconds, gpuCullFrame || fixedCullFrame);
             jpack->SetViewFrustum(terrainFrustum, chunkCullRadius);
-            jpack->GatherGeometry(fixedCullFrame ? &fixedCull : nullptr);
+            jpack->GatherGeometry(fixedCullFrame ? &fixedCull : nullptr, gpuCullFrame ? &terrain : nullptr);
             jpackGathered = true;
             if (jpack->VanillaClouds())
                 DrawClouds();

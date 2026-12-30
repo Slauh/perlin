@@ -91,6 +91,19 @@ Full-screen passes (composite, deferred, final...) get Iris's quad: `gl_Color` i
 
 `jshader_check <pack> -u minecraft:plains` prints the pack's custom uniforms for a biome.
 
+## Culling
+
+As in Iris, terrain that cannot be seen through caves is left out, unless the pack sets `occlusion.culling=false`.
+Terrain and water programs that write images or buffers, or that depend on how draws are split, always get every
+section. Code that the pack's current options switch off does not count for that check. The log says what was chosen
+(`gpu terrain culling ..., cave culling ...`). The shadow pass is not cave culled.
+
+On GPUs that support it, terrain hidden behind other terrain is left out as well. Sections that were
+visible in the last frame are drawn first, then the rest is tested against that depth. This needs a
+terrain vertex shader that puts vertices where the camera matrices do. Perlin draws a few test quads
+with the pack's own shader to find out. Packs that bend the world or draw it smaller keep the other
+culling only. `PERLIN_NO_PACK_CULL=1` turns this off for comparisons.
+
 ## Checking a pack offline
 
 `jshader_check` is built with `PERLIN_BUILD_TESTS=ON`. It sends every program of every dimension through the
@@ -147,7 +160,6 @@ currently run Java pack tessellation shaders. See [tessellation preflight](JAVA_
 ## Not done yet
 
 - Instancing (`countInstances` above 1) and `layer.*` render layer overrides in `block.properties`.
-- `occlusion.culling` and `shadow.culling` are read but the engine's own culling is not changed by them.
 - Distant Horizons / Voxy programs (`dh_*`), which Iris also skips without those mods.
 - Per-texture PBR maps from resource packs: `normals` and `specular` bind flat defaults.
 - Block states Bedrock does not store (`waterlogged`, `snowy`) use Java's defaults.

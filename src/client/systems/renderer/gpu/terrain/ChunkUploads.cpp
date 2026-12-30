@@ -170,17 +170,29 @@ namespace perlin::gpu {
         // Gather each layer directly from its source indices. Translucent
         // vertices are gathered into their persistent sort cache only once;
         // staging copies that cache even when no initial sort is necessary.
+        const auto copyOrdered = [&](uint8_t* out, const uint8_t* ordered, size_t layer, size_t bytesPer) {
+            std::memcpy(out, ordered + size_t{g.iOff[layer] / 6 * 4 - g.vOff} * bytesPer,
+                        size_t{g.layerCount[layer] / 6 * 4} * bytesPer);
+        };
+        const bool verticesOrdered = !half && tess.orderedStride == stride &&
+                                     tess.orderedVertices.size() == size_t{g.vCount} * stride;
         const auto gather = [&](uint8_t* out, size_t layer) {
+            if (verticesOrdered)
+                return copyOrdered(out, tess.orderedVertices.data(), layer, stride);
             GatherTerrainVertices(out, verts, layerIndices(layer), stride, half, halfPosition);
         };
         std::span<const uint8_t> extra;
+        bool extraOrdered = false;
         if (extBytes && extConvert && pg.ext.Buffer()) {
             static thread_local std::vector<uint8_t> fallback;
             extra = extConvert(tess, fallback);
-            if (extra.size() != static_cast<size_t>(vertexLimit) * extBytes)
+            extraOrdered = extra.data() == tess.packVertices.data();
+            if (extra.size() != size_t{extraOrdered ? g.vCount : vertexLimit} * extBytes)
                 extra = {};
         }
         const auto gatherExt = [&](uint8_t* out, size_t layer) {
+            if (extraOrdered)
+                return copyOrdered(out, extra.data(), layer, extBytes);
             GatherTerrainBytes(out, extra.data(), vertexLimit, layerIndices(layer), extBytes, extBytes);
         };
         std::array<QuadUploadRanges, 2> initialChanges{};

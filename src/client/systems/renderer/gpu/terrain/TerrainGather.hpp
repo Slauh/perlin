@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <vector>
 
 namespace perlin::gpu {
     // Terrain uses one shared 0,1,2,0,2,3 index pattern. Preserve the
@@ -101,6 +102,24 @@ namespace perlin::gpu {
                 GatherFixedTerrainVertices<offsetof(Vertex, normal)>(dst, vertices, indices);
             else
                 GatherTerrainBytes(dst, src, limit, indices, sizeof(Vertex), stride);
+        }
+    }
+
+    // Lays out the quads of every layer one after another, as an upload stores them.
+    template <class Indices, class Gather>
+    void OrderTerrainQuads(std::vector<uint8_t>& out, size_t stride, Indices&& layerIndices, Gather&& gather) {
+        size_t quads = 0;
+        for (int l = 0; l < kRenderLayerCount; ++l)
+            quads += layerIndices(static_cast<RenderLayer>(l)).size() / 6;
+        out.resize(quads * 4 * stride);
+        uint8_t* dst = out.data();
+        for (int l = 0; l < kRenderLayerCount; ++l) {
+            const std::span<const uint32_t> all = layerIndices(static_cast<RenderLayer>(l));
+            const auto indices = all.first(all.size() / 6 * 6);
+            if (indices.empty())
+                continue;
+            gather(dst, indices);
+            dst += indices.size() / 6 * 4 * stride;
         }
     }
 }

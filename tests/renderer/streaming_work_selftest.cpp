@@ -6,6 +6,8 @@
 #include "client/systems/resources/ServerPacks.hpp"
 #include "util/Rgba.hpp"
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <random>
 #include <thread>
@@ -171,6 +173,7 @@ TEST(StreamingWork, CullColumnsAreOrdered) {
     struct Chunk {
         int page;
         uint32_t vOff;
+        int cx = 0, cz = 0, size = 16;
     };
     std::vector<std::pair<int, Chunk>> chunks, lods;
     std::vector<CullColumn<Chunk>> columns;
@@ -194,6 +197,53 @@ TEST(StreamingWork, CullColumnsAreOrdered) {
     ASSERT_EQ(some.size(), columns.size());
     for (size_t i = 0; i < some.size(); ++i)
         EXPECT_EQ(some[i].chunk, columns[i].chunk);
+}
+
+TEST(StreamingWork, CullColumnsStartAtTheCamera) {
+    std::mt19937 rng(421);
+    struct Chunk {
+        int page;
+        uint32_t vOff;
+        int cx, cz, size;
+    };
+    std::vector<std::pair<int, Chunk>> chunks, lods;
+    std::vector<CullColumn<Chunk>> columns;
+    for (int i = 0; i < 2000; ++i)
+        chunks.push_back(
+            {i, {int(rng() % 16), uint32_t(i) * 4, int(rng() % 64) - 32, int(rng() % 64) - 32, 16}});
+    lods.push_back({0, {3, 8000, 5, -5, 32}});
+    CullOrigin origin;
+    ASSERT_TRUE(origin.Follow(-9, 7));
+    OrderCullColumns(
+        chunks, lods, columns,
+        [](uint32_t) {
+            return true;
+        },
+        &origin);
+    ASSERT_EQ(columns.size(), 2001);
+    const auto distance = [](const Chunk& c) {
+        const double half = c.size / 2.0;
+        return std::hypot(c.cx * c.size + half - (-9 * 16 + 8), c.cz * c.size + half - (7 * 16 + 8));
+    };
+    std::vector<uint32_t> pages;
+    for (size_t i = 0; i < columns.size(); ++i) {
+        const auto& column = columns[i];
+        if (i && columns[i - 1].page == column.page) {
+            EXPECT_LE(distance(*columns[i - 1].chunk), distance(*column.chunk));
+            continue;
+        }
+        EXPECT_FALSE(std::ranges::contains(pages, column.page)) << "a page is one draw";
+        pages.push_back(column.page);
+    }
+    EXPECT_TRUE(std::ranges::is_sorted(pages));
+}
+
+TEST(StreamingWork, CullOriginFollowsInSteps) {
+    CullOrigin origin;
+    EXPECT_FALSE(origin.Follow(1, -1));
+    EXPECT_TRUE(origin.Follow(2, 0));
+    EXPECT_FALSE(origin.Follow(1, 1));
+    EXPECT_TRUE(origin.Follow(0, 0));
 }
 
 TEST(StreamingWork, CullWritesMatchTheReference) {
