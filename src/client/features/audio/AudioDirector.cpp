@@ -99,7 +99,8 @@ namespace perlin::audio {
                 deps.noteSound(r);
             switch (r.kind) {
             case session::SoundRequest::Kind::Named: {
-                const bool breaking = !r.global && !r.handle &&
+                const bool breaking =
+                    !r.global && !r.handle &&
                     (r.name.starts_with("dig.") ||
                      ((r.name.starts_with("block.") || r.name.starts_with("minecraft:block.")) &&
                       r.name.ends_with(".break")));
@@ -141,7 +142,8 @@ namespace perlin::audio {
                                       !r.global;
                 if (breaking && deps.sounds.breaks.Echo(r.x, r.y, r.z))
                     break;
-                if (deps.sounds.PlayLevelSound(r.name, at, r.extra, r.entityType, r.baby, r.global) && breaking)
+                if (deps.sounds.PlayLevelSound(r.name, at, r.extra, r.entityType, r.baby, r.global) &&
+                    breaking)
                     deps.sounds.breaks.Played(r.x, r.y, r.z, false);
                 break;
             }
@@ -218,6 +220,42 @@ namespace perlin::audio {
                         ui::GameModeFromProtocol(live.GameType()) == ui::GameMode::Spectator, dt, port);
     }
 
+    void AudioDirector::EndGlide() {
+        if (glideVoice)
+            deps.engine.Stop(glideVoice);
+        glideVoice = 0;
+        glideTicks = 0.0f;
+        glideHeard = false;
+    }
+
+    // The wind starts after a second, grows with the speed and gets higher in a fast dive.
+    void AudioDirector::UpdateGlide(float dt) {
+        if (!deps.player.Gliding()) {
+            EndGlide();
+            return;
+        }
+        glideTicks += dt * 20.0f;
+        if (glideTicks < 20.0f)
+            return;
+        const auto& state = deps.player.State();
+        const glm::dvec3 velocity(state.vx, state.vy, state.vz);
+        const float speed = static_cast<float>(glm::dot(velocity, velocity)) / 4.0f;
+        const float volume = std::clamp(speed, 0.0f, 1.0f) * std::min((glideTicks - 20.0f) / 20.0f, 1.0f);
+        const float pitch = volume > 0.8f ? volume + 0.2f : 1.0f;
+        if (!glideHeard) {
+            glideHeard = true;
+            PlaybackOptions playback;
+            playback.loopCount = -1;
+            playback.distinct = true;
+            glideVoice = deps.sounds.PlayNamed("elytra.loop", {state.x, state.y, state.z}, volume, pitch,
+                                               false, playback);
+        }
+        if (glideVoice) {
+            deps.engine.SetVolume(glideVoice, volume);
+            deps.engine.SetPitch(glideVoice, pitch);
+        }
+    }
+
     void AudioDirector::FillSubtitles(ui::HudState& hud) {
         hud.subtitles.clear();
         if (!deps.options.sound.subtitles) {
@@ -240,6 +278,7 @@ namespace perlin::audio {
             serverSounds.clear();
             serverVoices.clear();
             javaVoices.clear();
+            EndGlide();
             soundSession = live;
         }
         // Cleanup can wait one frame when the mixer owns the voice list.
@@ -263,12 +302,15 @@ namespace perlin::audio {
         UpdateListener(live, background);
         deps.sounds.PumpPending();
         MusicScene scene = MusicScene::Off;
-        if (deps.options.backgroundMusic && deps.engine.DeviceOpen() && !deps.sounds.MusicHeld() && deps.options.sound.music > 0 && deps.options.sound.master > 0) {
+        if (deps.options.backgroundMusic && deps.engine.DeviceOpen() && !deps.sounds.MusicHeld() &&
+            deps.options.sound.music > 0 && deps.options.sound.master > 0) {
             scene = MusicScene::Menu;
             if (live) {
                 const int dimension = live->World().DimensionId();
-                scene = dimension == 1 ? MusicScene::Nether : dimension == 2 ? MusicScene::End :
-                        live->GameType() == 1 ? MusicScene::Creative : MusicScene::Game;
+                scene = dimension == 1          ? MusicScene::Nether
+                        : dimension == 2        ? MusicScene::End
+                        : live->GameType() == 1 ? MusicScene::Creative
+                                                : MusicScene::Game;
             }
         }
         music.Update(deps.engine, scene);
@@ -277,6 +319,7 @@ namespace perlin::audio {
             DispatchRequests(*live);
             deps.sounds.SetFromServer(false);
             UpdateMovement(*live, dt);
+            UpdateGlide(dt);
         }
     }
 }

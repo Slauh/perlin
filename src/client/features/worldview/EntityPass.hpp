@@ -109,6 +109,10 @@ namespace perlin::worldview {
         const Level* entityLightOwner = nullptr;
         uint64_t entityLightEpoch = 0;
         bool bedrockEntityLighting = false;
+        struct Rocket {
+            glm::dvec3 at, velocity;
+        };
+        std::vector<Rocket> rockets;
         std::vector<particle::Quad> particleQuads;
         std::vector<entity::EntityRenderer::FrameIn::FireSprite> fireSprites;
         std::vector<SpecialBlock> specialBlocks;

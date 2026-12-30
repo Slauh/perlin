@@ -1,7 +1,9 @@
 #include "util/Log.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
+#include "client/systems/particle/Firework.hpp"
 #include "util/JsonValue.hpp"
+#include "util/Nbt.hpp"
 
 namespace perlin::handlers {
     using namespace proto;
@@ -216,6 +218,16 @@ namespace perlin::handlers {
             }
             if (const auto bed = MetaBedPosition(m)) {
                 bedPosition = bed;
+                continue;
+            }
+            if (m.key == MetadataDictionaryEntryKey::MinecartDisplayBlock &&
+                m.type == MetadataDictionaryEntryType::Compound) {
+                const auto* inner = std::get_if<4>(&m.value);
+                const auto* rocket = inner ? std::get_if<6>(inner) : nullptr;
+                nbt::Value root;
+                if (rocket && nbt::Read(rocket->bytes, nbt::Encoding::Network, root))
+                    tracker.SetFireworkBlasts(rid, std::make_shared<std::vector<particle::FireworkBlast>>(
+                                                       particle::ReadFireworkBlasts(root)));
                 continue;
             }
             double n = 0;

@@ -67,6 +67,10 @@ namespace perlin::worldview {
         // Drawing is the last use of the snapshot in a frame.
         auto& entities = stage.loop.frameEntities;
         modHost.ApplyModSkins(entities);
+        rockets.clear();
+        for (const entity::Entity& e : entities)
+            if (e.type == "minecraft:fireworks_rocket")
+                rockets.push_back({e.pos, e.pos - e.prevPos});
         if (player.Gliding()) {
             const glm::dvec3 here(camera.x, camera.y, camera.z);
             entities.erase(std::remove_if(entities.begin(), entities.end(),
@@ -566,6 +570,10 @@ namespace perlin::worldview {
                         particles.SpawnBlockExplosion(*pe.explosion);
                     continue;
                 }
+                if (pe.firework) {
+                    particles.AddFirework(*pe.firework);
+                    continue;
+                }
                 const glm::dvec3 at(pe.x, pe.y, pe.z);
                 if (pe.event == 0) {
                     if (player.Gliding() && pe.name.contains("firework"))
@@ -610,6 +618,9 @@ namespace perlin::worldview {
         for (int tick = 0; tick < f.viewTicks; ++tick)
             modHost.SpawnModDust(particles, glm::dvec3(camera.x, camera.y, camera.z));
         particles.SetDensity(amount, rates);
+        for (int tick = 0; tick < f.viewTicks; ++tick)
+            for (const Rocket& rocket : rockets)
+                particles.AddRocketSpark(rocket.at, rocket.velocity);
         for (int tick = 0; tick < f.viewTicks; ++tick)
             particles.Tick(pw, glm::dvec3(camera.x, camera.y, camera.z));
         particles.UpdateDebris(f.localPaused ? 0.0f : std::min(dt, 0.1f), pw);
