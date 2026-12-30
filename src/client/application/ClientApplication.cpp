@@ -6,6 +6,7 @@
 #include "client/platform/web/WebLoop.hpp"
 #include "client/services/update/Updater.hpp"
 #include "client/systems/i18n/Lang.hpp"
+#include "client/systems/mods/ModUpdater.hpp"
 #include "client/systems/mods/NativeCode.hpp"
 #include "client/systems/renderer/FrameLoop.hpp"
 #include "client/systems/resources/AssetJobs.hpp"
@@ -163,12 +164,15 @@ namespace perlin {
     }
 
     void ClientApplication::startMods() {
+        const std::string modsDir = paths::DataDir() + "/mods";
+        mods::ModUpdater::ApplyPendingSwaps(modsDir);
         modHost.SetupMods();
         auto& manager = mods::ModManager::Instance();
         manager.SetApproved(options.approvedMods);
         manager.SetDisabled(options.disabledMods);
-        mods::SetNativeCodeFolder(paths::DataDir() + "/mods/.compiled");
-        manager.Start(paths::DataDir() + "/mods");
+        mods::SetNativeCodeFolder(modsDir + "/.compiled");
+        manager.Start(modsDir);
+        mods::ModUpdater::Instance().Start(modsDir, /*autoDownload=*/true);
     }
 
     bool ClientApplication::startControl() {
@@ -375,6 +379,7 @@ namespace perlin {
 
     void ClientApplication::stopServices() {
         appServices.Stop();
+        mods::ModUpdater::Instance().Stop();
         mods::ModManager::Instance().Stop();
         tasks.Shutdown();
     }
