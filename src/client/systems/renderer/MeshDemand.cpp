@@ -136,6 +136,19 @@ namespace perlin {
         }
     }
 
+    bool LevelRenderer::BesidePlayer(const ChunkPos& pos) const {
+        return localBreaks.contains(pos) || (std::abs(pos.x - viewChunkX) <= 1 &&
+                                             std::abs(pos.z - viewChunkZ) <= 1 && shown.contains(pos));
+    }
+
+    bool LevelRenderer::RebuildColumn(const ChunkPos& pos) {
+        if (!info.contains(pos) || !demandView.Contains(pos.x, pos.z))
+            return false;
+        meshKey.erase(pos);
+        Recompute(pos);
+        return wantKey.contains(pos);
+    }
+
     void LevelRenderer::ApplyDirty(Level& level) {
         drained.clear();
         // A queued writer may hold up every new reader. Retry after uploads

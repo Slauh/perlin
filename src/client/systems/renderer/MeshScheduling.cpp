@@ -159,6 +159,11 @@ namespace perlin {
         size_t admitted = 0;
         // TryAvailable is only a snapshot of a shared pool. Commit demand on
         // the render thread only after admission, before consuming any results.
+        size_t tunedSlots = freeSlots;
+        if (async && pace != BuildPace::Export && (buildTune.pause || buildTune.maxMeshing > 0)) {
+            const size_t most = buildTune.pause ? 0 : static_cast<size_t>(buildTune.maxMeshing);
+            tunedSlots = most - std::min(most, inFlight.size());
+        }
         struct Admission {
             Pending request;
             std::shared_ptr<std::atomic_bool> cancelled;
@@ -198,6 +203,9 @@ namespace perlin {
             if (w == wantKey.end() || w->second.key != job.key || !w->second.Ready(nowMs) ||
                 inFlight.contains(job.pos) || !demandView.Contains(job.pos.x, job.pos.z))
                 continue;
+            if (!tunedSlots && !BesidePlayer(job.pos))
+                continue;
+            tunedSlots -= tunedSlots > 0;
             freeSlots--;
             ++admitted;
             const bool remesh = meshKey.contains(job.pos);

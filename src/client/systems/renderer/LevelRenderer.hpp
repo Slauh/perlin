@@ -131,6 +131,27 @@ namespace perlin {
         size_t MaxMeshesInFlight() const {
             return maxInFlight;
         }
+        // What a plugin asks of the pace. Negative keeps the choice of the game.
+        struct BuildTune {
+            int maxMeshing = -1, maxUploads = -1;
+            float uploadMs = -1;
+            bool pause = false;
+            bool operator==(const BuildTune&) const = default;
+        };
+        void SetBuildTune(const BuildTune& tune) {
+            buildTune = tune;
+        }
+        size_t FrameUploads() const {
+            return frameUploads;
+        }
+        uint64_t FrameUploadBytes() const {
+            return frameUploadBytes;
+        }
+        double UploadBudgetMs() const {
+            return uploadBudgetMs;
+        }
+        // Meshes a loaded column again. The old mesh stays until the new one is there.
+        bool RebuildColumn(const ChunkPos& pos);
         size_t MeshedChunks() const {
             return meshKey.size();
         }
@@ -166,6 +187,7 @@ namespace perlin {
         std::chrono::steady_clock::time_point maintenanceDeadline{};
         double frameEma = 16.0;
         double uploadBudgetMs = 1.5;
+        BuildTune buildTune;
         BuildPace pace = BuildPace::Smooth;
         size_t frameUploads = 0;
         uint64_t frameUploadBytes = 0;
@@ -214,6 +236,8 @@ namespace perlin {
         void ApplyDirty(Level& level);
         void Recompute(const ChunkPos& pos);
         bool UnderCamera(const ChunkPos& pos) const;
+        // Where the player changes blocks. No plugin holds these columns back.
+        bool BesidePlayer(const ChunkPos& pos) const;
         void Schedule(Level& level, float camX, float camZ, const Frustum& frustum);
         void InvalidateMeshes(bool keepVisible = false);
         void RemeshWaiting();

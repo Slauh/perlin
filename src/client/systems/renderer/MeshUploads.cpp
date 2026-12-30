@@ -44,6 +44,11 @@ namespace perlin {
             if (next != pendingUploads.end())
                 std::iter_swap(next, pendingUploads.begin());
         }
+        const bool limited = pace != BuildPace::Export && buildTune.maxUploads > 0;
+        if (limited)
+            std::ranges::stable_partition(pendingUploads, [&](const MeshResult& result) {
+                return BesidePlayer(result.pos);
+            });
         const uint32_t current = generation.load();
         const auto uploadStart = std::chrono::steady_clock::now();
         size_t& uploaded = frameUploads;
@@ -57,6 +62,9 @@ namespace perlin {
             if (examined++ && (examined % 4 == 0) && RemainingMs() <= 0)
                 break;
             MeshResult& r = pendingUploads.front();
+            // A pause only stops new work. Held results would fill every slot and block the columns beside the player.
+            if (limited && uploaded >= static_cast<size_t>(buildTune.maxUploads) && !BesidePlayer(r.pos))
+                break;
             // Never remove a replacement job's in-flight marker when an old
             // world/asset generation completes late.
             if (r.generation != current) {

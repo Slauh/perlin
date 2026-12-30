@@ -7,6 +7,7 @@
 #include "client/systems/entity/ItemTumble.hpp"
 #include "client/systems/entity/NametagLayout.hpp"
 #include "client/systems/multiplayer/session/ScriptShapes.hpp"
+#include <atomic>
 #include <unordered_set>
 #include "client/systems/text/FontTexture.hpp"
 #include "client/systems/entity/TextureDecodes.hpp"
@@ -82,6 +83,10 @@ namespace perlin::entity {
             assets.packSettings = std::move(settings);
         }
 
+        // Since the last call: built, and kept because of FrameIn::poseRates.
+        std::pair<uint32_t, uint32_t> TakePoseWork() {
+            return {posesBuilt.exchange(0), posesKept.exchange(0)};
+        }
         struct FrameIn {
             std::optional<ItemPhysics> itemPhysics;
             ItemTune itemTune;
@@ -186,6 +191,12 @@ namespace perlin::entity {
             std::function<const ModStyle*(const Entity&)> modStyle;
             // Null when no plugin runs.
             PluginCull* pluginCull = nullptr;
+            // How seldom plugins want the poses of actors built.
+            struct PoseRate {
+                std::string type; // empty is every type
+                double distanceSquared = 0, seconds = 0;
+            };
+            std::span<const PoseRate> poseRates;
 
             struct ModMesh {
                 std::vector<UiVertex> vertices;
@@ -447,6 +458,7 @@ namespace perlin::entity {
         void RenderEntity(const Entity& e, const FrameIn& in, const PreparedActor& actor, bool advanced);
         std::vector<PreparedActor> preparedActors;
         std::vector<size_t> actorJobs;
+        mutable std::atomic<uint32_t> posesBuilt{0}, posesKept{0};
         BlockEntityPieces blockEntityPieces;
         uint64_t trackingBatch = 0;
         ActorVisibility CheckActorVisibility(const Entity& e, const View& v, const FrameIn& in) const;

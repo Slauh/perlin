@@ -179,6 +179,7 @@ namespace perlin::worldview {
         }
         modHost.PrepareModRender(ein);
         modHost.PrepareModCull(ein);
+        modHost.PrepareModPerformance(ein);
         modHost.PrepareModActors(ein);
         ein.providerElytra = options.providerElytra;
         ein.capePhysics = options.capePhysics == "shoulder" ? 2 : options.capePhysics == "off" ? 0 : 1;

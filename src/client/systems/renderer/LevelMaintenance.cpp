@@ -60,10 +60,15 @@ namespace perlin {
                 return v ? std::clamp(std::atof(v), 0.02, 0.5) : 0.12;
             }();
             const bool smooth = pace == BuildPace::Smooth;
-            const double budget =
+            const bool tuned = pace != BuildPace::Export && buildTune.uploadMs > 0;
+            double budget =
                 smooth ? MeshMaintenanceMs(frameEma, options.EffectiveFpsCap(), scale) : unattendedBudgetMs;
+            if (tuned)
+                budget = smooth ? std::max<double>(budget, buildTune.uploadMs) : buildTune.uploadMs;
             maintenanceDeadline = now + std::chrono::microseconds(static_cast<int64_t>(budget * 1000.0));
-            uploadBudgetMs = smooth ? std::max(0.20, budget * 0.65 * streamingPacer.Scale()) : budget;
+            uploadBudgetMs = tuned    ? buildTune.uploadMs
+                             : smooth ? std::max(0.20, budget * 0.65 * streamingPacer.Scale())
+                                      : budget;
         }
 
         viewX = camX;
