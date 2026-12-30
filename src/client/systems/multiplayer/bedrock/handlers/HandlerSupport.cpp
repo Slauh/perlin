@@ -159,7 +159,7 @@ namespace perlin::handlers {
     }
 
     void ApplyMetadata(entity::EntityTracker& tracker, uint64_t rid,
-                       const std::vector<MetadataDictionaryEntry>& metadata, bool playerSpawn) {
+                       const std::vector<MetadataDictionaryEntry>& metadata) {
         std::optional<int> variant, mark, color;
         std::optional<int> hitTicks, hitDirection, integrity;
         std::optional<bool> actorAsleep, playerAsleep;
@@ -183,9 +183,6 @@ namespace perlin::handlers {
             if (m.key == MetadataDictionaryEntryKey::Nametag) {
                 if (const auto* inner = std::get_if<4>(&m.value))
                     if (const auto* str = std::get_if<5>(inner)) {
-                        // AddPlayer has a separate username; an empty initial override is not a removal.
-                        if (!entity::AcceptNameTagUpdate(*str, playerSpawn))
-                            continue;
                         tracker.SetNameTag(rid, *str);
                         if (debugTags) {
                             std::string flat = *str;

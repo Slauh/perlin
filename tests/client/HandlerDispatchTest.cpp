@@ -1427,38 +1427,41 @@ namespace perlin::test {
         flags.key = MetadataDictionaryEntryKey::Flags;
         flags.type = MetadataDictionaryEntryType::Long;
         flags.value.emplace<1>(0);
+        MetadataDictionaryEntry shown;
+        shown.key = MetadataDictionaryEntryKey::AlwaysShowNametag;
+        shown.type = MetadataDictionaryEntryType::Byte;
+        shown.value.emplace<4>().emplace<1>(1);
         spawn.metadata = {flags, tag};
         Inject(session, spawn);
         entity::Entity actor;
-        EXPECT_TRUE(session.Entities().Find(91, actor))
-            << "nametag: empty spawn metadata does not erase the player username";
-        EXPECT_TRUE(actor.NameAllowedByMetadata());
-        EXPECT_EQ(actor.NameTagText(), "Visible player");
+        EXPECT_TRUE(session.Entities().Find(91, actor));
+        EXPECT_TRUE(actor.nameTag.empty()) << "nametag: the username of a hidden player is never shown";
+        EXPECT_FALSE(actor.ShowsName(false));
+        EXPECT_TRUE(actor.ShowsName(true));
         SetEntityDataPacket update;
         update.runtimeEntityId = 91;
-        update.metadata = {tag};
+        update.metadata = {shown};
         Inject(session, update);
-        EXPECT_TRUE(session.Entities().Find(91, actor))
-            << "nametag: a subsequent explicit empty update removes the tag";
-        EXPECT_TRUE(actor.NameTagText().empty());
+        EXPECT_TRUE(session.Entities().Find(91, actor));
+        EXPECT_TRUE(actor.ShowsName(false)) << "nametag: the server shows the name from afar";
         tag.value.emplace<4>().emplace<5>("Custom name");
         update.metadata = {tag};
         Inject(session, update);
         EXPECT_TRUE(session.Entities().Find(91, actor)) << "nametag: explicit name can be restored";
-        EXPECT_EQ(actor.NameTagText(), "Custom name");
+        EXPECT_EQ(actor.nameTag, "Custom name");
         flags.value.emplace<1>(static_cast<int64_t>(entity::flag::Invisible));
         update.metadata = {flags};
         Inject(session, update);
         EXPECT_TRUE(session.Entities().Find(91, actor)) << "nametag: invisible player stays hidden";
         EXPECT_TRUE(actor.HiddenByMetadata());
-        EXPECT_FALSE(actor.NameAllowedByMetadata());
+        EXPECT_FALSE(actor.ShowsName(false));
         flags.value.emplace<1>(0);
         update.metadata = {flags};
         Inject(session, update);
         EXPECT_TRUE(session.Entities().Find(91, actor))
             << "nametag: visibility returns without requiring show-name bits";
-        EXPECT_TRUE(actor.NameAllowedByMetadata());
-        EXPECT_EQ(actor.NameTagText(), "Custom name");
+        EXPECT_TRUE(actor.ShowsName(false));
+        EXPECT_EQ(actor.nameTag, "Custom name");
 
         spawn.gamemode = GameMode::Spectator;
         spawn.runtimeId = 93;
@@ -1482,21 +1485,24 @@ namespace perlin::test {
         EXPECT_FALSE(session.Spectator());
         session.Entities().Remove(930);
 
-        session.Entities().AddEntity(92, 920, "minecraft:armor_stand", {}, 0, 0, 0, entity::flag::Invisible,
-                                     0, 0, 0, 0);
+        session.Entities().AddEntity(92, 920, "minecraft:armor_stand", {}, 0, 0, 0, 0, 0, 0, 0, 0);
         tag.value.emplace<4>().emplace<5>("Hologram");
         MetadataDictionaryEntry always;
         always.key = MetadataDictionaryEntryKey::AlwaysShowNametag;
         always.type = MetadataDictionaryEntryType::Byte;
         always.value.emplace<4>().emplace<1>(1);
+        MetadataDictionaryEntry size;
+        size.key = MetadataDictionaryEntryKey::Scale;
+        size.type = MetadataDictionaryEntryType::Float;
+        size.value.emplace<4>().emplace<4>(0.0f);
         update.runtimeEntityId = 92;
-        update.metadata = {tag, always};
+        update.metadata = {tag, always, size};
         Inject(session, update);
         EXPECT_TRUE(session.Entities().Find(92, actor))
             << "nametag: server can display text without displaying an invisible model";
         EXPECT_TRUE(actor.HiddenByMetadata());
-        EXPECT_TRUE(actor.NameAllowedByMetadata());
-        EXPECT_EQ(actor.NameTagText(), "Hologram");
+        EXPECT_TRUE(actor.ShowsName(false));
+        EXPECT_EQ(actor.nameTag, "Hologram");
         EXPECT_EQ(actor.nameTagDistance, 64.0f) << "nametag: every actor shows its tag for 64 blocks";
         MetadataDictionaryEntry distance;
         distance.key = static_cast<MetadataDictionaryEntryKey>(140);
@@ -1511,19 +1517,19 @@ namespace perlin::test {
         Inject(session, update);
         EXPECT_TRUE(session.Entities().Find(92, actor))
             << "nametag: 0xff leaves the dedicated always-show state unchanged";
-        EXPECT_TRUE(actor.NameAllowedByMetadata());
+        EXPECT_TRUE(actor.ShowsName(false));
         always.value.emplace<4>().emplace<1>(0);
         update.metadata = {always};
         Inject(session, update);
         EXPECT_TRUE(session.Entities().Find(92, actor))
             << "nametag: removing always-show hides a text-only actor's tag";
-        EXPECT_FALSE(actor.NameAllowedByMetadata());
+        EXPECT_FALSE(actor.ShowsName(false));
         session.Entities().AddEntity(92, 921, "minecraft:armor_stand", {}, 0, 0, 0, entity::flag::Invisible,
                                      0, 0, 0, 0);
         EXPECT_TRUE(session.Entities().Find(92, actor))
             << "nametag: reused runtime ID cannot inherit prior actor's label or display policy";
         EXPECT_FALSE(actor.alwaysShowNameTag.has_value());
-        EXPECT_TRUE(actor.NameTagText().empty());
+        EXPECT_TRUE(actor.nameTag.empty());
     }
 
     TEST(HandlerDispatch, PacketValueLimits) {

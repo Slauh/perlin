@@ -73,7 +73,7 @@ namespace perlin {
                         c = '|';
                 Log("npcname", "addplayer rid={} user={}", p.runtimeId, flat);
             }
-            ApplyMetadata(game.Entities(), p.runtimeId, p.metadata, true);
+            ApplyMetadata(game.Entities(), p.runtimeId, p.metadata);
             for (const auto& link : p.links)
                 ApplyEntityLink(game, link);
             game.bedrockSession.ApplyEntityProperties(p.runtimeId, "minecraft:player", p.properties);

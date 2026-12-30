@@ -149,7 +149,7 @@ namespace perlin::entity {
             bool nametags = true;
             bool nametagDepth = false;
             std::function<std::optional<std::string>(const Entity&, bool, bool, bool)> javaNameTag;
-            uint64_t javaPointedEntity = 0;
+            uint64_t pointedEntity = 0;
             SkinParts ownParts;
             glm::vec3 ownPose{0.0f};
             struct ModLine {

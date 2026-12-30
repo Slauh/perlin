@@ -250,7 +250,6 @@ namespace perlin::entity {
         uint64_t flags = 0;
         uint64_t flagsExtended = 0;
         bool flagsKnown = false;
-        bool nameTagKnown = false;
         std::optional<bool> alwaysShowNameTag;
         float nameTagDistance = 64.0f;
         bool crawling = false;
@@ -352,11 +351,8 @@ namespace perlin::entity {
         bool HiddenByMetadata() const {
             return entity::HiddenByMetadata(flags, scale);
         }
-        bool NameAllowedByMetadata() const {
-            return entity::NameAllowedByMetadata(flags, scale, isPlayer, alwaysShowNameTag);
-        }
-        std::string_view NameTagText() const {
-            return entity::NameTagText(isPlayer, nameTagKnown, nameTag, name);
+        bool ShowsName(bool pointed) const {
+            return entity::ShowsName(flags, scale, alwaysShowNameTag.value_or(isSelf), pointed);
         }
         bool NoBox() const {
             return boxSent && (boxWidth == 0.0f || boxHeight == 0.0f);

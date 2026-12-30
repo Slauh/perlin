@@ -164,9 +164,9 @@ namespace perlin::worldview {
                                               bool ridden) {
                 return java::Of(*live).javaWorld.NameTag(e, pointed, withinScoreRange, ridden);
             };
-            if (interaction.aimHit.kind == AimHit::Kind::Entity)
-                ein.javaPointedEntity = interaction.aimHit.entity;
         }
+        if (interaction.aimHit.kind == AimHit::Kind::Entity)
+            ein.pointedEntity = interaction.aimHit.entity;
         ein.nametagDepth = f.params.frameGen > 1 && !ein.javaNameTag;
         ein.skins3d = options.skins3d;
         {

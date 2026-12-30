@@ -297,6 +297,7 @@ namespace perlin::entity {
         e.color = local.color;
         e.scale = local.scale;
         e.nameTag = local.nameTag;
+        e.alwaysShowNameTag = true;
         actors->set<OnGround>(actor, local.onGround);
         world.get_or_emplace<LocalOnly>(actor).molangVariables.assignSorted(local.variables);
         ++world.get<MoveSerial>(actor).moveSerial;
@@ -431,10 +432,8 @@ namespace perlin::entity {
     }
 
     void EntityTracker::SetNameTag(uint64_t rid, const std::string& nameTag) {
-        if (auto* entity = FindActor(rid)) {
+        if (auto* entity = FindActor(rid))
             entity->nameTag = nameTag;
-            entity->nameTagKnown = true;
-        }
     }
 
     void EntityTracker::SetAlwaysShowNameTag(uint64_t rid, bool alwaysShow) {

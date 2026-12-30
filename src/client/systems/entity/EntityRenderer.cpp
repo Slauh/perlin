@@ -603,8 +603,9 @@ namespace perlin::entity {
         const bool renamed = mod && !mod->text.empty();
         if (mod && mod->hidden)
             return;
-        if (!in.nametags || e.isItem || e.dying || e.spectator ||
-            (!java && !renamed && !e.NameAllowedByMetadata()) ||
+        const bool pointed = in.pointedEntity == e.runtimeId;
+        const bool shown = e.ShowsName(pointed) || (style && style->nameTag == 2 && !e.HiddenByMetadata());
+        if (!in.nametags || e.isItem || e.dying || e.spectator || (!java && !renamed && !shown) ||
             (e.isSelf && (in.firstPerson || (!in.ownNametag && !(mod && mod->self)))))
             return;
         double range = java ? (e.Has(flag::Sneaking) ? 32. : 64.) : (renamed ? 64. : e.nameTagDistance);
@@ -614,15 +615,15 @@ namespace perlin::entity {
             return;
         std::optional<std::string> javaLabel;
         if (java)
-            javaLabel = in.javaNameTag(e, in.javaPointedEntity == e.runtimeId, distanceSquared < 100.,
-                                       ridden.contains(e.uniqueId));
+            javaLabel = in.javaNameTag(e, pointed, distanceSquared < 100., ridden.contains(e.uniqueId));
         if (java && !javaLabel && !renamed)
             return;
-        const std::string_view label = renamed                        ? std::string_view(mod->text)
-                                       : style && style->nameTag == 1 ? std::string_view{}
-                                       : style && style->nameTag == 2 ? std::string_view(style->nameText)
-                                       : java                         ? std::string_view(*javaLabel)
-                                                                      : e.NameTagText();
+        const std::string_view label = renamed                         ? std::string_view(mod->text)
+                                       : style && style->nameTag == 1  ? std::string_view{}
+                                       : style && style->nameTag == 2  ? std::string_view(style->nameText)
+                                       : java                          ? std::string_view(*javaLabel)
+                                       : e.isSelf && e.nameTag.empty() ? std::string_view(e.name)
+                                                                       : std::string_view(e.nameTag);
         if (label.empty())
             return;
         const auto hb = HitBox(e);
@@ -959,7 +960,7 @@ namespace perlin::entity {
                 in.nametags &&
                 (in.javaNameTag
                      ? (e.isPlayer || (look.labelWhileHidden && e.alwaysShowNameTag.value_or(false)))
-                     : (e.NameAllowedByMetadata() && !e.NameTagText().empty()));
+                     : (e.ShowsName(in.pointedEntity == e.runtimeId) && !e.nameTag.empty()));
             if (!namePossible)
                 return {};
         }

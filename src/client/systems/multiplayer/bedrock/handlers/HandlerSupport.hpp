@@ -44,7 +44,7 @@ namespace perlin::handlers {
     std::optional<glm::ivec3> MetaBedPosition(const MetadataDictionaryEntry& m);
 
     void ApplyMetadata(entity::EntityTracker& tracker, uint64_t rid,
-                       const std::vector<MetadataDictionaryEntry>& metadata, bool playerSpawn = false);
+                       const std::vector<MetadataDictionaryEntry>& metadata);
 
     uint64_t MetaFlags(const std::vector<MetadataDictionaryEntry>& metadata);
 

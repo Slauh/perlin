@@ -40,7 +40,6 @@ namespace perlin::bench {
                     e.uuid = "scene-" + std::to_string(i);
                     if (labels) {
                         e.name = e.nameTag = "Scene player " + std::to_string(i);
-                        e.nameTagKnown = true;
                         e.alwaysShowNameTag = true;
                     } else {
                         e.armor[0] = "minecraft:diamond_helmet";

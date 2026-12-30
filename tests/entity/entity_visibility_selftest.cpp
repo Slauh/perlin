@@ -28,36 +28,14 @@ TEST(EntityVisibility, HiddenEquipment) {
 
 TEST(EntityVisibility, ShownNameTags) {
     constexpr uint64_t invisible = 1ull << 5, canShow = 1ull << 14, alwaysShow = 1ull << 15;
-    constexpr uint64_t unrelated = 1ull << 48;
     const auto nan = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_FALSE(NameAllowedByMetadata(invisible, 1, true));
-    // Ordinary players and named NPCs must not require optional flag bits.
-    for (bool player : {false, true}) {
-        EXPECT_TRUE(NameAllowedByMetadata(0, 1, player));
-        EXPECT_TRUE(NameAllowedByMetadata(unrelated, 1, player));
-        EXPECT_TRUE(NameAllowedByMetadata(canShow, 1, player));
-        EXPECT_TRUE(NameAllowedByMetadata(alwaysShow, 1, player));
-        EXPECT_TRUE(NameAllowedByMetadata(0, 1, player, false));
-        EXPECT_FALSE(NameAllowedByMetadata(invisible, 1, player));
-        EXPECT_FALSE(NameAllowedByMetadata(invisible | canShow, 1, player));
-        EXPECT_FALSE(NameAllowedByMetadata(0, 0, player));
-        EXPECT_FALSE(NameAllowedByMetadata(alwaysShow, -1, player));
-        EXPECT_FALSE(NameAllowedByMetadata(alwaysShow, nan, player));
-    }
-}
-
-TEST(EntityVisibility, HiddenModelsCanKeepTheirNameTag) {
-    constexpr uint64_t invisible = 1ull << 5, alwaysShow = 1ull << 15;
-    // A hidden model and a hidden nametag are different states.
-    EXPECT_TRUE(NameAllowedByMetadata(invisible | alwaysShow, 1, false));
-    EXPECT_TRUE(NameAllowedByMetadata(invisible, 1, false, true));
-    EXPECT_FALSE(NameAllowedByMetadata(invisible | alwaysShow, 1, false, false));
-    EXPECT_FALSE(NameAllowedByMetadata(invisible | alwaysShow, 1, true));
-    EXPECT_FALSE(NameAllowedByMetadata(invisible, 1, true, true));
-    EXPECT_TRUE(NameAllowedByMetadata(alwaysShow, 0, false));
-    EXPECT_TRUE(NameAllowedByMetadata(0, 0, false, true));
-    EXPECT_TRUE(HiddenByMetadata(invisible | alwaysShow, 1));
-    EXPECT_TRUE(HiddenByMetadata(alwaysShow, 0));
+    EXPECT_TRUE(ShowsName(0, 1, true, false));
+    EXPECT_TRUE(ShowsName(0, 1, false, true)) << "the crosshair shows any name";
+    EXPECT_FALSE(ShowsName(canShow | alwaysShow, 1, false, false)) << "the flags alone show nothing";
+    EXPECT_TRUE(ShowsName(0, 0, true, false)) << "a model without a size can carry a text";
+    EXPECT_FALSE(ShowsName(invisible, 1, true, true));
+    EXPECT_FALSE(ShowsName(0, -1, true, true));
+    EXPECT_FALSE(ShowsName(0, nan, true, true));
 }
 
 TEST(EntityVisibility, DecodesTheAlwaysShowFlag) {
@@ -67,15 +45,4 @@ TEST(EntityVisibility, DecodesTheAlwaysShowFlag) {
     EXPECT_FALSE(DecodeAlwaysShowName(-1).has_value());
     EXPECT_FALSE(DecodeAlwaysShowName(255).has_value());
     EXPECT_FALSE(DecodeAlwaysShowName(256).has_value());
-}
-
-TEST(EntityVisibility, NameTagText) {
-    EXPECT_FALSE(AcceptNameTagUpdate("", true));
-    EXPECT_TRUE(AcceptNameTagUpdate("", false));
-    EXPECT_TRUE(AcceptNameTagUpdate("NPC", true));
-    EXPECT_EQ(NameTagText(true, false, "", "Player"), "Player");
-    EXPECT_TRUE(NameTagText(true, true, "", "Player").empty());
-    EXPECT_EQ(NameTagText(true, true, "Custom", "Player"), "Custom");
-    EXPECT_EQ(NameTagText(false, false, "NPC", ""), "NPC");
-    EXPECT_TRUE(NameTagText(false, false, "", "Zombie").empty());
 }

@@ -35,6 +35,16 @@ namespace perlin::server {
         add.yaw = other.yaw;
         add.headYaw = other.yaw;
         add.gamemode = static_cast<proto::GameMode>(other.GameMode());
+        auto& nameTag = add.metadata.emplace_back();
+        nameTag.key = proto::MetadataDictionaryEntryKey::Nametag;
+        nameTag.type = proto::MetadataDictionaryEntryType::String;
+        nameTag.legacyType = static_cast<uint8_t>(nameTag.type);
+        nameTag.value.emplace<4>().emplace<5>(other.name);
+        auto& alwaysShow = add.metadata.emplace_back();
+        alwaysShow.key = proto::MetadataDictionaryEntryKey::AlwaysShowNametag;
+        alwaysShow.type = proto::MetadataDictionaryEntryType::Byte;
+        alwaysShow.legacyType = static_cast<uint8_t>(alwaysShow.type);
+        alwaysShow.value.emplace<4>().emplace<1>(int8_t{1});
         add.uniqueId = static_cast<int64_t>(other.runtimeId);
         add.permissionLevel = other.Operator()  ? proto::PermissionLevel::Operator
                               : other.Visitor() ? proto::PermissionLevel::Visitor

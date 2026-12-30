@@ -87,7 +87,7 @@ namespace {
                             EXPECT_FALSE(actor.armor[slot].empty());
                     }
                     if (parsed.id == Scene::Labels)
-                        EXPECT_FALSE(actor.NameTagText().empty());
+                        EXPECT_FALSE(actor.nameTag.empty());
                 }
             }
             EXPECT_TRUE(action.finished);
