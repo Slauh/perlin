@@ -1,9 +1,13 @@
 #pragma once
 #include "client/systems/input/InputManager.hpp"
 #include "client/ui/TitleModel.hpp"
+#include "util/TaskGroup.hpp"
 
 #include <chrono>
+#include <expected>
+#include <filesystem>
 #include <functional>
+#include <future>
 #include <iterator>
 #include <string>
 #include <utility>
@@ -58,6 +62,8 @@ namespace perlin::screen {
             std::function<std::string()> worldsDir;
             std::function<std::string()> backupsDir;
             std::function<void()> opened;
+            std::function<bool(std::function<void(StopToken)>)> run = {};
+            std::function<bool()> pickWorld = {};
         };
 
         explicit WorldLibrary(Deps d) : deps(std::move(d)) {}
@@ -67,6 +73,8 @@ namespace perlin::screen {
         void Refresh();
         // Re-reads the list now and then while it shows, so a world that was just saved shows its new time.
         void Poll();
+        // Adds a zipped Bedrock world to the list. A temporary archive is deleted afterwards.
+        void Import(const std::filesystem::path& archive, bool temporary);
         bool Typed(const InputManager::Typed& t);
         bool Click(const std::string& hover);
         std::string Signature() const;
@@ -83,8 +91,13 @@ namespace perlin::screen {
         const ui::WorldEntry* Selected() const;
         void Backup(const ui::WorldEntry& e);
         void SaveEdit(const ui::WorldEntry& e);
+        using Imported = std::expected<std::string, std::string>;
+        std::filesystem::path ImportFolder() const;
+        void PickImport();
+        void FinishImport(const Imported& world);
 
         Deps deps;
+        std::future<Imported> importing;
         std::vector<ui::WorldEntry> all;
         int clickRow = -1;
         std::chrono::steady_clock::time_point clickAt, lastScan;

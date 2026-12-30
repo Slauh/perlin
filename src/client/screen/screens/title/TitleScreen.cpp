@@ -504,15 +504,16 @@ namespace perlin::ui {
                 b.End();
             }
             if (!m.worldMessage.empty())
-                Plain(b, 0, listBottom - 14, w, m.worldMessage, "ctr red");
+                Plain(b, 0, listBottom - 14, w, m.worldMessage, m.worldImporting ? "ctr yellow" : "ctr red");
             const bool has = m.worldSelected >= 0 && m.worldSelected < count;
             const int r1 = h - 52, r2 = h - 28;
             Btn(b, has ? kWorldPlay : "", cx - 154, r1, 150, "Play Selected World", !has);
             Btn(b, kWorldCreate, cx + 4, r1, 150, "Create New World");
-            Btn(b, has ? kWorldEdit : "", cx - 154, r2, 71, "Edit", !has);
-            Btn(b, has ? kWorldDelete : "", cx - 75, r2, 71, "Delete", !has);
-            Btn(b, has ? kWorldRecreate : "", cx + 4, r2, 71, "Re-Create", !has);
-            Btn(b, kWorldBack, cx + 83, r2, 71, "Back");
+            Btn(b, has ? kWorldEdit : "", cx - 154, r2, 60, "Edit", !has);
+            Btn(b, has ? kWorldDelete : "", cx - 92, r2, 60, "Delete", !has);
+            Btn(b, has ? kWorldRecreate : "", cx - 30, r2, 60, "Re-Create", !has);
+            Btn(b, kWorldImport, cx + 32, r2, 60, "Import");
+            Btn(b, kWorldBack, cx + 94, r2, 60, "Back");
         }
 
         void Cycle(SceneBuilder& b, const std::string& id, int x, int y, int w, const std::string& label,
@@ -594,6 +595,7 @@ namespace perlin::ui {
                 const int y = top + 2 + (area - 48) / 6;
                 Btn(b, "", cx - 105, y, 210, "Game Rules", true);
                 Btn(b, "", cx - 105, y + 28, 210, "Experiments", true);
+                Btn(b, kWorldImport, cx - 105, y + 56, 210, "Import World");
             }
             Btn(b, kCreateDone, cx - 154, h - 28, 150, "Create New World");
             Btn(b, kCreateCancel, cx + 4, h - 28, 150, "Cancel");

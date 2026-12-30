@@ -2,6 +2,7 @@
 #include "client/platform/AppPlatform.hpp"
 #include "client/screen/screens/pause/PauseScreen.hpp"
 #include "client/services/discord/DiscordLaunch.hpp"
+#include "client/systems/storage/WorldImport.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
 #include "util/FileIo.hpp"
 #include "util/Log.hpp"
@@ -37,6 +38,11 @@ namespace perlin {
             }
             if (replayStudio.ImportMedia(dropped))
                 continue;
+            if (ext == ".mcworld" || (ext == ".zip" && storage::IsWorldArchive(src))) {
+                const bool staged = fsys::equivalent(src.parent_path(), paths::DataDir() + "/imports", e);
+                worldLibrary.Import(src, staged);
+                continue;
+            }
             const bool onShaders = pause.IsOpen() && pause.view == pause_view::kOptions &&
                                    (pause.optionsUi.page == options_page::kShaderPacks ||
                                     (pause.panelSaved && pause.optionsUi.page == options_page::kMain &&

@@ -179,6 +179,7 @@ namespace perlin::ui {
         std::string worldSearch;
         bool worldSearchFocus = false;
         std::string worldMessage;
+        bool worldImporting = false;
         int worldTotal = 0;
         // Create New World (also Re-Create)
         int createTab = world_creation::kGameTab;
@@ -243,6 +244,7 @@ namespace perlin::ui {
     inline constexpr const char* kWorldEdit = "w_edit";
     inline constexpr const char* kWorldDelete = "w_delete";
     inline constexpr const char* kWorldRecreate = "w_recreate";
+    inline constexpr const char* kWorldImport = "w_import";
     inline constexpr const char* kWorldBack = "w_back";
     inline constexpr const char* kCreateTabPrefix = "ctab_";
     inline constexpr const char* kCreateName = "c_name";

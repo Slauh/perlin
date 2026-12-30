@@ -382,6 +382,20 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
             this, false);
         return true;
     }
+    if (kind == "world") {
+        SDL_RunOnMainThread(
+            [](void* userdata) {
+                static const SDL_DialogFileFilter worlds[] = {{"Minecraft worlds", "mcworld;zip"}};
+                SDL_ShowOpenFileDialog(
+                    [](void* context, const char* const* files, int) {
+                        if (files && *files)
+                            static_cast<AppPlatform_SDL*>(context)->PushDropped(*files);
+                    },
+                    userdata, nullptr, worlds, 1, nullptr, false);
+            },
+            this, false);
+        return true;
+    }
     if (kind != "replay_media")
         return false;
     SDL_RunOnMainThread(

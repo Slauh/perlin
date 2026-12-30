@@ -101,6 +101,12 @@ namespace perlin {
 #ifdef PERLIN_SINGLEPLAYER
                                                                    singleplayerServer.Prepare(*worldWorkers);
 #endif
+                                                               },
+                                                               [this](std::function<void(StopToken)> job) {
+                                                                   return tasks.Run(std::move(job));
+                                                               },
+                                                               [this] {
+                                                                   return pickFile("world");
                                                                }}};
     }
 

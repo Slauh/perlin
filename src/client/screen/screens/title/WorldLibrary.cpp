@@ -1,5 +1,6 @@
 #include "client/screen/screens/title/WorldLibrary.hpp"
 #include "client/systems/storage/LegacyWorld.hpp"
+#include "client/systems/storage/WorldImport.hpp"
 
 #include "client/systems/bindings/Keys.hpp"
 #include "client/ui/TextEdit.hpp"
@@ -19,6 +20,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string_view>
 #include <utility>
@@ -279,7 +281,68 @@ namespace perlin::screen {
         ApplySearch();
     }
 
+    // Beside the worlds, so that a finished one only has to be renamed.
+    fs::path WorldLibrary::ImportFolder() const {
+        return fs::path(deps.worldsDir()).parent_path() / "world-import";
+    }
+
+    void WorldLibrary::Import(const fs::path& archive, bool temporary) {
+        ui::TitleModel& t = deps.title;
+        t.page = ui::TitlePage::Worlds;
+        deps.invalidate();
+        if (importing.valid())
+            return;
+        auto done = std::make_shared<std::promise<Imported>>();
+        std::future<Imported> result = done->get_future();
+        const bool started =
+            deps.run && deps.run([done, archive, temporary, folder = ImportFolder()](StopToken stop) {
+                auto world = storage::UnpackWorld(archive, folder, [&stop] {
+                    return stop.stop_requested();
+                });
+                std::error_code ec;
+                if (temporary)
+                    fs::remove(archive, ec);
+                done->set_value(std::move(world));
+            });
+        t.worldImporting = started;
+        t.worldMessage = started ? "Importing the world..." : "The world cannot be imported now";
+        if (started)
+            importing = std::move(result);
+    }
+
+    void WorldLibrary::PickImport() {
+        ui::TitleModel& t = deps.title;
+        if (importing.valid() || (deps.pickWorld && deps.pickWorld()))
+            return;
+        t.page = ui::TitlePage::Worlds;
+        t.worldMessage = "Drop a .mcworld file on this window to import it";
+    }
+
+    void WorldLibrary::FinishImport(const Imported& world) {
+        ui::TitleModel& t = deps.title;
+        t.worldImporting = false;
+        if (!world) {
+            t.worldMessage = world.error();
+            deps.invalidate();
+            return;
+        }
+        const std::string folder = FolderFor(deps.worldsDir(), *world);
+        std::error_code ec;
+        fs::create_directories(deps.worldsDir(), ec);
+        fs::rename(ImportFolder(), fs::path(deps.worldsDir()) / folder, ec);
+        t.worldMessage = ec ? "The world folder cannot be written" : std::string();
+        if (ec)
+            fs::remove_all(ImportFolder(), ec);
+        t.worldSearch.clear();
+        Refresh();
+        const auto added = std::ranges::find(t.worlds, folder, &ui::WorldEntry::folder);
+        if (added != t.worlds.end())
+            t.worldSelected = t.worldScroll = static_cast<int>(added - t.worlds.begin());
+    }
+
     void WorldLibrary::Poll() {
+        if (importing.valid() && importing.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            FinishImport(importing.get());
         if (deps.title.page == ui::TitlePage::Worlds && Clock::now() - lastScan > kWorldScanInterval)
             Refresh();
     }
@@ -561,6 +624,8 @@ namespace perlin::screen {
             } else if (hover == ui::kWorldDelete) {
                 if (Selected())
                     m.page = ui::TitlePage::DeleteWorld;
+            } else if (hover == ui::kWorldImport) {
+                PickImport();
             } else if (hover == ui::kWorldBack) {
                 m.page = ui::TitlePage::Main;
             }
@@ -597,6 +662,8 @@ namespace perlin::screen {
                 m.createStructures = !m.createStructures;
             } else if (hover == ui::kCreateBonus) {
                 m.createBonus = !m.createBonus;
+            } else if (hover == ui::kWorldImport) {
+                PickImport();
             } else if (hover == ui::kCreateDone) {
                 Create();
             } else if (hover == ui::kCreateCancel) {

@@ -52,6 +52,7 @@ perlin_test_program(perlin_core_tests SOURCES
     tests/core/view_clock_selftest.cpp
     tests/core/zoom_selftest.cpp
     tests/core/legacy_world_selftest.cpp
+    tests/core/world_import_test.cpp
     tests/core/flat_world_selftest.cpp
     tests/core/device_profile_selftest.cpp
     tests/core/asset_data_test.cpp
