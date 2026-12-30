@@ -129,9 +129,12 @@ namespace perlin::server {
                 add(s.uniformBiome);
                 continue;
             }
-            for (int y = 15; y >= 0; --y)
-                for (int x = 0; x < 16; ++x)
-                    for (int z = 0; z < 16; ++z)
+            // Repeated samples cannot add another first occurrence.
+            const int step = s.biomeSize == 64 ? 4 : 1;
+            const int height = s.biomeSize == 256 ? 16 : step;
+            for (int y = 15; y >= 0; y -= height)
+                for (int x = 0; x < 16; x += step)
+                    for (int z = 0; z < 16; z += step)
                         add(s.Biome(CellIndex(x, y, z)));
         }
         return result;
@@ -147,7 +150,7 @@ namespace perlin::server {
     void ChunkColumn::SetBlockBiomes(int section, const ChunkSection& like) {
         FillBlockBiomes(section, like.uniformBiome);
         if (like.biomes)
-            OwnSection(sections[static_cast<size_t>(section)]).biomes = like.biomes;
+            OwnSection(sections[static_cast<size_t>(section)]).ShareBiomes(like);
     }
 
     void ChunkColumn::SetBlockBiomes(int section, const uint8_t* networkIds) {

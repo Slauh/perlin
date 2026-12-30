@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/renderer/gpu/terrain/FixedCullPlan.hpp"
+#include "client/systems/renderer/gpu/terrain/SectionSelection.hpp"
 #include <array>
 #include <memory>
 #include <future>
@@ -37,6 +38,9 @@ namespace perlin::gpu {
             bool split = false;
             std::array<std::array<uint32_t, kFaceGroups>, kSplitLayers> faces{};
             uint8_t validFaceSplits = 0xffu;
+        };
+        // Only the Metal depth grid uses these per-section bounds.
+        struct SectionDepth {
             std::array<uint32_t, 3> boundsFirst{}, boundsCount{};
             glm::vec3 depthMin{}, depthMax{};
             bool depthBounds = false;
@@ -46,9 +50,9 @@ namespace perlin::gpu {
                 uint32_t quad, quads;
             };
             uint32_t stride = sizeof(Vertex);
-            std::vector<uint8_t> vertices;
-            std::vector<uint8_t> ext;
-            std::vector<float> centers;
+            std::unique_ptr<uint8_t[]> vertices;
+            std::unique_ptr<uint8_t[]> ext;
+            std::unique_ptr<float[]> centers;
             // Source vertices and centres stay in their original order.
             std::vector<uint32_t> order;
             std::vector<Range> ranges;
@@ -68,6 +72,12 @@ namespace perlin::gpu {
             std::array<uint32_t, kRenderLayerCount> iOff{};
             std::array<uint32_t, kRenderLayerCount> layerCount{};
             std::vector<Section> sections;
+            std::vector<SectionDepth> sectionDepth;
+            const SectionDepth* DepthOf(const Section& section) const {
+                if (sectionDepth.empty())
+                    return nullptr;
+                return &sectionDepth[static_cast<size_t>(&section - sections.data())];
+            }
             std::vector<BoundedTerrainRun> boundedRuns;
             std::vector<uint16_t> cutoutTextures;
             std::vector<uint16_t> solidTextures;
@@ -113,7 +123,7 @@ namespace perlin::gpu {
             float distance;
             uint8_t planeMask;
             bool whole = false;
-            uint32_t secBegin = 0, secEnd = 0;
+            SectionSelection selected{};
         };
         struct Run {
             uint32_t page, first, count;
@@ -314,7 +324,7 @@ namespace perlin::gpu {
             std::array<float, 3> camera{};
             int radius = 0;
             std::vector<Visible> visible, sortScratch;
-            std::vector<const Section*> sections;
+            std::vector<uint64_t> sectionMasks;
             DistantTerrainOrder distantOrder;
             std::array<RunCache, kRenderLayerCount> runs;
         };

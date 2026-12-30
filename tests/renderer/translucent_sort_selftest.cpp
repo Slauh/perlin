@@ -119,6 +119,27 @@ namespace {
         }
     }
 
+    TEST(TranslucentSort, RadixWindows) {
+        std::mt19937 rng(4381);
+        for (unsigned width = 1; width <= 31; ++width) {
+            for (unsigned shift = 0; shift + width <= 31; ++shift) {
+                std::vector<QuadSortKey> keys;
+                for (uint32_t i = 0; i < 2049; ++i) {
+                    const uint32_t bits = (rng() & ((1u << width) - 1)) << shift;
+                    const float value = std::bit_cast<float>(std::min(bits, 0x7f7fffffu));
+                    keys.emplace_back(i % 23 == 0 ? -0.0f : value, i);
+                }
+                auto reference = keys;
+                std::ranges::stable_sort(reference, std::greater<>(), &QuadSortKey::first);
+                auto borrowed = keys;
+                SortQuadKeys(keys);
+                SortQuadKeys(std::span<QuadSortKey>(borrowed));
+                EXPECT_EQ(keys, reference);
+                EXPECT_EQ(borrowed, reference);
+            }
+        }
+    }
+
     TEST(TranslucentSort, StableOrder) {
         std::mt19937 rng(187245);
         std::vector<QuadSortKey> keys;

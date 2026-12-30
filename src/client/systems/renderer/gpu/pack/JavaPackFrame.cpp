@@ -64,18 +64,84 @@ namespace perlin::gpu {
         return true;
     }
 
+    bool JavaPack::GenerateMipSet(conduit::command_list& list,
+                                  std::span<const conduit::texture_handle> inputs) {
+        if (inputs.empty())
+            return true;
+        if (inputs.size() == 1)
+            return GeneratePackMips(list, inputs.front());
+
+        if (inputs.size() > jshader::kMaxColorTex || !PackDirectSampling(gpu.Api())) {
+            for (auto texture : inputs)
+                if (!GeneratePackMips(list, texture))
+                    return false;
+            return true;
+        }
+
+        // Filter by physical handle so aliases and unchanged history are free.
+        std::array<conduit::texture_handle, jshader::kMaxColorTex> work;
+        std::array<PackClear, jshader::kMaxColorTex> clears;
+        size_t count = 0, clearCount = 0;
+        for (auto texture : inputs) {
+            const auto* desc = gpu.Dev().get_desc(texture);
+            if (!desc) {
+                lastError = "missing shader pack mip input";
+                return false;
+            }
+            if (desc->mips <= 1 || mipValidity.valid(texture) ||
+                std::find(work.begin(), work.begin() + count, texture) != work.begin() + count)
+                continue;
+            work[count++] = texture;
+        }
+        if (!count)
+            return true;
+        FinishPass(list);
+        for (auto texture : std::span(work).first(count))
+            if (auto clear = pendingClears.settle(texture))
+                clears[clearCount++] = *clear;
+        if (clearCount)
+            ClearNow(list, std::span(clears).first(clearCount));
+        auto remaining = std::span(work).first(count);
+        while (!remaining.empty()) {
+            const auto* desc = gpu.Dev().get_desc(remaining.front());
+            size_t group = 1;
+            for (size_t i = 1; i < remaining.size(); ++i) {
+                const auto* other = gpu.Dev().get_desc(remaining[i]);
+                if (desc->width == other->width && desc->height == other->height &&
+                    desc->mips == other->mips &&
+                    (gpu.Api() == conduit::api::vulkan || desc->format == other->format))
+                    std::swap(remaining[group++], remaining[i]);
+            }
+            const auto batch = remaining.first(group);
+            if (BuildSampledBatch(gpu, list, batch)) {
+                for (auto texture : batch)
+                    mipValidity.generated(texture);
+            } else {
+                for (auto texture : batch)
+                    if (!GeneratePackMips(list, texture))
+                        return false;
+            }
+            remaining = remaining.subspan(group);
+        }
+        return true;
+    }
+
     bool JavaPack::PreparePassMips(conduit::command_list& list, const jshader::ProgramSource* source) {
         if (!source)
             return true;
+        std::array<conduit::texture_handle, jshader::kMaxColorTex> textures;
+        size_t count = 0;
         for (size_t i = 0; i < source->colorMips.size(); ++i) {
             if (!source->colorMips[i])
                 continue;
-            if (!GeneratePackMips(list, ColorTexture(i))) {
-                lastError = source->name + ": failed to generate colortex" + std::to_string(i) + " mipmaps";
+            const auto texture = ColorTexture(i);
+            if (!texture) {
+                lastError = source->name + ": missing colortex" + std::to_string(i) + " mip input";
                 return false;
             }
+            textures[count++] = texture;
         }
-        return true;
+        return GenerateMipSet(list, std::span(textures).first(count));
     }
 
     bool JavaPack::RunPass(conduit::command_list& list, const std::string& passName, bool toBackbuffer,
@@ -183,9 +249,16 @@ namespace perlin::gpu {
         if (!pipe || !PreparePassMips(list, p->source.get()))
             return false;
         const bool wholeTarget = vx == 0 && vy == 0 && vw == rw && vh == rh;
-        const bool overwrites =
-            wholeTarget && !st.blend && (!pc || pc->blendPerBuffer.empty()) && p->drawnPipeline == pipe &&
-            PackOverwritesTargets(targets.size(), p->fullOutputs, p->silentMask, p->imageMask);
+        uint32_t discardMask = 0;
+        if (wholeTarget && p->drawnPipeline == pipe) {
+            if (PackDirectSampling(gpu.Api())) {
+                if (p->discardPipeline == pipe)
+                    discardMask = p->discardMask;
+            } else if (!st.blend && (!pc || pc->blendPerBuffer.empty()) &&
+                       PackOverwritesTargets(targets.size(), p->fullOutputs, p->silentMask, p->imageMask)) {
+                discardMask = ~0u;
+            }
+        }
         const conduit::bind_group_handle textures = Textures(list, *p, targets);
         if (!textures) {
             if (lastError.empty())
@@ -203,12 +276,13 @@ namespace perlin::gpu {
             for (size_t slot = 0; slot < p->attachments.size(); ++slot) {
                 Buffer& b = bufs[static_cast<size_t>(p->attachments[slot])];
                 if (b.alternateUse == AlternateUse::None && targets[slot] == b.tex[1])
-                    b.alternateUse = overwrites ? AlternateUse::Overwritten : AlternateUse::Visible;
+                    b.alternateUse = (discardMask & (1u << slot)) ? AlternateUse::Overwritten
+                                                                  : AlternateUse::Visible;
             }
         }
         if (toBackbuffer)
             DeferClear({out.color, {0, 0, 0, 1}, rw, rh});
-        BeginPass(list, targets, {}, rw, rh, "pack pass", overwrites);
+        BeginPass(list, targets, {}, rw, rh, "pack pass", discardMask);
         if (!wholeTarget) {
             list.set_viewport({static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vw),
                                static_cast<float>(vh), 0.0f, 1.0f});
@@ -389,7 +463,7 @@ namespace perlin::gpu {
                                target->height == out.height && target->samples == 1 &&
                                target->format == conduit::format::d32_float;
         if (depthOnly)
-            BeginPass(list, {}, out.depth, out.width, out.height, "pack depth", false,
+            BeginPass(list, {}, out.depth, out.width, out.height, "pack depth", 0,
                       overwrite ? DepthAccess::Overwrite : DepthAccess::Writable);
         else
             BeginPass(list, {out.color}, out.depth, out.width, out.height, "pack depth");
@@ -399,7 +473,10 @@ namespace perlin::gpu {
         BindStorage(list, *p);
         list.set_pipeline(pipe);
         list.set_vertex_buffer(0, quad);
-        list.draw(6, 1, 0, 0);
+        if (PackDirectSampling(gpu.Api()))
+            list.draw(3, 1, 6, 0);
+        else
+            list.draw(6, 1, 0, 0);
         FinishPass(list);
         return true;
     }
@@ -513,10 +590,13 @@ namespace perlin::gpu {
                 tracker.ForgetShadow();
                 return false;
             }
-            if (config.shadowMipmap[0] && shadowDepth && !GeneratePackMips(list, shadowDepth))
-                return false;
-            if (config.shadowMipmap[1] && !sharedShadowSnapshot && shadowDepthNoTranslucents &&
-                !GeneratePackMips(list, shadowDepthNoTranslucents))
+            std::array<conduit::texture_handle, 2> inputs;
+            size_t count = 0;
+            if (config.shadowMipmap[0] && shadowDepth)
+                inputs[count++] = shadowDepth;
+            if (config.shadowMipmap[1] && !sharedShadowSnapshot && shadowDepthNoTranslucents)
+                inputs[count++] = shadowDepthNoTranslucents;
+            if (!GenerateMipSet(list, std::span(inputs).first(count)))
                 return false;
             if (config.shadowEnabled && shadowDepth && !RunChain(list, "shadowcomp"))
                 return false;
@@ -550,8 +630,20 @@ namespace perlin::gpu {
         sharedDepthSnapshot = PackShareDepth(depthTexUsed[1], depthTexUsed[2],
                                              !externalByKind[static_cast<size_t>(K::Hand)].empty(),
                                              !externalByKind[static_cast<size_t>(K::HandGlint)].empty());
-        if (depthTexUsed[2] && !sharedDepthSnapshot)
+        if (depthTexUsed[2] && !sharedDepthSnapshot) {
+            if (!depth[2]) {
+                using conduit::texture_usage;
+                constexpr auto usage = texture_usage::depth_target | texture_usage::sampled |
+                                       texture_usage::copy_src | texture_usage::copy_dst;
+                depth[2] = MakeTexture(width, height, conduit::format::d32_float, usage, "pack depth", 1);
+                if (!depth[2]) {
+                    sharedDepthSnapshot = true;
+                    lastError = "could not allocate the pre-hand depth snapshot";
+                    return false;
+                }
+            }
             CopyAttachment(list, depth[0], depth[2]);
+        }
         DrawExternal(list, {K::Hand, K::HandGlint}, false);
         // A hand shader may read last frame's depthtex1. Only publish the new
         // pre-hand snapshot after both batches have finished reading history.
@@ -613,14 +705,17 @@ namespace perlin::gpu {
         if (!BindUniforms(list, *p, d, false))
             return false;
         // Builtin copy writes every pixel. Reuse the uniform slice prepared above.
-        BeginPass(list, {out.color}, {}, out.width, out.height, "pack copy", true);
+        BeginPass(list, {out.color}, {}, out.width, out.height, "pack copy", 1u);
         list.set_bind_group(0, gpu.UniformGroup(p->uniformChunk),
                             std::span<const uint32_t>(&p->uniformOffset, 1));
         list.set_bind_group(1, textures);
         BindStorage(list, *p);
         list.set_pipeline(pipe);
         list.set_vertex_buffer(0, quad);
-        list.draw(6, 1, 0, 0);
+        if (PackDirectSampling(gpu.Api()))
+            list.draw(3, 1, 6, 0);
+        else
+            list.draw(6, 1, 0, 0);
         FinishPass(list);
         return true;
     }

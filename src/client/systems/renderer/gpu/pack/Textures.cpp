@@ -625,6 +625,12 @@ namespace perlin::gpu {
         for (size_t i = 0; i < 3; ++i) {
             if (i && !depthTexUsed[i])
                 continue;
+            // Keep the logical snapshot shared until a hand batch can
+            // distinguish pre-hand depth from the previous frame's depth.
+            if (i == 2 && depthTexUsed[1] && PackDirectSampling(gpu.Api())) {
+                sharedDepthSnapshot = true;
+                continue;
+            }
             const uint32_t mips = PackMipCount(w, h, i == 0 && config.depthMipmap,
                                                gpu.Caps().format_support(conduit::format::d32_float));
             if (!mips) {
@@ -645,7 +651,15 @@ namespace perlin::gpu {
                 return false;
             }
             shadowDepth = MakeTexture(res, res, conduit::format::d32_float, kDepth, "pack shadow depth", m0);
-            if (shadowTex1Used)
+            // The same condition used by DrawShadows, with all possible
+            // future water draws considered, including unloaded terrain.
+            sharedShadowSnapshot =
+                PackDirectSampling(gpu.Api()) &&
+                PackShareShadowDepth(shadowTex1Used, shadowReadsHistory,
+                                     config.shadowTerrain && config.shadowTranslucent,
+                                     config.shadowMipmap[0], config.shadowMipmap[1]);
+            const bool separateShadow = shadowTex1Used && !sharedShadowSnapshot;
+            if (separateShadow)
                 shadowDepthNoTranslucents = MakeTexture(res, res, conduit::format::d32_float, kDepth,
                                                         "pack shadow depth (no translucents)", m1);
             for (int i = 0; i < 2; i++) {
@@ -668,7 +682,7 @@ namespace perlin::gpu {
                     }
                 }
             }
-            if (!shadowDepth || (shadowTex1Used && !shadowDepthNoTranslucents) ||
+            if (!shadowDepth || (separateShadow && !shadowDepthNoTranslucents) ||
                 (shadowColorUsed[0] && !shadowColor[0]) || (shadowColorUsed[1] && !shadowColor[1])) {
                 lastError = "could not allocate shader pack shadow attachments";
                 return false;

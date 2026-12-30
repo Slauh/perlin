@@ -98,3 +98,38 @@ void main(){ for(int j=0;j<2;j++){for(int i=0;i<3;i++){
     EXPECT_TRUE(UsesNaNAwareMax(standalone));
 #endif
 }
+
+#if PERLIN_TESS_TEST_NATIVE
+TEST(JavaCompute, ReflectActiveBindings) {
+    ComputeResult program;
+    program.stage.stage = Stage::Compute;
+    program.stage.glsl = R"(#version 450
+layout(local_size_x = 1) in;
+layout(set = 1, binding = 6) uniform texture2D sourceTex;
+layout(set = 1, binding = 7) uniform sampler sourceSampler;
+layout(set = 1, binding = 8) uniform texture2D unusedTex;
+layout(set = 2, binding = 2, rgba32f) uniform writeonly image2D destination;
+layout(set = 2, binding = 4, rgba32f) uniform writeonly image2D unusedImage;
+layout(set = 3, binding = 5, std430) readonly buffer Input { vec2 uv; } dataIn;
+layout(set = 3, binding = 6, std430) readonly buffer Unused { vec2 uv; } unusedIn;
+void main() {
+    vec4 c = textureLod(sampler2D(sourceTex, sourceSampler), dataIn.uv, 0.0);
+    imageStore(destination, ivec2(gl_GlobalInvocationID.xy), c);
+}
+)";
+    const auto result = BuildRhiCompute(program, RhiShaderKind::SpirV, {});
+    ASSERT_TRUE(result.ok) << result.error;
+    if (!std::getenv("JSHADER_KEEP_UNUSED_SAMPLERS")) {
+        EXPECT_EQ(result.bindings.sampled, 1ull << 3);
+        EXPECT_EQ(result.bindings.images, 1u << 2);
+        EXPECT_EQ(result.bindings.buffers, 1u << 5);
+    }
+    const auto pos = program.stage.glsl.find("set = 3");
+    program.stage.glsl.replace(pos, 7, "set = 4");
+    const auto fallback = BuildRhiCompute(program, RhiShaderKind::SpirV, {});
+    ASSERT_TRUE(fallback.ok) << fallback.error;
+    EXPECT_EQ(fallback.bindings.sampled, ~uint64_t{0});
+    EXPECT_EQ(fallback.bindings.images, ~0u);
+    EXPECT_EQ(fallback.bindings.buffers, ~0u);
+}
+#endif

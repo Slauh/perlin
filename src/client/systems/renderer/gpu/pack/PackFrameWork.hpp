@@ -13,6 +13,17 @@
 #include <limits>
 
 namespace perlin::gpu {
+    // Output bits are shader locations, not colortex numbers. A partial
+    // viewport or an image alias invalidates the proof for the entire draw.
+    constexpr uint32_t PackDiscardMask(size_t count, uint32_t written, uint32_t silent, uint32_t blended,
+                                       uint32_t images, bool complete, bool independent) {
+        if (!complete || images)
+            return 0;
+        const uint32_t all = count < 32 ? (1u << count) - 1 : ~0u;
+        const uint32_t safe = all & written & ~(silent | blended);
+        return independent || safe == all ? safe : 0;
+    }
+
     // With depth testing disabled, scene draws cannot update depth. Keep
     // an attachment for depth-only passes and explicit fragment depth.
     constexpr bool PackAttachDepth(bool depthTest, bool hasColor, bool fragmentDepth) {

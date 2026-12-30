@@ -211,7 +211,12 @@ namespace perlin {
         };
         const uint8_t firstPass = shadow.gpuCasters ? 3 : 0;
         const uint8_t lastPass = shadow.tintEnabled ? 5 : 3;
+        shadow.buildList.clear();
+        if (firstPass == lastPass)
+            return;
         std::vector<Found> found;
+        if (!shadow.gpuCasters)
+            found.reserve(std::min<size_t>(meshes.ChunkMap().size(), 1024));
         for (const auto& entry : meshes.ChunkMap()) {
             const gpu::ChunkMeshStore::Chunk& g = entry.second;
             if (g.page < 0)
@@ -231,7 +236,6 @@ namespace perlin {
                 return a.pass < b.pass;
             return a.page != b.page ? a.page < b.page : a.first < b.first;
         });
-        shadow.buildList.clear();
         shadow.buildList.reserve(found.size());
         for (const Found& f : found)
             shadow.buildList.push_back({f.key, f.pass});

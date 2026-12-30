@@ -345,8 +345,10 @@ namespace perlin::gpu {
             uint32_t silentMask = 0;
             uint32_t fullOutputs = 0;
             conduit::pipeline_handle drawnPipeline;
+            conduit::pipeline_handle discardPipeline;
+            uint32_t discardMask = 0;
             std::shared_ptr<jshader::ProgramSource> source;
-            std::vector<float> frameRegs, drawRegs;
+            std::vector<float> drawRegs;
             int frameStamp = -1;
             jshader::PackDrawState lastDraw;
             bool haveDraw = false;
@@ -356,7 +358,8 @@ namespace perlin::gpu {
             struct UniformLocation {
                 uint32_t chunk = 0, offset = 0;
             };
-            PackUniformReuse<UniformLocation> uniformReuse;
+            using UniformReuse = PackUniformReuse<UniformLocation>;
+            std::unique_ptr<UniformReuse> uniformReuse;
             PackDrawRegisters dynamicRegisters;
             bool samplesAtlas = false;
             bool anyPerDraw = false;
@@ -372,7 +375,14 @@ namespace perlin::gpu {
             bool compute = false;
             conduit::shader_handle cs;
             conduit::pipeline_handle computePipeline;
-            jshader::ComputeResult dispatch;
+            // The converted source and reflection tables die with Converted.
+            struct Dispatch {
+                uint32_t localSize[2] = {1, 1};
+                uint32_t workGroups[3] = {1, 1, 1};
+                float workGroupsRender[2] = {1.f, 1.f};
+                bool fixedGroups = false;
+            } dispatch;
+            uint32_t bufferMask = ~0u;
         };
         struct Converted {
             bool ok = false;
@@ -517,7 +527,8 @@ namespace perlin::gpu {
         void FillProgramResources(Program& p, const std::string& name,
                                   const std::vector<jshader::RhiSampler>& samplerList,
                                   const std::vector<std::string>& imageNames,
-                                  const std::vector<jshader::UniformDecl>& uniforms, int regs);
+                                  const std::vector<jshader::UniformDecl>& uniforms, int regs,
+                                  jshader::ComputeBindings bindings = {});
 
         void BuildFrame(const FrameParams& params, const Output& out);
         static size_t BuildTriangles(const UiVertex* vertices, size_t vertexCount, const uint32_t* indices,
@@ -539,7 +550,7 @@ namespace perlin::gpu {
         enum class DepthAccess { Writable, ReadOnly, Overwrite };
         void BeginPass(conduit::command_list& list, const std::vector<conduit::texture_handle>& colors,
                        conduit::texture_handle depth, uint32_t w, uint32_t h, const char* name,
-                       bool overwrite = false, DepthAccess access = DepthAccess::Writable);
+                       uint32_t discardMask = 0, DepthAccess access = DepthAccess::Writable);
         void ClearNow(conduit::command_list& list, std::span<const PackClear> clears);
         void DeferClear(const PackClear& clear);
         void SettleClear(conduit::command_list& list, conduit::texture_handle texture);
@@ -550,6 +561,7 @@ namespace perlin::gpu {
         bool RunChain(conduit::command_list& list, const char* base);
         void FlipBuffer(size_t index);
         bool GeneratePackMips(conduit::command_list& list, conduit::texture_handle tex);
+        bool GenerateMipSet(conduit::command_list& list, std::span<const conduit::texture_handle> inputs);
         bool PreparePassMips(conduit::command_list& list, const jshader::ProgramSource* source);
         void ClearBuffers(conduit::command_list& list, const FrameParams& params);
         void DrawShadows(conduit::command_list& list);

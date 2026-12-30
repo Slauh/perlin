@@ -37,7 +37,7 @@ namespace perlin::server {
 
     void ChunkManager::DropQueue() {
         std::lock_guard lock(mutex);
-        queue.clear();
+        queue.Clear();
     }
 
     ChunkManager::~ChunkManager() {
@@ -52,7 +52,7 @@ namespace perlin::server {
     void ChunkManager::StartWork() {
         {
             std::lock_guard lock(mutex);
-            if (stopping || queue.empty() || working >= maxWorking)
+            if (stopping || !queue.Size() || working >= maxWorking)
                 return;
             ++working;
         }
@@ -89,29 +89,27 @@ namespace perlin::server {
 
     // Called with the mutex held. False when nothing is left to generate.
     bool ChunkManager::TakeBatch(std::vector<ChunkPos>& batch) {
-        while (batch.empty() && !queue.empty()) {
-            const size_t take = std::min(queue.size(), std::max<size_t>(1, backend->PreferredBatch()));
-            if (!TakeNearest(batch, take)) {
-                batch.assign(queue.begin(), queue.begin() + static_cast<std::ptrdiff_t>(take));
-                queue.erase(queue.begin(), queue.begin() + static_cast<std::ptrdiff_t>(take));
-            }
+        while (batch.empty() && queue.Size() != 0) {
+            const size_t take = std::min(queue.Size(), std::max<size_t>(1, backend->PreferredBatch()));
+            if (!TakeNearest(batch, take))
+                queue.Take(batch, take);
         }
         return !batch.empty();
     }
 
     void ChunkManager::Generate(std::vector<ChunkPos> batch) {
         if (store) {
-            std::vector<ChunkPos> fresh;
-            for (const ChunkPos& p : batch) {
+            size_t fresh = 0;
+            for (const ChunkPos p : batch) {
                 auto entry = std::make_shared<ChunkEntry>();
                 if (FromStore(p, entry->column)) {
                     std::lock_guard lock(mutex);
                     done.emplace_back(p, std::move(entry));
                 } else {
-                    fresh.push_back(p);
+                    batch[fresh++] = p;
                 }
             }
-            batch.swap(fresh);
+            batch.resize(fresh);
             if (batch.empty())
                 return;
         }
@@ -228,7 +226,10 @@ namespace perlin::server {
             limit = std::max(limit, columnsPerRadius *
                                         static_cast<size_t>(std::min(viewer.radius, kMaxViewDistance)));
         std::lock_guard lock(mutex);
-        viewers = std::move(v);
+        if (viewers != v) {
+            queue.Invalidate();
+            viewers = std::move(v);
+        }
         terrainLimit = limit;
         TrimTerrain();
     }
@@ -254,29 +255,13 @@ namespace perlin::server {
             }
             return best;
         };
-        std::vector<std::pair<int, ChunkPos>> keep;
-        keep.reserve(queue.size());
-        for (const ChunkPos& p : queue) {
-            const int d = urgent.contains(p)   ? -2
-                          : pinned.contains(p) ? -1
-                          : viewers.empty()    ? 0
-                                               : distance(p);
-            if (d == INT_MAX)
-                dropped.push_back(p);
-            else
-                keep.emplace_back(d, p);
-        }
-        const size_t n = std::min(take, keep.size());
-        std::partial_sort(keep.begin(), keep.begin() + static_cast<std::ptrdiff_t>(n), keep.end(),
-                          [](const auto& a, const auto& b) {
-                              return a.first < b.first;
-                          });
-        batch.clear();
-        for (size_t i = 0; i < n; i++)
-            batch.push_back(keep[i].second);
-        queue.clear();
-        for (size_t i = n; i < keep.size(); i++)
-            queue.push_back(keep[i].second);
+        queue.TakeNearest(batch, take, dropped, [&](const ChunkPos& p) {
+            if (!urgent.empty() && urgent.contains(p))
+                return -2;
+            if (!pinned.empty() && pinned.contains(p))
+                return -1;
+            return viewers.empty() ? 0 : distance(p);
+        });
         return true;
     }
 
@@ -286,7 +271,7 @@ namespace perlin::server {
         if (requested.insert(pos).second) {
             {
                 std::lock_guard lock(mutex);
-                queue.push_back(pos);
+                queue.Push(pos);
             }
             StartWork();
         }
@@ -298,9 +283,10 @@ namespace perlin::server {
             return it->second;
         {
             std::lock_guard lock(mutex);
-            pinned.insert(pos);
-            if (priority)
-                urgent.insert(pos);
+            if (pinned.insert(pos).second)
+                queue.Invalidate();
+            if (priority && urgent.insert(pos).second)
+                queue.Invalidate();
         }
         return Get(pos);
     }
@@ -318,8 +304,10 @@ namespace perlin::server {
             ready.swap(done);
             gone.swap(dropped);
             for (const auto& r : ready) {
-                pinned.erase(r.first);
-                urgent.erase(r.first);
+                if (pinned.erase(r.first))
+                    queue.Invalidate();
+                if (urgent.erase(r.first))
+                    queue.Invalidate();
             }
         }
         for (const ChunkPos& pos : gone)
@@ -378,7 +366,7 @@ namespace perlin::server {
 
     size_t ChunkManager::Pending() const {
         std::lock_guard lock(mutex);
-        return queue.size() + done.size();
+        return queue.Size() + done.size();
     }
 
     const std::vector<uint8_t>& ChunkManager::Payload(ChunkEntry& entry, ChunkPos pos) const {

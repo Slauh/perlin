@@ -1,4 +1,5 @@
 #include "world/level/chunk/ChunkSection.hpp"
+#include "world/level/chunk/CellPaletteScratch.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -76,12 +77,11 @@ namespace perlin {
     void Cells16::Fill(uint16_t value) {
         wide.reset();
         narrow = std::make_unique<uint8_t[]>(4096);
-        std::memset(narrow.get(), 0, 4096);
         palette.assign(1, value);
     }
 
     void Cells16::Widen() {
-        auto out = std::make_unique<uint16_t[]>(4096);
+        auto out = std::make_unique_for_overwrite<uint16_t[]>(4096);
         for (size_t i = 0; i < 4096; i++)
             out[i] = palette[narrow[i]];
         wide = std::move(out);
@@ -114,25 +114,41 @@ namespace perlin {
     void Cells16::LoadLayers(const uint16_t* column) {
         uint16_t ids[16];
         size_t used = 0;
-        auto indices = std::make_unique_for_overwrite<uint8_t[]>(4096);
+        if (!narrow)
+            narrow = std::make_unique_for_overwrite<uint8_t[]>(kCells);
         for (int y = 0; y < 16; ++y) {
             const auto slot = std::find(ids, ids + used, column[y]) - ids;
             if (static_cast<size_t>(slot) == used)
                 ids[used++] = column[y];
-            std::memset(indices.get() + y * 256, static_cast<int>(slot), 256);
+            std::memset(narrow.get() + y * 256, static_cast<int>(slot), 256);
         }
         palette.assign(ids, ids + used);
         wide.reset();
-        narrow = std::move(indices);
     }
 
     void Cells16::Load(const uint16_t* cells) {
-        static thread_local std::vector<int16_t> slotOf(65536, -1);
+        // Flat terrain and uniform sections need at most sixteen palette entries.
+        if (cells[0] == cells[1] && cells[0] == cells[255]) {
+            uint16_t column[16];
+            size_t y = 0;
+            for (; y < 16; ++y) {
+                const auto* layer = cells + y * 256;
+                if (std::memcmp(layer, layer + 1, 255 * sizeof(*layer)))
+                    break;
+                column[y] = layer[0];
+            }
+            if (y == 16) {
+                LoadLayers(column);
+                return;
+            }
+        }
+        auto* slotOf = detail::CellPaletteScratch();
         // A narrow palette cannot grow past 256 entries. Build it on
         // the stack, then allocate the exact final size just once.
         uint16_t pal[256];
         size_t used = 0;
-        auto idx = std::make_unique_for_overwrite<uint8_t[]>(4096);
+        // Avoid allocating an index array for sections that turn out wide.
+        uint8_t idx[kCells];
         bool fits = true;
         // Most groups use only IDs already in the palette. A missing slot is -1, so a
         // single sign check covers the group. Replay misses in first-occurrence order.
@@ -145,7 +161,7 @@ namespace perlin {
             if (halves[0] == halves[1] && halves[0] == cells[i] * uint64_t{0x0001000100010001}) {
                 const int slot = slotOf[cells[i]];
                 if (slot >= 0) {
-                    std::memset(idx.get() + i, slot, group);
+                    std::memset(idx + i, slot, group);
                     continue;
                 }
             }
@@ -173,15 +189,22 @@ namespace perlin {
         for (size_t i = 0; i < used; ++i)
             slotOf[pal[i]] = -1;
         if (fits) {
+            if (!narrow)
+                narrow = std::make_unique_for_overwrite<uint8_t[]>(kCells);
+            std::memcpy(narrow.get(), idx, kCells);
             wide.reset();
-            narrow = std::move(idx);
             palette.assign(pal, pal + used);
             return;
         }
         narrow.reset();
         palette.clear();
-        wide = std::make_unique_for_overwrite<uint16_t[]>(4096);
-        std::memcpy(wide.get(), cells, 4096 * sizeof(uint16_t));
+        // Pack can discover a 257th ID. Keep the existing plain buffer
+        // intact in that case, without allocating a replacement.
+        if (cells == wide.get())
+            return;
+        auto plain = std::make_unique_for_overwrite<uint16_t[]>(kCells);
+        std::memcpy(plain.get(), cells, kCells * sizeof(uint16_t));
+        wide = std::move(plain);
     }
 
     void Cells16::CopyOut(int cell, int n, uint16_t* out) const {
@@ -227,12 +250,12 @@ namespace perlin {
     Cells16 Cells16::Clone() const {
         Cells16 c;
         if (narrow) {
-            c.narrow = std::make_unique<uint8_t[]>(4096);
+            c.narrow = std::make_unique_for_overwrite<uint8_t[]>(4096);
             std::memcpy(c.narrow.get(), narrow.get(), 4096);
             c.palette = palette;
         }
         if (wide) {
-            c.wide = std::make_unique<uint16_t[]>(4096);
+            c.wide = std::make_unique_for_overwrite<uint16_t[]>(4096);
             std::memcpy(c.wide.get(), wide.get(), 4096 * sizeof(uint16_t));
         }
         return c;
@@ -251,20 +274,22 @@ namespace perlin {
     }
 
     void Cells16::Pack() {
-        if (wide) {
-            const auto plain = std::move(wide);
-            Load(plain.get());
-        }
+        if (wide)
+            Load(wide.get());
     }
 
     SectionBlocks SectionBlocks::FromWire(const uint16_t* cells, const uint16_t* liquidCells) {
         SectionBlocks out;
         uint16_t local[kCells];
-        if (std::memcmp(cells, cells + 1, (kCells - 1) * sizeof(*cells)) == 0) {
-            out.uniform = cells[0];
+        // A uniform wire section is also a repeated column. Prove the
+        // repetition once, then inspect just the first column for uniformity.
+        if (!cells) {
+            out.uniform = 0;
         } else if (std::memcmp(cells, cells + 16, (kCells - 16) * sizeof(*cells)) == 0) {
-            // In wire order a flat section repeats the same column 256 times.
-            out.blocks.LoadLayers(cells);
+            if (std::memcmp(cells, cells + 1, 15 * sizeof(*cells)) == 0)
+                out.uniform = cells[0];
+            else
+                out.blocks.LoadLayers(cells);
         } else {
             SwapOrder(cells, local);
             out.blocks.Load(local);
@@ -302,21 +327,145 @@ namespace perlin {
         return true;
     }
 
-    void ChunkSection::SetBiomes(const uint8_t* cells) {
-        if (std::memcmp(cells, cells + 1, kCells - 1) == 0) {
-            FillBiomes(cells[0]);
-            return;
+    namespace {
+        // Both layouts are 16 contiguous rows per slice. Compare every byte
+        // before compressing, including the final row of each group.
+        template <bool Wire> bool CompactBiomes(const uint8_t* cells, uint8_t* samples) {
+            for (int a = 0; a < 16; a += 4) {
+                const auto* slice = cells + a * 256;
+                if (std::memcmp(slice, slice + 256, 3 * 256))
+                    return false;
+                for (int z = 0; z < 16; z += 4) {
+                    const auto* row = slice + z * 16;
+                    if (std::memcmp(row, row + 16, 48))
+                        return false;
+                    for (int b = 0; b < 16; b += 4) {
+                        uint32_t group;
+                        std::memcpy(&group, row + b, 4);
+                        if (group != row[b] * 0x01010101u)
+                            return false;
+                        const int cell = Wire ? CellIndex(a, b, z) : CellIndex(b, a, z);
+                        samples[ChunkSection::BiomeIndex(cell)] = row[b];
+                    }
+                }
+            }
+            return true;
         }
-        auto mixed = std::make_shared<std::array<uint8_t, kCells>>();
-        std::memcpy(mixed->data(), cells, kCells);
-        biomes = std::move(mixed);
+
+        void TransposeBiomes(const uint8_t* src, uint8_t* dst) {
+#if defined(__SSE2__) || defined(_M_X64)
+            // Transpose 8x8 bytes at a time. Each packed register holds
+            // two adjacent output rows, separated by 256 bytes in memory.
+            for (int z = 0; z < 16; ++z)
+                for (int x = 0; x < 16; x += 8)
+                    for (int y = 0; y < 16; y += 8) {
+                        const auto row = [&](int i) {
+                            const auto* p = src + WireIndex(x + i, y, z);
+                            return _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p));
+                        };
+                        const auto store = [&](int i, __m128i pair) {
+                            auto* p = dst + CellIndex(x, y + i, z);
+                            _mm_storel_epi64(reinterpret_cast<__m128i*>(p), pair);
+                            _mm_storel_epi64(reinterpret_cast<__m128i*>(p + 256), _mm_srli_si128(pair, 8));
+                        };
+                        const auto ab = _mm_unpacklo_epi8(row(0), row(1));
+                        const auto cd = _mm_unpacklo_epi8(row(2), row(3));
+                        const auto ef = _mm_unpacklo_epi8(row(4), row(5));
+                        const auto gh = _mm_unpacklo_epi8(row(6), row(7));
+                        const auto lo = _mm_unpacklo_epi16(ab, cd);
+                        const auto hi = _mm_unpackhi_epi16(ab, cd);
+                        const auto lo2 = _mm_unpacklo_epi16(ef, gh);
+                        const auto hi2 = _mm_unpackhi_epi16(ef, gh);
+                        store(0, _mm_unpacklo_epi32(lo, lo2));
+                        store(2, _mm_unpackhi_epi32(lo, lo2));
+                        store(4, _mm_unpacklo_epi32(hi, hi2));
+                        store(6, _mm_unpackhi_epi32(hi, hi2));
+                    }
+#else
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z)
+                    for (int y = 0; y < 16; ++y)
+                        dst[CellIndex(x, y, z)] = *src++;
+#endif
+        }
+
+        bool ColumnBiomes(const uint8_t* cells, uint8_t* plane) {
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z) {
+                    const auto* column = cells + WireIndex(x, 0, z);
+                    if (std::memcmp(column, column + 1, 15))
+                        return false;
+                    plane[CellIndex(x, 0, z)] = column[0];
+                }
+            return true;
+        }
+
+        template <bool Wire>
+        void StoreBiomes(ChunkSection& section, const uint8_t* cells, const ChunkSection* below) {
+            if (std::memcmp(cells, cells + 1, kCells - 1) == 0) {
+                section.FillBiomes(cells[0]);
+                return;
+            }
+            uint8_t local[kCells];
+            size_t size = kCells;
+            const auto* data = cells;
+            if (CompactBiomes<Wire>(cells, local)) {
+                size = 64;
+                data = local;
+            } else if constexpr (Wire) {
+                if (ColumnBiomes(cells, local))
+                    size = 256;
+                else
+                    TransposeBiomes(cells, local);
+                data = local;
+            } else if (!std::memcmp(cells, cells + 256, kCells - 256)) {
+                size = 256;
+            }
+            if (below && below->biomes && below->biomeSize == size &&
+                !std::memcmp(below->biomes.get(), data, size))
+                section.biomes = below->biomes;
+            else {
+                auto grid = std::make_shared_for_overwrite<uint8_t[]>(size);
+                std::memcpy(grid.get(), data, size);
+                section.biomes = std::move(grid);
+            }
+            section.biomeSize = static_cast<uint16_t>(size);
+        }
+    }
+
+    void ChunkSection::SetBiomes(const uint8_t* cells) {
+        StoreBiomes<false>(*this, cells, nullptr);
+    }
+
+    void ChunkSection::SetWireBiomes(const uint8_t* cells, const ChunkSection* below) {
+        StoreBiomes<true>(*this, cells, below);
+    }
+
+    bool ChunkSection::MatchesWireBiomes(const uint8_t* cells) const {
+        if (!biomes)
+            return cells[0] == uniformBiome && std::memcmp(cells, cells + 1, kCells - 1) == 0;
+        if (biomeSize == 64) {
+            uint8_t samples[64];
+            return CompactBiomes<true>(cells, samples) && !std::memcmp(samples, biomes.get(), 64);
+        }
+        if (biomeSize == 256) {
+            uint8_t plane[256];
+            return ColumnBiomes(cells, plane) && !std::memcmp(plane, biomes.get(), 256);
+        }
+        if (biomes[0] != cells[0] || biomes[kCells - 1] != cells[kCells - 1])
+            return false;
+        uint8_t local[kCells];
+        TransposeBiomes(cells, local);
+        return !std::memcmp(local, biomes.get(), kCells);
     }
 
     bool ChunkSection::EqualsWithBiomes(const ChunkSection& other) const {
-        const bool sameBiomes = biomes && other.biomes
-                                    ? biomes == other.biomes || *biomes == *other.biomes
-                                    : !biomes && !other.biomes && uniformBiome == other.uniformBiome;
-        return sameBiomes && Equals(other);
+        if (biomeSize != other.biomeSize)
+            return false;
+        if (!biomes)
+            return uniformBiome == other.uniformBiome && Equals(other);
+        return (biomes == other.biomes || !std::memcmp(biomes.get(), other.biomes.get(), biomeSize)) &&
+               Equals(other);
     }
 
     ChunkSection& OwnSection(SectionPtr& section) {
@@ -325,8 +474,7 @@ namespace perlin {
         } else if (section.use_count() != 1) {
             auto own = std::make_shared<ChunkSection>();
             static_cast<SectionBlocks&>(*own) = section->Clone();
-            own->uniformBiome = section->uniformBiome;
-            own->biomes = section->biomes;
+            own->ShareBiomes(*section);
             section = std::move(own);
         }
         return *section;
@@ -352,8 +500,7 @@ namespace perlin {
         own->blocks = packed(section->blocks);
         own->liquid = packed(section->liquid);
         own->uniform = section->uniform;
-        own->uniformBiome = section->uniformBiome;
-        own->biomes = section->biomes;
+        own->ShareBiomes(*section);
         section = std::move(own);
     }
 }

@@ -35,7 +35,16 @@ namespace perlin::jshader {
 
     RhiProgram BuildRhiProgram(const ProgramResult& program, RhiShaderKind kind, const DxbcCompiler& dxbc);
 
+    // Default to the full layout when reflection is unavailable. The pack
+    // uses two descriptors per sampler and one per storage binding.
+    struct ComputeBindings {
+        uint64_t sampled = ~uint64_t{0};
+        uint32_t images = ~0u;
+        uint32_t buffers = ~0u;
+    };
+
     struct RhiCompute {
+        ComputeBindings bindings;
         bool ok = false;
         std::string error;
         RhiShaderKind kind = RhiShaderKind::SpirV;

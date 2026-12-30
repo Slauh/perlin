@@ -14,7 +14,19 @@ namespace perlin {
     // Supports mapped GPU staging memory without alignment assumptions.
     inline void WriteQuadSuffix(void* dst, uint32_t firstQuad, uint32_t endQuad) {
         auto* bytes = static_cast<uint8_t*>(dst);
-        for (uint32_t quad = firstQuad; quad < endQuad; ++quad) {
+        // Two quads fill three complete 128-bit stores, even at unaligned
+        // staging offsets. Keep an odd trailing quad within the mapped range.
+        uint32_t quad = firstQuad;
+        for (; quad < endQuad && endQuad - quad >= 2; quad += 2) {
+            const uint32_t base = quad * kVerticesPerQuad;
+            constexpr uint32_t pattern[] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+            uint32_t pair[2 * kIndicesPerQuad];
+            for (size_t i = 0; i < 2 * kIndicesPerQuad; ++i)
+                pair[i] = base + pattern[i];
+            std::memcpy(bytes + size_t(quad - firstQuad) * kIndicesPerQuad * sizeof(uint32_t), pair,
+                        sizeof(pair));
+        }
+        if (quad < endQuad) {
             const uint32_t baseVertex = quad * kVerticesPerQuad;
             const uint32_t indices[kIndicesPerQuad] = {baseVertex, baseVertex + 1, baseVertex + 2,
                                                        baseVertex, baseVertex + 2, baseVertex + 3};

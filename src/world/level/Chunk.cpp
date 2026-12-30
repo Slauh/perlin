@@ -25,34 +25,57 @@ namespace perlin {
         const auto& s = sections[static_cast<size_t>(section)];
         if (!s)
             return false;
+        if (s->Uniform() && s->liquid.Empty())
+            return cells[0] == s->uniform &&
+                   std::memcmp(cells, cells + 1, (kCells - 1) * sizeof(*cells)) == 0 &&
+                   (!liquidCells || !AnyNonZeroId(liquidCells, kCells));
         const bool anyLiquid = liquidCells && AnyNonZeroId(liquidCells, 4096);
         if (anyLiquid != !s->liquid.Empty())
             return false;
-        for (int x = 0; x < 16; x++)
-            for (int z = 0; z < 16; z++)
-                for (int y = 0; y < 16; y++) {
-                    const int src = x * 256 + z * 16 + y;
-                    const int dst = (y * 16 + z) * 16 + x;
-                    if (s->Block(dst) != cells[src])
-                        return false;
-                    if (anyLiquid && s->liquid.Get(dst) != liquidCells[src])
+        // Reject changed endpoints before converting a complete section.
+        if (s->Block(0) != cells[0] || s->Block(kCells - 1) != cells[kCells - 1])
+            return false;
+        const auto matches = [](const Cells16& stored, const uint16_t* input) {
+            if (const auto* plain = stored.Plain()) {
+                uint16_t ordered[kCells];
+                SwapOrder(input, ordered);
+                return std::memcmp(plain, ordered, sizeof(ordered)) == 0;
+            }
+            const auto* palette = stored.Palette().data();
+            const auto* indices = stored.Indices();
+            if (indices[0] == indices[255] && input[0] == input[16] &&
+                !std::memcmp(input, input + 16, (kCells - 16) * sizeof(*input))) {
+                for (int y = 0; y < 16; ++y) {
+                    const auto* row = indices + y * 256;
+                    if (palette[*row] != input[y] || std::memcmp(row, row + 1, 255))
                         return false;
                 }
+                return true;
+            }
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z) {
+                    const auto* column = indices + CellIndex(x, 0, z);
+                    const auto* wire = input + WireIndex(x, 0, z);
+                    for (int y = 0; y < 16; ++y)
+                        if (palette[column[y * 256]] != wire[y])
+                            return false;
+                }
+            return true;
+        };
+        if (s->Uniform()) {
+            if (std::memcmp(cells, cells + 1, (kCells - 1) * sizeof(*cells)))
+                return false;
+        } else if (!matches(s->blocks, cells)) {
+            return false;
+        }
+        if (anyLiquid && !matches(s->liquid, liquidCells))
+            return false;
         return true;
     }
 
     bool Chunk::BiomeSectionEquals(int section, const uint8_t* cells) const {
         const auto& s = sections[static_cast<size_t>(section)];
-        if (!s)
-            return false;
-        if (!s->biomes)
-            return cells[0] == s->uniformBiome && std::memcmp(cells, cells + 1, 4095) == 0;
-        for (int x = 0; x < 16; x++)
-            for (int z = 0; z < 16; z++)
-                for (int y = 0; y < 16; y++)
-                    if (s->Biome((y * 16 + z) * 16 + x) != cells[x * 256 + z * 16 + y])
-                        return false;
-        return true;
+        return s && s->MatchesWireBiomes(cells);
     }
 
     size_t Chunk::ApproxBytes() const {
@@ -208,8 +231,7 @@ namespace perlin {
         if (slot.use_count() != 1) {
             auto own = std::make_shared<ChunkSection>();
             if (slot) {
-                own->uniformBiome = slot->uniformBiome;
-                own->biomes = slot->biomes;
+                own->ShareBiomes(*slot);
             }
             slot = std::move(own);
         }
@@ -236,21 +258,7 @@ namespace perlin {
     }
 
     void Chunk::SetBiomeSection(int section, const uint8_t* cells) {
-        if (std::memcmp(cells, cells + 1, kCells - 1) == 0) {
-            OwnSection(sections[section]).FillBiomes(cells[0]);
-            return;
-        }
-        std::array<uint8_t, kCells> local;
-        for (int x = 0; x < 16; x++)
-            for (int z = 0; z < 16; z++)
-                for (int y = 0; y < 16; y++)
-                    local[static_cast<size_t>(CellIndex(x, y, z))] = *cells++;
-        ChunkSection& own = OwnSection(sections[section]);
-        // Biomes often stay the same all the way up.
         const ChunkSection* below = section > 0 ? sections[section - 1].get() : nullptr;
-        if (below && below->biomes && *below->biomes == local)
-            own.biomes = below->biomes;
-        else
-            own.SetBiomes(local.data());
+        OwnSection(sections[section]).SetWireBiomes(cells, below);
     }
 }

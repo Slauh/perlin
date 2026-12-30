@@ -144,6 +144,7 @@ namespace perlin::gpu {
         graphicsRecorded = false;
         if (!ready)
             return false;
+        uint32_t dirtyFirst = 0, dirtyEnd = 0;
         if (builtGeneration != meshes.MeshEpoch() || builtCaveEnabled != caveCulling ||
             (caveCulling && builtCave != meshes.CaveEpoch())) {
             const bool rebuild = builtGeneration == ~0ull;
@@ -196,6 +197,13 @@ namespace perlin::gpu {
                 records.shrink_to_fit();
             FixedCullWrites plan;
             plan.Plan(previous, records, rebuild || recordBuffer != oldBuffer);
+            // The previous records must correspond to successfully submitted
+            // commands. A cancelled upload or a replacement buffer needs a full update.
+            if (plan.count && cacheValid && commandsInitialized && !rebuild && recordBuffer == oldBuffer &&
+                previous.size() == cachedParams.recordCount) {
+                dirtyFirst = static_cast<uint32_t>(plan.ranges[0].first);
+                dirtyEnd = static_cast<uint32_t>(plan.ranges[plan.count - 1].end);
+            }
             if (trimRequested) {
                 decltype(previous)().swap(previous);
                 decltype(ordered)().swap(ordered);
@@ -229,6 +237,14 @@ namespace perlin::gpu {
         params.cameraChunkZ = static_cast<int32_t>(std::floor(camZ / 16.0f));
         if (records.empty())
             return false;
+        dispatchFirst = 0;
+        dispatchEnd = params.recordCount;
+        if (dirtyEnd && params.cullRadius == cachedParams.cullRadius &&
+            params.cameraChunkX == cachedParams.cameraChunkX && params.cameraChunkZ == cachedParams.cameraChunkZ &&
+            std::memcmp(params.planes, cachedParams.planes, sizeof(params.planes)) == 0) {
+            dispatchFirst = dirtyFirst;
+            dispatchEnd = dirtyEnd;
+        }
         dispatchPending = !cacheValid || std::memcmp(&params, &cachedParams, sizeof(params)) != 0;
         return true;
     }
@@ -237,7 +253,7 @@ namespace perlin::gpu {
         if (!ready || !dispatchPending)
             return false;
         const std::array resources{recordBuffer, commands};
-        auto* list = gpu->AcquireTerrainCompute(resources, params.recordCount);
+        auto* list = gpu->AcquireTerrainCompute(resources, dispatchEnd - dispatchFirst);
         if (!list)
             return false;
         RecordInternal(*list);
@@ -265,6 +281,8 @@ namespace perlin::gpu {
         // certifies the first index and both base offsets for every slot.
         // Keep this per-dispatch hint out of the camera comparison key.
         auto push = params;
+        push.recordBase = dispatchFirst;
+        push.recordCount = dispatchEnd;
         push.reuseCommandTail =
             cacheValid && commandsInitialized && params.recordCount <= cachedParams.recordCount;
         cacheValid = false;
@@ -274,7 +292,7 @@ namespace perlin::gpu {
         conduit::gpu_cull_job job;
         job.draws = {commands, 0, params.recordCount};
         job.args_before = commandsInitialized ? conduit::state::indirect_argument : conduit::state::undefined;
-        job.groups_x = (params.recordCount + 63) / 64;
+        job.groups_x = (dispatchEnd - dispatchFirst + 63) / 64;
         commandsInitialized = conduit::record_gpu_cull(gpu->Dev(), list, job);
         return commandsInitialized;
     }

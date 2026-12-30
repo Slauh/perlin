@@ -55,7 +55,8 @@ namespace perlin::gpu {
     void JavaPack::BuildFrame(const FrameParams& params, const Output& out) {
         if (!passPipelinesRequested)
             RequestPassPipelines(out);
-        const std::string dimension = instance ? std::string(instance->DimensionToken()) : std::string();
+        const std::string_view dimension = instance ? std::string_view(instance->DimensionToken())
+                                                    : std::string_view{};
         jshader::FrameTracker::Scene scene;
         scene.nether = dimension == "world-1";
         scene.end = dimension == "world1";
@@ -384,7 +385,7 @@ namespace perlin::gpu {
 
     void JavaPack::BeginPass(conduit::command_list& list, const std::vector<conduit::texture_handle>& colors,
                              conduit::texture_handle depthTex, uint32_t w, uint32_t h, const char* passName,
-                             bool overwrite, DepthAccess access) {
+                             uint32_t discardMask, DepthAccess access) {
         passSerial++;
         conduit::rendering_desc rd;
         rd.color_count = static_cast<uint32_t>(colors.size());
@@ -395,9 +396,10 @@ namespace perlin::gpu {
             transitions[transitionCount++] = {colors[i], conduit::state::color_target};
             rd.colors[i].texture = colors[i];
             const auto clear = pendingClears.take(colors[i]);
-            rd.colors[i].load = overwrite ? conduit::load_op::dont_care
-                                : clear   ? conduit::load_op::clear
-                                          : conduit::load_op::load;
+            const bool discard = (discardMask & (1u << i)) != 0;
+            rd.colors[i].load = discard ? conduit::load_op::dont_care
+                                : clear ? conduit::load_op::clear
+                                        : conduit::load_op::load;
             rd.colors[i].store = conduit::store_op::store;
             if (clear)
                 rd.colors[i].clear = clear->color;
@@ -906,8 +908,8 @@ namespace perlin::gpu {
                                (!shadowRuns[static_cast<size_t>(RenderLayer::Translucent)].empty() ||
                                 !shadowRuns[static_cast<size_t>(RenderLayer::TranslucentCull)].empty());
         sharedShadowSnapshot =
-            PackShareShadowDepth(static_cast<bool>(shadowDepthNoTranslucents), shadowReadsHistory, waterDraw,
-                                 config.shadowMipmap[0], config.shadowMipmap[1]);
+            PackShareShadowDepth(shadowTex1Used, shadowReadsHistory, waterDraw, config.shadowMipmap[0],
+                                 config.shadowMipmap[1]);
         if (shadowDepthNoTranslucents && !sharedShadowSnapshot)
             CopyAttachment(list, shadowDepth, shadowDepthNoTranslucents);
         GpuMark(list, "shadow water");

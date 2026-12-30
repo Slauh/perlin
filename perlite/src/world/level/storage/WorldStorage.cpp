@@ -460,8 +460,7 @@ namespace perlin::server {
                 ++at;
                 const ChunkSection& below = sections.back();
                 ChunkSection same;
-                same.biomes = below.biomes;
-                same.uniformBiome = below.uniformBiome;
+                same.ShareBiomes(below);
                 sections.push_back(std::move(same));
                 continue;
             }

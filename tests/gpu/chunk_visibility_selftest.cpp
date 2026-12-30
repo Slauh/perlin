@@ -27,10 +27,12 @@ namespace perlin::gpu {
             return store.runBuilds;
         }
         static size_t SectionCapacity(const ChunkMeshStore& store) {
-            return store.selections[store.selected].sections.capacity();
+            return store.selections[store.selected].sectionMasks.capacity();
         }
         static void SetDepthBounds(ChunkMeshStore& store, int x, int z) {
-            for (auto& section : store.chunks.at(ChunkMeshStore::Key(x, z)).sections) {
+            auto& chunk = store.chunks.at(ChunkMeshStore::Key(x, z));
+            chunk.sectionDepth.resize(chunk.sections.size());
+            for (auto& section : chunk.sectionDepth) {
                 section.depthMin = section.depthMax = glm::vec3(0.f);
                 section.depthBounds = true;
             }
@@ -40,7 +42,7 @@ namespace perlin::gpu {
             size_t bytes = 0;
             for (const auto& selection : store.selections) {
                 bytes += selection.visible.capacity() * sizeof(ChunkMeshStore::Visible);
-                bytes += selection.sections.capacity() * sizeof(const ChunkMeshStore::Section*);
+                bytes += selection.sectionMasks.capacity() * sizeof(uint64_t);
                 for (const auto& run : selection.runs)
                     bytes += run.runs.capacity() * sizeof(ChunkMeshStore::Run);
             }

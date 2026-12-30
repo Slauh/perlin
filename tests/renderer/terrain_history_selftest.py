@@ -70,3 +70,40 @@ for frame in range(1000):
         commands = [(0, 0, -1, -1, -1)] * len(records)
 assert 0 < reuses < 1000
 print(f'1000 fixed indirect frames matched full writes, including {reuses} camera-only updates')
+
+# Compare partial fixed-slot dispatches to rewriting the entire indirect buffer.
+assert 'uint i = params.recordBase + id.x;' in fixed
+assert 'if (i >= params.recordCount)' in fixed
+records = list(range(4096))
+commands = []
+valid = False
+issued = full = 0
+view = 0
+for frame in range(1000):
+    before = records.copy()
+    if frame % 17 == 0:
+        records = records[:rng.randrange(1000, 4097)]
+        records.extend(rng.randrange(65536) for _ in range(rng.randrange(65)))
+    for _ in range(1 + frame % 4):
+        records[rng.randrange(len(records))] = rng.randrange(65536)
+    changed = [i for i, record in enumerate(records) if i >= len(before) or record != before[i]]
+    next_view = view + (frame % 8 == 0)
+    if changed and valid and next_view == view:
+        first, end = changed[0], changed[-1] + 1
+    else:
+        first, end = 0, len(records)
+    expected = [(r, (r + next_view) % 7 != 0) for r in records]
+    commands = (commands + [None] * len(records))[:len(records)]
+    groups = (end - first + 63) // 64
+    for tid in range(groups * 64):
+        if first + tid < end:
+            commands[first + tid] = expected[first + tid]
+    assert commands == expected
+    issued += groups
+    full += (len(records) + 63) // 64
+    view = next_view
+    valid = frame % 19 != 0
+    if not valid:
+        commands.clear()
+assert issued < full
+print(f'1000 partial-dispatch frames matched, {full} -> {issued} modeled workgroups')

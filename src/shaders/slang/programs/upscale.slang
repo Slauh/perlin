@@ -215,14 +215,23 @@ vec3 sharpen(vec2 uv)
 void stageMain()
 {
     vec3 color;
-    if (u_up.x < 0.5)
+    // Native pack presentation and bilinear scaling need only the source
+    // texel. Keep the uniform mode decision ahead of the larger filter paths.
+    [branch] if (u_up.x >= 2.5)
+    {
+        color = texture2DLod(s_cur, v_texcoord0, 0.0).rgb;
+        [branch] if (u_up.z < 0.5 && u_up.w <= 0.5)
+        {
+            gl_FragColor = vec4(color, 1.0);
+            return;
+        }
+    }
+    else if (u_up.x < 0.5)
         color = bicubic(v_texcoord0);
     else if (u_up.x < 1.5)
         color = easu(v_texcoord0);
-    else if (u_up.x < 2.5)
-        color = sharpen(v_texcoord0);
     else
-        color = texture2DLod(s_cur, v_texcoord0, 0.0).rgb;
+        color = sharpen(v_texcoord0);
     color = perlinEdgeAA(v_texcoord0, 1.0 / max(u_upSize.xy, vec2_splat(1.0)), color, u_up.z);
     // Preserve the intermediate RGBA8 quantization before applying the
     // original final-pass dither when no other post effect is active.

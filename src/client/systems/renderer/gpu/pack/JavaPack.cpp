@@ -378,8 +378,13 @@ namespace perlin::gpu {
         pl.name = "java pack";
         pipelineLayout = dev.create_pipeline_layout(pl);
 
-        const QuadVertex verts[6] = {{0, 0, 0, 0, 0}, {1, 0, 0, 1, 0}, {1, 1, 0, 1, 1},
-                                     {0, 0, 0, 0, 0}, {1, 1, 0, 1, 1}, {0, 1, 0, 0, 1}};
+        // Only built-in affine copies can use the oversized triangle.
+        // Pack-authored shaders keep their six original vertices and IDs.
+        const QuadVertex verts[] = {
+            {0, 0, 0, 0, 0}, {1, 0, 0, 1, 0}, {1, 1, 0, 1, 1},
+            {0, 0, 0, 0, 0}, {1, 1, 0, 1, 1}, {0, 1, 0, 0, 1},
+            {0, 0, 0, 0, 0}, {2, 0, 0, 2, 0}, {0, 2, 0, 0, 2},
+        };
         quad = gpu.CreateStatic(verts, sizeof(verts), conduit::buffer_usage::vertex, "java pack quad");
         return textureLayout && imageLayout && bufferLayout && pipelineLayout && quad;
     }

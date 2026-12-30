@@ -297,3 +297,44 @@ TEST(PackMipValidity, MipValidity) {
     EXPECT_EQ(PackMipCount(1920, 1080, true, format_use::sampled), 0);
     EXPECT_EQ(PackMipCount(1920, 1080, false, format_use::sampled), 1);
 }
+
+TEST(PackMipValidity, PublishOnlySuccessfulBatches) {
+    using namespace conduit;
+    using namespace perlin::gpu;
+    struct Device {
+        api backend;
+        int published = 0;
+        api Api() const { return backend; }
+        state StateOf(texture_handle h) const { return h.value == 1 ? state::color_target : state::copy_dst; }
+        void SetState(texture_handle, state value) {
+            EXPECT_EQ(value, state::shader_read);
+            ++published;
+        }
+    };
+    struct Commands {
+        bool succeed = false;
+        int calls = 0;
+        bool generate_sampled_mip_batch(std::span<const texture_handle> inputs, std::span<const state> before) {
+            ++calls;
+            EXPECT_EQ(inputs.size(), 2u);
+            EXPECT_EQ(before.size(), 2u);
+            EXPECT_EQ(before[0], state::color_target);
+            EXPECT_EQ(before[1], state::copy_dst);
+            return succeed;
+        }
+    };
+    struct Legacy {};
+    const std::array textures{texture_handle{1}, texture_handle{2}};
+    for (auto backend : {api::vulkan, api::d3d12, api::metal}) {
+        Device gpu{backend};
+        Commands list;
+        Legacy legacy;
+        EXPECT_FALSE(BuildSampledBatch(gpu, legacy, textures));
+        EXPECT_FALSE(BuildSampledBatch(gpu, list, textures));
+        EXPECT_EQ(gpu.published, 0);
+        list.succeed = true;
+        EXPECT_EQ(BuildSampledBatch(gpu, list, textures), backend != api::metal);
+        EXPECT_EQ(gpu.published, backend == api::metal ? 0 : 2);
+        EXPECT_EQ(list.calls, gpu.published);
+    }
+}

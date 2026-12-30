@@ -22,6 +22,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <type_traits>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -167,6 +168,40 @@ namespace perlin::jshader {
             } catch (const std::exception&) {
                 return false;
             }
+        }
+
+        ComputeBindings ReflectComputeBindings(const std::vector<uint32_t>& spirv) {
+            try {
+                spirv_cross::Compiler compiler(spirv);
+                const auto active = compiler.get_shader_resources(compiler.get_active_interface_variables());
+                if (!active.sampled_images.empty())
+                    return {};
+                ComputeBindings result{0, 0, 0};
+                const auto collect = [&](const auto& resources, uint32_t set, auto& mask) {
+                    for (const auto& resource : resources) {
+                        if (!compiler.has_decoration(resource.id, spv::DecorationDescriptorSet) ||
+                            !compiler.has_decoration(resource.id, spv::DecorationBinding) ||
+                            compiler.get_decoration(resource.id, spv::DecorationDescriptorSet) != set ||
+                            !compiler.get_type(resource.type_id).array.empty())
+                            return false;
+                        const auto binding = compiler.get_decoration(resource.id, spv::DecorationBinding);
+                        const auto slot = set == 1 ? binding / 2 : binding;
+                        if (slot >= sizeof(mask) * 8)
+                            return false;
+                        using Mask = std::remove_reference_t<decltype(mask)>;
+                        mask |= Mask{1} << slot;
+                    }
+                    return true;
+                };
+                if (collect(active.separate_images, 1, result.sampled) &&
+                    collect(active.separate_samplers, 1, result.sampled) &&
+                    collect(active.storage_images, 2, result.images) &&
+                    collect(active.storage_buffers, 3, result.buffers))
+                    return result;
+            } catch (const std::exception&) {
+                // Keep every original binding and barrier on reflection failure.
+            }
+            return {};
         }
 
         bool NamedIn(const std::set<std::string>& names, const std::string& n) {
@@ -458,6 +493,9 @@ namespace perlin::jshader {
             result.error = "compute shader failed to compile: " + log;
             return result;
         }
+        if ((kind == RhiShaderKind::SpirV || kind == RhiShaderKind::Dxbc) &&
+            !std::getenv("JSHADER_KEEP_UNUSED_SAMPLERS"))
+            result.bindings = ReflectComputeBindings(spirv);
         if (kind == RhiShaderKind::SpirV) {
             result.code = Bytes(spirv);
             result.ok = true;

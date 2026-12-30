@@ -21,7 +21,7 @@ namespace perlin::gpu {
                 (store.candidates.capacity() + store.blended.capacity()) * sizeof(ChunkMeshStore::Candidate);
             for (const auto& selection : store.selections) {
                 bytes += selection.visible.capacity() * sizeof(ChunkMeshStore::Visible);
-                bytes += selection.sections.capacity() * sizeof(const ChunkMeshStore::Section*);
+                bytes += selection.sectionMasks.capacity() * sizeof(uint64_t);
                 for (const auto& run : selection.runs)
                     bytes += run.runs.capacity() * sizeof(ChunkMeshStore::Run);
             }

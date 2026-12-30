@@ -2,7 +2,7 @@ struct CullParams
 {
     float4 planes[6];
     uint reuseCommandTail;
-    uint pad0, pad1, pad2;
+    uint recordBase, pad1, pad2;
     uint recordCount;
     int cullRadius;
     int cameraChunkX;
@@ -46,7 +46,9 @@ bool insideFrustum(SectionRecord r)
 [numthreads(64, 1, 1)]
 void csMain(uint3 id : SV_DispatchThreadID)
 {
-    uint i = id.x;
+    // Dispatch only the changed interval when the view is unchanged.
+    // Addresses remain absolute so untouched indirect slots retain their order.
+    uint i = params.recordBase + id.x;
     if (i >= params.recordCount)
         return;
     SectionRecord r = records[i];

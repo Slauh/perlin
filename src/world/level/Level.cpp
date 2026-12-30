@@ -149,18 +149,27 @@ namespace perlin {
         std::vector<SnapshotCell> out;
         out.reserve(size_t(w) * h * d);
         std::shared_lock lock(mutex);
-        for (uint32_t dy = 0; dy < h; ++dy)
-            for (uint32_t dz = 0; dz < d; ++dz)
-                for (uint32_t dx = 0; dx < w; ++dx) {
-                    const int wx = x + int(dx), wy = y + int(dy), wz = z + int(dz);
+        // A row crosses chunk boundaries at multiples of 16, including at
+        // negative coordinates. Resolve the map and section once per span.
+        for (int wy = y; wy < y + int(h); ++wy)
+            for (int wz = z; wz < z + int(d); ++wz)
+                for (int wx = x; wx < x + int(w);) {
+                    const int count = std::min(16 - (wx & 15), x + int(w) - wx);
                     const auto it = chunks.find({wx >> 4, wz >> 4});
+                    const int first = CellIndex(wx & 15, wy, wz & 15);
+                    wx += count;
                     if (it == chunks.end()) {
-                        out.push_back({});
+                        out.resize(out.size() + count);
                         continue;
                     }
-                    const auto& c = it->second;
-                    out.push_back({c.Get(wx & 15, wy, wz & 15), c.GetLiquid(wx & 15, wy, wz & 15),
-                                   c.GetBiome(wx & 15, wy, wz & 15), true});
+                    const auto* section = it->second.Section((wy - Chunk::MIN_Y) >> 4);
+                    if (!section) {
+                        out.insert(out.end(), count, SnapshotCell{0, 0, kDefaultBiome, true});
+                        continue;
+                    }
+                    for (int cell = first; cell < first + count; ++cell)
+                        out.push_back(
+                            {section->Block(cell), section->Liquid(cell), section->Biome(cell), true});
                 }
         return out;
     }
@@ -208,19 +217,28 @@ namespace perlin {
 
     std::array<uint8_t, 25> Level::BiomeNeighborhood(int x, int y, int z) const {
         std::array<uint8_t, 25> result;
+        result.fill(kDefaultBiome);
+        if (y < Chunk::MIN_Y || y >= Chunk::MIN_Y + Chunk::HEIGHT)
+            return result;
         std::shared_lock lock(mutex);
-        size_t i = 0;
-        for (int dz = -2; dz <= 2; ++dz) {
-            const int bz = z + dz;
-            for (int dx = -2; dx <= 2;) {
-                const int bx = x + dx;
+        // The entire 5x5 footprint touches at most four chunks.
+        for (int dz = 0; dz < 5;) {
+            const int bz = z - 2 + dz;
+            const int rows = std::min(5 - dz, 16 - (bz & 15));
+            for (int dx = 0; dx < 5;) {
+                const int bx = x - 2 + dx;
+                const int count = std::min(5 - dx, 16 - (bx & 15));
                 const auto it = chunks.find({bx >> 4, bz >> 4});
-                const int count = std::min(3 - dx, 16 - (bx & 15));
-                for (int n = 0; n < count; ++n)
-                    result[i++] =
-                        it == chunks.end() ? kDefaultBiome : it->second.GetBiome((bx & 15) + n, y, bz & 15);
+                if (it != chunks.end()) {
+                    const auto* section = it->second.Section((y - Chunk::MIN_Y) >> 4);
+                    if (section)
+                        for (int row = 0; row < rows; ++row)
+                            section->CopyBiomeRow(CellIndex(bx & 15, y, (bz & 15) + row), count,
+                                                  result.data() + (dz + row) * 5 + dx);
+                }
                 dx += count;
             }
+            dz += rows;
         }
         return result;
     }

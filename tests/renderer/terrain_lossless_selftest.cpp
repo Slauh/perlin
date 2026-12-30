@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/terrain/SectionSelection.hpp"
 #include "client/systems/gfx/FrustumPlanes.hpp"
 #include "client/systems/renderer/gpu/terrain/CaveTraversal.hpp"
 #include "client/systems/renderer/gpu/terrain/TerrainDistanceSort.hpp"
@@ -328,6 +329,33 @@ TEST(TerrainLossless, TerrainSort) {
             seen[item.id] = true;
             EXPECT_LE(previous, item.distance);
             previous = item.distance;
+        }
+    }
+}
+
+TEST(TerrainLossless, SectionSelectionKeepsOriginalOrderAcrossMaskBoundaries) {
+    std::vector<uint64_t> overflow;
+    for (size_t size : {0u, 1u, 24u, 63u, 64u, 65u, 127u, 128u, 129u}) {
+        std::vector<int> input(size);
+        for (size_t i = 0; i < size; ++i)
+            input[i] = static_cast<int>(size - i);
+        for (int mode = 0; mode < 3; ++mode) {
+            const auto accept = [mode](int value) {
+                return mode == 0 || (mode == 1 && value % 3 == 0);
+            };
+            SectionSelection selection;
+            std::vector<int> expected, actual;
+            for (int id : input)
+                if (accept(id))
+                    expected.push_back(id);
+            EXPECT_EQ(selection.Build(input, overflow, accept), expected.size() == size);
+            EXPECT_EQ(selection.Empty(), expected.empty());
+            selection.ForEach(input, overflow, [&](int id) {
+                actual.push_back(id);
+            });
+            EXPECT_EQ(actual, expected);
+            if (size <= 64)
+                EXPECT_TRUE(overflow.empty());
         }
     }
 }

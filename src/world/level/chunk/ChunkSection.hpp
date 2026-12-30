@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <vector>
 #if defined(__SSE2__) || defined(_M_X64)
@@ -37,11 +38,19 @@ namespace perlin {
         size_t i = 0;
 #if defined(__SSE2__) || defined(_M_X64)
         const __m128i zero = _mm_setzero_si128();
-        __m128i any = zero;
+        const auto load = [&](size_t at) {
+            return _mm_loadu_si128(reinterpret_cast<const __m128i*>(cells + at));
+        };
+        // Test a cache line at a time so a wet section can stop early.
+        for (; i + 32 <= count; i += 32) {
+            const auto lo = _mm_or_si128(load(i), load(i + 8));
+            const auto hi = _mm_or_si128(load(i + 16), load(i + 24));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_or_si128(lo, hi), zero)) != 0xFFFF)
+                return true;
+        }
         for (; i + 8 <= count; i += 8)
-            any = _mm_or_si128(any, _mm_loadu_si128(reinterpret_cast<const __m128i*>(cells + i)));
-        if (_mm_movemask_epi8(_mm_cmpeq_epi8(any, zero)) != 0xFFFF)
-            return true;
+            if (_mm_movemask_epi8(_mm_cmpeq_epi8(load(i), zero)) != 0xFFFF)
+                return true;
 #endif
         for (; i < count; ++i)
             if (cells[i] != 0)
@@ -108,6 +117,30 @@ namespace perlin {
         void LoadPlain(const uint16_t* cells);
         void Pack();
         void CopyOut(int cell, int n, uint16_t* out) const;
+        // Meshing reads exactly one cell at a seam or a complete row.
+        void CopyMeshRow(int cell, size_t count, uint16_t* out) const {
+            if (count == 1) {
+                *out = Get(cell);
+                return;
+            }
+            if (count != 16) {
+                CopyOut(cell, static_cast<int>(count), out);
+                return;
+            }
+            if (wide) {
+                std::memcpy(out, wide.get() + cell, 16 * sizeof(*out));
+                return;
+            }
+            const auto* row = narrow.get() + cell;
+            uint64_t halves[2];
+            std::memcpy(halves, row, sizeof(halves));
+            if (halves[0] == halves[1] && halves[0] == row[0] * uint64_t{0x0101010101010101}) {
+                std::fill_n(out, 16, palette[row[0]]);
+                return;
+            }
+            for (int i = 0; i < 16; ++i)
+                out[i] = palette[row[i]];
+        }
         bool AllZero(int cell, int n) const;
         bool Equals(const Cells16& other) const;
         size_t Bytes() const;
@@ -188,20 +221,55 @@ namespace perlin {
 
     // Chunks share sections: a writer takes its own copy first, see OwnSection.
     struct ChunkSection : SectionBlocks {
-        std::shared_ptr<const std::array<uint8_t, kCells>> biomes;
+        // Mixed grids store exact 4x4x4 samples, one repeated XZ plane,
+        // or every cell. Each layout is selected only after a lossless check.
+        std::shared_ptr<const uint8_t[]> biomes;
+        uint16_t biomeSize = 0;
         uint8_t uniformBiome = kDefaultBiome;
 
-        uint8_t Biome(int cell) const {
-            return biomes ? (*biomes)[static_cast<size_t>(cell)] : uniformBiome;
+        static constexpr int BiomeIndex(int cell) {
+            return ((cell >> 6) & 48) | ((cell >> 4) & 12) | ((cell >> 2) & 3);
         }
+        uint8_t Biome(int cell) const {
+            if (!biomes)
+                return uniformBiome;
+            const auto size = biomeSize;
+            return biomes[size == 64 ? BiomeIndex(cell) : size == 256 ? cell & 255 : cell];
+        }
+        // A mesh reads a whole X row or a strip along a chunk border.
+        void CopyBiomeRow(int cell, size_t n, uint8_t* out) const {
+            if (!biomes) {
+                std::memset(out, uniformBiome, n);
+            } else if (biomeSize != 64) {
+                if (biomeSize == 256)
+                    cell &= 255;
+                std::memcpy(out, biomes.get() + cell, n);
+            } else if (n == 16) {
+                const auto* row = biomes.get() + BiomeIndex(cell);
+                for (int x = 0; x < 4; ++x)
+                    std::memset(out + x * 4, row[x], 4);
+            } else {
+                const auto* row = biomes.get() + BiomeIndex(cell & ~15);
+                for (size_t i = 0; i < n; ++i)
+                    out[i] = row[((cell & 15) + i) >> 2];
+            }
+        }
+        void SetWireBiomes(const uint8_t* cells, const ChunkSection* below);
+        bool MatchesWireBiomes(const uint8_t* cells) const;
         void FillBiomes(uint8_t biome) {
             biomes.reset();
+            biomeSize = 0;
             uniformBiome = biome;
+        }
+        void ShareBiomes(const ChunkSection& other) {
+            biomes = other.biomes;
+            biomeSize = other.biomeSize;
+            uniformBiome = other.uniformBiome;
         }
         void SetBiomes(const uint8_t* cells);
         bool EqualsWithBiomes(const ChunkSection& other) const;
         size_t Bytes() const {
-            return sizeof(*this) + SectionBlocks::Bytes() + (biomes ? kCells : 0);
+            return sizeof(*this) + SectionBlocks::Bytes() + biomeSize;
         }
     };
 

@@ -1,4 +1,5 @@
 #include "world/level/chunk/ChunkCodec.hpp"
+#include "world/level/chunk/CellPaletteScratch.hpp"
 
 #include "util/VarInt.hpp"
 
@@ -6,6 +7,7 @@
 #include <bit>
 #include <cstring>
 #include <map>
+#include <span>
 #include <limits>
 #if defined(__SSE2__) || defined(_M_X64)
 #include <emmintrin.h>
@@ -44,6 +46,66 @@ namespace perlin {
             if constexpr (Bits == 16) {
                 // Two 16-bit indices per word: the words already are the cell array.
                 std::memcpy(dst, storage.words.data(), static_cast<size_t>(kCells) * sizeof(uint16_t));
+#if defined(__SSE2__) || defined(_M_X64)
+            } else if constexpr (Bits == 1 || Bits == 2) {
+                // Align each index to the top of its own lane. Multiplication
+                // shifts by a different constant in each SSE2 lane.
+                const auto shifts = Bits == 1 ? _mm_setr_epi16(16384, 8192, 4096, 2048, 1024, 512, 256, 128)
+                                              : _mm_setr_epi16(16384, 4096, 1024, 256, 64, 16, 4, 1);
+                for (uint32_t word : std::span(storage.words).first(fullWords)) {
+                    for (unsigned i = 0; i < perWord; i += 8) {
+                        auto lanes = _mm_set1_epi16(static_cast<short>(word >> (i * Bits)));
+                        if constexpr (Bits == 1)
+                            lanes = _mm_slli_epi16(lanes, 1);
+                        const auto ids = _mm_srli_epi16(_mm_mullo_epi16(lanes, shifts), 16 - Bits);
+                        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), ids);
+                        dst += 8;
+                    }
+                }
+            } else if constexpr (Bits == 3 || Bits == 5) {
+                // Padded words split into two groups of up to four lanes.
+                // The next word replaces unused lanes of the wide store.
+                constexpr unsigned split = Bits == 3 ? 4 : 3;
+                const auto shifts = Bits == 3 ? _mm_setr_epi16(8192, 1024, 128, 16, 8192, 1024, 128, 16)
+                                              : _mm_setr_epi16(2048, 64, 2, 2048, 64, 2, 0, 0);
+                unsigned i = 0;
+                for (; i < fullWords && i * perWord + 8 <= kCells; ++i) {
+                    const uint32_t word = storage.words[i];
+                    const auto a = _mm_set1_epi16(static_cast<short>(word));
+                    const auto b = _mm_set1_epi16(static_cast<short>(word >> (split * Bits)));
+                    __m128i groups;
+                    if constexpr (Bits == 3)
+                        groups = _mm_unpacklo_epi64(a, b);
+                    else
+                        groups = _mm_or_si128(_mm_srli_si128(a, 10), _mm_slli_si128(b, 6));
+                    const auto ids = _mm_srli_epi16(_mm_mullo_epi16(groups, shifts), 16 - Bits);
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), ids);
+                    if constexpr (Bits == 3) {
+                        dst[8] = (word >> 24) & mask;
+                        dst[9] = (word >> 27) & mask;
+                    }
+                    dst += perWord;
+                }
+                for (; i < fullWords; ++i)
+                    expand(storage.words[i], perWord);
+                if constexpr (remainder)
+                    expand(storage.words[fullWords], remainder);
+            } else if constexpr (Bits == 4) {
+                const auto nibble = _mm_set1_epi8(15);
+                for (unsigned i = 0; i < fullWords; i += 4) {
+                    const auto words = _mm_loadu_si128(reinterpret_cast<const __m128i*>(&storage.words[i]));
+                    const auto lo = _mm_and_si128(words, nibble);
+                    const auto hi = _mm_and_si128(_mm_srli_epi16(words, 4), nibble);
+                    const auto store = [&](const __m128i bytes) {
+                        const auto zero = _mm_setzero_si128();
+                        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), _mm_unpacklo_epi8(bytes, zero));
+                        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + 8), _mm_unpackhi_epi8(bytes, zero));
+                        dst += 16;
+                    };
+                    store(_mm_unpacklo_epi8(lo, hi));
+                    store(_mm_unpackhi_epi8(lo, hi));
+                }
+#endif
             } else if constexpr (Bits == 8) {
                 unsigned word = 0;
 #if defined(__SSE2__) || defined(_M_X64)
@@ -476,6 +538,47 @@ namespace perlin {
 
     namespace {
         template <unsigned Bits> void PackWords(uint8_t* dst, const uint16_t* indices) {
+            if constexpr (Bits == 16 && std::endian::native == std::endian::little) {
+                std::memcpy(dst, indices, kCells * sizeof(*indices));
+                return;
+            }
+#if defined(__SSE2__) || defined(_M_X64)
+            // These widths divide a word exactly. Combine adjacent indices
+            // in wire order without crossing a padding boundary.
+            if constexpr (Bits == 1 || Bits == 2 || Bits == 4 || Bits == 8) {
+                const auto bytes = [](const uint16_t* p) {
+                    return _mm_packus_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p)),
+                                            _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 8)));
+                };
+                const auto pairs = [](__m128i v) {
+                    return _mm_and_si128(_mm_or_si128(v, _mm_srli_epi16(v, 8 - Bits)),
+                                         _mm_set1_epi16(Bits == 2 ? 15 : 255));
+                };
+                for (int i = 0; i < kCells; i += 32) {
+                    const auto a = bytes(indices + i);
+                    const auto b = bytes(indices + i + 16);
+                    if constexpr (Bits == 1) {
+                        const uint32_t word = uint32_t(_mm_movemask_epi8(_mm_slli_epi16(a, 7))) |
+                                              (uint32_t(_mm_movemask_epi8(_mm_slli_epi16(b, 7))) << 16);
+                        std::memcpy(dst, &word, 4);
+                    } else if constexpr (Bits == 8) {
+                        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), a);
+                        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + 16), b);
+                    } else {
+                        const auto joined = _mm_packus_epi16(pairs(a), pairs(b));
+                        if constexpr (Bits == 4) {
+                            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), joined);
+                        } else {
+                            const auto four = _mm_and_si128(_mm_or_si128(joined, _mm_srli_epi16(joined, 4)),
+                                                            _mm_set1_epi16(255));
+                            _mm_storel_epi64(reinterpret_cast<__m128i*>(dst), _mm_packus_epi16(four, four));
+                        }
+                    }
+                    dst += 4 * Bits;
+                }
+                return;
+            }
+#endif
             constexpr unsigned perWord = 32 / Bits;
             const auto word = [&](unsigned count) {
                 uint32_t packed = 0;
@@ -484,7 +587,41 @@ namespace perlin {
                 for (int b = 0; b < 4; b++)
                     *dst++ = static_cast<uint8_t>(packed >> (8 * b));
             };
-            for (unsigned w = 0; w < kCells / perWord; w++)
+            unsigned w = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+            if constexpr (Bits == 3 || Bits == 5 || Bits == 6) {
+                // Four padded words in parallel. Each multiply-add joins two
+                // indices. The intermediate pair needs at most 12 bits.
+                const auto group = [](const uint16_t* p) {
+                    const auto row = [&](unsigned i) {
+                        return _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p + i * perWord));
+                    };
+                    const auto weights = _mm_set1_epi32(1 | (1 << (16 + Bits)));
+                    const auto lo = _mm_madd_epi16(_mm_unpacklo_epi64(row(0), row(1)), weights);
+                    const auto hi = _mm_madd_epi16(_mm_unpacklo_epi64(row(2), row(3)), weights);
+                    const auto pairs = _mm_packs_epi32(lo, hi);
+                    return _mm_madd_epi16(pairs, _mm_set1_epi32(1 | (1 << (16 + 2 * Bits))));
+                };
+                for (; w + 4 <= kCells / perWord; w += 4) {
+                    auto packed = group(indices);
+                    if constexpr (Bits == 3)
+                        packed = _mm_or_si128(packed, _mm_slli_epi32(group(indices + 4), 12));
+                    const auto tail = [&](unsigned i) {
+                        const auto* p = indices + i * perWord;
+                        if constexpr (Bits == 6)
+                            return int(p[4]);
+                        else
+                            return p[perWord - 2] | (p[perWord - 1] << Bits);
+                    };
+                    const auto last = _mm_set_epi32(tail(3), tail(2), tail(1), tail(0));
+                    packed = _mm_or_si128(packed, _mm_slli_epi32(last, Bits == 5 ? 20 : 24));
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), packed);
+                    indices += 4 * perWord;
+                    dst += 16;
+                }
+            }
+#endif
+            for (; w < kCells / perWord; ++w)
                 word(perWord);
             if constexpr (kCells % perWord != 0)
                 word(kCells % perWord);
@@ -526,19 +663,23 @@ namespace perlin {
         }
 
         ChunkCodec::WireCells IndexPlain(const uint16_t* cells) {
-            static thread_local std::vector<int32_t> slotOf(0x10000, -1);
             ChunkCodec::WireCells wire;
-            for (int i = 0; i < kCells; i++) {
+            auto* slotOf = detail::CellPaletteScratch();
+            // No allocations while the shared lookup is populated.
+            uint16_t values[kCells];
+            int16_t used = 0;
+            for (int i = 0; i < kCells; ++i) {
                 const uint16_t value = cells[SwapOrder(i)];
-                int32_t& slot = slotOf[value];
+                auto& slot = slotOf[value];
                 if (slot < 0) {
-                    slot = static_cast<int32_t>(wire.palette.size());
-                    wire.palette.push_back(value);
+                    slot = used;
+                    values[used++] = value;
                 }
                 wire.indices[static_cast<size_t>(i)] = static_cast<uint16_t>(slot);
             }
-            for (const uint16_t value : wire.palette)
-                slotOf[value] = -1;
+            for (int i = 0; i < used; ++i)
+                slotOf[values[i]] = -1;
+            wire.palette.assign(values, values + used);
             return wire;
         }
 
@@ -547,6 +688,27 @@ namespace perlin {
             ChunkCodec::WireCells wire;
             std::array<int16_t, 256> slotOf;
             slotOf.fill(-1);
+            // If each horizontal layer has a single index, the first
+            // wire column defines the complete first-occurrence order.
+            int layer = 0;
+            for (; layer < 16; ++layer) {
+                const auto* row = cells + layer * 256;
+                if (row[0] != row[255] || std::memcmp(row, row + 1, 255))
+                    break;
+            }
+            if (layer == 16) {
+                for (int y = 0; y < 16; ++y) {
+                    const auto id = cells[y * 256];
+                    if (slotOf[id] < 0) {
+                        slotOf[id] = static_cast<int16_t>(wire.palette.size());
+                        wire.palette.push_back(valueOf(id));
+                    }
+                    wire.indices[y] = static_cast<uint16_t>(slotOf[id]);
+                }
+                for (size_t n = 16; n < kCells; n *= 2)
+                    std::memcpy(wire.indices.data() + n, wire.indices.data(), n * sizeof(uint16_t));
+                return wire;
+            }
             uint16_t* out = wire.indices.data();
             for (int x = 0; x < 16; x++)
                 for (int z = 0; z < 16; z++, out += 16) {
@@ -603,7 +765,50 @@ namespace perlin {
     ChunkCodec::WireCells ChunkCodec::BiomesToWire(const ChunkSection& section) {
         if (!section.biomes)
             return OneValue(section.uniformBiome);
-        return IndexBytes(section.biomes->data(), [](uint8_t biome) -> uint16_t {
+        if (section.biomeSize == 256) {
+            WireCells wire;
+            std::array<int16_t, 256> slots;
+            slots.fill(-1);
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z) {
+                    const auto value = section.biomes[CellIndex(x, 0, z)];
+                    auto& slot = slots[value];
+                    if (slot < 0) {
+                        slot = static_cast<int16_t>(wire.palette.size());
+                        wire.palette.push_back(value);
+                    }
+                    std::fill_n(wire.indices.data() + WireIndex(x, 0, z), 16, static_cast<uint16_t>(slot));
+                }
+            return wire;
+        }
+        if (section.biomeSize == 64) {
+            WireCells wire;
+            std::array<int16_t, 256> slots;
+            slots.fill(-1);
+            // Visit samples in first-occurrence wire order. Replicate each
+            // finished column and X slice without redoing palette lookups.
+            for (int x = 0; x < 16; x += 4) {
+                auto* slice = wire.indices.data() + x * 256;
+                for (int z = 0; z < 16; z += 4) {
+                    auto* column = slice + z * 16;
+                    for (int y = 0; y < 16; y += 4) {
+                        const auto value = section.Biome(CellIndex(x, y, z));
+                        auto& slot = slots[value];
+                        if (slot < 0) {
+                            slot = static_cast<int16_t>(wire.palette.size());
+                            wire.palette.push_back(value);
+                        }
+                        std::fill_n(column + y, 4, static_cast<uint16_t>(slot));
+                    }
+                    for (int i = 1; i < 4; ++i)
+                        std::memcpy(column + i * 16, column, 16 * sizeof(*column));
+                }
+                for (int i = 1; i < 4; ++i)
+                    std::memcpy(slice + i * 256, slice, 256 * sizeof(*slice));
+            }
+            return wire;
+        }
+        return IndexBytes(section.biomes.get(), [](uint8_t biome) -> uint16_t {
             return biome;
         });
     }

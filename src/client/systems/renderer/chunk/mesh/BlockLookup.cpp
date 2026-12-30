@@ -498,7 +498,7 @@ namespace perlin::mesh_detail {
                     if (!section->Uniform())
                         copyRows(kBlockSpan[dx], kBlockSpan[dz], first, last,
                                  [&](int y, int z, int cell, size_t n) {
-                                     section->blocks.CopyOut(cell, static_cast<int>(n), &cells[at(y, z)]);
+                                     section->blocks.CopyMeshRow(cell, n, &cells[at(y, z)]);
                                  });
                     else if (section->uniform)
                         copyRows(kBlockSpan[dx], kBlockSpan[dz], first, last,
@@ -509,13 +509,13 @@ namespace perlin::mesh_detail {
                         liquidLayer = true;
                         copyRows(kBlockSpan[dx], kBlockSpan[dz], first, last,
                                  [&](int y, int z, int cell, size_t n) {
-                                     section->liquid.CopyOut(cell, static_cast<int>(n), &liquid[at(y, z)]);
+                                     section->liquid.CopyMeshRow(cell, n, &liquid[at(y, z)]);
                                  });
                     }
                     if (section->biomes)
                         copyRows(kBiomeSpan[dx], kBiomeSpan[dz], first, last,
                                  [&](int y, int z, int cell, size_t n) {
-                                     std::memcpy(&biome[biomeAt(y, z)], section->biomes->data() + cell, n);
+                                     section->CopyBiomeRow(cell, n, &biome[biomeAt(y, z)]);
                                  });
                     else if (section->uniformBiome != kDefaultBiome)
                         copyRows(kBiomeSpan[dx], kBiomeSpan[dz], first, last,

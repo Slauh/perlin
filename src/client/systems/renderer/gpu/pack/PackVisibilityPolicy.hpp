@@ -91,11 +91,52 @@ namespace perlin::gpu {
                           std::vector<Run>& runs) {
         if (SameShadowRuns(incoming, previous))
             return false;
-        previous = incoming;
-        runs = incoming;
-        std::ranges::sort(runs, [](const Run& a, const Run& b) {
+        const auto before = [](const Run& a, const Run& b) {
             return a.page != b.page ? a.page < b.page : a.first < b.first;
-        });
+        };
+        if (incoming.size() < 1024 || incoming.size() > UINT32_MAX) {
+            runs = incoming;
+            std::ranges::sort(runs, before);
+        } else {
+            // Stable low-to-high bytes give page-major, then offset order.
+            // Reuse the expired cache as scratch and skip invariant bytes.
+            std::array<std::array<uint32_t, 256>, 8> counts{};
+            const auto key = [](const Run& run) {
+                return (uint64_t{run.page} << 32) | run.first;
+            };
+            for (const auto& run : incoming) {
+                const auto value = key(run);
+                for (unsigned pass = 0; pass < 8; ++pass)
+                    ++counts[pass][(value >> (8 * pass)) & 255];
+            }
+            runs.resize(incoming.size());
+            previous.resize(incoming.size());
+            const Run* source = incoming.data();
+            Run* target = runs.data();
+            for (unsigned pass = 0; pass < 8; ++pass) {
+                auto& offsets = counts[pass];
+                const auto digit = [&](const Run& run) {
+                    return (key(run) >> (8 * pass)) & 255;
+                };
+                if (offsets[digit(incoming.front())] == incoming.size())
+                    continue;
+                uint32_t next = 0;
+                for (auto& offset : offsets) {
+                    const auto n = offset;
+                    offset = next;
+                    next += n;
+                }
+                for (size_t i = 0; i < incoming.size(); ++i)
+                    target[offsets[digit(source[i])]++] = source[i];
+                source = target;
+                target = target == runs.data() ? previous.data() : runs.data();
+            }
+            if (source == previous.data())
+                runs.swap(previous);
+            else if (source == incoming.data())
+                runs = incoming;
+        }
+        previous = incoming;
         std::size_t out = 0;
         for (const auto& run : runs) {
             if (out && runs[out - 1].page == run.page &&

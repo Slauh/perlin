@@ -139,7 +139,9 @@ namespace perlin::gpu {
         static constexpr size_t kSortLayers[2] = {static_cast<size_t>(RenderLayer::Translucent),
                                                   static_cast<size_t>(RenderLayer::TranslucentCull)};
         std::shared_ptr<SortCache> sortCache;
-        if (g.layerCount[kSortLayers[0]] || g.layerCount[kSortLayers[1]]) {
+        // LODs do not retain a sort cache. With no camera yet, gather
+        // their original order directly into staging.
+        if ((!lod || sortKnown) && (g.layerCount[kSortLayers[0]] || g.layerCount[kSortLayers[1]])) {
             sortCache = std::make_shared<SortCache>();
             sortCache->stride = stride;
             const auto& secs = tess.Sections();
@@ -181,25 +183,27 @@ namespace perlin::gpu {
         const auto gatherExt = [&](uint8_t* out, size_t layer) {
             GatherTerrainBytes(out, extra.data(), vertexLimit, layerIndices(layer), extBytes, extBytes);
         };
+        std::array<QuadUploadRanges, 2> initialChanges{};
         if (sortCache) {
             SortCache& sc = *sortCache;
             const uint32_t cacheVerts = (sc.layerQuads[0] + sc.layerQuads[1]) * 4;
-            sc.vertices.resize(static_cast<size_t>(cacheVerts) * stride);
+            // The gather below overwrites every vertex before staging.
+            sc.vertices = std::make_unique_for_overwrite<uint8_t[]>(size_t{cacheVerts} * stride);
             if (!extra.empty())
-                sc.ext.resize(static_cast<size_t>(cacheVerts) * extBytes);
+                sc.ext = std::make_unique_for_overwrite<uint8_t[]>(size_t{cacheVerts} * extBytes);
             uint32_t at = 0;
             for (int s = 0; s < 2; s++) {
                 const uint32_t n = sc.layerQuads[s] * 4;
                 if (!n)
                     continue;
-                gather(sc.vertices.data() + static_cast<size_t>(at) * stride, kSortLayers[s]);
-                if (!sc.ext.empty())
-                    gatherExt(sc.ext.data() + static_cast<size_t>(at) * extBytes, kSortLayers[s]);
+                gather(sc.vertices.get() + static_cast<size_t>(at) * stride, kSortLayers[s]);
+                if (sc.ext)
+                    gatherExt(sc.ext.get() + static_cast<size_t>(at) * extBytes, kSortLayers[s]);
                 at += n;
             }
             sc.order.resize(cacheVerts / 4);
             std::iota(sc.order.begin(), sc.order.end(), 0u);
-            sc.centers.resize(static_cast<size_t>(cacheVerts / 4) * 3);
+            sc.centers = std::make_unique_for_overwrite<float[]>(size_t{cacheVerts / 4} * 3);
             if (cacheTerrainData)
                 sc.quadBounds.reserve(cacheVerts / 4);
             // Compute centers from the original positions in the exact
@@ -228,11 +232,11 @@ namespace perlin::gpu {
                 }
             }
             if (sortKnown)
-                SortQuads(sc, sortX, sortY, sortZ);
+                initialChanges = SortQuads(sc, sortX, sortY, sortZ);
         }
         // Do not write translucent geometry twice into write-combined staging.
         // Layer order and offsets are identical to the shared index pattern.
-        const auto stageLayers = [&](uint8_t* staged, size_t bytesPer, const std::vector<uint8_t>* cache,
+        const auto stageLayers = [&](uint8_t* staged, size_t bytesPer, const uint8_t* cache,
                                      auto&& gatherLayer) {
             size_t cached = 0;
             for (size_t l = 0; l < kRenderLayerCount; ++l) {
@@ -241,8 +245,11 @@ namespace perlin::gpu {
                     continue;
                 uint8_t* dst = staged + size_t{g.iOff[l] / 6 * 4 - g.vOff} * bytesPer;
                 if (cache && (l == kSortLayers[0] || l == kSortLayers[1])) {
-                    StageQuadOrder(dst, cache->data(), bytesPer * 4,
-                                   std::span<const uint32_t>(sortCache->order).subspan(cached, n / 4));
+                    if (initialChanges[l == kSortLayers[0] ? 0 : 1])
+                        StageQuadOrder(dst, cache, bytesPer * 4,
+                                       std::span<const uint32_t>(sortCache->order).subspan(cached, n / 4));
+                    else
+                        std::memcpy(dst, cache + cached * 4 * bytesPer, size_t{n} * bytesPer);
                     cached += n / 4;
                 } else {
                     gatherLayer(dst, l);
@@ -256,12 +263,12 @@ namespace perlin::gpu {
                 Free(g);
             return false;
         }
-        stageLayers(staged, stride, sortCache ? &sortCache->vertices : nullptr, gather);
+        stageLayers(staged, stride, sortCache ? sortCache->vertices.get() : nullptr, gather);
         if (!extra.empty())
             if (uint8_t* staged =
                     static_cast<uint8_t*>(gpu->StageBuffer(pg.ext, static_cast<uint64_t>(g.vOff) * extBytes,
                                                            static_cast<size_t>(g.vCount) * extBytes))) {
-                stageLayers(staged, extBytes, sortCache ? &sortCache->ext : nullptr, gatherExt);
+                stageLayers(staged, extBytes, sortCache ? sortCache->ext.get() : nullptr, gatherExt);
             }
 
         float lo = tess.boundsLo, hi = tess.boundsHi;
@@ -300,10 +307,12 @@ namespace perlin::gpu {
         }
         if (cacheTerrainData) {
             constexpr uint32_t indicesPerBatch = 4 * kIndicesPerQuad;
-            for (Section& sec : g.sections) {
+            g.sectionDepth.reserve(g.sections.size());
+            for (const Section& sec : g.sections) {
+                auto& depth = g.sectionDepth.emplace_back();
                 const float initialExtent = std::numeric_limits<float>::infinity();
-                sec.depthMin = glm::vec3(initialExtent);
-                sec.depthMax = glm::vec3(-initialExtent);
+                depth.depthMin = glm::vec3(initialExtent);
+                depth.depthMax = glm::vec3(-initialExtent);
                 for (size_t layer = 0; layer < kRenderLayerCount; ++layer) {
                     const auto indices = layerIndices(layer);
                     const uint32_t begin = sec.start[layer], end = begin + sec.count[layer];
@@ -315,7 +324,7 @@ namespace perlin::gpu {
                     const bool subdivide = group < kBoundedLayers.size();
                     const uint32_t step = subdivide ? indicesPerBatch : end - begin;
                     if (subdivide)
-                        sec.boundsFirst[group] = static_cast<uint32_t>(g.boundedRuns.size());
+                        depth.boundsFirst[group] = static_cast<uint32_t>(g.boundedRuns.size());
                     for (uint32_t first = begin; first < end; first += step) {
                         const uint32_t count = std::min(step, end - first);
                         BoundedTerrainRun run;
@@ -332,15 +341,15 @@ namespace perlin::gpu {
                                 }
                             }
                         }
-                        sec.depthMin = glm::min(sec.depthMin, glm::vec3(run.lo[0], run.lo[1], run.lo[2]));
-                        sec.depthMax = glm::max(sec.depthMax, glm::vec3(run.hi[0], run.hi[1], run.hi[2]));
-                        sec.depthBounds = true;
+                        depth.depthMin = glm::min(depth.depthMin, glm::vec3(run.lo[0], run.lo[1], run.lo[2]));
+                        depth.depthMax = glm::max(depth.depthMax, glm::vec3(run.hi[0], run.hi[1], run.hi[2]));
+                        depth.depthBounds = true;
                         if (subdivide)
                             g.boundedRuns.push_back(run);
                     }
                     if (subdivide)
-                        sec.boundsCount[group] =
-                            static_cast<uint32_t>(g.boundedRuns.size()) - sec.boundsFirst[group];
+                        depth.boundsCount[group] =
+                            static_cast<uint32_t>(g.boundedRuns.size()) - depth.boundsFirst[group];
                 }
             }
         }
@@ -385,7 +394,7 @@ namespace perlin::gpu {
     std::array<QuadUploadRanges, 2> ChunkMeshStore::SortQuads(SortCache& sc, float x, float y,
                                                               float z) const {
         const size_t quadBytes = size_t{sc.stride} * 4;
-        const size_t extQuad = sc.ext.empty() ? 0 : static_cast<size_t>(extBytes) * 4;
+        const size_t extQuad = sc.ext ? static_cast<size_t>(extBytes) * 4 : 0;
         static thread_local std::vector<QuadSortKey> keys;
         static thread_local std::vector<uint32_t> scratch;
         std::array<QuadUploadRanges, 2> changed{};
@@ -484,7 +493,7 @@ namespace perlin::gpu {
                 const uint32_t n = sc.layerQuads[s] * 4;
                 if (!n)
                     continue;
-                const bool uploadExt = !sc.ext.empty() && pg.ext.Buffer();
+                const bool uploadExt = sc.ext && pg.ext.Buffer();
                 for (const QuadSpan span : changed[s].Spans()) {
                     const size_t first = size_t{span.first} * 4;
                     const size_t count = size_t{span.Count()} * 4;
@@ -493,13 +502,13 @@ namespace perlin::gpu {
                     const uint64_t vertex = uint64_t{sc.firstVertex[s]} + first;
                     if (auto* dst = static_cast<uint8_t*>(
                             gpu->StageBuffer(pg.vb, vertex * sc.stride, count * sc.stride)))
-                        StageQuadOrder(dst, sc.vertices.data(), size_t{sc.stride} * 4, order);
+                        StageQuadOrder(dst, sc.vertices.get(), size_t{sc.stride} * 4, order);
                     else
                         sc.boundsOrderReliable = false;
                     if (uploadExt) {
                         if (auto* dst = static_cast<uint8_t*>(
                                 gpu->StageBuffer(pg.ext, vertex * extBytes, count * extBytes)))
-                            StageQuadOrder(dst, sc.ext.data(), size_t{extBytes} * 4, order);
+                            StageQuadOrder(dst, sc.ext.get(), size_t{extBytes} * 4, order);
                     }
                 }
                 spent += static_cast<size_t>(n) * (sc.stride + (uploadExt ? extBytes : 0));

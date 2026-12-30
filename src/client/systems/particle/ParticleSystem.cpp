@@ -886,20 +886,21 @@ namespace perlin::particle {
     }
 
     void ParticleSystem::Tick(const WorldAccess& world, const glm::dvec3& around) {
-        for (auto it = criticalEmitters.begin(); it != criticalEmitters.end();) {
-            const auto feet = world.entityPosition ? world.entityPosition(it->entity) : std::nullopt;
-            if (!feet) {
-                it = criticalEmitters.erase(it);
+        // Keep emission order while retiring simultaneous expirations in one pass.
+        size_t kept = 0;
+        for (auto& emitter : criticalEmitters) {
+            const auto feet = world.entityPosition ? world.entityPosition(emitter.entity) : std::nullopt;
+            if (!feet)
                 continue;
+            emitter.feet = *feet;
+            EmitCritical(emitter);
+            if (--emitter.remaining != 0) {
+                if (&criticalEmitters[kept] != &emitter)
+                    criticalEmitters[kept] = std::move(emitter);
+                ++kept;
             }
-
-            it->feet = *feet;
-            EmitCritical(*it);
-            if (--it->remaining == 0)
-                it = criticalEmitters.erase(it);
-            else
-                ++it;
         }
+        criticalEmitters.resize(kept);
 
         for (Particle& p : particles)
             Step(p, world);

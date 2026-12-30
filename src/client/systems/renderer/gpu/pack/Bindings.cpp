@@ -98,12 +98,15 @@ namespace perlin::gpu {
             p.frameStamp = frameStamp;
             p.haveDraw = false;
             p.uniformReady = false;
-            p.uniformReuse.clear();
-            EvaluateFrameUniforms();
+            if (p.uniformReuse)
+                p.uniformReuse->clear();
+            if (!p.frameRuns.empty())
+                EvaluateFrameUniforms();
+            // The first draw rewrites every dynamic register including its
+            // padding. Frame runs and draw slots occupy disjoint registers.
             for (const FrameRun& run : p.frameRuns)
-                std::memcpy(p.frameRegs.data() + run.target, frameUniformValues.data() + run.values,
+                std::memcpy(p.drawRegs.data() + run.target, frameUniformValues.data() + run.values,
                             run.count * sizeof(float));
-            p.drawRegs = p.frameRegs;
         }
         if (p.anyPerDraw) {
             jshader::PackDrawState draw = drawIn;
@@ -125,9 +128,11 @@ namespace perlin::gpu {
         // uniform bytes from this GPU frame, never a previous ring lifetime.
         const auto gpuFrame = gpu.FrameNumber();
         Program::UniformLocation cached{};
-        decltype(p.uniformReuse)::Scratch scratch;
-        const auto drawKey = p.dynamicRegisters.key(p.drawRegs, scratch);
-        if (p.anyPerDraw && p.uniformReuse.get(gpuFrame, drawKey, cached)) {
+        Program::UniformReuse::Scratch scratch;
+        std::span<const float> drawKey;
+        if (p.uniformReuse)
+            drawKey = p.dynamicRegisters.key(p.drawRegs, scratch);
+        if (p.uniformReuse && p.uniformReuse->get(gpuFrame, drawKey, cached)) {
             p.uniformFrame = gpuFrame;
             p.uniformChunk = cached.chunk;
             p.uniformOffset = cached.offset;
@@ -150,8 +155,8 @@ namespace perlin::gpu {
         p.uniformChunk = slice.chunk;
         p.uniformOffset = offset;
         p.uniformReady = true;
-        if (p.anyPerDraw)
-            p.uniformReuse.put(gpuFrame, drawKey, {slice.chunk, offset});
+        if (p.uniformReuse)
+            p.uniformReuse->put(gpuFrame, drawKey, {slice.chunk, offset});
         if (bind)
             list.set_bind_group(0, gpu.UniformGroup(slice.chunk), std::span<const uint32_t>(&offset, 1));
         return true;
@@ -607,9 +612,9 @@ namespace perlin::gpu {
             }
         }
         if (usesBuffers)
-            for (auto buffer : ssbo)
-                if (buffer)
-                    buffers[bufferCount++] = buffer;
+            for (size_t i = 0; i < ssbo.size(); ++i)
+                if ((p.bufferMask & (1u << i)) && ssbo[i])
+                    buffers[bufferCount++] = ssbo[i];
         StorageBarriers(list, std::span(textures).first(textureCount), std::span(buffers).first(bufferCount));
     }
 
@@ -716,7 +721,11 @@ namespace perlin::gpu {
         auto p = std::make_unique<Program>();
         p->compute = true;
         p->source = instance->Program(progName);
-        p->dispatch = c.computeTransform;
+        const auto& transform = c.computeTransform;
+        p->dispatch.fixedGroups = transform.fixedGroups;
+        std::copy_n(transform.localSize, 2, p->dispatch.localSize);
+        std::copy_n(transform.workGroups, 3, p->dispatch.workGroups);
+        std::copy_n(transform.workGroupsRender, 2, p->dispatch.workGroupsRender);
         if (!config.bufferObjects.empty() && !c.computeTransform.stage.glsl.empty())
             p->mayUseBuffers = PackMayUseBuffers(c.computeTransform.stage.glsl);
         const jshader::RhiCompute& rc = c.computeProgram;
@@ -744,8 +753,11 @@ namespace perlin::gpu {
                 for (const jshader::SamplerDecl& s : c.computeTransform.stage.samplers)
                     if (s.image && s.name == img)
                         EnsurePlaceholderImage(img, s.type, s.imageFormat);
+        const auto bindings = PackDirectSampling(gpu.Api()) ? rc.bindings : jshader::ComputeBindings{};
+        p->bufferMask = bindings.buffers;
+        p->mayUseBuffers = p->mayUseBuffers && bindings.buffers != 0;
         FillProgramResources(*p, progName, rc.samplers, rc.images, c.computeTransform.stage.uniforms,
-                             rc.uniformRegs);
+                             rc.uniformRegs, bindings);
         if (p->valid) {
             conduit::compute_pipeline_desc cd;
             cd.compute = p->cs;
@@ -795,7 +807,7 @@ namespace perlin::gpu {
                 return false;
             list.set_bind_group(1, textures);
             BindStorage(list, *p);
-            const jshader::ComputeResult& cr = p->dispatch;
+            const auto& cr = p->dispatch;
             uint32_t groups[3] = {1, 1, 1};
             if (cr.fixedGroups) {
                 for (int a = 0; a < 3; a++)

@@ -49,7 +49,7 @@ namespace perlin::gpu {
     private:
         struct Params {
             float planes[6][4];
-            uint32_t reuseCommandTail, reserved[3];
+            uint32_t reuseCommandTail, recordBase, reserved[2];
             uint32_t recordCount;
             int32_t cullRadius;
             int32_t cameraChunkX;
@@ -77,6 +77,7 @@ namespace perlin::gpu {
         uint64_t builtGeneration = ~0ull, builtCave = ~0ull;
         bool builtCaveEnabled = false, dispatchPending = false, commandsInitialized = false;
         Params params{}, cachedParams{};
+        uint32_t dispatchFirst = 0, dispatchEnd = 0;
         bool cacheValid = false, graphicsRecorded = false, trimRequested = false;
     };
 }

@@ -114,48 +114,137 @@ namespace perlin::gpu {
     using QuadSortKey = std::pair<float, uint32_t>;
 
     // Squared distances are nonnegative. Their IEEE bits sort in the
-    // same order. Stable byte passes preserve the original index tie break,
+    // same order. Stable radix passes preserve the original index tie break,
     // including after the stable insertion repair below.
-    inline void SortQuadDistances(std::span<QuadSortKey> keys) {
+    template <class Range> void RadixSortQuadRange(Range& keys) {
         if (keys.size() < 2)
             return;
-        static thread_local std::vector<QuadSortKey> scratch;
-        scratch.resize(keys.size());
-        auto* from = keys.data();
-        auto* to = scratch.data();
         const auto bits = [](float distance) {
             return std::bit_cast<uint32_t>(distance) & 0x7fffffffU;
         };
-        std::array<std::array<size_t, 256>, 4> counts{};
+        // Find the exact varying bit window. Nearby planes often share
+        // an exponent, and regular grids also share low mantissa bits.
+        const auto first = bits(keys.front().first);
+        uint32_t changed = 0;
+        uint32_t minimum = first, maximum = first;
         for (const auto& key : keys) {
             const auto value = bits(key.first);
-            for (int pass = 0; pass < 4; ++pass)
-                ++counts[pass][(value >> (8 * pass)) & 255];
+            changed |= first ^ value;
+            minimum = std::min(minimum, value);
+            maximum = std::max(maximum, value);
         }
-        for (int pass = 0; pass < 4; ++pass) {
-            auto& next = counts[pass];
-            const auto firstDigit = (bits(keys.front().first) >> (8 * pass)) & 255;
-            if (next[firstDigit] == keys.size())
-                continue;
-            size_t offset = 0;
-            for (int bin = 255; bin >= 0; --bin) {
-                const auto n = next[bin];
-                next[bin] = offset;
-                offset += n;
-            }
-            for (size_t i = 0; i < keys.size(); ++i) {
-                const auto bin = (bits(from[i].first) >> (8 * pass)) & 255;
-                to[next[bin]++] = from[i];
-            }
-            std::swap(from, to);
+        if (!changed)
+            return;
+        static thread_local std::vector<QuadSortKey> scratch;
+        scratch.resize(keys.size());
+        // An odd number of scatters leaves the result in scratch. The
+        // mesh sorter owns its working vector, so it can take the storage.
+        const auto publish = [&] {
+            if constexpr (std::is_same_v<Range, std::vector<QuadSortKey>>)
+                keys.swap(scratch);
+            else
+                std::copy_n(scratch.data(), keys.size(), keys.data());
+        };
+        auto* from = keys.data();
+        auto* to = scratch.data();
+        const unsigned low = std::countr_zero(changed);
+        const unsigned width = std::bit_width(changed) - low;
+        if (width <= 8) {
+            std::array<uint32_t, 256> next{};
+            for (const auto& key : keys)
+                ++next[(bits(key.first) >> low) & 255];
+            uint32_t offset = 0;
+            for (size_t i = next.size(); i-- > 0;)
+                offset += std::exchange(next[i], offset);
+            for (const auto& key : keys)
+                to[next[(bits(key.first) >> low) & 255]++] = key;
+            publish();
+            return;
         }
+        if (width <= 20) {
+            // Two stable passes, with no copy back or rounding of close depths.
+            const auto distribute = [&]<unsigned digit>() {
+                constexpr unsigned bins = 1u << digit;
+                constexpr unsigned mask = bins - 1;
+                std::array<uint32_t, bins> lower{}, upper{};
+                for (const auto& key : keys) {
+                    const auto value = bits(key.first) >> low;
+                    ++lower[value & mask];
+                    ++upper[(value >> digit) & mask];
+                }
+                uint32_t l = 0, h = 0;
+                for (unsigned i = bins; i-- > 0;)
+                    l += std::exchange(lower[i], l);
+                // All bits above the two digits are common. Only the occupied
+                // interval of the upper histogram needs prefix offsets.
+                const unsigned top = (maximum >> (low + digit)) & mask;
+                const unsigned bottom = (minimum >> (low + digit)) & mask;
+                for (unsigned i = top + 1; i-- > bottom;)
+                    h += std::exchange(upper[i], h);
+                for (const auto& key : keys)
+                    to[lower[(bits(key.first) >> low) & mask]++] = key;
+                for (const auto& key : scratch)
+                    from[upper[(bits(key.first) >> (low + digit)) & mask]++] = key;
+            };
+            if (width <= 16)
+                distribute.template operator()<8>();
+            else
+                distribute.template operator()<10>();
+            return;
+        }
+        // A broad float distribution can still fit three radix digits.
+        // Use the narrowest counters covering all significant bits.
+        const auto wide = [&]<unsigned digit>() {
+            constexpr unsigned bins = 1u << digit;
+            constexpr unsigned mask = bins - 1;
+            std::array<std::array<uint32_t, bins>, 3> counts{};
+            for (const auto& key : keys) {
+                const auto value = bits(key.first) >> low;
+                ++counts[0][value & mask];
+                ++counts[1][(value >> digit) & mask];
+                ++counts[2][(value >> (digit * 2)) & mask];
+            }
+            const auto distribute = [&]<unsigned pass>() {
+                const unsigned shift = low + pass * digit;
+                if (!((changed >> shift) & mask))
+                    return;
+                auto& next = counts[pass];
+                uint32_t offset = 0;
+                // The high digit may wrap once across a power of two.
+                // Its endpoints are less than one histogram apart.
+                const auto top = pass == 2 ? (maximum >> shift) & mask : mask;
+                const auto length = pass == 2 ? (maximum >> shift) - (minimum >> shift) + 1 : bins;
+                for (unsigned i = 0; i < length; ++i)
+                    offset += std::exchange(next[(top - i) & mask], offset);
+                for (size_t i = 0; i < keys.size(); ++i)
+                    to[next[(bits(from[i].first) >> shift) & mask]++] = from[i];
+                std::swap(from, to);
+            };
+            distribute.template operator()<0>();
+            distribute.template operator()<1>();
+            distribute.template operator()<2>();
+        };
+        // Spanning 2.0 can change every exponent bit even when the
+        // actual interval is small. Check aligned digit bounds directly.
+        const auto fits = [&](unsigned digit) {
+            const unsigned shift = low + 2 * digit;
+            return shift >= 32 || (maximum >> shift) - (minimum >> shift) < (1u << digit);
+        };
+        if (fits(8))
+            wide.template operator()<8>();
+        else if (fits(9))
+            wide.template operator()<9>();
+        else if (fits(10))
+            wide.template operator()<10>();
+        else
+            wide.template operator()<11>();
         if (from != keys.data())
-            std::copy_n(from, keys.size(), keys.data());
+            publish();
     }
 
     // Input keys retain the current draw order as their tie breaker. A
     // permutation cannot move an element across an unchanged prefix/suffix.
-    inline QuadSpan SortQuadKeys(std::span<QuadSortKey> keys) {
+    template <class Range> QuadSpan SortQuadRange(Range& keys) {
         const auto before = [](const QuadSortKey& a, const QuadSortKey& b) {
             return a.first > b.first || (a.first == b.first && a.second < b.second);
         };
@@ -185,7 +274,7 @@ namespace perlin::gpu {
             keys[j] = key;
             if (!remaining) {
                 if (keys.size() >= radixSortThreshold)
-                    SortQuadDistances(keys);
+                    RadixSortQuadRange(keys);
                 else
                     std::sort(keys.begin(), keys.end(), before);
                 break;
@@ -197,6 +286,19 @@ namespace perlin::gpu {
         while (end > first && keys[end - 1].second == end - 1)
             --end;
         return {first, end};
+    }
+
+    inline void SortQuadDistances(std::span<QuadSortKey> keys) {
+        RadixSortQuadRange(keys);
+    }
+
+    inline QuadSpan SortQuadKeys(std::span<QuadSortKey> keys) {
+        return SortQuadRange(keys);
+    }
+
+    // References into the working vector may be invalidated.
+    inline QuadSpan SortQuadKeys(std::vector<QuadSortKey>& keys) {
+        return SortQuadRange(keys);
     }
 
     // A sort can move two pairs hundreds of quads apart within one section.

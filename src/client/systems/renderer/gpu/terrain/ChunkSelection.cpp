@@ -177,8 +177,8 @@ namespace perlin::gpu {
             cache.valid = false;
         ++selectionBuilds;
         auto& visible = selection.visible;
-        auto& visibleSections = selection.sections;
-        visibleSections.clear();
+        auto& sectionMasks = selection.sectionMasks;
+        sectionMasks.clear();
         if (chunks.empty() && lods.empty()) {
             visible.clear();
             selection.valid = true;
@@ -206,27 +206,21 @@ namespace perlin::gpu {
             }
             const float x0 = g.cx * static_cast<float>(g.size), z0 = g.cz * static_cast<float>(g.size);
             const float extent = static_cast<float>(g.size);
-            item.secBegin = static_cast<uint32_t>(visibleSections.size());
-            for (const Section& sec : g.sections) {
+            item.whole = item.selected.Build(g.sections, sectionMasks, [&](const Section& sec) {
                 if (checkCaves && HiddenByCave(g, sec.sy))
-                    continue;
+                    return false;
                 if (!FrustumSectionVisible(frustum.planes, item.planeMask, x0, g.minY, g.maxY, z0, sec.minY,
                                            sec.maxY, x0 + extent, z0 + extent))
-                    continue;
-                if (depthGrid && sec.depthBounds && depthGrid->Occludes(sec.depthMin, sec.depthMax))
-                    continue;
-                visibleSections.push_back(&sec);
-            }
-            item.secEnd = static_cast<uint32_t>(visibleSections.size());
-            if (item.secEnd - item.secBegin == g.sections.size()) {
-                item.whole = true;
-                visibleSections.resize(item.secBegin);
-            }
+                    return false;
+                const auto* depth = depthGrid ? g.DepthOf(sec) : nullptr;
+                return !depth || !depth->depthBounds ||
+                       !depthGrid->Occludes(depth->depthMin, depth->depthMax);
+            });
         }
         // Retain the established sort order for translucent ties. Drop columns with
         // no surviving sections before page ordering and the per-layer walks.
         std::erase_if(visible, [](const Visible& item) {
-            return !item.whole && item.secBegin == item.secEnd;
+            return !item.whole && item.selected.Empty();
         });
         selection.valid = true;
     }
@@ -537,7 +531,7 @@ namespace perlin::gpu {
                                    std::vector<Run>& out, const float* faceCamera) const {
         out.clear();
         const auto& visible = selection.visible;
-        const auto& visibleSections = selection.sections;
+        const auto& sectionMasks = selection.sectionMasks;
         const size_t slot = static_cast<size_t>(layer);
         const size_t boundsSlot =
             static_cast<size_t>(std::ranges::find(kBoundedLayers, layer) - kBoundedLayers.begin());
@@ -577,10 +571,17 @@ namespace perlin::gpu {
                 columnMask |= (faceCamera[2] < z0 + s + margin ? 1u << 4 : 0u);
                 columnMask |= (faceCamera[0] < x0 + s + margin ? 1u << 6 : 0u);
             }
+            std::span<const uint16_t> tiles;
+            if (rasterCoverage && layer != RenderLayer::Solid &&
+                std::ranges::any_of(g.cutoutTextures, [&](uint16_t tile) {
+                    return selection.depthGrid->ChangingTexture(tile);
+                }))
+                tiles = g.cutoutQuadTextures[layer == RenderLayer::Cutout ? 0 : 1];
             const auto emitSection = [&](const Section& sec) {
                 if (!sec.count[slot])
                     return;
                 const uint32_t first = g.iOff[slot] + sec.start[slot];
+                const auto* depth = depthGrid && !rasterCoverage ? g.DepthOf(sec) : nullptr;
                 const auto pushVisible = [&](uint32_t start, uint32_t count) {
                     if (blendBounds) {
                         const uint32_t layerStart =
@@ -600,13 +601,6 @@ namespace perlin::gpu {
                     }
                     if (rasterCoverage) {
                         const uint32_t page = static_cast<uint32_t>(g.page);
-                        std::span<const uint16_t> tiles;
-                        if (layer != RenderLayer::Solid &&
-                            std::ranges::any_of(g.cutoutTextures, [&](uint16_t tile) {
-                                return selection.depthGrid->ChangingTexture(tile);
-                            })) {
-                            tiles = g.cutoutQuadTextures[layer == RenderLayer::Cutout ? 0 : 1];
-                        }
                         selection.depthGrid->VisibleRuns(
                             page, start / kIndicesPerQuad, (start + count) / kIndicesPerQuad,
                             g.iOff[slot] / kIndicesPerQuad, tiles, [&](uint32_t firstQuad, uint32_t quads) {
@@ -614,13 +608,13 @@ namespace perlin::gpu {
                             });
                         return;
                     }
-                    if (!depthGrid || !sec.boundsCount[boundsSlot]) {
+                    if (!depth || !depth->boundsCount[boundsSlot]) {
                         push(static_cast<uint32_t>(g.page), start, count);
                         return;
                     }
                     const auto ranges =
                         std::span(g.boundedRuns)
-                            .subspan(sec.boundsFirst[boundsSlot], sec.boundsCount[boundsSlot]);
+                            .subspan(depth->boundsFirst[boundsSlot], depth->boundsCount[boundsSlot]);
                     for (const BoundedTerrainRun& range : ranges) {
                         const uint32_t rangeFirst = g.iOff[slot] + range.first;
                         const uint32_t begin = std::max(start, rangeFirst);
@@ -656,8 +650,7 @@ namespace perlin::gpu {
                 for (const auto& section : g.sections)
                     emitSection(section);
             } else {
-                for (uint32_t i = item.secBegin; i < item.secEnd; ++i)
-                    emitSection(*visibleSections[i]);
+                item.selected.ForEach(g.sections, sectionMasks, emitSection);
             }
         };
         if (farToNear) {

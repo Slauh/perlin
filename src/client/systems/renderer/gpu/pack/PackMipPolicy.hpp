@@ -78,6 +78,25 @@ namespace perlin::gpu {
         return true;
     }
 
+    // Publish states only after a successful whole batch. An older
+    // Conduit build or an incompatible set leaves scalar generation in charge.
+    template <class Gpu, class List>
+    bool BuildSampledBatch(Gpu& gpu, List& list, std::span<const conduit::texture_handle> textures) {
+        std::array<conduit::state, 16> initial;
+        if constexpr (requires { list.generate_sampled_mip_batch(textures, std::span(initial)); }) {
+            if (textures.size() < 2 || textures.size() > initial.size() || !PackDirectSampling(gpu.Api()))
+                return false;
+            for (size_t i = 0; i < textures.size(); ++i)
+                initial[i] = gpu.StateOf(textures[i]);
+            if (!list.generate_sampled_mip_batch(textures, std::span(initial).first(textures.size())))
+                return false;
+            for (auto texture : textures)
+                gpu.SetState(texture, conduit::state::shader_read);
+            return true;
+        }
+        return false;
+    }
+
     // Validity of mip chains. Every base-level write invalidates
     // that texture; ping-pong buffers track independent versions.
     class PackMipValidity {

@@ -454,6 +454,10 @@ void csMain(uint3 id : SV_DispatchThreadID)
     if (push.mode == 2u && reuseCoarse)
     {
         was = visibility[i];
+        // Without depth rejection an early survivor keeps its history bit
+        // and emits no late draw. Skip loading the section record entirely.
+        if (was == kEarlyAccepted && ((params.options & kOptHiz) == 0u || push.hizValid == 0u))
+            return;
         // The same frame's early dispatch already rejected this record.
         // Neither the record nor its cave/frustum data needs to be read again.
         if (was == kEarlyRejected)

@@ -12,6 +12,21 @@
 
 namespace {
     using namespace perlin::gpu;
+    TEST(PackFrameWork, IndependentAttachmentLoads) {
+        for (unsigned writes = 0; writes < 16; ++writes) {
+            for (unsigned silent = 0; silent < 16; ++silent) {
+                for (unsigned blend = 0; blend < 16; ++blend) {
+                    const auto safe = writes & ~silent & ~blend;
+                    EXPECT_EQ(PackDiscardMask(4, writes, silent, blend, 0, true, true), safe);
+                    EXPECT_EQ(PackDiscardMask(4, writes, silent, blend, 0, true, false), safe == 15 ? 15u : 0u);
+                    EXPECT_EQ(PackDiscardMask(4, writes, silent, blend, 0, false, true), 0u);
+                    EXPECT_EQ(PackDiscardMask(4, writes, silent, blend, 1, true, true), 0u);
+                }
+            }
+        }
+        EXPECT_EQ(PackDiscardMask(2, ~0u, 0, 0, 0, true, true), 3u);
+    }
+
     TEST(PackFrameWork, DepthAndClearPolicy) {
         for (unsigned mask = 0; mask < 32; ++mask)
             EXPECT_EQ(PackShareShadowDepth(mask & 1, mask & 2, mask & 4, mask & 8, mask & 16),

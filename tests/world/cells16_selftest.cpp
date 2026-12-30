@@ -166,3 +166,32 @@ TEST(Cells, SmallPalettesUseBytes) {
     EXPECT_EQ(compactCells.AllZero(0, 4096), false) << "reads after load";
     EXPECT_EQ(compactCells.Get(10), 9);
 }
+
+TEST(Cells, BiomeRowsSurviveSharingAndSingleCellDifferences) {
+    std::array<uint8_t, kCells> wire;
+    for (int pattern : {0, 1, 2}) {
+        for (int i = 0; i < kCells; ++i)
+            wire[i] = static_cast<uint8_t>(pattern == 1 ? i / 16 : ((i >> 10) | ((i >> 4) & 12) |
+                                                                     ((i << 2) & 48)));
+        if (pattern == 2)
+            wire.back() ^= 1;
+        SectionPtr section = std::make_shared<ChunkSection>();
+        section->SetWireBiomes(wire.data(), nullptr);
+        EXPECT_EQ(section->biomeSize, pattern == 0 ? 64 : pattern == 1 ? 256 : kCells);
+        auto snapshot = section;
+        OwnSection(section).SetBlock(8, 31);
+        EXPECT_EQ(section->biomes, snapshot->biomes);
+        EXPECT_TRUE(section->MatchesWireBiomes(wire.data()));
+        for (int base = 0; base < kCells; base += 16) {
+            uint8_t row[16];
+            section->CopyBiomeRow(base, 16, row);
+            for (int x = 0; x < 16; ++x)
+                ASSERT_EQ(row[x], wire[SwapOrder(base + x)]);
+        }
+        wire.back() ^= 1;
+        EXPECT_FALSE(snapshot->MatchesWireBiomes(wire.data()));
+        section->FillBiomes(3);
+        EXPECT_EQ(section->biomeSize, 0);
+        EXPECT_NE(section->biomes, snapshot->biomes);
+    }
+}

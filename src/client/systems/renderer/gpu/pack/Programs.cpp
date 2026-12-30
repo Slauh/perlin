@@ -90,7 +90,8 @@ namespace perlin::gpu {
     void JavaPack::FillProgramResources(Program& p, const std::string& progName,
                                         const std::vector<jshader::RhiSampler>& samplerList,
                                         const std::vector<std::string>& imageNames,
-                                        const std::vector<jshader::UniformDecl>& uniforms, int regs) {
+                                        const std::vector<jshader::UniformDecl>& uniforms, int regs,
+                                        jshader::ComputeBindings bindings) {
         p.regs = regs;
         resolvingWaterShadow = false;
         resolvingStage = TextureStageOf(progName);
@@ -105,6 +106,10 @@ namespace perlin::gpu {
                 p.valid = false;
                 continue;
             }
+            // Resolve watershadow aliases against the whole declaration
+            // list above, even if the alias itself was optimized away.
+            if (!(bindings.sampled & (uint64_t{1} << s.slot)))
+                continue;
             auto binding = ResolveSampler(s);
             const bool custom3D =
                 binding.kind == Kind::Custom && binding.custom->dim == conduit::texture_dim::tex3d;
@@ -130,6 +135,8 @@ namespace perlin::gpu {
                 p.valid = false;
                 continue;
             }
+            if (!(bindings.images & (1u << it->second)))
+                continue;
             p.imageSlots.push_back(it->second);
             p.imageMask |= 1u << it->second;
         }
@@ -164,8 +171,11 @@ namespace perlin::gpu {
                 AddFrameUniform(p, d);
             }
         }
-        p.frameRegs.assign(static_cast<size_t>(std::max(1, p.regs)) * 4, 0.0f);
-        p.drawRegs = p.frameRegs;
+        p.drawRegs.assign(static_cast<size_t>(std::max(1, p.regs)) * 4, 0.0f);
+        // Only repeated scene draws benefit from caching A/B/A constants.
+        // Single-dispatch kernels and screen passes retain their last slice.
+        if (p.anyPerDraw && !p.compute && !resolvingFullscreen)
+            p.uniformReuse = std::make_unique<Program::UniformReuse>();
     }
 
     JavaPack::Program* JavaPack::Finish(const std::string& key, const std::string& progName,
@@ -980,6 +990,20 @@ namespace perlin::gpu {
         gd.depth_format = st.depth;
         gd.name = "java pack";
         const conduit::pipeline_handle h = gpu.Dev().create_graphics_pipeline(gd);
+        // Use the effective native state, including per-buffer overrides,
+        // silent outputs and replacement blends. A different cached PSO
+        // falls back to retaining the attachments.
+        if (h && !st.scene && PackDirectSampling(gpu.Api())) {
+            uint32_t preserve = 0;
+            for (uint32_t i = 0; i < st.colorCount; ++i) {
+                const auto& target = gd.blend.targets[i];
+                if (target.enable || target.write_mask != conduit::color_mask::all)
+                    preserve |= 1u << i;
+            }
+            p.discardPipeline = h;
+            p.discardMask =
+                PackDiscardMask(st.colorCount, p.fullOutputs, p.silentMask, preserve, p.imageMask, true, true);
+        }
         if (!h && p.gs) {
             tessellationFailed = true;
             lastError = "native geometry pipeline could not be created";

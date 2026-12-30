@@ -1,5 +1,6 @@
 #pragma once
 #include "world/level/chunk/Chunk.hpp"
+#include "world/level/chunk/GenerationQueue.hpp"
 #include "world/level/levelgen/Generator.hpp"
 
 #include <atomic>
@@ -84,6 +85,7 @@ namespace perlin::server {
             ChunkPos center;
             int radius = 0;
             std::optional<ChunkPos> flightLead;
+            bool operator==(const Viewer&) const = default;
         };
         size_t UnloadFar(const std::vector<Viewer>& viewers, int margin);
         // The players' positions and view radii. Workers then generate the queued chunk nearest a
@@ -141,7 +143,7 @@ namespace perlin::server {
         mutable std::mutex mutex;
         std::condition_variable idle;
         size_t working = 0;
-        std::deque<ChunkPos> queue;
+        GenerationQueue queue;
         std::vector<Viewer> viewers;
         std::vector<ChunkPos> dropped;
         std::unordered_set<ChunkPos, ChunkPosHash> pinned; // asked for by Load: never dropped
