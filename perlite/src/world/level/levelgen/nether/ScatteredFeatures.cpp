@@ -1,3 +1,4 @@
+#include "world/level/levelgen/DecorationOrder.hpp"
 #include "world/level/levelgen/OreVein.hpp"
 #include "world/level/levelgen/nether/NetherFeatures.hpp"
 #include "world/level/levelgen/nether/NetherView.hpp"
@@ -6,7 +7,7 @@
 
 namespace perlin::server::nether {
     namespace {
-        // A lava source in rock with one open side, or with none when closed.
+        // Both spring types can replace enclosed rock. Only open springs may vent to air.
         void PlaceSpring(SourceView& v, int x, int y, int z, bool closed) {
             const uint16_t rock = v.blocks.netherrack;
             if (v.Get(x, y + 1, z) != rock || (v.Get(x, y, z) != rock && !v.Air(x, y, z))) {
@@ -19,7 +20,7 @@ namespace perlin::server::nether {
                 solid += n == rock;
                 open += n == BlockRegistry::kAir;
             }
-            if (closed ? solid == 5 : solid == 4 && open == 1) {
+            if (solid == 5 || (!closed && solid == 4 && open == 1)) {
                 v.Set(x, y, z, v.blocks.lava);
             }
         }
@@ -92,8 +93,7 @@ namespace perlin::server::nether {
     }
 
     namespace {
-        SourceBlocks ScatteredBlocks(const View& view, int64_t seed, int cx, int cz) {
-            SourceView v(view, cx, cz);
+        SourceBlocks ScatteredBlocks(const View& view, int64_t seed, int cx, int cz, SourceView& v) {
             ScatterSchedule(
                 seed, cx, cz,
                 [&](ScatterKind kind, int x, int y, int z, int size, bedrock::MersenneTwister& random) {
@@ -113,13 +113,16 @@ namespace perlin::server::nether {
                     default: {
                         const uint16_t ore = OreOf(kind, v.blocks);
                         OreVein(random, x, y, z, size).ForEach([&](int bx, int by, int bz) {
-                            if (v.Get(bx, by, bz) == v.blocks.netherrack) {
+                            const auto old = v.Get(bx, by, bz);
+                            if (old == v.blocks.netherrack ||
+                                (kind == ScatterKind::Magma && old == v.blocks.blackstone)) {
                                 v.Set(bx, by, bz, ore);
                             }
                         });
                     }
                     }
                 });
+            PlaceBiomeFeatures(v, view.BiomeAt(cx * 16 + 15, cz * 16 + 15), seed, cx, cz);
             for (auto& chunk : v.written.chunks) {
                 chunk.shrink_to_fit();
             }
@@ -127,17 +130,42 @@ namespace perlin::server::nether {
         }
     }
 
-    void PlaceScattered(View& view, int64_t seed, ChunkCache<SourceBlocks>& sources) {
-        // Every shape stays within its source chunk and that chunk's east and south neighbours.
-        for (int oz = -1; oz <= 0; ++oz) {
-            for (int ox = -1; ox <= 0; ++ox) {
-                const int cx = view.chunkX + ox, cz = view.chunkZ + oz;
-                const auto placed = sources.Get(cx, cz, [&] {
-                    return ScatteredBlocks(view, seed, cx, cz);
-                });
-                view.Place(*placed, cx, cz);
-            }
-        }
+    void PlaceScattered(View& view, int64_t seed, ChunkCache<SourceBlocks>& sources,
+                        const TerrainLookup& terrain) {
+        // Only earlier phases can contribute, bounding recursion to four levels.
+        auto phase = [](int x, int z) {
+            return 2 * (z & 1) + ((x ^ z) & 1);
+        };
+        auto writes = [&](auto&& self, int cx, int cz) -> std::shared_ptr<const SourceBlocks> {
+            return sources.Get(cx, cz, [&] {
+                std::array<const ChunkColumn*, kDecorationArea> columns{};
+                std::array<std::shared_ptr<const ChunkColumn>, 9> held;
+                for (int x = -1; x <= 1; ++x)
+                    for (int z = -1; z <= 1; ++z) {
+                        auto& column = columns[DecorationSlot(x, z)];
+                        column = view.Raw(cx + x, cz + z);
+                        if (!column && terrain) {
+                            auto& extra = held[SourceBlocks::Slot(x, z)];
+                            extra = terrain(cx + x, cz + z);
+                            column = extra.get();
+                        }
+                    }
+                View local{cx, cz, columns.data(), view.out};
+                SourceView v(local, cx, cz);
+                if (terrain) {
+                    for (int step = 0; step < phase(cx, cz); ++step)
+                        for (int dx = -2; dx <= 2; ++dx)
+                            for (int dz = -2; dz <= 2; ++dz)
+                                if (phase(cx + dx, cz + dz) == step)
+                                    v.Overlay(dx, dz, *self(self, cx + dx, cz + dz));
+                }
+                return ScatteredBlocks(local, seed, cx, cz, v);
+            });
+        };
+        ForDecorationSources(view.chunkX, view.chunkZ, [&](int ox, int oz) {
+            const int cx = view.chunkX + ox, cz = view.chunkZ + oz;
+            view.Place(*writes(writes, cx, cz), cx, cz);
+        });
     }
 
     void PlaceAncientDebris(View& view, int64_t seed) {
@@ -148,7 +176,7 @@ namespace perlin::server::nether {
             for (int ox = -1; ox <= 1; ++ox) {
                 const int cx = view.chunkX + ox, cz = view.chunkZ + oz;
                 SourceView v(view, cx, cz);
-                const int draws = view.BiomeAt(cx * 16 + 8, cz * 16 + 8) == kSoulSandValleyId ? 2 : 1;
+                const int draws = view.BiomeAt(cx * 16 + 15, cz * 16 + 15) == kSoulSandValleyId ? 2 : 1;
                 DebrisSchedule(seed, cx, cz, draws, [&](const DebrisCluster& cluster) {
                     for (int i = 0; i < cluster.count; ++i) {
                         const auto [x, y, z] = cluster.candidates[i];
@@ -180,7 +208,7 @@ namespace perlin::server::nether {
         for (int oz = -2; oz <= 1; ++oz) {
             for (int ox = -2; ox <= 1; ++ox) {
                 const int cx = view.chunkX + ox, cz = view.chunkZ + oz;
-                if (!view.HasBiome(cx, cz, kSoulSandValleyId)) {
+                if (view.BiomeAt(cx * 16 + 15, cz * 16 + 15) != kSoulSandValleyId) {
                     continue;
                 }
                 const uint32_t ruleSeed =
@@ -190,9 +218,6 @@ namespace perlin::server::nether {
                     const int z = cz * 16 + scatter.NextInt(16);
                     const int y = scatter.NextInt(32);
                     const int x = cx * 16 + scatter.NextInt(16);
-                    if (view.BiomeAt(x, z) != kSoulSandValleyId) {
-                        continue;
-                    }
                     OreVein(shape, x, y, z, size).ForEach([&](int bx, int by, int bz) {
                         if ((bx >> 4) == view.chunkX && (bz >> 4) == view.chunkZ &&
                             view.Get(bx, by, bz) == id.netherrack) {

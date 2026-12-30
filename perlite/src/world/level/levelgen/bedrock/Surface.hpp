@@ -95,6 +95,7 @@ namespace perlin::server::bedrock {
         SurfacePalette palette;
         std::array<BiomeSurface, 256> biomes; // by network id
         PerlinSimplex depth, swamp, frozenMajor, frozenMinor;
+        NormalNoise iceCaveGradient, sulfurCaveGradient;
         NormalNoise icebergSurface, icebergPillar, icebergRoof;
         PositionalFactory icebergFactory;
         NormalNoise clayBandsOffset, badlandsSurface, badlandsPillar, badlandsRoof;

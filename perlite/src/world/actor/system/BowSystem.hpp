@@ -12,7 +12,6 @@ namespace perlin::server::actor {
                               Change<Goal> goals, Shared<Level> level, SharedWrite<Random> random,
                               Spawner spawner) {
         constexpr double kUsualRange = 15.0, kSpeed = 1.6;
-        constexpr int kUsualCooldown = 60;
         const auto [bow, target, position, age, id] = *self;
         const Session& player = *level->player(target.player);
         const auto& attack = level->difficulty() == 3 && bow.hard.minTicks > 0 ? bow.hard : bow.normal;
@@ -22,22 +21,32 @@ namespace perlin::server::actor {
         const double x = player.X() - position.x, z = player.Z() - position.z;
         const double distance = std::sqrt(x * x + z * z);
         const double dy = player.Y() - kEyeHeight - position.y;
-        const bool outOfRange = beta ? x * x + dy * dy + z * z >= range * range : distance > range;
-        if (beta || age.ticks % 2 == 0) {
-            bow.seesTarget =
-                level->sees(position, bodyOf(self, self).height, player.X(), player.Y(), player.Z());
-        }
-        if (outOfRange || !bow.seesTarget) {
-            goals.put(self, {player.X(), player.Y(), player.Z()});
+        const double separation = std::sqrt(x * x + dy * dy + z * z);
+        const bool visible = level->sees(position, height, player.X(), player.Y(), player.Z());
+        if (beta) {
+            const bool chase = separation >= range || !visible;
+            if (chase)
+                goals.put(self, {player.X(), player.Y(), player.Z()});
+            else
+                goals.remove(self);
+            if (bow.cooldown > 0) {
+                --bow.cooldown;
+                return;
+            }
+            if (chase)
+                return;
+            bow.cooldown = 30;
         } else {
-            goals.remove(self);
-        }
-        if (bow.cooldown > 0) {
-            --bow.cooldown;
-            return;
-        }
-        if (outOfRange || !bow.seesTarget) {
-            return;
+            bow.Observe(target.player, age.ticks, visible);
+            if (separation < attack.minimum) {
+                const double step = (attack.minimum - separation + 0.5) / std::max(0.001, distance);
+                goals.put(self, {position.x - z * step, position.y, position.z - x * step});
+            } else if (bow.Hold(attack, separation, range))
+                goals.remove(self);
+            else
+                goals.put(self, {player.X(), player.Y(), player.Z()});
+            if (!bow.Fire(attack, separation, range, visible))
+                return;
         }
         const double eye = position.y + height * 0.85, y = (player.Y() - 0.6) - eye;
         const double length = std::max(0.01, std::sqrt(x * x + y * y + z * z));
@@ -48,12 +57,33 @@ namespace perlin::server::actor {
         const double vy = (y + distance * 0.2) / length + gauss(random->engine) * spread;
         const double vz = z / length + gauss(random->engine) * spread;
         const double scale = beta ? 1.0 : std::max(1e-6, std::sqrt(vx * vx + vy * vy + vz * vz));
-        const double speed = beta ? 0.6 : kSpeed;
-        spawner.projectile(ProjectileType::Arrow, position.x, eye, position.z, vx / scale * speed,
-                           vy / scale * speed, vz / scale * speed, id.value, false);
-        level->sound("Bow", position.x, eye, position.z);
-        bow.cooldown = beta ? 30
-                            : attack.minTicks > 0 ? random->pick(attack.minTicks, attack.maxTicks)
-                                                  : kUsualCooldown;
+        double speed = beta ? 0.6 : kSpeed;
+        auto type = ProjectileType::Arrow;
+        ItemStack ammo{};
+        if (!beta) {
+            if (bow.snowball)
+                type = ProjectileType::Snowball;
+            else if (bow.trident)
+                type = ProjectileType::Trident;
+            else if (bow.potion) {
+                type = ProjectileType::SplashPotion;
+                speed = 0.75;
+                if (separation >= 8 && !player.EffectLevel(2))
+                    ammo.meta = 17;
+                else if (player.Health() >= 8 && !player.EffectLevel(19))
+                    ammo.meta = 25;
+                else if (separation <= 3 && !player.EffectLevel(18) && random->below(4) == 0)
+                    ammo.meta = 34;
+                else
+                    ammo.meta = 23;
+            } else
+                ammo.meta = bow.arrowMeta;
+        }
+        spawner.projectile(type, position.x, eye, position.z, vx / scale * speed, vy / scale * speed,
+                           vz / scale * speed, id.value, false, ammo.meta ? &ammo : nullptr);
+        level->sound(!beta && bow.potion    ? "Throw"
+                     : !beta && bow.trident ? "ItemTridentThrow"
+                                            : "Bow",
+                     position.x, eye, position.z);
     }
 }

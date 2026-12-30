@@ -1,0 +1,324 @@
+{
+  "server_version": "1.26.71.1",
+  "source": "observed using a local BDS Script API behavior pack on a flat seed-42 world",
+  "observations": {
+    "AUTO_HOPPER": [
+      {
+        "type": "minecraft:chest",
+        "states": {
+          "minecraft:cardinal_direction": "north",
+          "facing_direction": 2
+        },
+        "items": [
+          [
+            "minecraft:cobblestone",
+            7
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "type": "minecraft:hopper",
+        "states": {
+          "toggle_bit": false,
+          "facing_direction": 0
+        },
+        "items": [
+          [
+            "minecraft:cobblestone",
+            1
+          ],
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "type": "minecraft:chest",
+        "states": {
+          "minecraft:cardinal_direction": "north",
+          "facing_direction": 2
+        },
+        "items": [
+          [
+            "minecraft:cobblestone",
+            2
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    ],
+    "AUTO_LOCKED": [
+      {
+        "type": "minecraft:chest",
+        "states": {
+          "minecraft:cardinal_direction": "north",
+          "facing_direction": 2
+        },
+        "items": [
+          [
+            "minecraft:cobblestone",
+            6
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "type": "minecraft:hopper",
+        "states": {
+          "toggle_bit": true,
+          "facing_direction": 0
+        },
+        "items": [
+          [
+            "minecraft:cobblestone",
+            1
+          ],
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "type": "minecraft:chest",
+        "states": {
+          "minecraft:cardinal_direction": "north",
+          "facing_direction": 2
+        },
+        "items": [
+          [
+            "minecraft:cobblestone",
+            3
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    ],
+    "AUTO_DROPPER": [
+      {
+        "type": "minecraft:dropper",
+        "states": {
+          "triggered_bit": true,
+          "facing_direction": 5
+        },
+        "items": [
+          null,
+          null,
+          null,
+          [
+            "minecraft:diamond",
+            4
+          ],
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "type": "minecraft:chest",
+        "states": {
+          "minecraft:cardinal_direction": "north",
+          "facing_direction": 2
+        },
+        "items": [
+          [
+            "minecraft:diamond",
+            1
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    ],
+    "AUTO_DROPPER2": [
+      {
+        "type": "minecraft:dropper",
+        "states": {
+          "triggered_bit": true,
+          "facing_direction": 5
+        },
+        "items": [
+          null,
+          null,
+          null,
+          [
+            "minecraft:diamond",
+            3
+          ],
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "type": "minecraft:chest",
+        "states": {
+          "minecraft:cardinal_direction": "north",
+          "facing_direction": 2
+        },
+        "items": [
+          [
+            "minecraft:diamond",
+            2
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    ]
+  }
+}

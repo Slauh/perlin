@@ -60,7 +60,7 @@ namespace perlin::server::structure {
 
     // Structures that share a grid: one start in every region of `spacing` chunks, `separation` apart.
     struct StructureGenerator::Set {
-        enum class Grid : uint8_t { Even, Triangular, Legacy, NetherComplex, AnyChunk, Rings };
+        enum class Grid : uint8_t { Even, Triangular, Legacy, NetherComplex, AnyChunk, Feature, Rings };
         Grid grid;
         int spacing, separation, salt;
         int reach; // chunks from a start to its farthest piece
@@ -76,6 +76,8 @@ namespace perlin::server::structure {
                 const auto candidate = NetherComplexInRegion(seed, regionX, regionZ);
                 return ChunkPos{candidate.chunkX, candidate.chunkZ};
             }
+            case Grid::Feature:
+                return ChunkPos{regionX, regionZ};
             case Grid::AnyChunk:
                 if (LargeFeature(seed, regionX, regionZ).NextDouble() >= static_cast<double>(0.004f)) {
                     return std::nullopt;
@@ -123,7 +125,7 @@ namespace perlin::server::structure {
                                       {Grid::Even, 32, 8, 14357617, 1, kTemples}};
         const Set kNetherSets[] = {{Grid::Legacy, 40, 15, 34222645, 1, kNetherPortals},
                                    {Grid::NetherComplex, 30, 4, 30084232, 8, kNetherComplexes},
-                                   {Grid::Legacy, 2, 1, 14357921, 1, kNetherFossils}};
+                                   {Grid::Feature, 1, 0, 0, 1, kNetherFossils}};
     }
 
     NetherComplexCandidate NetherComplexInRegion(int64_t seed, int regionX, int regionZ) {
@@ -309,6 +311,30 @@ namespace perlin::server::structure {
                         best = d;
                         outX = at.x * 16 + 8;
                         outZ = at.z * 16 + 8;
+                    }
+                }
+            } else if (set->grid == Grid::Feature) {
+                // Checking a fossil may generate several terrain columns. Search near the
+                // player first and stop once the next ring is farther than the best start.
+                auto visit = [&](int dx, int dz) {
+                    const double distance = std::hypot(dx, dz);
+                    if (distance >= best || distance > radius)
+                        return;
+                    const auto start = StartOf(i, ChunkPos{cx + dx, cz + dz});
+                    if (!start || !TypeMatches(type, start->type))
+                        return;
+                    best = distance;
+                    outX = (start->box.x0 + start->box.x1) / 2;
+                    outZ = (start->box.z0 + start->box.z1) / 2;
+                };
+                if (radius >= 0)
+                    visit(0, 0);
+                for (int ring = 1; ring <= radius && ring < best; ++ring) {
+                    for (int offset = -ring; offset < ring; ++offset) {
+                        visit(offset, -ring);
+                        visit(ring, offset);
+                        visit(-offset, ring);
+                        visit(-ring, -offset);
                     }
                 }
             } else {

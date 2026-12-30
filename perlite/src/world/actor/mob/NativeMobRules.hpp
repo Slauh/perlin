@@ -1,5 +1,6 @@
 #pragma once
 #include "world/actor/mob/VanillaEntities.hpp"
+#include "world/actor/mob/MobProfiles.hpp"
 #include <string_view>
 
 namespace perlin::server {
@@ -11,18 +12,29 @@ namespace perlin::server {
             v.identifier = id;
             return v;
         };
+        for (const auto& row : kMobProfiles) {
+            auto& mob = add(row.name);
+            mob.width = row.width;
+            mob.height = row.height;
+            mob.scale = row.scale;
+            mob.health = row.health;
+            mob.damage = row.damage;
+            mob.speed = row.speed;
+            mob.babyScale = row.babyScale;
+            mob.babyWidth = row.babyWidth;
+            mob.babyHeight = row.babyHeight;
+            mob.brain = row.brain;
+        }
         for (const char* name :
              {"cow", "sheep", "pig", "chicken", "mooshroom", "goat", "rabbit", "wolf", "cat", "horse",
               "donkey", "mule", "fox", "llama", "polar_bear", "ocelot", "armadillo", "frog"}) {
             auto& v = add(name);
             v.animal.growTicks = 24000;
             v.animal.goldenDandelion = true;
-            v.babyScale = .5f;
+            if (v.babyScale <= 0)
+                v.babyScale = .5f;
         }
         auto& rabbit = add("rabbit");
-        rabbit.width = rabbit.height = 0.67f;
-        rabbit.scale = 0.6f;
-        rabbit.babyScale = 0.4f;
         rabbit.variants = {0, 1, 2, 3, 4, 5};
         add("horse").variants = {0, 1, 2, 3, 4, 5, 6};
         add("llama").variants = {0, 1, 2, 3};

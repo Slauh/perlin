@@ -71,13 +71,14 @@ namespace perlin::server::bedrock {
 
     struct Kelp {
         Kelp();
-        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random, bool bedrockRule = false) const;
         std::array<BlockId, 26> byAge;
     };
     struct Seagrass {
         Seagrass();
-        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random, bool bedrockRule = false) const;
         BlockId single, lower, upper;
+        float tallChance = 0.3f;
     };
     struct SeaPickles {
         SeaPickles();
@@ -108,6 +109,18 @@ namespace perlin::server::bedrock {
         BlockKinds host;
     };
 
-    using Feature = std::variant<Ore, Tree, Flower, SedimentDisk, PlantPatch, StackedPlant, Kelp, Seagrass,
-                                 SeaPickles, HugeMushroom, LeafLitter, MossVegetation, PointedDripstone>;
+    struct WinterIce {
+        bool patch;
+        void Place(RegionView&, const IVec3&, MersenneTwister&) const;
+    };
+    struct ForestRock {
+        void Place(RegionView&, const IVec3&, MersenneTwister&) const;
+    };
+    struct Spring {
+        bool lava;
+        void Place(RegionView&, const IVec3&, MersenneTwister&) const;
+    };
+    using Feature =
+        std::variant<Ore, WinterIce, ForestRock, Tree, Flower, SedimentDisk, PlantPatch, StackedPlant, Kelp,
+                     Seagrass, SeaPickles, HugeMushroom, LeafLitter, MossVegetation, PointedDripstone>;
 }

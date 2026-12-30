@@ -19,10 +19,14 @@ namespace perlin::server::bedrock {
         }
     }
 
-    void SourceBlocks::PlaceIn(ChunkColumn& chunk, int dx, int dz) const {
+    void SourceBlocks::PlaceIn(ChunkColumn& chunk, int dx, int dz, bool checkSource) const {
+        if (dx == 0 && dz == 0)
+            chunk.fluidTicks.insert(chunk.fluidTicks.end(), springs.begin(), springs.end());
         const Blocks& catalog = Blocks::Get();
         const uint16_t water = catalog.Id("water");
-        for (const auto& [y, x, z, block] : chunks[Slot(dx, dz)]) {
+        for (const auto& [y, x, z, block, expected] : chunks[Slot(dx, dz)]) {
+            if (checkSource && chunk.Get(x, y, z) != expected)
+                continue;
             // Adjacent decoration sources are generated independently. Never cut a trunk
             // when a later source extends its canopy across the chunk boundary.
             if (catalog.Is(block, Tag::Leaves) && catalog.Is(chunk.Get(x, y, z), Tag::Logs))
@@ -91,15 +95,24 @@ namespace perlin::server::bedrock {
         if (!Contains(p) || std::abs((p.x >> 4) - source.x) > 1 || std::abs((p.z >> 4) - source.z) > 1) {
             return;
         }
+        const uint16_t expected = Blocks::Runtime(Get(p));
         changed.insert_or_assign(Key(p), block);
         int16_t& top = changedTop[Column(p.x, p.z)];
         top = std::max(top, static_cast<int16_t>(p.y + 1));
         const int dx = (p.x >> 4) - source.x, dz = (p.z >> 4) - source.z;
         if (std::abs(dx) <= 1 && std::abs(dz) <= 1) {
-            written.chunks[SourceBlocks::Slot(dx, dz)].push_back({static_cast<int16_t>(p.y),
-                                                                  static_cast<uint8_t>(p.x & 15),
-                                                                  static_cast<uint8_t>(p.z & 15), block});
+            written.chunks[SourceBlocks::Slot(dx, dz)].push_back(
+                {static_cast<int16_t>(p.y), static_cast<uint8_t>(p.x & 15), static_cast<uint8_t>(p.z & 15),
+                 block, expected});
         }
+    }
+
+    void RegionView::SetSpring(const IVec3& p, BlockId block) {
+        if (!Contains(p) || (p.x >> 4) != source.x || (p.z >> 4) != source.z)
+            return;
+        Set(p, block);
+        written.springs.push_back({Blocks::Runtime(block), static_cast<int16_t>(p.y),
+                                   static_cast<uint8_t>(p.x & 15), static_cast<uint8_t>(p.z & 15)});
     }
 
     SourceBlocks RegionView::TakeBlocks() {

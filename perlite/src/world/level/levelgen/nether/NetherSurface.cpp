@@ -177,6 +177,10 @@ namespace perlin::server::nether {
                     const bool beach = !deltas && materials[0].Sample(nx / 2, 109, nz / 2) > 0;
                     const uint16_t first = deltas ? palette.basalt : palette.soulSand,
                                    second = deltas ? palette.blackstone : palette.soulSoil;
+                    // Bedrock is solid when the cap builder finds transitions. A density
+                    // gap already occupied by the roof cannot expose a new floor.
+                    std::fill_n(substrate.begin(), layers.floor[index], palette.netherrack);
+                    std::fill_n(substrate.end() - layers.roof[index], layers.roof[index], palette.netherrack);
                     ApplyCappedSurface(substrate, column, palette.netherrack, firstFloor ? first : second,
                                        deltas || firstCeiling ? first : second, floorDepth, ceilingDepth,
                                        beach, palette.gravel, kSeaLevel);

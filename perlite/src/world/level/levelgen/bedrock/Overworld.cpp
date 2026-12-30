@@ -101,6 +101,8 @@ namespace perlin::server::bedrock {
             return GeneratorBiomeOf(static_cast<uint8_t>(BiomeAt(x, y, z)));
         };
         structures = std::make_unique<structure::StructureGenerator>(std::move(probe));
+        if (!java)
+            chambers = std::make_unique<TrialChambers>(seed, config.dataDir);
     }
 
     std::shared_ptr<const SurfaceWindow::Tile> OverworldBackend::SurfaceTile(int cx, int cz) const {
@@ -203,6 +205,10 @@ namespace perlin::server::bedrock {
         // Structures replace the features in their way.
         if (structures) {
             structures->Place(pos.x, pos.z, out);
+            if (chambers)
+                chambers->Place(pos, out, [this](int x, int y, int z) {
+                    return BiomeAt(x, y, z);
+                });
         }
         if (!java)
             FreezeSurface(pos, out, surface);
@@ -240,7 +246,8 @@ namespace perlin::server::bedrock {
             return true;
         }
         const std::string_view name = kBiomeTable[index].name;
-        const bool cave = name == "lush_caves" || name == "dripstone_caves" || name == "deep_dark";
+        const bool cave = name == "lush_caves" || name == "dripstone_caves" || name == "deep_dark" ||
+                          name == "sulfur_caves" || name == "ice_caves";
         const auto check = [&](int px, int pz) {
             const auto matches = [&](int py) {
                 if (BiomeAt(px, py, pz) != id) {

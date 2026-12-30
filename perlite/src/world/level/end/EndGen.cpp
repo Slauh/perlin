@@ -19,7 +19,6 @@ namespace perlin::server::theend {
             return BlockCatalog::Instance().DefaultBlock(name);
         }
 
-
         struct ChorusBlocks {
             uint16_t plant = Block("minecraft:chorus_plant");
             uint16_t flower = [] {
@@ -214,6 +213,9 @@ namespace perlin::server::theend {
                             set(s.x + k, s.height + h, s.z + l, bars);
                         }
         set(s.x, s.height, s.z, bedrock);
+        // The crystal starts over fire. Its actor keeps the flame lit on subsequent ticks.
+        static const uint16_t fire = Block("minecraft:fire");
+        set(s.x, s.height + 1, s.z, fire);
     }
 
     std::array<Spike, 10> Spikes(int64_t seed) {

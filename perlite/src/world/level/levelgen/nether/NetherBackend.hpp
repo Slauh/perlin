@@ -34,6 +34,7 @@ namespace perlin::server::nether {
         int BiomeAt(int x, int z) const {
             return TableIndex(climate.AtBlock(x, z));
         }
+        TerrainLookup terrain;
         int64_t seed;
         Density density;
         Climate climate;

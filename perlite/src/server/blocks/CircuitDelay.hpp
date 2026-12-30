@@ -10,6 +10,10 @@ namespace perlin::server {
         explicit RepeaterLine(bool on) : last(on) {
             slots.fill(static_cast<uint8_t>(2 + on));
         }
+        // A side lock discards pulses still travelling toward the output.
+        void Lock() {
+            slots.fill(slots.front());
+        }
         bool Advance(bool input, int delay) {
             const int d = std::clamp(delay, 1, 4) - 1;
             if (input == last)

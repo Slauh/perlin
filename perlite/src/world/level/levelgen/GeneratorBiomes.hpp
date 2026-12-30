@@ -9,7 +9,7 @@ namespace perlin::server {
         std::string_view name, bedrockName;
         uint8_t id; // on the network
     };
-    extern const std::array<GeneratorBiome, 66> kGeneratorBiomes;
+    extern const std::array<GeneratorBiome, 67> kGeneratorBiomes;
 
     // Index of a name such as "cherry_grove", or -1.
     int GeneratorBiomeIndex(std::string_view name);

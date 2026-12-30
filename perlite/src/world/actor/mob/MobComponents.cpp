@@ -68,7 +68,18 @@ namespace perlin::server::actor {
         give(mobflag::Aquatic, Swims{});
         give(mobflag::Burns, BurnsInDaylight{});
         give(mobflag::Spider, ClimbsWalls{});
-        give(mobflag::Ranged, Bow{brain.ranged, brain.hardRanged});
+        if (is(mobflag::Ranged)) {
+            Bow bow{brain.ranged, brain.hardRanged};
+            const std::string_view name(def.id);
+            bow.arrowMeta = name == "minecraft:bogged"    ? 26
+                            : name == "minecraft:stray"   ? 19
+                            : name == "minecraft:parched" ? 35
+                                                          : 0;
+            bow.snowball = name == "minecraft:snow_golem";
+            bow.trident = name == "minecraft:drowned";
+            bow.potion = name == "minecraft:witch";
+            mob.emplace<Bow>(bow);
+        }
         give(mobflag::Explodes,
              Explodes{def.explosionPower, brain.swellStart, brain.swellStop, brain.fuseTicks});
         give(mobflag::LaysEggs, LaysEggs{});

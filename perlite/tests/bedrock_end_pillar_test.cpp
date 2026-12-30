@@ -40,7 +40,8 @@ int main(int argc, char** argv) {
         const auto state = [&](int dx, int dy, int dz) {
             return catalog.StateText(column.Get(12 + dx, height + dy, (zCenter + dz) & 15));
         };
-        if (state(0, 0, 0) != "minecraft:bedrock[infiniburn_bit=true]" ||
+        if (column.Get(12, height + 1, zCenter & 15) != catalog.DefaultBlock("minecraft:fire") ||
+            state(0, 0, 0) != "minecraft:bedrock[infiniburn_bit=true]" ||
             state(0, 3, 0) !=
                 "minecraft:iron_bars[minecraft:connection_east=true,minecraft:connection_north=true,minecraft:connection_south=true,minecraft:connection_west=true]" ||
             state(-2, 1, -2) !=

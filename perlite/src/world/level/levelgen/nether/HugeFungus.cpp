@@ -1,23 +1,25 @@
+#include "world/level/levelgen/nether/Vines.hpp"
 #include "world/level/levelgen/nether/NetherView.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 
 namespace perlin::server::nether {
-    void GrowHugeFungus(View& v, bedrock::MersenneTwister& r, int x, int y, int z, bool warped) {
+    void GrowHugeFungus(SourceView& v, bedrock::MersenneTwister& r, int x, int y, int z, bool warped) {
         const FeatureBlocks& id = v.blocks;
-        const uint16_t nylium = warped ? id.warpedNylium : id.crimsonNylium;
         int height = 4 + r.NextInt(10);
         if (r.NextInt(12) == 0)
             height *= 2;
-        if (y + height + 1 >= 127)
+        if (y + height + 1 >= 128)
             return;
-        while (y > 0) {
+        for (int drops = 0; y > 0; ++drops) {
             const auto below = v.Get(x, y - 1, z), here = v.Get(x, y, z);
             if (below == id.lava || here == id.lava)
                 return;
-            if (below == nylium && v.Air(x, y, z))
+            if (below == id.warpedNylium || below == id.crimsonNylium || below == id.soulSoil)
                 break;
+            if (drops == 100)
+                return;
             --y;
         }
         if (y <= 0)
@@ -25,17 +27,18 @@ namespace perlin::server::nether {
         const bool thick = r.NextFloat() < 0.06f;
         const uint16_t stem = warped ? id.warpedStem : id.crimsonStem;
         const uint16_t hat = warped ? id.warpedWart : id.wartBlock;
-        const auto replaceable = [&](int px, int py, int pz) {
+        const auto replaceable = [&](int px, int py, int pz, bool trunk = false) {
             const auto block = v.Get(px, py, pz);
             return block == BlockRegistry::kAir || block == id.crimsonRoots || block == id.warpedRoots ||
-                   block == id.sprouts || block == id.crimsonFungus || block == id.warpedFungus;
+                   block == id.sprouts || block == id.lava || block == id.fire || block == id.soulFire ||
+                   (trunk && (block == id.crimsonFungus || block == id.warpedFungus));
         };
         const int radius = thick ? 1 : 0;
         for (int dx = -radius; dx <= radius; ++dx)
             for (int dz = -radius; dz <= radius; ++dz) {
                 const bool corner = thick && std::abs(dx) == radius && std::abs(dz) == radius;
                 for (int h = 0; h < height; ++h)
-                    if (replaceable(x + dx, y + h, z + dz) && (!corner || r.NextFloat() < 0.1f))
+                    if (replaceable(x + dx, y + h, z + dz, true) && (!corner || r.NextFloat() < 0.1f))
                         v.Set(x + dx, y + h, z + dz, stem);
             }
         // The height of the cap decides how wide its lower layers are.
@@ -49,8 +52,7 @@ namespace perlin::server::nether {
                 len *= 2;
             if (r.NextInt(5) == 0)
                 len = 1;
-            for (int i = 0; i < len && v.Air(px, py - 1 - i, pz); ++i)
-                v.Set(px, py - 1 - i, pz, id.weepingVines);
+            VineColumn(v, px, py - 1, pz, len, 23, false, r);
         };
         for (int py = capBottom; py <= capTop; ++py) {
             int capRadius = py < capTop - r.NextInt(3) ? 2 : 1;

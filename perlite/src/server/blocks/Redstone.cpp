@@ -831,9 +831,11 @@ namespace perlin::server {
                 if (n.kind == Kind::Wire) {
                     connections[k] = "side";
                     power = std::max(power, n.power - 1);
-                } else if ((n.kind == Kind::Repeater || n.kind == Kind::Comparator ||
-                            n.kind == Kind::Observer) &&
-                           (q.Offset(n.support) == p || q.Offset(n.support, -1) == p)) {
+                } else if (n.kind == Kind::Comparator ||
+                           (n.kind == Kind::Repeater &&
+                            (q.Offset(n.support) == p || q.Offset(n.support, -1) == p)) ||
+                           (n.kind == Kind::Observer && q.Offset(n.support, -1) == p) ||
+                           (n.kind == Kind::Piston && q.Offset(n.support) != p)) {
                     connections[k] = "side";
                 } else if (n.kind == Kind::Block || n.kind == Kind::Lever || n.kind == Kind::Button ||
                            n.kind == Kind::Torch || n.kind == Kind::Plate || n.kind == Kind::OtherSource ||
@@ -878,6 +880,8 @@ namespace perlin::server {
             if (next != *id)
                 Change(p, *id, next);
             if (locked) {
+                if (auto line = repeaters.find(p); line != repeaters.end())
+                    line->second.Lock();
                 timers.erase(p);
                 return;
             }
@@ -1111,7 +1115,12 @@ namespace perlin::server {
                 int input = 0;
                 if (t.kind == TimerKind::RepeaterSwitch) {
                     const auto info = Describe(t.expected);
-                    input = RepeaterLocked(p, info) ? -1 : RepeaterInput(p, info);
+                    if (RepeaterLocked(p, info)) {
+                        if (auto line = repeaters.find(p); line != repeaters.end())
+                            line->second.Lock();
+                        input = -1;
+                    } else
+                        input = RepeaterInput(p, info);
                 } else if (t.kind == TimerKind::ComparatorSwitch) {
                     const auto info = Describe(t.expected);
                     input = ComparatorInput(p, info);

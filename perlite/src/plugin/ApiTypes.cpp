@@ -1,3 +1,4 @@
+#include "world/level/block/ScriptStates.hpp"
 #include "plugin/ApiTypes.hpp"
 
 #include "world/actor/BlockShape.hpp"
@@ -78,7 +79,7 @@ namespace perlin::server::api {
         info.name = BlockRegistry::Instance().Name(block);
         info.runtimeId = static_cast<uint32_t>(BlockRegistry::Instance().Hash(block));
         info.liquid = BlockLiquid(block) ? 1u : 0u;
-        for (const auto& [key, value] : BlockRegistry::Instance().States(block))
+        for (const auto& [key, value] : ScriptStates(block))
             info.states.emplace_back(key, StateText(value));
         return info;
     }

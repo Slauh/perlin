@@ -1,3 +1,4 @@
+#include "world/level/block/ScriptStates.hpp"
 #include "support/ReferenceTerrain.hpp"
 #include "world/level/levelgen/GeneratorBiomes.hpp"
 #include "world/level/block/BlockCatalog.hpp"
@@ -11,7 +12,7 @@
 #include <unordered_map>
 
 namespace {
-    std::string DescribeBlock(uint16_t id, bool includeStates) {
+    std::string DescribeBlock(uint16_t id, bool includeStates, bool script) {
         const auto& registry = perlin::BlockRegistry::Instance();
         std::string name = registry.Name(id);
         if (!includeStates)
@@ -19,7 +20,7 @@ namespace {
         std::ostringstream line;
         line << name << " {";
         bool first = true;
-        for (const auto& [key, value] : registry.States(id)) {
+        for (const auto& [key, value] : script ? perlin::server::ScriptStates(id) : registry.States(id)) {
             if (!first)
                 line << ',';
             first = false;
@@ -43,7 +44,8 @@ int main(int argc, char** argv) {
     using perlin::kMinY;
     using perlin::kHeight;
     std::ios::sync_with_stdio(false);
-    const bool includeStates = argc > 1 && std::string_view(argv[argc - 1]) == "--block-states";
+    const bool script = argc > 1 && std::string_view(argv[argc - 1]) == "--script-states";
+    const bool includeStates = script || (argc > 1 && std::string_view(argv[argc - 1]) == "--block-states");
     if (includeStates)
         --argc;
     perlin::logSink = [](perlin::LogLevel, std::string_view, std::string_view text) {
@@ -51,7 +53,7 @@ int main(int argc, char** argv) {
     };
     if (argc != 2 && (argc < 5 || argc > 8)) {
         std::cerr
-            << "usage: bedrock_reference_columns DATA [SEED CHUNK_X CHUNK_Z [raw|decorated|structured|biomes [COLUMN_STEP [overworld|nether|the_end]]]] [--block-states]\n";
+            << "usage: bedrock_reference_columns DATA [SEED CHUNK_X CHUNK_Z [raw|decorated|structured|biomes [COLUMN_STEP [overworld|nether|the_end]]]] [--block-states|--script-states]\n";
         return 1;
     }
     const std::filesystem::path data(argv[1]);
@@ -102,7 +104,7 @@ int main(int argc, char** argv) {
                 const auto id = out.Get(x, y, z);
                 auto [it, inserted] = descriptions.try_emplace(id);
                 if (inserted)
-                    it->second = DescribeBlock(id, includeStates);
+                    it->second = DescribeBlock(id, includeStates, script);
                 std::cout << centre.x * 16 + x << ' ' << y << ' ' << centre.z * 16 + z << ' ' << it->second
                           << '\n';
             }

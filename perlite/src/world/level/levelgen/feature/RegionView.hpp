@@ -31,13 +31,16 @@ namespace perlin::server::bedrock {
             int16_t y;
             uint8_t x, z;
             BlockId block;
+            uint16_t expected;
         };
         std::array<std::vector<Write>, 9> chunks;
         static size_t Slot(int dx, int dz) {
             return static_cast<size_t>((dz + 1) * 3 + dx + 1);
         }
+        // Springs originate inside the source chunk.
+        std::vector<GeneratedFluidTick> springs;
         // Writes the blocks that fall in the chunk `dx`, `dz` away from the source.
-        void PlaceIn(ChunkColumn& chunk, int dx, int dz) const;
+        void PlaceIn(ChunkColumn& chunk, int dx, int dz, bool checkSource = false) const;
     };
 
     // The world as one source chunk decorates it: undecorated terrain under the source's own blocks.
@@ -47,6 +50,7 @@ namespace perlin::server::bedrock {
         RegionView(ChunkPos center, ChunkPos source, const ChunkColumn* const* region, RawSurface& surface);
         BlockId Get(const IVec3& p) const override;
         void Set(const IVec3& p, BlockId block);
+        void SetSpring(const IVec3& p, BlockId block);
         static bool Contains(const IVec3& p) {
             return p.y >= kMinY && p.y < kMinY + kHeight;
         }

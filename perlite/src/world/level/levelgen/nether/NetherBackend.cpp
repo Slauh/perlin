@@ -11,11 +11,20 @@ namespace perlin::server::nether {
         : seed(static_cast<int64_t>(config.seed)), density(seed), climate(seed), surface(seed),
           netherrack(BlockCatalog::Instance().DefaultBlock("netherrack")),
           lava(BlockCatalog::Instance().DefaultBlock("lava")) {
+        terrain = [this, cache = std::make_shared<ChunkCache<ChunkColumn>>(192)](int cx, int cz) {
+            return cache->Get(cx, cz, [&] {
+                ChunkColumn raw;
+                const ChunkPos pos{cx, cz};
+                Generate({&pos, 1}, {&raw, 1});
+                return raw;
+            });
+        };
         if (!config.generateStructures) {
             return;
         }
         structure::WorldProbe probe;
         probe.seed = seed;
+        probe.dataDir = config.dataDir;
         probe.dimension = kNether;
         probe.minY = 0;
         probe.maxY = kHeight - 1;
@@ -26,6 +35,7 @@ namespace perlin::server::nether {
         probe.biome = [this](int x, int, int z) {
             return BiomeAt(x, z);
         };
+        probe.terrain = terrain;
         structures = std::make_unique<structure::StructureGenerator>(std::move(probe));
     }
 
@@ -67,7 +77,7 @@ namespace perlin::server::nether {
         if (structures) {
             structures->Place(pos.x, pos.z, out);
         }
-        DecorateNether(seed, pos.x, pos.z, region, scattered, out);
+        DecorateNether(seed, pos.x, pos.z, region, scattered, out, terrain);
     }
 
     bool NetherBackend::LocateBiome(int biome, int fromX, int fromZ, int radius,

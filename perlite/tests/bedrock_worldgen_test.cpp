@@ -84,7 +84,7 @@ static void Mersenne() {
 
 static void Tree() {
     const BiomeTree& tree = BiomeTree::Overworld();
-    CHECK(tree.Entries().size() == 7594, "%zu climate entries", tree.Entries().size());
+    CHECK(tree.Entries().size() == 7595, "%zu climate entries", tree.Entries().size());
     uint64_t state = 12345;
     auto lcg = [&] {
         state = state * 6364136223846793005ull + 1442695040888963407ull;
@@ -151,22 +151,37 @@ static void LocatedBiomes() {
     Xoroshiro random(236621124415672384LL);
     const BedrockTerrain terrain(random.ForkPositional());
     std::atomic<bool> cancel{false};
-    const auto surface = [](int, int) { return 64; };
+    const auto surface = [](int, int) {
+        return 64;
+    };
     const int id = ClimateBiomeAt(terrain, -32, 69, -32);
     const auto hit = LocateClimate(terrain, id, 0, 0, 4000, cancel, surface);
     CHECK(hit && ClimateBiomeAt(terrain, (*hit)[0], (*hit)[1], (*hit)[2]) == id, "locate result");
-    const auto cave = LocateClimate(terrain, kBiomeTable[BiomeByName("deep_dark")].id, 0, 0, 4000, cancel, surface);
+    const auto cave =
+        LocateClimate(terrain, kBiomeTable[BiomeByName("deep_dark")].id, 0, 0, 4000, cancel, surface);
     CHECK(cave && (*cave)[1] < 0, "deep dark below ground");
     cancel = true;
     CHECK(!LocateClimate(terrain, id, 0, 0, 4000, cancel, surface), "cancel search");
     // Bedrock 1.26.52.3 locate results. Include negative coordinates and an underground sample.
-    const struct { int x, y, z; const char* name; } samples[] = {
-        {-240, -59, -240, "deep_dark"}, {528, 63, -80, "jungle"}, {-688, 73, -3088, "beach"},
-        {-720, 71, -176, "dappled_forest"}, {-3344, 112, 7312, "cherry_grove"}, {304, 98, -1392, "birch_forest"},
-        {1552, 63, -2416, "bamboo_jungle"}, {-720, 79, -1008, "birch_forest_mutated"},
-        {3152, 65, -7440, "cold_taiga"}, {-560, 63, 144, "cold_ocean"}, {-752, 63, 176, "deep_cold_ocean"},
-        {2736, 63, -6736, "deep_frozen_ocean"}, {816, 63, -592, "deep_lukewarm_ocean"},
-        {-1040, 63, -944, "deep_ocean"}, {-3952, 67, -5968, "desert"},
+    const struct {
+        int x, y, z;
+        const char* name;
+    } samples[] = {
+        {-240, -59, -240, "deep_dark"},
+        {528, 63, -80, "jungle"},
+        {-688, 73, -3088, "beach"},
+        {-720, 71, -176, "dappled_forest"},
+        {-3344, 112, 7312, "cherry_grove"},
+        {304, 98, -1392, "birch_forest"},
+        {1552, 63, -2416, "bamboo_jungle"},
+        {-720, 79, -1008, "birch_forest_mutated"},
+        {3152, 65, -7440, "cold_taiga"},
+        {-560, 63, 144, "cold_ocean"},
+        {-752, 63, 176, "deep_cold_ocean"},
+        {2736, 63, -6736, "deep_frozen_ocean"},
+        {816, 63, -592, "deep_lukewarm_ocean"},
+        {-1040, 63, -944, "deep_ocean"},
+        {-3952, 67, -5968, "desert"},
     };
     for (const auto& sample : samples) {
         const int actual = ClimateBiomeAt(terrain, sample.x, sample.y, sample.z);

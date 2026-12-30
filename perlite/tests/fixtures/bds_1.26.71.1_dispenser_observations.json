@@ -1,0 +1,160 @@
+{
+  "server_version": "1.26.71.1",
+  "source": "observed using a local BDS Script API behavior pack on a flat seed-42 world",
+  "observations": {
+    "AUTO_DISP": [
+      {
+        "machine": {
+          "type": "minecraft:dispenser",
+          "states": {
+            "triggered_bit": true,
+            "facing_direction": 5
+          },
+          "items": [
+            [
+              "minecraft:bucket",
+              1
+            ],
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "target": {
+          "type": "minecraft:water",
+          "states": {
+            "liquid_depth": 0
+          }
+        },
+        "entities": []
+      },
+      {
+        "machine": {
+          "type": "minecraft:dispenser",
+          "states": {
+            "triggered_bit": true,
+            "facing_direction": 5
+          },
+          "items": [
+            [
+              "minecraft:bucket",
+              1
+            ],
+            [
+              "minecraft:water_bucket",
+              1
+            ],
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "target": {
+          "type": "minecraft:air",
+          "states": {}
+        },
+        "entities": []
+      },
+      {
+        "machine": {
+          "type": "minecraft:dispenser",
+          "states": {
+            "triggered_bit": true,
+            "facing_direction": 5
+          },
+          "items": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "target": {
+          "type": "minecraft:air",
+          "states": {}
+        },
+        "entities": [
+          "minecraft:cow"
+        ]
+      },
+      {
+        "machine": {
+          "type": "minecraft:dispenser",
+          "states": {
+            "triggered_bit": true,
+            "facing_direction": 5
+          },
+          "items": [
+            [
+              "minecraft:flint_and_steel",
+              1
+            ],
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "target": {
+          "type": "minecraft:fire",
+          "states": {
+            "minecraft:connection_west": false,
+            "minecraft:connection_up": false,
+            "minecraft:connection_south": false,
+            "minecraft:connection_north": false,
+            "minecraft:connection_east": false,
+            "age": 0
+          }
+        },
+        "entities": []
+      },
+      {
+        "machine": {
+          "type": "minecraft:dispenser",
+          "states": {
+            "triggered_bit": true,
+            "facing_direction": 5
+          },
+          "items": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "target": {
+          "type": "minecraft:stone",
+          "states": {
+            "stone_type": "stone"
+          }
+        },
+        "entities": [
+          "minecraft:item"
+        ]
+      }
+    ]
+  }
+}

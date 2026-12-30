@@ -1,3 +1,4 @@
+#include "world/level/block/ScriptStates.hpp"
 #include "plugin/api/Ops.hpp"
 
 #include "plugin/ActorApiPolicy.hpp"
@@ -34,6 +35,18 @@ namespace perlin::server::api {
             StateList states;
             for (const auto& [key, value] : texts)
                 states.emplace_back(key, ParseState(value));
+            // Treat compatibility keys as assertions. Conflicting values cannot select a block.
+            auto properties = ScriptProperties(FullName(name), states);
+            for (const auto& [key, value] : properties) {
+                const auto found = std::ranges::find(states, key, &StateList::value_type::first);
+                if (found == states.end())
+                    continue;
+                if (found->second != value)
+                    return std::nullopt;
+                states.erase(found);
+            }
+            if (states.empty())
+                return PlainBlock(name);
             std::ranges::sort(states, {}, &StateList::value_type::first);
             const int32_t hash = BlockNetworkHash(FullName(name), states);
             const auto& catalog = BlockCatalog::Instance();

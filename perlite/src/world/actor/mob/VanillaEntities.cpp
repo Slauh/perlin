@@ -158,24 +158,30 @@ namespace perlin::server {
         }
         VanillaRangedAttack Ranged(json::View v) {
             VanillaRangedAttack r;
-            if (!v.isObject() || v.contains("burst_shots") || v.contains("charge_shoot_trigger"))
+            if (!v.isObject() || v.contains("charge_shoot_trigger"))
                 return r;
             double radius = v["attack_radius"].number(v["attack_range"]["max"].number());
             if (radius > 0 && radius <= 128)
                 r.radius = static_cast<float>(radius);
-            const auto& interval = v["attack_interval"];
-            const auto& min = interval.isObject() ? interval["min"]
-                              : interval.isNull() ? v["attack_interval_min"]
-                                                  : interval;
-            const auto& max = interval.isObject() ? interval["max"]
-                              : interval.isNull() ? v["attack_interval_max"]
-                                                  : interval;
-            if (min.isNumber() && max.isNumber()) {
-                r.minTicks = Ticks(min.number());
-                r.maxTicks = Ticks(max.number());
-                if (r.minTicks <= 0 || r.maxTicks < r.minTicks)
-                    r.minTicks = r.maxTicks = 0;
-            }
+            const double low = v["attack_radius_min"].number(v["attack_range"]["min"].number());
+            if (low > 0 && low <= (r.radius > 0 ? r.radius : 15))
+                r.minimum = static_cast<float>(low);
+            const double shots = v["burst_shots"].number(1);
+            if (shots >= 1 && shots <= 1024)
+                r.shots = static_cast<int>(shots);
+            const auto ticks = [](double seconds) {
+                return seconds >= 0 && seconds <= 3600 ? static_cast<int>(static_cast<float>(seconds) * 20.f)
+                                                       : 0;
+            };
+            r.burstTicks = ticks(v["burst_interval"].number());
+            r.sightTicks = ticks(v["target_in_sight_time"].number(1));
+            r.follow = v["in_range_movement_mode"].str() == "follow_target";
+            const auto interval = v["attack_interval"];
+            const double fallback = interval.number();
+            r.minTicks = ticks(v["attack_interval_min"].number(interval["min"].number(fallback)));
+            r.maxTicks = ticks(v["attack_interval_max"].number(interval["max"].number(fallback)));
+            if (r.maxTicks < r.minTicks)
+                r.maxTicks = r.minTicks;
             return r;
         }
         VanillaBrain ReadBrain(json::View entity) {
@@ -223,13 +229,20 @@ namespace perlin::server {
                 if (fuse > 0)
                     b.fuseTicks = fuse;
             }
-            if (id == "minecraft:skeleton" || id == "minecraft:stray" || id == "minecraft:bogged" ||
-                id == "minecraft:parched") {
-                auto normal = Ranged(groups["minecraft:ranged_attack"]["minecraft:behavior.ranged_attack"]);
-                if (normal.radius || normal.minTicks)
-                    b.ranged = normal;
-                b.hardRanged =
-                    Ranged(groups["minecraft:ranged_attack_hard"]["minecraft:behavior.ranged_attack"]);
+            for (const char* mode : {"minecraft:ranged_attack", "minecraft:ranged_mode", "ranged_unit",
+                                     "minecraft:ranged_mode_normal"}) {
+                const auto attack = Ranged(groups[mode]["minecraft:behavior.ranged_attack"]);
+                if (attack.radius > 0 || attack.maxTicks > 0) {
+                    b.ranged = attack;
+                    break;
+                }
+            }
+            for (const char* mode : {"minecraft:ranged_attack_hard", "minecraft:ranged_mode_hard"}) {
+                const auto attack = Ranged(groups[mode]["minecraft:behavior.ranged_attack"]);
+                if (attack.radius > 0 || attack.maxTicks > 0) {
+                    b.hardRanged = attack;
+                    break;
+                }
             }
             return b;
         }

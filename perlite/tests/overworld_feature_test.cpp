@@ -145,6 +145,14 @@ namespace {
         CHECK(ground.Is(8, 64, 8, "seagrass") && waterlog::IsWater(ground.out->GetLiquid(8, 64, 8)));
         ground.Place(Kelp(), {4, 100, 4});
         CHECK(ground.Count("kelp") == 0);
+        ground.Fill(5, 5, 64, 66, 5, 5, Block("water"));
+        RawSurface surface({0, 0}, ground.region.data());
+        RegionView view({0, 0}, {0, 0}, ground.region.data(), surface);
+        MersenneTwister rng(7);
+        Kelp().Place(view, {5, 67, 5}, rng, true);
+        for (int y = 64; y <= 66; ++y)
+            CHECK(Blocks::Get().SameKind(view.Get({5, y, 5}), Block("kelp")));
+        CHECK(view.Air({5, 67, 5}));
     }
 
     void TestDripstone() {
@@ -155,9 +163,35 @@ namespace {
         CHECK(Blocks::Get().Flag(ground.out->Get(8, 69, 8), "hanging"));
     }
 
+    void TestNaturalFeatures() {
+        Ground ground;
+        ground.Place(WinterIce{false}, {8, 64, 8});
+        CHECK(ground.Count("packed_ice") == 0);
+        ground.Fill(4, 12, 63, 63, 4, 12, Block("snow"));
+        ground.Place(WinterIce{false}, {8, 64, 8});
+        CHECK(ground.Is(8, 69, 8, "packed_ice"));
+        ground.Place(WinterIce{true}, {8, 64, 8});
+        CHECK(ground.Count("packed_ice") == 13 || ground.Count("packed_ice") == 29);
+        ground.Place(ForestRock{}, {8, 64, 8});
+        CHECK(ground.Count("mossy_cobblestone") > 0);
+        ground.Place(Spring{false}, {8, 30, 8});
+        CHECK(ground.Is(8, 30, 8, "stone"));
+        ground.Fill(7, 7, 30, 30, 8, 8, kAirId);
+        ground.Place(Spring{false}, {8, 30, 8});
+        CHECK(ground.Is(8, 30, 8, "water"));
+        CHECK(ground.out->fluidTicks.size() == 1);
+        CHECK(!ground.out->fluidTicks.empty() &&
+              (ground.out->fluidTicks.front() == GeneratedFluidTick{Block("water"), 30, 8, 8}));
+        ground.Place(Spring{true}, {8, 30, 8});
+        CHECK(ground.Is(8, 30, 8, "lava"));
+        ground.Fill(9, 9, 30, 30, 8, 8, kAirId);
+        ground.Place(Spring{true}, {8, 30, 8});
+        CHECK(ground.Is(8, 30, 8, "stone"));
+    }
+
     void TestRules() {
         const OverworldFeatures features(42);
-        CHECK(features.Rules().size() == 74);
+        CHECK(features.Rules().size() == 85);
         CHECK(OverworldFeatures(42, true).Rules().size() == 49);
         Ground ground;
         for (ChunkColumn& column : ground.raw) {
@@ -204,6 +238,7 @@ int main(int argc, char** argv) {
     TestSediment();
     TestWaterPlants();
     TestDripstone();
+    TestNaturalFeatures();
     TestRules();
     std::printf("overworld_feature_test: %d failed\n", g_failed);
     return g_failed ? 1 : 0;

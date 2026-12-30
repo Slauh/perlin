@@ -447,6 +447,8 @@ namespace perlin::server::bedrock {
           }()),
           swamp(Seeded(static_cast<uint32_t>(LevelSeed32(seed)), 2)), frozenMajor(Seeded(3456, 3)),
           frozenMinor(Seeded(2345, 1)),
+          iceCaveGradient(factory.HashOf("minecraft:ice_cave_gradient"), -4, std::array{1.0, 0.0, 1.0}),
+          sulfurCaveGradient(factory.HashOf("minecraft:sulfur_cave_gradient"), -5, std::array{1.0, 0.0, 1.0}),
           icebergSurface(MakeNoise(Level32Factory(seed), "minecraft:iceberg_surface", -6, 3)),
           icebergPillar(MakeNoise(Level32Factory(seed), "minecraft:iceberg_pillar", -6, 4)),
           icebergRoof(MakeNoise(Level32Factory(seed), "minecraft:iceberg_pillar_roof", -3, 1)),
@@ -466,6 +468,8 @@ namespace perlin::server::bedrock {
                 if (java)
                     continue;
                 const std::string_view name = info.pack;
+                if (name == "ice_plains_spikes")
+                    b.materials.top = palette.snowBlock;
                 if (name == "frozen_peaks" || name == "jagged_peaks")
                     b.temperature = -0.7f;
                 else if (name == "cold_taiga")
@@ -572,6 +576,35 @@ namespace perlin::server::bedrock {
                     break;
                 default:
                     buildDefault();
+                }
+            }
+        if (floorRandom)
+            return;
+        // The subsurface builder runs below the preliminary surface, before carvers.
+        static const auto calcite = Block("calcite"), sulfur = Block("sulfur"), cinnabar = Block("cinnabar");
+        for (int lx = 0; lx < 16; ++lx)
+            for (int lz = 0; lz < 16; ++lz) {
+                const int x = chunk.MinX() + lx, z = chunk.MinZ() + lz;
+                const int height = preliminary.At(x >> 2, z >> 2);
+                const int top = height == kSurfaceNotFound ? minY : std::clamp(height - 8, minY, maxY);
+                for (int y = minY; y <= top; ++y) {
+                    const int id = volume.IdAt(lx, y, lz);
+                    if (id != 196 && id != 194)
+                        continue;
+                    const auto block = chunk.Get(lx, y, lz);
+                    if (block == palette.air || block == palette.bedrock || palette.IsLiquid(block))
+                        continue;
+                    const float value = std::clamp(
+                        (id == 196 ? iceCaveGradient : sulfurCaveGradient).Value(x, y, z), -1.f, 1.f);
+                    if (id == 196) {
+                        if ((value > -.5f && value <= .2f) || (value > .3f && value <= .5f))
+                            chunk.Set(lx, y, lz, palette.packedIce);
+                        else if (value > -.6f && value <= .7f)
+                            chunk.Set(lx, y, lz, calcite);
+                    } else if (value > 0.f && value <= .4f)
+                        chunk.Set(lx, y, lz, sulfur);
+                    else if ((value > -.4f && value <= -.1f) || value > .4f)
+                        chunk.Set(lx, y, lz, cinnabar);
                 }
             }
     }

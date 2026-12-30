@@ -15,8 +15,9 @@
 namespace perlin::server::structure {
     using bedrock::LegacyRandom;
 
-    // What the generator can say about the world without generating chunks.
+    // Terrain queries used when choosing structure starts.
     struct WorldProbe {
+        std::string dataDir;
         int64_t seed = 0;
         int dimension = kOverworld;
         int minY = -64, maxY = 319;
@@ -27,6 +28,7 @@ namespace perlin::server::structure {
         // The biome at a block, an index into kGeneratorBiomes.
         std::function<int(int x, int y, int z)> biome;
 
+        std::function<std::shared_ptr<const ChunkColumn>(int cx, int cz)> terrain;
         bool BiomeIn(int x, int y, int z, std::initializer_list<std::string_view> names) const;
     };
 

@@ -1,3 +1,5 @@
+#include "world/level/levelgen/nether/Vines.hpp"
+#include "world/level/levelgen/nether/Basalt.hpp"
 #include "world/level/levelgen/nether/NetherFeatures.hpp"
 #include "world/level/levelgen/nether/NetherView.hpp"
 
@@ -5,16 +7,7 @@
 
 namespace perlin::server::nether {
     namespace {
-        using bedrock::LegacyRandom;
-
-        // The 64-bit decoration seed of the vines and the basalt columns.
-        int64_t LegacyDecorationSeed(int64_t seed, int minX, int minZ) {
-            LegacyRandom r(seed);
-            const int64_t a = r.NextLong() | 1, b = r.NextLong() | 1;
-            return bedrock::WrapAdd(bedrock::WrapMul(minX, a), bedrock::WrapMul(minZ, b)) ^ seed;
-        }
-
-        void PlaceFungi(View& v, int64_t seed, int cx, int cz, bool warped) {
+        void PlaceFungi(SourceView& v, int64_t seed, int cx, int cz, bool warped) {
             const auto level = static_cast<uint32_t>(seed);
             const uint32_t ruleSeed = bedrock::FeatureRuleSeed(
                 bedrock::DecorationSeed(level, bedrock::LargeFeatureMultipliers(level), cx, cz),
@@ -24,67 +17,7 @@ namespace perlin::server::nether {
             for (int n = 0; n < 8; ++n) {
                 const int x = cx * 16 + scatter.NextInt(16), z = cz * 16 + scatter.NextInt(16),
                           y = scatter.NextInt(120);
-                if (v.BiomeAt(x, z) == (warped ? kWarpedForestId : kCrimsonForestId)) {
-                    GrowHugeFungus(v, shape, x, y, z, warped);
-                }
-            }
-        }
-
-        void PlaceVines(View& v, LegacyRandom r, int minX, int minZ, bool warped) {
-            const auto& id = v.blocks;
-            const uint16_t nylium = warped ? id.warpedNylium : id.crimsonNylium;
-            const auto within = [&](int bound) {
-                return r.NextInt(bound);
-            };
-            const auto difference = [&](int bound) {
-                const int first = within(bound);
-                return first - within(bound);
-            };
-            for (int n = 0; n < 16; ++n) {
-                within(16);
-            }
-            // Vines follow the draws of the plant patches that once shared their stream.
-            for (int n = 0; n < 6; ++n) {
-                const int x = minX + within(16), z = minZ + within(16), y = within(128);
-                for (int i = 0; i < 64; ++i) {
-                    const int dx = difference(8), dy = difference(4), dz = difference(8);
-                    if (v.Air(x + dx, y + dy, z + dz) && v.Get(x + dx, y + dy - 1, z + dz) == nylium) {
-                        within(warped ? 3 : 4);
-                    }
-                }
-            }
-            for (int n = 0; n < 10; ++n) {
-                const int x = minX + within(16), z = minZ + within(16), y = within(128);
-                if (!v.Air(x, y, z) ||
-                    (warped ? v.Get(x, y - 1, z) != nylium : v.Get(x, y + 1, z) != id.netherrack)) {
-                    continue;
-                }
-                // The length is drawn again for every block.
-                for (int k = 0; k < 1 + within(8) && v.Air(x, warped ? y + k : y - k, z); ++k) {
-                    v.Set(x, warped ? y + k : y - k, z, warped ? id.twistingVines : id.weepingVines);
-                }
-            }
-        }
-
-        void PlaceBasaltColumns(View& v, LegacyRandom r, int minX, int minZ) {
-            for (int n = 0; n < 4; ++n) {
-                const int x = minX + r.NextInt(16), z = minZ + r.NextInt(16);
-                for (int y = 32; y < 110; ++y) {
-                    if (!v.Air(x, y, z) || v.Air(x, y - 1, z)) {
-                        continue;
-                    }
-                    const int height = 1 + r.NextInt(5), reach = r.NextInt(3);
-                    for (int dx = -reach; dx <= reach; ++dx) {
-                        for (int dz = -reach; dz <= reach; ++dz) {
-                            for (int k = 0; k < height - std::abs(dx) - std::abs(dz); ++k) {
-                                if (v.Air(x + dx, y + k, z + dz)) {
-                                    v.Set(x + dx, y + k, z + dz, v.blocks.basalt);
-                                }
-                            }
-                        }
-                    }
-                    break;
-                }
+                GrowHugeFungus(v, shape, x, y, z, warped);
             }
         }
 
@@ -109,7 +42,7 @@ namespace perlin::server::nether {
             {"minecraft:warped_fungus_feature", kWarpedForestId, 20, 24, 33, &FeatureBlocks::warpedFungus},
             {"minecraft:warped_roots_feature", kWarpedForestId, 32, 64, 0, &FeatureBlocks::warpedRoots}};
 
-        void PlaceRule(View& v, const PlantRule& rule, uint32_t ruleSeed, int cx, int cz) {
+        void PlaceRule(SourceView& v, const PlantRule& rule, uint32_t ruleSeed, int cx, int cz) {
             const auto& id = v.blocks;
             const uint16_t plant = id.*rule.block;
             bedrock::MersenneTwister scatter(ruleSeed), shape(ruleSeed);
@@ -119,17 +52,10 @@ namespace perlin::server::nether {
             for (int n = 0; n < rule.count; ++n) {
                 const int x = cx * 16 + scatter.NextInt(16), z = cz * 16 + scatter.NextInt(16),
                           y = rule.minY + scatter.NextInt(120 - rule.minY);
-                if (v.BiomeAt(x, z) != rule.biome) {
-                    continue;
-                }
-                if (!v.Near(x, z, 8)) {
-                    shape.Skip(7 * rule.tries);
-                    continue;
-                }
                 for (int k = 0; k < rule.tries; ++k) {
                     const int pz = z + triangle(8), py = y + triangle(4), px = x + triangle(8);
                     shape.Skip(1);
-                    if (!v.Near(px, pz, 0) || !v.Air(px, py, pz)) {
+                    if (!v.Air(px, py, pz)) {
                         continue;
                     }
                     const uint16_t below = v.Get(px, py - 1, pz);
@@ -142,41 +68,37 @@ namespace perlin::server::nether {
         }
     }
 
-    void PlaceFungiAndBasalt(View& view, int64_t seed) {
-        for (int oz = -1; oz <= 1; ++oz) {
-            for (int ox = -1; ox <= 1; ++ox) {
-                const int cx = view.chunkX + ox, cz = view.chunkZ + oz;
-                const int minX = cx * 16, minZ = cz * 16;
-                const uint8_t biome = view.BiomeAt(minX + 8, minZ + 8);
-                const auto stream = [&](int step) {
-                    return LegacyRandom(LegacyDecorationSeed(seed, minX, minZ) + 4 + 10000ll * step);
-                };
-                if (biome == kCrimsonForestId || biome == kWarpedForestId) {
-                    const bool warped = biome == kWarpedForestId;
-                    PlaceFungi(view, seed, cx, cz, warped);
-                    PlaceVines(view, stream(9), minX, minZ, warped);
-                } else if (biome == kBasaltDeltasId) {
-                    PlaceBasaltColumns(view, stream(2), minX, minZ);
-                }
+    void PlaceBiomeFeatures(SourceView& region, uint8_t biome, int64_t seed, int cx, int cz) {
+        auto population = DecorationRandom(seed, cx, cz);
+        const auto base = population.Seed();
+        auto run = [&](std::string_view name, int attempts, int ceiling, auto feature) {
+            const auto salt = bedrock::FeatureRuleSeed(base, bedrock::FeatureRuleHash(name));
+            bedrock::MersenneTwister scatter(salt), shape(salt);
+            for (int i = 0; i < attempts; ++i) {
+                const int x = cx * 16 + scatter.NextInt(16);
+                const int z = cz * 16 + scatter.NextInt(16);
+                const int y = scatter.NextInt(ceiling);
+                feature(region, x, y, z, shape);
             }
+        };
+        if (biome == kBasaltDeltasId) {
+            run("minecraft:basalt_columns_feature", 5, 124, BasaltColumns<SourceView>);
+            run("minecraft:delta_feature", 50, 124, LavaDelta<SourceView>);
         }
-    }
-
-    void PlaceSmallPlants(View& view, int64_t seed) {
-        const auto level = static_cast<uint32_t>(bedrock::LevelSeed32(seed));
-        const auto multipliers = bedrock::LargeFeatureMultipliers(level);
-        for (int oz = -1; oz <= 1; ++oz) {
-            for (int ox = -1; ox <= 1; ++ox) {
-                const int cx = view.chunkX + ox, cz = view.chunkZ + oz;
-                const uint32_t base = bedrock::DecorationSeed(level, multipliers, cx, cz);
-                for (const PlantRule& rule : kPlantRules) {
-                    if (view.HasBiome(cx, cz, rule.biome)) {
-                        PlaceRule(view, rule,
-                                  bedrock::FeatureRuleSeed(base, bedrock::FeatureRuleHash(rule.name)), cx,
-                                  cz);
-                    }
-                }
-            }
+        if (biome == kSoulSandValleyId)
+            run("minecraft:basalt_pillar_feature", int(std::round(10.f + 10.f * population.NextFloat())), 124,
+                HangingPillar<SourceView>);
+        if (biome == kCrimsonForestId || biome == kWarpedForestId) {
+            const bool warped = biome == kWarpedForestId;
+            PlaceFungi(region, seed, cx, cz, warped);
+            if (warped)
+                run("minecraft:twisting_vines_cluster_feature", 5, 120, TwistingCluster);
+            else
+                run("minecraft:weeping_vines_cluster_feature", 10, 124, WeepingCluster);
         }
+        for (const auto& rule : kPlantRules)
+            if (biome == rule.biome)
+                PlaceRule(region, rule, bedrock::FeatureRuleSeed(base, bedrock::FeatureRuleHash(rule.name)),
+                          cx, cz);
     }
 }

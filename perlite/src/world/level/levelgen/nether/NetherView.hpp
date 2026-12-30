@@ -4,6 +4,7 @@
 #include "world/level/levelgen/Generator.hpp"
 #include "world/level/levelgen/bedrock/Random.hpp"
 
+#include "world/level/levelgen/nether/NetherFeatures.hpp"
 #include <array>
 #include <bitset>
 #include <cstdint>
@@ -117,6 +118,11 @@ namespace perlin::server::nether {
             }
             return column->Get(x & 15, y, z & 15);
         }
+        bool Solid(int x, int y, int z) const {
+            const auto block = Get(x, y, z);
+            return block != BlockRegistry::kAir && block != blocks.lava && block != blocks.fire &&
+                   block != blocks.soulFire && block != blocks.brownMushroom && block != blocks.redMushroom;
+        }
         bool Air(int x, int y, int z) const {
             return Get(x, y, z) == BlockRegistry::kAir;
         }
@@ -137,6 +143,18 @@ namespace perlin::server::nether {
                      block});
             }
         }
+        void Overlay(int dx, int dz, const SourceBlocks& previous) {
+            for (int x = -1; x <= 1; ++x)
+                for (int z = -1; z <= 1; ++z) {
+                    if (std::abs(dx + x) > 1 || std::abs(dz + z) > 1)
+                        continue;
+                    for (const auto& w : previous.chunks[SourceBlocks::Slot(x, z)]) {
+                        const int bx = (sourceX + dx + x) * 16 + w.x, bz = (sourceZ + dz + z) * 16 + w.z;
+                        changes[Key(bx, w.y, bz)] = w.block;
+                        changedColumns.set(Column(bx, bz));
+                    }
+                }
+        }
         SourceBlocks written;
 
     private:
@@ -156,11 +174,11 @@ namespace perlin::server::nether {
     };
 
     // Each replays its sources around the chunk; called in this order.
-    void PlaceScattered(View& view, int64_t seed, ChunkCache<SourceBlocks>& sources);
+    void PlaceScattered(View& view, int64_t seed, ChunkCache<SourceBlocks>& sources,
+                        const TerrainLookup& terrain);
     void PlaceAncientDebris(View& view, int64_t seed);
-    void PlaceFungiAndBasalt(View& view, int64_t seed);
-    void PlaceSmallPlants(View& view, int64_t seed);
+    void PlaceBiomeFeatures(SourceView& region, uint8_t biome, int64_t seed, int cx, int cz);
     void PlaceSoulSand(View& view, int64_t seed);
 
-    void GrowHugeFungus(View& view, bedrock::MersenneTwister& random, int x, int y, int z, bool warped);
+    void GrowHugeFungus(SourceView& view, bedrock::MersenneTwister& random, int x, int y, int z, bool warped);
 }

@@ -4,10 +4,12 @@
 #include "world/level/levelgen/bedrock/Random.hpp"
 
 #include <array>
+#include <functional>
 #include <cstdint>
 
 namespace perlin::server::nether {
     struct SourceBlocks;
+    using TerrainLookup = std::function<std::shared_ptr<const ChunkColumn>(int, int)>;
     enum class ScatterKind {
         OpenSpring,
         Fire,
@@ -92,5 +94,6 @@ namespace perlin::server::nether {
 
     // `region` holds the undecorated chunks around (see Generator.hpp), `sources` what the chunks nearby scatter.
     void DecorateNether(int64_t seed, int chunkX, int chunkZ, const ChunkColumn* const region[],
-                        ChunkCache<SourceBlocks>& sources, ChunkColumn& out);
+                        ChunkCache<SourceBlocks>& sources, ChunkColumn& out,
+                        const TerrainLookup& terrain = {});
 }

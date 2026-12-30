@@ -64,4 +64,22 @@ namespace perlin::server::bedrock {
             view.Set(p.Up(up * i), spikes[up < 0][static_cast<size_t>(length - 1 - i)]);
         }
     }
+
+    void Spring::Place(RegionView& view, const IVec3& p, MersenneTwister&) const {
+        static const BlockKinds host{"stone",       "deepslate",  "tuff", "calcite",    "snow",
+                                     "powder_snow", "packed_ice", "dirt", "coarse_dirt"};
+        if (!host.Contains(view.Get(p.Up())) || !host.Contains(view.Get(p.Down())) ||
+            (!view.Air(p) && !host.Contains(view.Get(p))))
+            return;
+        int openings = 0;
+        for (const auto side : {IVec3{1, 0, 0}, IVec3{-1, 0, 0}, IVec3{0, 0, 1}, IVec3{0, 0, -1}}) {
+            const auto id = view.Get(p + side);
+            if (id == kAirId)
+                ++openings;
+            else if (!host.Contains(id))
+                return;
+        }
+        if (openings == 1)
+            view.SetSpring(p, view.blocks.Id(lava ? "lava" : "water"));
+    }
 }

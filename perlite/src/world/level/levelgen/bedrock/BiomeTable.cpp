@@ -93,6 +93,7 @@ namespace perlin::server::bedrock {
         {"crimson_forest", "crimson_forest", 179, false},
         {"warped_forest", "warped_forest", 180, false},
         {"basalt_deltas", "basalt_deltas", 181, false},
+        {"ice_caves", "ice_caves", 196, true},
     };
-    extern const int kBiomeTableSize = 89;
+    extern const int kBiomeTableSize = 90;
 }

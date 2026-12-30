@@ -1,3 +1,6 @@
+#include "world/level/levelgen/feature/SurfaceShapes.hpp"
+#include "world/level/levelgen/bedrock/Terrain.hpp"
+
 #include "world/level/levelgen/feature/Features.hpp"
 
 #include <string>
@@ -118,5 +121,54 @@ namespace perlin::server::bedrock {
             (view.blocks.Is(below, Tag::Dirt) || soil.Contains(below))) {
             view.Set(p, litter);
         }
+    }
+    void WinterIce::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
+        const auto& blocks = view.blocks;
+        const auto snow = blocks.Id("snow"), ice = blocks.Id("ice"), packed = blocks.Id("packed_ice");
+        int y = p.y;
+        while (y > kMinY + 2 && view.Air({p.x, y, p.z}))
+            --y;
+        if (view.Get({p.x, y, p.z}) != snow)
+            return;
+        if (patch) {
+            const int radius = 2 + random.NextInt(2);
+            const auto dirt = blocks.Id("dirt");
+            for (int x = -radius; x <= radius; ++x)
+                for (int z = -radius; z <= radius; ++z) {
+                    if (x * x + z * z > radius * radius)
+                        continue;
+                    for (int h = y - 1; h <= y + 1; ++h) {
+                        const IVec3 cell{p.x + x, h, p.z + z};
+                        const auto id = view.Get(cell);
+                        if (id == ice || id == snow || blocks.SameKind(id, dirt))
+                            view.Set(cell, packed);
+                    }
+                }
+            return;
+        }
+        const auto grass = blocks.Id("grass_block");
+        BuildIceSpike(random, y, kSeaLevel, [&](int x, int h, int z, bool root) {
+            const IVec3 cell{p.x + x, h, p.z + z};
+            const auto id = view.Get(cell);
+            if (id == packed)
+                return root;
+            if (id != snow && id != ice && id != grass && id != kAirId && !blocks.Is(id, Tag::Dirt))
+                return false;
+            view.Set(cell, packed);
+            return true;
+        });
+    }
+
+    void ForestRock::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
+        const BlockKinds ground{"grass_block", "dirt", "coarse_dirt", "stone"};
+        IVec3 base = p;
+        while (base.y > kMinY + 3 && !ground.Contains(view.Get(base.Down())))
+            --base.y;
+        if (base.y <= kMinY + 3)
+            return;
+        const auto rock = view.blocks.Id("mossy_cobblestone");
+        BuildForestRock(random, [&](int x, int y, int z) {
+            view.Set(base + IVec3{x, y, z}, rock);
+        });
     }
 }

@@ -27,7 +27,7 @@ namespace perlin::server::bedrock {
             // Heights to pick from, or the surface.
             std::optional<std::pair<int, int>> heights;
             Feature feature;
-            enum class Draw { Default, Uniform, Triangle };
+            enum class Draw { Default, Uniform, Triangle, KelpNoise, SeagrassPatch };
             Draw draw = Draw::Default;
             int denominator = 1;
         };
@@ -43,7 +43,7 @@ namespace perlin::server::bedrock {
         uint32_t seed;
         std::pair<uint32_t, uint32_t> multipliers;
         std::vector<Rule> rules;
-        std::array<size_t, 3> passEnds{}; // underground, surface, flowers
+        std::array<size_t, 4> passEnds{}; // first, underground, surface, flowers
         mutable ChunkCache<SourceBlocks> sources{1024};
     };
 }

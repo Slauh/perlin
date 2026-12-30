@@ -77,41 +77,42 @@ int main(int argc, char** argv) {
     std::optional<Redstone> circuits;
     const auto restart = [&] {
         world.clear();
-        circuits.emplace(blocks, clock,
-                         Redstone::Outside{.conducts =
-                                               [&](uint16_t b) {
-                                                   return registry.Name(b) == "minecraft:stone" ||
-                                                          registry.Name(b) == "minecraft:redstone_block";
-                                               },
-                                           .analog = [&](const Pos& p) -> std::optional<int> {
-                                               const auto it = analog.find(p);
-                                               return it == analog.end() ? std::nullopt
-                                                                         : std::optional(it->second);
-                                           },
-                                           .movable =
-                                               [](const Pos&, uint16_t) {
-                                                   return true;
-                                               },
-                                           .drop = [](const Pos&, uint16_t) {},
-                                           .primeTnt =
-                                               [&](const Pos& p) {
-                                                   CHECK(p == at(20));
-                                                   ++primed;
-                                                   return true;
-                                               },
-                                           .opened =
-                                               [&](const Pos&, bool) {
-                                                   ++sounds;
-                                               },
-                                           .rang = [](const Pos&) {},
-                                           .chestViewers =
-                                               [](const Pos&) {
-                                                   return 0;
-                                               },
-                                           .daylight = [&](const Pos&, bool inverted) {
-                                               return Daylight::at(clock.TimeOfDay(), false, false, false)
-                                                   .power(15, inverted);
-                                           }});
+        circuits.emplace(
+            blocks, clock,
+            Redstone::Outside{
+                .conducts =
+                    [&](uint16_t b) {
+                        return registry.Name(b) == "minecraft:stone" ||
+                               registry.Name(b) == "minecraft:redstone_block";
+                    },
+                .analog = [&](const Pos& p) -> std::optional<int> {
+                    const auto it = analog.find(p);
+                    return it == analog.end() ? std::nullopt : std::optional(it->second);
+                },
+                .movable =
+                    [](const Pos&, uint16_t) {
+                        return true;
+                    },
+                .drop = [](const Pos&, uint16_t) {},
+                .primeTnt =
+                    [&](const Pos& p) {
+                        CHECK(p == at(20));
+                        ++primed;
+                        return true;
+                    },
+                .opened =
+                    [&](const Pos&, bool) {
+                        ++sounds;
+                    },
+                .rang = [](const Pos&) {},
+                .chestViewers =
+                    [](const Pos&) {
+                        return 0;
+                    },
+                .daylight =
+                    [&](const Pos&, bool inverted) {
+                        return Daylight::at(clock.TimeOfDay(), false, false, false).power(15, inverted);
+                    }});
     };
     restart();
     blocks.changed = [&](const BlockChange& change) {
@@ -269,7 +270,8 @@ int main(int argc, char** argv) {
     // An analog signal entering the repeater from the side freezes its current output.
     set(at(1, 6, 2), named("redstone_block"));
     set(at(1, 6, 1), state("unpowered_comparator", {{"minecraft:cardinal_direction", std::string("south")},
-                                                    {"output_lit_bit", false}, {"output_subtract_bit", false}}));
+                                                    {"output_lit_bit", false},
+                                                    {"output_subtract_bit", false}}));
     for (int t = 82; t <= 86; ++t)
         tick(t);
     CHECK(num(at(1), "locked") == 1);
@@ -361,6 +363,29 @@ int main(int argc, char** argv) {
     tick(212);
     tick(214);
     CHECK(power(at(2)) == 15);
+    // A lateral comparator joins dust, but the observer's sensing face does not.
+    restart();
+    const auto eastArm = [&]() -> std::string {
+        for (const auto& [key, value] : registry.States(world[at(0)]))
+            if (key == "redstone_east")
+                return std::get<std::string>(value);
+        return {};
+    };
+    set(at(0), named("redstone_wire"));
+    set(at(0, 6, 1), named("redstone_wire"));
+    set(at(1), state("unpowered_comparator", {{"minecraft:cardinal_direction", std::string("south")},
+                                              {"output_lit_bit", false},
+                                              {"output_subtract_bit", false}}));
+    tick(220);
+    CHECK(eastArm() == "side");
+    set(at(1),
+        state("observer", {{"minecraft:facing_direction", std::string("west")}, {"powered_bit", false}}));
+    tick(221);
+    CHECK(eastArm() == "none");
+    set(at(1),
+        state("observer", {{"minecraft:facing_direction", std::string("east")}, {"powered_bit", false}}));
+    tick(222);
+    CHECK(eastArm() == "side");
     // Observer faces west, pulses east and drives a bulb only on a rising edge.
     restart();
     analog.clear();

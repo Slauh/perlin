@@ -7,7 +7,7 @@
 namespace perlin::server {
 
     // Native mob metadata. The external-file parser is retained for offline comparison tools;
-    // normal server startup uses independently authored built-in values.
+    // normal server startup uses built-in profiles for the supported server version.
     struct VanillaSize {
         int variant = 0; // the "minecraft:variant" the client draws the size from (slimes: 1, 2, 4)
         float width = 0, height = 0;
@@ -18,6 +18,9 @@ namespace perlin::server {
     struct VanillaRangedAttack {
         float radius = 0;
         int minTicks = 0, maxTicks = 0;
+        float minimum = 0;
+        int shots = 1, burstTicks = 0, sightTicks = 20;
+        bool follow = false;
     };
     struct VanillaBrain {
         float playerRange = 0;

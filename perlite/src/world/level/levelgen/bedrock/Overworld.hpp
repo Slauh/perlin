@@ -1,3 +1,4 @@
+#include "world/level/levelgen/bedrock/TrialChambers.hpp"
 #pragma once
 #include "world/level/levelgen/ChunkCache.hpp"
 #include "world/level/levelgen/Generator.hpp"
@@ -71,6 +72,7 @@ namespace perlin::server::bedrock {
         OverworldFeatures features;
         SpawnRules spawnRules;
         std::unique_ptr<structure::StructureGenerator> structures;
+        std::unique_ptr<TrialChambers> chambers;
         mutable ChunkCache<CornerColumns> corners{1024};
         mutable ChunkCache<BiomeSamples> biomeSamples{16384};
         mutable ChunkCache<SurfaceWindow::Tile> surfaceTiles{16384};

@@ -1,7 +1,7 @@
 #include "world/level/levelgen/GeneratorBiomes.hpp"
 
 namespace perlin::server {
-    const std::array<GeneratorBiome, 66> kGeneratorBiomes = {{
+    const std::array<GeneratorBiome, 67> kGeneratorBiomes = {{
         {"mushroom_fields", "mushroom_island", 14},
         {"deep_frozen_ocean", "deep_frozen_ocean", 47},
         {"frozen_ocean", "frozen_ocean", 46},
@@ -68,6 +68,7 @@ namespace perlin::server {
         {"end_midlands", "the_end", 9},
         {"small_end_islands", "the_end", 9},
         {"end_barrens", "the_end", 9},
+        {"ice_caves", "ice_caves", 196},
     }};
 
     int GeneratorBiomeIndex(std::string_view name) {

@@ -89,6 +89,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64
     perlite_test(worldgen_hash_test ARGS "${PERLIN_DATA_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/worldgen_hashes.txt")
 endif()
 perlite_test(bedrock_mob_brain_test)
+perlite_test(bedrock_mechanics_test)
 perlite_test(bedrock_loot_test)
 perlite_test(mob_ground_navigation_test)
 perlite_test(overworld_feature_test ARGS "${PERLIN_DATA_DIR}")

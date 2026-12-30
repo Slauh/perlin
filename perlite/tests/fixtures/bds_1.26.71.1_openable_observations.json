@@ -1,0 +1,280 @@
+{
+  "server_version": "1.26.71.1",
+  "source": "observed using a local BDS Script API behavior pack on a flat seed-42 world",
+  "observations": {
+    "AUTO_OPEN_BEFORE": [
+      [
+        {
+          "type": "minecraft:iron_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": false,
+            "door_hinge_bit": false
+          }
+        },
+        {
+          "type": "minecraft:iron_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": true,
+            "door_hinge_bit": false
+          }
+        }
+      ],
+      [
+        {
+          "type": "minecraft:wooden_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": false,
+            "door_hinge_bit": false
+          }
+        },
+        {
+          "type": "minecraft:wooden_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": true,
+            "door_hinge_bit": false
+          }
+        }
+      ],
+      {
+        "type": "minecraft:trapdoor",
+        "states": {
+          "upside_down_bit": false,
+          "open_bit": false,
+          "direction": 0
+        }
+      },
+      {
+        "type": "minecraft:fence_gate",
+        "states": {
+          "minecraft:cardinal_direction": "south",
+          "in_wall_bit": false,
+          "open_bit": false,
+          "direction": 0
+        }
+      },
+      {
+        "type": "minecraft:tnt",
+        "states": {
+          "explode_bit": false,
+          "allow_underwater_bit": false
+        }
+      }
+    ],
+    "AUTO_OPEN_ON": [
+      [
+        {
+          "type": "minecraft:iron_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": true,
+            "direction": 0,
+            "upper_block_bit": false,
+            "door_hinge_bit": false
+          }
+        },
+        {
+          "type": "minecraft:iron_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": true,
+            "direction": 0,
+            "upper_block_bit": true,
+            "door_hinge_bit": false
+          }
+        }
+      ],
+      [
+        {
+          "type": "minecraft:wooden_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": true,
+            "direction": 0,
+            "upper_block_bit": false,
+            "door_hinge_bit": false
+          }
+        },
+        {
+          "type": "minecraft:wooden_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": true,
+            "direction": 0,
+            "upper_block_bit": true,
+            "door_hinge_bit": false
+          }
+        }
+      ],
+      {
+        "type": "minecraft:trapdoor",
+        "states": {
+          "upside_down_bit": false,
+          "open_bit": true,
+          "direction": 0
+        }
+      },
+      {
+        "type": "minecraft:fence_gate",
+        "states": {
+          "minecraft:cardinal_direction": "south",
+          "in_wall_bit": false,
+          "open_bit": true,
+          "direction": 0
+        }
+      },
+      {
+        "type": "minecraft:air",
+        "states": {}
+      }
+    ],
+    "AUTO_TNT": [
+      "minecraft:tnt"
+    ],
+    "AUTO_OPEN_OFF": [
+      [
+        {
+          "type": "minecraft:iron_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": false,
+            "door_hinge_bit": false
+          }
+        },
+        {
+          "type": "minecraft:iron_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": true,
+            "door_hinge_bit": false
+          }
+        }
+      ],
+      [
+        {
+          "type": "minecraft:wooden_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": false,
+            "door_hinge_bit": false
+          }
+        },
+        {
+          "type": "minecraft:wooden_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": true,
+            "door_hinge_bit": false
+          }
+        }
+      ],
+      {
+        "type": "minecraft:trapdoor",
+        "states": {
+          "upside_down_bit": false,
+          "open_bit": false,
+          "direction": 0
+        }
+      },
+      {
+        "type": "minecraft:fence_gate",
+        "states": {
+          "minecraft:cardinal_direction": "south",
+          "in_wall_bit": false,
+          "open_bit": false,
+          "direction": 0
+        }
+      },
+      {
+        "type": "minecraft:air",
+        "states": {}
+      }
+    ],
+    "AUTO_OPEN_MANUAL": [
+      [
+        {
+          "type": "minecraft:iron_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": false,
+            "door_hinge_bit": false
+          }
+        },
+        {
+          "type": "minecraft:iron_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": true,
+            "door_hinge_bit": false
+          }
+        }
+      ],
+      [
+        {
+          "type": "minecraft:wooden_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": false,
+            "door_hinge_bit": false
+          }
+        },
+        {
+          "type": "minecraft:wooden_door",
+          "states": {
+            "minecraft:cardinal_direction": "south",
+            "open_bit": false,
+            "direction": 0,
+            "upper_block_bit": true,
+            "door_hinge_bit": false
+          }
+        }
+      ],
+      {
+        "type": "minecraft:trapdoor",
+        "states": {
+          "upside_down_bit": false,
+          "open_bit": true,
+          "direction": 0
+        }
+      },
+      {
+        "type": "minecraft:fence_gate",
+        "states": {
+          "minecraft:cardinal_direction": "south",
+          "in_wall_bit": false,
+          "open_bit": false,
+          "direction": 0
+        }
+      },
+      {
+        "type": "minecraft:air",
+        "states": {}
+      }
+    ]
+  }
+}

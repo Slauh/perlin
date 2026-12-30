@@ -1,3 +1,4 @@
+#include "world/level/levelgen/bedrock/BiomeTags.hpp"
 #include "world/level/levelgen/feature/Features.hpp"
 
 #include <algorithm>
@@ -47,16 +48,16 @@ namespace perlin::server::bedrock {
         }
     }
 
-    void Kelp::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
+    void Kelp::Place(RegionView& view, const IVec3& p, MersenneTwister& random, bool bedrockRule) const {
         const IVec3 q{p.x, view.Surface(p.x, p.z), p.z};
         if (!view.Water(q) || !CanSurvive(view, byAge[0], q)) {
             return;
         }
-        const int depth = WaterDepth(view, q);
-        if (depth < 4) {
+        const int depth = bedrockRule ? std::min(26, WaterDepth(view, q)) : WaterDepth(view, q);
+        if (depth < (bedrockRule ? 3 : 4)) {
             return;
         }
-        const int length = std::min(depth - 1, 3 + random.NextInt(depth - 3));
+        const int length = depth == 3 ? 3 : 3 + random.NextInt(depth - 3);
         random.Skip(4);
         for (int i = 0; i < length; ++i) {
             view.Set(q.Up(i), byAge[static_cast<size_t>(std::clamp(25 - length + i, 0, 25))]);
@@ -73,18 +74,26 @@ namespace perlin::server::bedrock {
         upper = shape("double_top");
     }
 
-    void Seagrass::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
+    void Seagrass::Place(RegionView& view, const IVec3& p, MersenneTwister& random, bool bedrockRule) const {
         static const BlockKinds plants{"kelp", "seagrass"};
         const IVec3 q{p.x, view.Surface(p.x, p.z), p.z};
         if (!view.Water(q) || !CanSurvive(view, single, q)) {
             // A taken column uses fewer random words than a new plant, and bare ground none.
-            if (plants.Contains(view.Get(q))) {
+            if (plants.Contains(view.Get(q)) || (bedrockRule && view.Solid(q.Down()))) {
                 random.Skip(4);
             }
             return;
         }
-        const bool tall = random.NextFloat() < 0.3 && view.Water(q.Up());
+        const bool wantsTall = random.NextFloat() < tallChance;
         random.Skip(4);
+        const bool tall = wantsTall && view.Water(q.Up());
+        if (bedrockRule) {
+            static const auto cold = BiomesTagged("frozen_river") | BiomesTagged("frozen_ocean") |
+                                     BiomesTagged("deep_frozen_ocean");
+            if ((wantsTall && !tall) || (cold.test(view.Raw(p.x, p.z).NetBiome(p.x & 15, p.z & 15)) &&
+                                         !view.Water(q.Up(tall ? 2 : 1))))
+                return;
+        }
         view.Set(q, tall ? lower : single);
         if (tall) {
             view.Set(q.Up(), upper);

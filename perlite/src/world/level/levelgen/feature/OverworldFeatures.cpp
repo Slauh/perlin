@@ -1,8 +1,11 @@
+#include "world/level/levelgen/DecorationOrder.hpp"
 #include "world/level/levelgen/feature/OverworldFeatures.hpp"
 
 #include "world/level/levelgen/Generator.hpp"
 #include "world/level/levelgen/bedrock/BiomeTags.hpp"
 
+#include "world/level/levelgen/bedrock/Surface.hpp"
+#include <cmath>
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -205,9 +208,57 @@ namespace perlin::server::bedrock {
         void Run(const Rule& rule, uint8_t biome, bool single) {
             const uint32_t ruleSeed = FeatureRuleSeed(seed, rule.salt);
             MersenneTwister scatter(ruleSeed);
+            if (std::holds_alternative<ForestRock>(rule.feature)) {
+                if (!single && BiomeAt(rule, {source.x * 16, 0, source.z * 16}) != biome)
+                    return;
+                const int count = scatter.NextInt(3);
+                for (int n = 0; n < count; ++n) {
+                    const int z = source.z * 16 + scatter.NextInt(16);
+                    const int x = source.x * 16 + scatter.NextInt(16);
+                    const IVec3 origin{x, view.Surface(x, z), z};
+                    ForestRock{}.Place(view, origin, scatter);
+                }
+                return;
+            }
             if (rule.denominator > 1 && scatter.NextInt(rule.denominator) != 0)
                 return;
             if (rule.chance < 1.0 && scatter.NextFloat() >= rule.chance) {
+                return;
+            }
+            if (rule.draw == Rule::Draw::SeagrassPatch) {
+                const int z = source.z * 16 + scatter.NextInt(16);
+                const int x = source.x * 16 + scatter.NextInt(16);
+                if (!single && BiomeAt(rule, {x, view.Surface(x, z), z}) != biome)
+                    return;
+                MersenneTwister patch(ruleSeed);
+                auto offset = [&] {
+                    const int first = patch.NextInt(9);
+                    return first + patch.NextInt(9) - 8;
+                };
+                const auto& plant = std::get<Seagrass>(rule.feature);
+                for (int i = 0; i < rule.count; ++i) {
+                    const int pz = z + offset();
+                    const int px = x + offset();
+                    plant.Place(view, {px, view.Surface(px, pz), pz}, patch, true);
+                }
+                return;
+            }
+            if (rule.draw == Rule::Draw::KelpNoise) {
+                static const PerlinSimplex noise = [] {
+                    MersenneTwister rng(2345);
+                    return PerlinSimplex(rng, 1, false);
+                }();
+                const int count = static_cast<int>(
+                    std::ceil(noise.Sum2d(source.x * 16 / 80.f, source.z * 16 / 80.f) * rule.count));
+                MersenneTwister shape(ruleSeed);
+                const auto& kelp = std::get<Kelp>(rule.feature);
+                for (int i = 0; i < count; ++i) {
+                    const int z = source.z * 16 + scatter.NextInt(16);
+                    const int x = source.x * 16 + scatter.NextInt(16);
+                    const IVec3 pos{x, view.Surface(x, z), z};
+                    if (single || BiomeAt(rule, pos) == biome)
+                        kelp.Place(view, pos, shape, true);
+                }
                 return;
             }
             std::optional<MersenneTwister> shape;
@@ -247,10 +298,27 @@ namespace perlin::server::bedrock {
 
     OverworldFeatures::OverworldFeatures(int64_t worldSeed, bool java)
         : javaSeed(java ? std::optional{worldSeed} : std::nullopt), seed(static_cast<uint32_t>(worldSeed)),
-          multipliers(LargeFeatureMultipliers(seed)),
-          rules(java ? UndergroundRules() : BedrockUndergroundRules()) {
+          multipliers(LargeFeatureMultipliers(seed)), rules() {
+        if (!java) {
+            auto rocks =
+                OnSurface("minecraft:mega_taiga_first_forest_rock_feature", "mega_taiga", 1, ForestRock{});
+            rocks.biomes |= BiomesTagged("old_growth_spruce_taiga");
+            rules.push_back(std::move(rocks));
+            rules.push_back(OnSurface("minecraft:ice_plains_spikes_first_ice_spike_feature", "ice_spikes", 3,
+                                      WinterIce{false}));
+            rules.push_back(OnSurface("minecraft:ice_plains_spikes_first_ice_patch_feature", "ice_spikes", 2,
+                                      WinterIce{true}));
+        }
         passEnds[0] = rules.size();
-        std::ranges::move(SurfaceRules(), std::back_inserter(rules));
+        std::ranges::move(java ? UndergroundRules() : BedrockUndergroundRules(), std::back_inserter(rules));
+        passEnds[1] = rules.size();
+        auto surface = SurfaceRules();
+        if (!java)
+            std::erase_if(surface, [](const Rule& rule) {
+                return std::holds_alternative<Kelp>(rule.feature) ||
+                       std::holds_alternative<Seagrass>(rule.feature);
+            });
+        std::ranges::move(surface, std::back_inserter(rules));
         if (java) {
             for (auto& rule : rules)
                 if (auto* tree = std::get_if<Tree>(&rule.feature))
@@ -261,9 +329,41 @@ namespace perlin::server::bedrock {
             rules.push_back(OnSurface("perlite:swamp_oak", "swampland", 3, Tree("oak", 5, 9)));
             rules.push_back(OnSurface("perlite:badlands_oak", "wooded_badlands", 2, Tree("oak", 4, 7)));
         }
-        passEnds[1] = rules.size();
-        std::ranges::move(FlowerRules(), std::back_inserter(rules));
         passEnds[2] = rules.size();
+        if (!java) {
+            const auto shallow = BiomesTagged("ocean") & ~BiomesTagged("deep_ocean") &
+                                 ~BiomesTagged("tropical_water") & ~BiomesTagged("salmon_water");
+            const auto luke = BiomesTagged("lukewarm_ocean") | BiomesTagged("deep_lukewarm_ocean");
+            auto kelp = [&](std::string_view name, auto mask, int count) {
+                auto rule = OnSurface(name, "ocean", count, Kelp{});
+                rule.biomes = mask;
+                rule.draw = Rule::Draw::KelpNoise;
+                rules.push_back(std::move(rule));
+            };
+            kelp("minecraft:ocean_after_surface_kelp_feature_rules", BiomesTagged("cod_water") & ~luke, 120);
+            kelp("minecraft:lukewarm_ocean_after_surface_kelp_feature_rules", luke, 80);
+            auto patch = [&](std::string name, auto mask, int count, float tall) {
+                Seagrass grass;
+                grass.tallChance = tall;
+                auto rule = OnSurface("minecraft:" + name + "_after_surface_seagrass_feature_rules", "ocean",
+                                      count, grass);
+                rule.biomes = mask;
+                rule.draw = Rule::Draw::SeagrassPatch;
+                rules.push_back(std::move(rule));
+            };
+            patch("cold_ocean", BiomesTagged("cold_ocean"), 32, .3f);
+            patch("deep_cold_ocean", BiomesTagged("deep_cold_ocean"), 40, .8f);
+            patch("deep_ocean", BiomesTagged("deep_ocean"), 48, .8f);
+            patch("deep_warm_ocean", BiomesTagged("deep_lukewarm_ocean") | BiomesTagged("deep_warm_ocean"),
+                  80, .8f);
+            patch("mangrove_swamp", BiomesTagged("mangrove_swamp"), 64, .6f);
+            patch("ocean", shallow, 48, .3f);
+            patch("river", BiomesTagged("river"), 48, .4f);
+            patch("swamp", BiomesTagged("swamp") & ~BiomesTagged("mangrove_swamp"), 64, .6f);
+            patch("warm_ocean", BiomesTagged("warm_ocean") | BiomesTagged("lukewarm_ocean"), 80, .3f);
+        }
+        std::ranges::move(FlowerRules(), std::back_inserter(rules));
+        passEnds[3] = rules.size();
     }
 
     SourceBlocks OverworldFeatures::BlocksOf(ChunkPos source, ChunkPos center,
@@ -290,20 +390,40 @@ namespace perlin::server::bedrock {
             }
             first = end;
         }
+        if (!javaSeed) {
+            static const auto excluded = BiomesTagged("deep_dark") | BiomesTagged("ice_spikes") |
+                                         BiomesTagged("frozen_ocean") | BiomesTagged("deep_frozen_ocean");
+            MersenneTwister random(
+                FeatureRuleSeed(local, FeatureRuleHash("minecraft:overworld_surface_springs_feature")));
+            for (int i = 0; i < 45; ++i) {
+                const bool lava = i >= 25;
+                const int z = source.z * 16 + random.NextInt(16);
+                const int y = kMinY + (lava ? 8 + random.NextInt(random.NextInt(random.NextInt(240)))
+                                            : random.NextInt(256));
+                const int x = source.x * 16 + random.NextInt(16);
+                if (lava && excluded.test(view.Raw(x, z).BlockNetBiome(x & 15, y, z & 15)))
+                    continue;
+                Spring{lava}.Place(view, {x, y, z}, random);
+            }
+        }
         return view.TakeBlocks();
     }
 
     void OverworldFeatures::Decorate(ChunkPos pos, const ChunkColumn* const region[],
                                      ChunkColumn& out) const {
         RawSurface surface(pos, region);
-        for (int dz = -1; dz <= 1; ++dz) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                const ChunkPos source{pos.x + dx, pos.z + dz};
-                const auto written = sources.Get(source.x, source.z, [&] {
-                    return BlocksOf(source, pos, region, surface);
-                });
-                written->PlaceIn(out, -dx, -dz);
-            }
-        }
+        auto apply = [&](int dx, int dz) {
+            const ChunkPos source{pos.x + dx, pos.z + dz};
+            const auto written = sources.Get(source.x, source.z, [&] {
+                return BlocksOf(source, pos, region, surface);
+            });
+            written->PlaceIn(out, -dx, -dz, !javaSeed);
+        };
+        if (!javaSeed)
+            ForDecorationSources(pos.x, pos.z, apply);
+        else
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dx = -1; dx <= 1; ++dx)
+                    apply(dx, dz);
     }
 }
