@@ -30,7 +30,7 @@ namespace perlin::screen {
         }
         if (!book) {
             if (!live || IsOpen() || host.screens.IsOpen(Id::Death) || host.screens.IsOpen(Id::Inventory) ||
-                host.screens.IsOpen(Id::Pause) || host.chat.IsOpen())
+                host.screens.IsOpen(Id::Pause))
                 return false;
             perlin::book::Document incoming;
             if (!live->ServerUi().TakeBook(incoming, live->World().Serial()))

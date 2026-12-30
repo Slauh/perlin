@@ -27,6 +27,7 @@ namespace perlin::screen {
 
         Screen& Adopt(std::unique_ptr<Screen> screen);
 
+        // A screen that covers the game takes the place of the chat.
         bool Open(Screen& screen);
         bool Close(Screen& screen);
         // Closes every screen that belongs to the world and says whether one was open.
@@ -66,6 +67,8 @@ namespace perlin::screen {
         }
 
     private:
+        void closeChat();
+
         template <class Eligible, class Replace>
         void dispatch(Frame& frame, Eligible&& eligible, Replace&& replace) {
             owner.reset();

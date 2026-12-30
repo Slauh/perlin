@@ -82,6 +82,9 @@ namespace perlin::screen {
     }
 
     bool Manager::Open(Screen& screen) {
+        if (screen.GetTraits().coversGame) {
+            closeChat();
+        }
         const bool changed = !screen.open;
         screen.open = true;
         return changed;
@@ -91,6 +94,14 @@ namespace perlin::screen {
         const bool changed = screen.open;
         screen.open = false;
         return changed;
+    }
+
+    void Manager::closeChat() {
+        Screen* chat = Find(Id::Chat);
+        if (chat && chat->IsOpen()) {
+            chat->Leave(nullptr);
+            Close(*chat);
+        }
     }
 
     bool Manager::LeaveWorld(GameSession* live) {

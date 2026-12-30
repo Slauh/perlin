@@ -1,4 +1,5 @@
 #include "client/screen/Frame.hpp"
+#include "client/screen/OverlayScreen.hpp"
 #include "client/features/mods/ScreenReplacements.hpp"
 #include "client/ui/OverlayTransition.hpp"
 #include "client/ui/Motion.hpp"
@@ -151,6 +152,8 @@ TEST_F(ScreenManagerTest, ClaimedFramesStopTheUpdate) {
 
     m.Open(title);
     m.Open(pause);
+    m.Open(chat);
+    journal.clear();
     EXPECT_TRUE(m.LeaveWorld(nullptr));
     EXPECT_EQ(journal, (std::vector<int>{TestScreen::kLeft + static_cast<int>(Id::Pause),
                                          TestScreen::kLeft + static_cast<int>(Id::Chat)}));
@@ -161,6 +164,25 @@ TEST_F(ScreenManagerTest, ClaimedFramesStopTheUpdate) {
     journal.clear();
     EXPECT_EQ(m.Find(Id::Form), nullptr);
     EXPECT_EQ(m.Find(Id::Chat), &chat);
+}
+
+TEST_F(ScreenManagerTest, CoveringScreensReplaceTheChat) {
+    Manager m;
+    auto& inventory = m.Emplace<TestScreen>(Id::Inventory, Traits{true}, Claim::None, journal);
+    auto& bed = m.Emplace<TestScreen>(Id::Bed, Traits{false}, Claim::None, journal);
+    auto& chat = m.Emplace<CallbackScreen>(Id::Chat, Traits{false});
+    bool chatting = true;
+    chat.isOpen = [&] {
+        return chatting;
+    };
+    chat.leave = [&] {
+        chatting = false;
+    };
+    m.Open(bed);
+    EXPECT_TRUE(m.IsOpen(Id::Chat));
+    m.Open(inventory);
+    EXPECT_FALSE(m.IsOpen(Id::Chat)) << "Escape must reach the container, not a chat behind it";
+    EXPECT_TRUE(m.IsOpen(Id::Inventory));
 }
 
 TEST_F(ScreenManagerTest, IneligibleScreensAreSkipped) {
