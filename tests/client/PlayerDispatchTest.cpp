@@ -151,7 +151,10 @@ namespace perlin::test::handler {
             auto& play = MovementProtocolTestAccess::JavaPlay(session);
             const java::Textures textures{.skin = "/texture/not_there"};
             std::promise<std::shared_ptr<const entity::SkinData>> skin, result;
-            play.skinJobs.push_back({textures, skin.get_future(), {}, result.get_future(),
+            play.skinJobs.push_back({textures,
+                                     skin.get_future(),
+                                     {},
+                                     result.get_future(),
                                      std::make_shared<std::atomic<bool>>(true)});
             session.javaWorld.QueueSkin("first", textures);
             skin.set_value(nullptr);
@@ -470,6 +473,38 @@ namespace perlin::test::handler {
                 R"({"name":"leftArm","pivot":[5,22,0],"cubes":[{"origin":[4,12,-2],"size":[)" +
                 width + R"(,12,4],"uv":[32,48]}]}]}]})";
             return skin;
+        }
+
+        TEST(PlayerDispatch, LocalPlayerSkinUnderAnotherUniqueId) {
+            using namespace perlin;
+            using namespace perlin::proto;
+            bedrock::GameSession session;
+            session.BeginReplayMode("skin", 7, kBedrockProtocol);
+            MovementProtocolTestAccess::SetUniqueId(session, 999);
+            session.Connection().onlineCreds.xuid = "2535400000000001";
+            const auto listed = [](uint8_t player, int64_t uid, std::string xuid) {
+                PlayerListPacket packet;
+                auto& record = packet.records.emplace_back();
+                record.type = PlayerRecordType::Add;
+                record.uuid.bytes[0] = player;
+                record.entityUniqueId = uid;
+                record.username = "player";
+                record.xboxUserId = std::move(xuid);
+                record.skinData = CosmeticSkin(player);
+                return packet;
+            };
+            const auto& ui = session.ServerUi();
+            Inject(session, listed(2, 999, "2535400000000002"));
+            EXPECT_FALSE(ui.OwnSkin()) << "another player can have the unique id the session starts with";
+            Inject(session, listed(1, 4078, "2535400000000001"));
+            ASSERT_TRUE(ui.OwnSkin());
+            EXPECT_EQ(ui.OwnSkin()->skinRgba[0], 1);
+            PlayerSkinPacket costume;
+            costume.uuid.bytes[0] = 1;
+            costume.skin = CosmeticSkin(40);
+            Inject(session, costume);
+            ASSERT_TRUE(ui.OwnSkin());
+            EXPECT_EQ(ui.OwnSkin()->skinRgba[0], 40);
         }
 
         TEST(PlayerDispatch, LocalPlayerSkin) {

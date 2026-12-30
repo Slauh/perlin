@@ -85,6 +85,8 @@ namespace perlin::bedrock {
         bool SendSettingsCommand(const std::string& command) override;
         bool SendScriptMessage(const std::string& id, const std::string& data) override;
         bool SendSkinUpdate() override;
+        // Some servers list the player under another unique id than the one they start with.
+        bool IsOwnListEntry(int64_t uid, const std::string& xuid) const;
         bool SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path,
                             const json::Value& value) override;
         bool CloseDduiScreen(uint32_t id, const std::string& reason) override;

@@ -42,7 +42,7 @@ namespace perlin {
                 if (r.type == PlayerRecordType::Add) {
                     auto skin = ConvertSkin(r.skinData);
                     game.Entities().SetSkin(key, skin);
-                    if (r.entityUniqueId != 0 && r.entityUniqueId == game.Movement().SelfUid())
+                    if (game.IsOwnListEntry(r.entityUniqueId, r.xboxUserId))
                         WearServerSkin(uiState, r.skinData.overridingPlayerAppearance, skin);
                     bool found = false;
                     for (session::TabPlayer& t : uiState.tabPlayers)
@@ -82,7 +82,7 @@ namespace perlin {
             for (session::TabPlayer& t : game.ServerUi().tabPlayers)
                 if (t.uuid == key) {
                     t.skin = skin;
-                    if (t.uid != 0 && t.uid == game.Movement().SelfUid())
+                    if (game.IsOwnListEntry(t.uid, t.xuid))
                         WearServerSkin(game.ServerUi(), p.skin.overridingPlayerAppearance, skin);
                 }
         });
@@ -98,8 +98,9 @@ namespace perlin {
                                                ? game.inventoryState.ConvertItemStack(p.item).crossbow
                                                : CrossbowState{};
             const bool offhand = static_cast<int>(p.windowId) == 119;
-            game.inventoryState.KeepActorItem(p.runtimeEntityId,
-                          offhand ? session::ActorItems::OffHand : session::ActorItems::MainHand, p.item);
+            game.inventoryState.KeepActorItem(
+                p.runtimeEntityId, offhand ? session::ActorItems::OffHand : session::ActorItems::MainHand,
+                p.item);
             if (offhand)
                 game.Entities().SetOffHand(p.runtimeEntityId, name, static_cast<int>(p.item.metadata), {},
                                            crossbow);
@@ -114,7 +115,8 @@ namespace perlin {
             const ItemV4* items[] = {&p.helmet, &p.chestplate, &p.leggings, &p.boots};
             for (int slot = 0; slot < 4; ++slot) {
                 const auto item = game.inventoryState.ConvertItemStack(*items[slot]);
-                game.inventoryState.KeepActorItem(p.runtimeEntityId, session::ActorItems::Head + slot, *items[slot]);
+                game.inventoryState.KeepActorItem(p.runtimeEntityId, session::ActorItems::Head + slot,
+                                                  *items[slot]);
                 const int64_t color = item.hasColor ? static_cast<int64_t>(item.color & 0xFFFFFFu) : -1;
                 game.Entities().SetArmor(p.runtimeEntityId, slot, item.name, color, item.enchanted);
             }

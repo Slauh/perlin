@@ -57,15 +57,21 @@ namespace perlin {
         return Send(p);
     }
 
+    bool bedrock::GameSession::IsOwnListEntry(int64_t uid, const std::string& xuid) const {
+        const std::string& own = Connection().onlineCreds.xuid;
+        if (!own.empty() && !xuid.empty())
+            return xuid == own;
+        return uid != 0 && uid == Movement().SelfUid();
+    }
+
     bool bedrock::GameSession::SendSkinUpdate() {
         const LoadedSkin& skin = Connection().skin;
         if (!Connection().InGame() || (!skin.hasSkin() && !skin.hasCape()))
             return false;
         proto::PlayerSkinPacket p;
-        const int64_t ownUid = Movement().SelfUid();
         std::optional<net::Uuid> uuid;
         for (const auto& player : ServerUi().tabPlayers)
-            if (ownUid != 0 && player.uid == ownUid) {
+            if (IsOwnListEntry(player.uid, player.xuid)) {
                 uuid = net::ParseWireUuidKey(player.uuid);
                 break;
             }
