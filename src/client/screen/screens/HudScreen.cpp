@@ -545,7 +545,8 @@ namespace perlin::screen {
         auto& preview = loop->preview;
         FillHudState(hudState, live, preview);
         const HudParts& parts = PartsOf(hudState.style);
-        if (live && parts.drawsBossBars) {
+        // Without a pack for them, the server layer draws the bars.
+        if (live && parts.drawsBossBars && hud && hud->Overrides("hud")) {
             // Legacy sessions can derive boss bars from nearby actors.
             auto bars = live->BossBars();
             hudState.bossBars.resize(std::min<size_t>(8, bars.size()));
