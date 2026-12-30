@@ -3,6 +3,7 @@
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
+#include "client/systems/blocks/BucketUse.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "client/systems/actor/EntityMotion.hpp"
 #include "client/systems/actor/SpearTiming.hpp"
@@ -335,6 +336,12 @@ namespace perlin::interaction {
         }
         if (holdsBlock && result.use == blockuse::Use::Interact)
             click.target.buildDue = buildDue;
+        if (!holdsBlock && result.use == blockuse::Use::Nothing &&
+            (!live || MayPlaceOn(*live, held, clickedName)))
+            if (const auto bucket = blockuse::UseBucket(registry, level, held.name, cell, click.aim.face)) {
+                click.target.use = blockuse::Use::Bucket;
+                click.target.cell = bucket->cell;
+            }
         if (!holdsBlock || result.use != blockuse::Use::Nothing || (again && !heldBuild.MayBuild()) ||
             (live && !MayPlaceOn(*live, held, clickedName)))
             return click;
@@ -506,7 +513,7 @@ namespace perlin::interaction {
         const bool spawns = use == blockuse::Use::Spawn;
         if (spawns)
             heldBuild.Built(target.cell, false, BuildTime(), !pressed, local);
-        if (places || use == blockuse::Use::Interact || spawns) {
+        if (places || use == blockuse::Use::Interact || use == blockuse::Use::Bucket || spawns) {
             if (player.Actor().get<HeldItem>().hand == Hand::Off)
                 handRenderer.SwingOffhand();
             else

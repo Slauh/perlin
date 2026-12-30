@@ -10,8 +10,6 @@
 #include "world/level/block/Waterlog.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <numbers>
 
 namespace perlin::server {
     namespace {
@@ -57,7 +55,7 @@ namespace perlin::server {
             s->PlaySound(sound, at.x + 0.5, at.y + 0.5, at.z + 0.5);
     }
 
-    bool Buckets::Scoop(Session& by, const BlockPos& at) {
+    bool Buckets::Fill(Session& by, const BlockPos& at) {
         const uint16_t block = blocks.Read(at).value_or(BlockRegistry::kAir);
         const BlockRules& there = table[block];
         const bool lava = there.fluid == Kind::Lava;
@@ -75,32 +73,6 @@ namespace perlin::server {
         Play(at, lava ? "BucketFillLava" : "BucketFillWater");
         Exchange(by, lava ? "minecraft:lava_bucket" : "minecraft:water_bucket");
         return true;
-    }
-
-    bool Buckets::Fill(Session& by) {
-        if (by.GameMode() == 2)
-            return false;
-        const double yaw = by.Yaw() * std::numbers::pi / 180.0, pitch = by.Pitch() * std::numbers::pi / 180.0;
-        const double dx = -std::sin(yaw) * std::cos(pitch), dy = -std::sin(pitch),
-                     dz = std::cos(yaw) * std::cos(pitch);
-        for (double t = 0.0; t <= 5.5; t += 0.05) {
-            const auto at =
-                BlockPos::Containing(by.DimensionId(), by.X() + dx * t, by.Y() + dy * t, by.Z() + dz * t);
-            const auto block = blocks.Read(at);
-            if (!block)
-                return false;
-            const auto& rule = table[*block];
-            if (rule.fluid != Kind::None && rule.fluidDepth == 0 && by.Y() + dy * t >= at.y + 8.0 / 9.0) {
-                const auto above = blocks.Read(at.Up());
-                if (!above || table[*above].fluid != rule.fluid)
-                    continue;
-            }
-            if (Scoop(by, at))
-                return true;
-            if (table[*block].fluid == Kind::None && BlockSolid(*block))
-                return false;
-        }
-        return false;
     }
 
     bool Buckets::Pour(Session& by, const std::string& bucket, const BlockPos& at, int face) {

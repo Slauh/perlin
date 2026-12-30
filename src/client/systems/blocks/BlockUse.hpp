@@ -8,8 +8,8 @@ namespace perlin {
 }
 
 namespace perlin::blockuse {
-    // Spawn puts an entity on the block, such as an end crystal on obsidian.
-    enum class Use { Nothing, Interact, Place, Brush, Spawn };
+    // Spawn puts an entity on the block, such as an end crystal on obsidian. Bucket fills or empties one.
+    enum class Use { Nothing, Interact, Place, Brush, Spawn, Bucket };
 
     bool IsReplaceable(std::string_view blockName);
     bool IsReplaceableCell(bool loaded, uint16_t blockId, const std::string& blockName);

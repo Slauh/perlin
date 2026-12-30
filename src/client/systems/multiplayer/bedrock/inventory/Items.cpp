@@ -147,6 +147,18 @@ namespace perlin {
         net::context::SetShieldItemID(id);
     }
 
+    std::optional<ItemV4> bedrock::InventoryState::NewStack(std::string_view name) const {
+        const auto known = std::ranges::find_if(itemNames, [&](const auto& entry) {
+            return entry.second == name;
+        });
+        if (known == itemNames.end())
+            return std::nullopt;
+        ItemV4 stack;
+        stack.networkId = static_cast<decltype(stack.networkId)>(known->first);
+        stack.count = 1;
+        return stack;
+    }
+
     session::ItemStackInfo bedrock::InventoryState::ConvertItemStack(const ItemV4& raw) {
         session::ItemStackInfo info;
         if (raw.networkId == 0 || raw.count == 0)

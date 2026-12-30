@@ -4,7 +4,6 @@
 #include "plugin/PluginEvents.hpp"
 #include "server/blocks/BlockPlacement.hpp"
 #include "server/blocks/BlockUse.hpp"
-#include "server/blocks/Buckets.hpp"
 #include "server/player/BlockDigging.hpp"
 #include "server/player/Equipment.hpp"
 #include "server/player/Foods.hpp"
@@ -27,10 +26,10 @@ namespace perlin::server {
     }
 
     ItemClick::ItemClick(const BlockWorld& blocks, BlockUse& blockUse, BlockPlacement& placement,
-                         Buckets& buckets, BlockDigging& digging, Equipment& equipment, HeldItemUse& itemUse,
-                         RangedUse& ranged, PluginEvents& events)
-        : blocks(blocks), blockUse(blockUse), placement(placement), buckets(buckets), digging(digging),
-          equipment(equipment), itemUse(itemUse), ranged(ranged), events(events) {}
+                         BlockDigging& digging, Equipment& equipment, HeldItemUse& itemUse, RangedUse& ranged,
+                         PluginEvents& events)
+        : blocks(blocks), blockUse(blockUse), placement(placement), digging(digging), equipment(equipment),
+          itemUse(itemUse), ranged(ranged), events(events) {}
 
     // The client has already shown the click. Give it back what it changed.
     void ItemClick::Correct(Session& who, const proto::TransactionUseItem& use) {
@@ -121,10 +120,7 @@ namespace perlin::server {
         if (ranged.Throw(who))
             return;
         const std::string item = ItemNameOf(who.Inventory().Held().networkId);
-        if (item == "minecraft:bucket") {
-            if (!buckets.Fill(who))
-                who.SendHeldSlot();
-        } else if (item == "minecraft:shield") {
+        if (item == "minecraft:shield") {
             RaiseShield(who);
         } else if (!equipment.WearHeldArmor(who)) {
             itemUse.Start(who);

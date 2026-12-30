@@ -19,6 +19,7 @@
 #include <charconv>
 #include <cmath>
 #include <fstream>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -349,12 +350,17 @@ namespace perlin::test {
             return registry.Intern(name, all);
         }
 
-        void Hold(const std::string& name, int count) {
+        void Hold(const std::string& name, int count, std::initializer_list<std::string> others = {}) {
             proto::ItemRegistryPacket items;
             proto::ItemstatesEntry item;
             item.name = name;
             item.runtimeId = 55;
             items.itemstates.push_back(item);
+            for (const auto& other : others) {
+                ++item.runtimeId;
+                item.name = other;
+                items.itemstates.push_back(item);
+            }
             session.InjectIncoming(items.kId, net::Encode(items));
             proto::InventorySlotPacket slot;
             slot.windowId = proto::WindowIDVarint::Inventory;
@@ -418,6 +424,39 @@ namespace perlin::test {
             return text;
         }
     };
+
+    TEST(PlayerInteraction, BucketsArePouredAndFilled) {
+        Builder b("buckets");
+        const auto put = [&](glm::ivec3 cell, uint16_t block) {
+            b.level.SetBlock(cell.x, cell.y, cell.z, block);
+        };
+        const auto hand = [&] {
+            return b.session.Carried().inventory.hotbar[0].name;
+        };
+        const glm::dvec3 top{0.5, 1, 0.5};
+        put({2, 64, 3}, b.Block("minecraft:stone"));
+        b.Hold("minecraft:water_bucket", 1, {"minecraft:bucket"});
+        EXPECT_TRUE(b.Click({2, 64, 3}, 1, top)) << "the client knows that the water goes there";
+        EXPECT_EQ(b.sentPacket.transaction.actions.size(), 1u);
+        EXPECT_EQ(hand(), "minecraft:bucket");
+
+        put({2, 65, 3}, b.Block("minecraft:stone"));
+        b.Hold("minecraft:lava_bucket", 1, {"minecraft:bucket"});
+        EXPECT_FALSE(b.Click({2, 64, 3}, 1, top)) << "there is no room";
+        EXPECT_EQ(hand(), "minecraft:lava_bucket");
+
+        put({2, 68, 3}, b.Block("minecraft:water"));
+        b.Hold("minecraft:bucket", 3, {"minecraft:water_bucket"});
+        EXPECT_TRUE(b.Click({2, 68, 3}, 1, top));
+        EXPECT_EQ(b.sentPacket.transaction.actions.size(), 2u);
+        EXPECT_EQ(b.Count(), 2);
+        EXPECT_EQ(b.session.Carried().inventory.hotbar[1].name, "minecraft:water_bucket");
+        put({2, 68, 3}, b.Block("minecraft:flowing_water", {{"liquid_depth", 3}}));
+        EXPECT_FALSE(b.Click({2, 68, 3}, 1, top)) << "running water fills no bucket";
+
+        b.Hold("minecraft:milk_bucket", 1);
+        EXPECT_FALSE(b.Click({2, 65, 3}, 1, top)) << "milk is only drunk";
+    }
 
     TEST(PlayerInteraction, PlacementsMatchTheServer) {
         std::ifstream clicks(PERLIN_SOURCE_DIR "/tests/bedrock/data/placements.txt");

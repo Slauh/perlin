@@ -12,11 +12,13 @@
 #include <cstdlib>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <vector>
 #include <string_view>
 #include "world/level/block/BlockPalette.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
+#include "client/systems/blocks/BucketUse.hpp"
 #include "world/level/block/BlockDefinition.hpp"
 #include "world/level/block/PlacementState.hpp"
 #include "world/level/chunk/ChunkCodec.hpp"
@@ -63,10 +65,10 @@ namespace perlin {
                 packet.transaction.legacy.legacyRequestId = legacyId;
                 if (!packet.transaction.legacy.legacyTransactions)
                     packet.transaction.legacy.legacyTransactions.emplace();
-                TransactionLegacyLegacyTransactionsEntry changed;
-                changed.containerId = static_cast<uint8_t>(container);
-                changed.changedSlots.push_back({static_cast<uint8_t>(slot)});
-                packet.transaction.legacy.legacyTransactions->push_back(std::move(changed));
+                auto& all = *packet.transaction.legacy.legacyTransactions;
+                if (all.empty() || all.back().containerId != static_cast<uint8_t>(container))
+                    all.emplace_back().containerId = static_cast<uint8_t>(container);
+                all.back().changedSlots.push_back({static_cast<uint8_t>(slot)});
             }
             TransactionActionsEntry action;
             action.sourceType = TransactionActionsEntrySourceType::Container;
@@ -101,24 +103,8 @@ namespace perlin {
             return shape.fluid == 1 && shape.fluidDepth == 0;
         }
 
-        bool fillsItsCell(uint16_t block) {
-            const auto& boxes = LevelCollision::ShapeOf(block).boxes;
-            return std::ranges::any_of(boxes, [](const physics::Box& box) {
-                return box.x0 <= 0 && box.y0 <= 0 && box.z0 <= 0 && box.x1 >= 1 && box.y1 >= 1 && box.z1 >= 1;
-            });
-        }
-
         bool isWater(uint16_t block) {
             return LevelCollision::ShapeOf(block).fluid == 1;
-        }
-
-        // Whether water stays around a block. A whole block keeps it out, except for those with holes.
-        bool soaks(const BlockRegistry& registry, uint16_t block) {
-            const std::string_view name = bareKey(registry.Name(block));
-            if (name == "cauldron" || name == "structure_void")
-                return false;
-            return !fillsItsCell(block) || name.ends_with("leaves") || name.contains("leaves_flowered") ||
-                   name.ends_with("copper_grate") || name == "mangrove_roots" || name == "scaffolding";
         }
 
         std::string describe(const BlockRegistry& registry, uint16_t block) {
@@ -193,6 +179,7 @@ namespace perlin {
         if (face < 0 || face > 5)
             return false;
         const bool brushing = use == static_cast<int>(blockuse::Use::Brush);
+        const bool usesBucket = use == static_cast<int>(blockuse::Use::Bucket);
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUse;
         TransactionUseItem u;
@@ -209,7 +196,7 @@ namespace perlin {
         onCooldown = items.ItemOnCooldown(u.heldItem);
         if (brushing && (u.heldItem.count == 0 || onCooldown))
             return false;
-        if (use == 2 && u.heldItem.count == 0)
+        if ((use == 2 || usesBucket) && u.heldItem.count == 0)
             return false;
         if (use == 2) {
             static constexpr int offsets[6][3] = {{0, -1, 0}, {0, 1, 0},  {0, 0, -1},
@@ -258,6 +245,7 @@ namespace perlin {
                  : use == 2 ? "place"
                  : use == 1 ? "interact"
                  : use == 4 ? "spawn"
+                 : use == 5 ? "bucket"
                             : "nothing"),
                 dest[0], dest[1], dest[2], repeat ? "held-repeat" : "press", game.Movement().LastAuthTick());
         }
@@ -293,6 +281,35 @@ namespace perlin {
                           offhand ? ContainerSlotType::Offhand : ContainerSlotType::Inventory,
                           offhand ? 0 : selected, u.heldItem, left, !items.legacyInventory);
         }
+        // The bucket takes the freed slot, or an empty one when others are left in the hand.
+        std::optional<std::pair<int, ItemV4>> swapped;
+        const auto bucket = usesBucket && !creative && !onCooldown
+                                ? blockuse::UseBucket(game.Palette().Registry(), level,
+                                                      items.Info(heldAddress).name, {bx, by, bz}, face)
+                                : std::nullopt;
+        if (auto after = bucket ? items.NewStack(bucket->turnsInto) : std::nullopt) {
+            const int32_t legacyId = NextLegacyItemUseId();
+            const bool tagLegacy = !items.legacyInventory;
+            const auto window = offhand ? WindowID::Offhand : WindowID::Inventory;
+            const auto container = offhand ? ContainerSlotType::Offhand : ContainerSlotType::Inventory;
+            const int slot = offhand ? 0 : selected;
+            left.count = static_cast<uint16_t>(left.count - 1);
+            if (left.count == 0) {
+                left = std::move(*after);
+                addSlotChange(p, legacyId, window, container, slot, u.heldItem, left, tagLegacy);
+            } else {
+                addSlotChange(p, legacyId, window, container, slot, u.heldItem, left, tagLegacy);
+                const auto& slots = items.inventoryRaw;
+                const auto empty = std::ranges::find(slots, 0, &ItemV4::count);
+                if (empty != std::end(slots)) {
+                    const int address = static_cast<int>(empty - std::begin(slots));
+                    addSlotChange(p, legacyId, WindowID::Inventory, ContainerSlotType::Inventory, address,
+                                  *empty, *after, tagLegacy);
+                    swapped.emplace(address, std::move(*after));
+                }
+            }
+        }
+        const bool changesHand = !p.transaction.actions.empty();
         if (game.Connection().Protocol() == 2193) {
             OmitStackId(u.heldItem);
             OmitStackIds(p.transaction.actions);
@@ -326,11 +343,16 @@ namespace perlin {
             changes.itemUseDest[1] = dest[1];
             changes.itemUseDest[2] = dest[2];
         }
-        if (consumes && stateRevision == items.itemStateRevision &&
+        if (changesHand && stateRevision == items.itemStateRevision &&
             heldRevision == items.itemSlotRevisions[heldAddress] && generation == level.IngestGeneration()) {
-            ++items.itemSlotRevisions[heldAddress];
-            items.Info(heldAddress) = items.ConvertItemStack(left);
-            items.Raw(heldAddress) = std::move(left);
+            const auto put = [&](int address, ItemV4& stack) {
+                ++items.itemSlotRevisions[address];
+                items.Info(address) = items.ConvertItemStack(stack);
+                items.Raw(address) = std::move(stack);
+            };
+            put(heldAddress, left);
+            if (swapped)
+                put(swapped->first, swapped->second);
         }
         return true;
     }
@@ -849,7 +871,7 @@ namespace perlin {
         auto& level = game.NetLevel();
         const uint16_t liquid = level.GetLiquid(x, y, z);
         level.SetBlock(x, y, z, id);
-        if (!soaks(game.Palette().Registry(), id))
+        if (!blockuse::Soaks(game.Palette().Registry(), id))
             level.SetLiquid(x, y, z, 0);
         else if (liquid == 0 && isWaterSource(previous))
             level.SetLiquid(x, y, z, previous);

@@ -133,8 +133,9 @@ namespace perlin::server {
         mods::PluginAsync pluginJobs{mods::PluginDataCodec};
         PluginRecipes pluginRecipes;
         PluginEvents events{plugins, players, dimensions, actors};
-        ActorSurroundings surroundings{config, players, dimensions, blocks, rules,    clock,  weather,
-                                       actors, fight,   items,      drops,  redstone, events, workers, blockRules};
+        ActorSurroundings surroundings{config, players,  dimensions, blocks,  rules,
+                                       clock,  weather,  actors,     fight,   items,
+                                       drops,  redstone, events,     workers, blockRules};
         ActorWorlds actors{surroundings};
         DragonFight fight{surroundings};
         DroppedItems items{actors, events};
@@ -150,7 +151,8 @@ namespace perlin::server {
         Rails rails{blocks};
         Fluids fluids{blocks, blockRules, drops, players, &config};
         Fire fire{blocks, blockRules, rules, weather, actors};
-        RandomTicks randomTicks{config, dimensions, players, blocks, blockRules, rules, weather, clock, drops};
+        RandomTicks randomTicks{config, dimensions, players, blocks, blockRules,
+                                rules,  weather,    clock,   drops};
 
         Presence presence{players, dimensions, actors, windows, rules, weather, events};
         Portals portals{blocks, dimensions, players, rules, spawn, fight, presence};
@@ -173,7 +175,7 @@ namespace perlin::server {
         PlayerAttack attack{rules, weather, players, actors, redstone, events, damage, equipment};
         RangedUse ranged{clock, weather, players, actors, equipment};
         HeldItemUse itemUse{blocks, players, items, events, effects, ranged};
-        ItemClick clicks{blocks, blockUse, placement, buckets, digging, equipment, itemUse, ranged, events};
+        ItemClick clicks{blocks, blockUse, placement, digging, equipment, itemUse, ranged, events};
         StackRequests requests{rate, players, windows, items, events};
 
         VolumeEdits volumes{dimensions, blocks};

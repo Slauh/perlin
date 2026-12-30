@@ -1,5 +1,6 @@
 #include "client/systems/blocks/BlockUse.hpp"
 
+#include "client/systems/blocks/BucketUse.hpp"
 #include "util/Strings.hpp"
 #include "world/level/block/BlockDefinition.hpp"
 #include "world/level/block/Blocks.hpp"
@@ -181,6 +182,8 @@ namespace perlin::blockuse {
             return registry.StateInt(block, "growth", 0) >= 2;
         if (among({"decorated_pot", "frame", "glow_frame"}))
             return !heldName.empty();
+        if (name == "cauldron" && IsBucket(heldName))
+            return true;
         if (holdsBlock) {
             if (among({"cauldron", "flower_pot", "disc_press"}))
                 return true;

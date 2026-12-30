@@ -29,7 +29,8 @@ namespace perlin::server {
     }
 
     ItemOnBlock::ItemOnBlock(LevelBlocks& blocks, Buckets& buckets, Fire& fire, Portals& portals,
-                             DragonFight& fight, ActorWorlds& actors, const PlayerList& players, RandomTicks& growth)
+                             DragonFight& fight, ActorWorlds& actors, const PlayerList& players,
+                             RandomTicks& growth)
         : blocks(blocks), buckets(buckets), fire(fire), portals(portals), fight(fight), actors(actors),
           players(players), growth(growth) {}
 
@@ -68,12 +69,14 @@ namespace perlin::server {
                 !by.InReach(spot.x, spot.y, spot.z))
                 return false;
             const int depth = bedrock::Blocks::Get().Int(*below, "liquid_depth").value_or(0);
-            const double height = waterlog::IsWater(*below) ? (depth >= 8 ? 1.0 : (8 - depth) / 9.0) - 0.15 : 0;
+            const double height =
+                waterlog::IsWater(*below) ? (depth >= 8 ? 1.0 : (8 - depth) / 9.0) - 0.15 : 0;
             auto& dimension = actors.In(at.dimension);
             const actor::Position pos{spot.x + 0.5, spot.y + height, spot.z + 0.5};
             for (const auto other : dimension.World().view<actor::Boat>()) {
                 const auto& p = dimension.World().get<actor::Position>(other);
-                if (std::abs(p.x - pos.x) < 1.375 && std::abs(p.z - pos.z) < 1.375 && std::abs(p.y - pos.y) < 0.6)
+                if (std::abs(p.x - pos.x) < 1.375 && std::abs(p.z - pos.z) < 1.375 &&
+                    std::abs(p.y - pos.y) < 0.6)
                     return false;
             }
             if (!dimension.Spawn().boat(n, pos, by.Yaw() + 90.f))
@@ -87,7 +90,7 @@ namespace perlin::server {
             return true;
         }
         if (n == "minecraft:bucket")
-            return buckets.Fill(by);
+            return buckets.Fill(by, at);
         if (n.ends_with("_bucket"))
             return buckets.Pour(by, n, at, face);
         if (n == "minecraft:flint_and_steel" || n == "minecraft:fire_charge")

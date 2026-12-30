@@ -136,6 +136,8 @@ namespace perlin::bedrock {
         struct InventoryMover;
         void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
         session::ItemStackInfo ConvertItemStack(const proto::ItemV4& raw);
+        // One plain item, or nothing when the server has no item of that name.
+        std::optional<proto::ItemV4> NewStack(std::string_view name) const;
         // Remembers a stack of an actor for plugins; see session::ActorItems.
         void KeepActorItem(uint64_t actor, int slot, const proto::ItemV4& raw);
         void StoreInventoryItems(proto::WindowIDVarint window,
