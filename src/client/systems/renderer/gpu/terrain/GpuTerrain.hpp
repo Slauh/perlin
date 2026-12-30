@@ -48,6 +48,8 @@ namespace perlin::gpu {
             bool caveCulling = true;
             bool occlusion = false;
             bool faceCull = true;
+            // The depth given to RecordLate grows with the distance, as in shader packs.
+            bool forwardDepth = false;
             bool adaptiveOcclusion = false;
             bool probeOcclusion = false;
             bool measureOcclusion = false;
@@ -109,6 +111,9 @@ namespace perlin::gpu {
         void ResetDepthProbe();
         bool Occluding() const {
             return occluding;
+        }
+        std::pair<uint32_t, uint32_t> DepthSize() const {
+            return {depthW, depthH};
         }
         bool LocalIndices() const {
             return localIndices;
@@ -251,7 +256,7 @@ namespace perlin::gpu {
 
         uint32_t recordCapacity = 0, bucketCapacity = 0, caveCapacity = 0, commandCapacity = 0;
         conduit::bind_group_handle hizGroup;
-        bool hizGather = false, hizPaired = false;
+        bool hizGather = false, hizPaired = false, forwardDepth = false;
         conduit::texture_handle hizGroupDepth;
         uint64_t hizGroupTextureEpoch = 0;
         uint32_t hizW = 0, hizH = 0, hizLevels = 0;

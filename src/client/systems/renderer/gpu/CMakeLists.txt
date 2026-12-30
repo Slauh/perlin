@@ -39,6 +39,7 @@ if(NOT TARGET perlin_gpu)
         pack/JavaProgramCache.cpp
         pack/PackConvert.cpp
         pack/PackSkyMesh.cpp
+        pack/GeometryProbe.cpp
         passes/PostEffectPlan.cpp
         passes/ShadowMath.cpp
         device/GpuCore.cpp

@@ -230,6 +230,7 @@ namespace perlin::gpu {
         if (gpu.Api() != conduit::api::webgpu)
             dev.wait_idle();
         DestroyTargets();
+        ReleaseGeometryProbe();
         DestroyPrograms();
         for (conduit::sampler_handle& s : samplers)
             if (s) {
@@ -500,6 +501,9 @@ namespace perlin::gpu {
         shadowInterval = policy.interval;
         shadowSkipState = programmable ? 0 : -1;
         prepassState = -1;
+        ReleaseGeometryProbe();
+        geometry = PackGeometry::Unknown;
+        probeAttempts = 0;
         tracker.ForgetShadow();
         shadowReuse = false;
         shadowCacheOn = policy.cache;

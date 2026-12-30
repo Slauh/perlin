@@ -979,6 +979,7 @@ namespace perlin {
 
         void ConvertDepth(const float in[16], float out[16]) const;
         static glm::mat4 ReverseDepth(const glm::mat4& clipFromWorld);
+        gpu::GpuTerrain::FrameInput PackCullInput(const Frustum& frustum, bool caves) const;
         static conduit::compare_op ReverseOp(conduit::compare_op op);
         static bool StageReversed(const Stage& stage);
         void UploadLightmap(const uint8_t* pixels);

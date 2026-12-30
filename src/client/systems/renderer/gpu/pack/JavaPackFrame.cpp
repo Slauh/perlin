@@ -759,6 +759,7 @@ namespace perlin::gpu {
         BuildFrame(params, out);
         // Use the current shadow matrices and skip traversal for cached frames.
         GatherShadowGeometry(params.cameraPosition[0], params.cameraPosition[2]);
+        ReadGeometryProbe();
         BucketPackDraws(queued, externalByKind);
         GpuMark(list, "clears");
         ClearImages(list, false);

@@ -4,6 +4,8 @@
 #include "client/systems/renderer/gpu/pack/PackTargetPolicy.hpp"
 #include "client/systems/renderer/gpu/transfer/AtlasMipCache.hpp"
 #include "client/systems/renderer/gpu/terrain/GpuChunkCull.hpp"
+#include "client/systems/renderer/gpu/terrain/GpuTerrain.hpp"
+#include "client/systems/renderer/gpu/pack/PackGeometryProbe.hpp"
 #include "client/systems/renderer/gpu/pack/PackVisibilityPolicy.hpp"
 #include "client/systems/renderer/gpu/pack/PackFrameWork.hpp"
 #include "client/systems/renderer/gpu/pack/TextureSet.hpp"
@@ -112,13 +114,27 @@ namespace perlin::gpu {
 
         bool TerrainUsable();
 
-        void GatherGeometry(const GpuChunkCull* cull = nullptr);
+        void GatherGeometry(const GpuChunkCull* cull = nullptr, GpuTerrain* culled = nullptr);
         bool GpuTerrainEligible() const {
             return gpuTerrainEligible;
         }
         // occlusion.culling, as in Iris. Terrain programs with side effects need every section.
         bool CaveCulling() const {
             return caveCullingEligible;
+        }
+        // Faces that point away are skipped only if the pack leaves them out as well.
+        bool FaceCulling() const {
+            return config.backFaceSolid && config.backFaceCutout;
+        }
+        // Whether the pack's terrain is where the camera matrices put it, and which way up its depth is.
+        PackGeometry Geometry() const {
+            return geometry;
+        }
+        uint32_t DepthWidth() const {
+            return width;
+        }
+        uint32_t DepthHeight() const {
+            return height;
         }
         bool FrustumCulling() const {
             return config.frustumCulling;
@@ -813,8 +829,21 @@ namespace perlin::gpu {
         conduit::texture_handle lightmapTex;
         bool gpuTerrainEligible = false, caveCullingEligible = false;
         const GpuChunkCull* terrainCull = nullptr;
+        GpuTerrain* gpuTerrain = nullptr;
+        bool lateTerrain = false;
+        std::vector<GpuTerrain::Draw> gpuDraws;
+        PackGeometry geometry = PackGeometry::Unknown;
+        conduit::texture_handle probeDepth;
+        conduit::buffer_handle probeReadback;
+        glm::mat4 probeProjection{1.0f};
+        uint64_t probeFrame = 0;
+        int probeAttempts = 0;
+        void ProbeGeometry(conduit::command_list& list, Program& p, const jshader::PackDrawState& draw,
+                           conduit::bind_group_handle textures);
+        void ReadGeometryProbe();
+        void ReleaseGeometryProbe();
         int terrainCullRadius = 0;
-        bool HasGpuRuns(RenderLayer layer) const;
+        bool HasGpuRuns(RenderLayer layer);
         void DrawGpuRuns(conduit::command_list& list, RenderLayer layer);
         std::array<std::vector<ChunkMeshStore::Run>, kRenderLayerCount> layerRuns;
         std::array<std::vector<ChunkMeshStore::Run>, kRenderLayerCount> shadowRuns, previousShadowRuns;

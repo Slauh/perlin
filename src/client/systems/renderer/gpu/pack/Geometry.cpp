@@ -117,6 +117,7 @@ namespace perlin::gpu {
 
     void JavaPack::ClearGeometry() {
         terrainCull = nullptr;
+        gpuTerrain = nullptr;
         for (auto& entry : layerIndirect)
             entry.Reset();
         for (auto& entry : shadowIndirect)
@@ -132,8 +133,9 @@ namespace perlin::gpu {
             v.clear();
     }
 
-    void JavaPack::GatherGeometry(const GpuChunkCull* cull) {
+    void JavaPack::GatherGeometry(const GpuChunkCull* cull, GpuTerrain* culled) {
         terrainCull = cull;
+        gpuTerrain = culled;
         // Respect the shader's raster culling state after its vertex/geometry
         // processing. CPU face rejection assumes undeformed vanilla geometry.
         for (int l = 0; l < kRenderLayerCount; l++) {
@@ -141,7 +143,7 @@ namespace perlin::gpu {
             const bool ordered = layer == RenderLayer::Translucent || layer == RenderLayer::TranslucentCull;
             auto& runs = layerRuns[static_cast<size_t>(l)];
             auto& cache = layerIndirect[static_cast<size_t>(l)];
-            if (cull && GpuChunkCull::Handles(layer)) {
+            if ((cull && GpuChunkCull::Handles(layer)) || (culled && GpuTerrain::Handles(layer))) {
                 cache.Reset();
                 runs.clear();
                 continue;
@@ -614,6 +616,8 @@ namespace perlin::gpu {
         }
         draw.renderStage = stage;
 
+        if (!shadow && !translucent)
+            ProbeGeometry(list, *p, draw, textures);
         const bool prepassed = !shadow && !translucent && layers.size() == 1 &&
                                *layers.begin() == RenderLayer::Solid &&
                                DepthPrepass(list, *p, draw, textures, depthTarget, w, h);
@@ -672,12 +676,33 @@ namespace perlin::gpu {
         return !frameIncomplete;
     }
 
-    bool JavaPack::HasGpuRuns(RenderLayer layer) const {
+    bool JavaPack::HasGpuRuns(RenderLayer layer) {
+        if (gpuTerrain && GpuTerrain::Handles(layer)) {
+            gpuTerrain->Draws(layer, lateTerrain, gpuDraws);
+            return !gpuDraws.empty();
+        }
         return terrainCull && terrainCull->ReadyForDraw() && !terrainCull->Buckets(layer).empty();
     }
 
     void JavaPack::DrawGpuRuns(conduit::command_list& list, RenderLayer layer) {
         constexpr uint32_t stride = sizeof(conduit::draw_indexed_indirect_command);
+        if (gpuTerrain) {
+            const bool local = gpuTerrain->LocalIndices();
+            gpuTerrain->Draws(layer, lateTerrain, gpuDraws);
+            for (const auto& d : gpuDraws) {
+                const auto vb = meshes.Extension(d.page);
+                const auto ib = local ? meshes.LocalIndices() : meshes.Indices(d.page, layer);
+                if (!vb || !ib) {
+                    frameIncomplete = true;
+                    continue;
+                }
+                list.set_vertex_buffer(0, vb);
+                list.set_index_buffer(ib, local ? conduit::index_type::u16 : conduit::index_type::u32);
+                list.draw_indexed_indirect_count(gpuTerrain->Commands(lateTerrain), d.commandOffset,
+                                                 gpuTerrain->Counts(), d.countOffset, d.maxDraws, stride);
+            }
+            return;
+        }
         for (const auto& bucket : terrainCull->Buckets(layer)) {
             const auto vb = meshes.Extension(bucket.page);
             const auto ib = meshes.Indices(bucket.page, layer);
@@ -932,9 +957,25 @@ namespace perlin::gpu {
     }
 
     void JavaPack::DrawTerrain(conduit::command_list& list) {
-        DrawLayers(list, "gbuffers_terrain_solid", {RenderLayer::Solid}, false, false, 8, -1.0f);
-        DrawLayers(list, "gbuffers_terrain_cutout", {RenderLayer::Cutout, RenderLayer::CutoutCull}, false,
-                   false, 10, 0.5f);
+        const auto draw = [&] {
+            DrawLayers(list, "gbuffers_terrain_solid", {RenderLayer::Solid}, false, false, 8, -1.0f);
+            DrawLayers(list, "gbuffers_terrain_cutout", {RenderLayer::Cutout, RenderLayer::CutoutCull}, false,
+                       false, 10, 0.5f);
+        };
+        draw();
+        if (!gpuTerrain || !gpuTerrain->Occluding() || frameIncomplete)
+            return;
+        // The sections seen last frame are drawn. Test the others against their depth.
+        GpuMark(list, "terrain occlusion");
+        SettleClear(list, depth[0]);
+        FinishPass(list);
+        // After a resize the test does not fit the depth. Every section is then drawn.
+        const bool fits = gpuTerrain->DepthSize() == std::pair(width, height);
+        gpuTerrain->RecordLate(list, fits ? depth[0] : conduit::texture_handle{});
+        GpuMark(list, "terrain late");
+        lateTerrain = true;
+        draw();
+        lateTerrain = false;
     }
 
     void JavaPack::DrawTranslucent(conduit::command_list& list) {
