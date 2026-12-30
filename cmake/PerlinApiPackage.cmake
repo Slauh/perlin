@@ -1,7 +1,7 @@
 include_guard(GLOBAL)
 
 set(PERLIN_API_SOURCE_DIR "" CACHE PATH "Local perlin-api checkout to build against instead of fetching it")
-set(PERLIN_API_TAG "bdab1d32b23ab5f46bbb062a1595893695f49c56" CACHE STRING "Remote perlin-api commit or tag")
+set(PERLIN_API_TAG "7d1dedde4930a6929efdb907c6b7951a679a9b54" CACHE STRING "Remote perlin-api commit or tag")
 if(PERLIN_API_SOURCE_DIR)
     get_filename_component(perlin_api_SOURCE_DIR "${PERLIN_API_SOURCE_DIR}" ABSOLUTE)
 else()

@@ -830,6 +830,16 @@ namespace perlin::entity {
         if (in.paused)
             return true;
         const double age = in.time - v.cacheTime;
+        if (!in.poseRates.empty() && !e.isSelf && !in.replay && age >= 0) {
+            double seconds = 0;
+            for (const auto& rate : in.poseRates)
+                if (dist2 >= rate.distanceSquared && (rate.type.empty() || rate.type == e.type))
+                    seconds = std::max(seconds, rate.seconds);
+            if (age < seconds) {
+                posesKept.fetch_add(1, std::memory_order_relaxed);
+                return true;
+            }
+        }
         if (e.isPlayer && look.nativeActions && !in.replay && !e.isSelf) {
             const bool eligible = v.attackTime == 0 && !v.usingSince && CrowdEligible(e, look, in);
             if (eligible != v.crowdPose.valid)
@@ -869,6 +879,7 @@ namespace perlin::entity {
         View& v = *actor.view;
         const bool timed = EntityProfileEnabled();
         const auto start = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        posesBuilt.fetch_add(1, std::memory_order_relaxed);
         actor.pose = Build(e, v, in, v.cachedLayers, actor.scale) ? PreparedActor::Pose::Built
                                                                   : PreparedActor::Pose::Failed;
         if (!skinUnsupported && !renderer->JavaPackDrawing())
@@ -902,6 +913,7 @@ namespace perlin::entity {
         bool built = actor.pose == PreparedActor::Pose::Built;
         if (actor.pose == PreparedActor::Pose::Unchecked) {
             EntityProfileScope profile(0);
+            posesBuilt.fetch_add(1, std::memory_order_relaxed);
             built = Build(e, v, in, layers, scale);
         }
         if (!built) {

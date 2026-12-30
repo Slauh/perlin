@@ -566,6 +566,7 @@ namespace perlin {
         PumpModSystem(live);
         PumpModScene(live);
         PumpModMotion(live);
+        PumpModPerformance(live);
         PumpModExtensions();
         if (live && Clock::now() >= nextLocalActorSweep) {
             nextLocalActorSweep = Clock::now() + std::chrono::seconds(1);

@@ -311,6 +311,10 @@ namespace perlin {
         void StyleSceneFrame(FrameParams& params);
         // Decals and waypoints. The light of the frame has to be there already.
         void PrepareModScene(entity::EntityRenderer::FrameIn& in);
+        void SetupModPerformance();
+        void PumpModPerformance(GameSession* live);
+        void DropModPerformance(const std::string& plugin);
+        void PrepareModPerformance(entity::EntityRenderer::FrameIn& in);
         void SetupModMotion();
         void PumpModMotion(GameSession* live);
         void DropModMotion(const std::string& plugin);
@@ -609,6 +613,8 @@ namespace perlin {
         std::shared_ptr<ModSceneState> sceneArea;
         struct ModMotionState;
         std::shared_ptr<ModMotionState> motionArea;
+        struct ModPerformanceState;
+        std::shared_ptr<ModPerformanceState> performanceArea;
         mods::OpScope scope{deps.manager};
 
     private:

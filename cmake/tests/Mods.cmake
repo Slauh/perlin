@@ -12,6 +12,7 @@ perlin_test_program(perlin_mods_tests SOURCES
     tests/mods/mod_system_selftest.cpp
     tests/mods/mod_scene_selftest.cpp
     tests/mods/mod_motion_selftest.cpp
+    tests/mods/mod_performance_selftest.cpp
     tests/mods/mod_slots_test.cpp
     tests/mods/mod_target_selftest.cpp
     tests/mods/mod_selftest.cpp

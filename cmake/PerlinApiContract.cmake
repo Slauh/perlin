@@ -11,8 +11,8 @@ function(perlin_check_api_contract sdk)
     file(READ "${spec_path}" spec)
     set(missing "")
     string(REGEX MATCH "kApiRevision[ \t]*=[ \t]*([0-9]+)" revision "${types}")
-    if(NOT revision OR CMAKE_MATCH_1 LESS 27)
-        list(APPEND missing "API revision >= 27")
+    if(NOT revision OR CMAKE_MATCH_1 LESS 28)
+        list(APPEND missing "API revision >= 28")
     endif()
     foreach(type IN ITEMS
         ClientSessionInfo
@@ -228,7 +228,7 @@ function(perlin_check_api_contract sdk)
         list(JOIN missing ", " details)
         message(FATAL_ERROR
             "Perlin API SDK is incomplete or incompatible: ${details}. "
-            "Update perlin-api to the complete revision-27 SDK, "
+            "Update perlin-api to the complete revision-28 SDK, "
             "or select a compatible checkout using PERLIN_API_SOURCE_DIR / PERLIN_API_TAG. "
             "The generated SDK at ${sdk} cannot compile this client.")
     endif()

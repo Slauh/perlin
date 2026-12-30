@@ -387,6 +387,7 @@ namespace perlin {
             DropModSystem(plugin);
             DropModScene(plugin);
             DropModMotion(plugin);
+            DropModPerformance(plugin);
             DropModHud(plugin);
             DropModScreens(plugin);
         });
