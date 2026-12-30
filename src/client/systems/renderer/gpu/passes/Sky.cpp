@@ -213,12 +213,14 @@ namespace perlin {
         }
     }
 
-    void RenderContext_rhi::DrawCustomSky(const glm::mat4& view, const glm::mat4& celestial) {
+    void RenderContext_rhi::DrawCustomSky(const glm::mat4& view, const glm::mat4& celestial,
+                                          bool afterTerrain) {
         const SkyFrame& sky = frame.sky;
         const Source quad{quadIdx, 0};
         for (int i = 0; i < std::min(sky.customCount, SkyFrame::kMaxCustomLayers); i++) {
             const SkyFrame::CustomLayer& layer = sky.custom[i];
-            DrawState s = Base(Program::Celestial, false, false, conduit::compare_op::less_equal);
+            DrawState s = Base(Program::Celestial, afterTerrain, false,
+                               afterTerrain ? conduit::compare_op::equal : conduit::compare_op::less_equal);
             s.layout = gpu::VertexLayout::Texture;
             float mod[4];
             ApplySkyBlend(s, layer.blend, layer.brightness, mod);
@@ -234,7 +236,7 @@ namespace perlin {
                     uni.Vec4("u_modulator", mod[0], mod[1], mod[2], mod[3]);
                     BindTexture("s_sky", customSkyTex[faceSlot].handle, gpu::SamplerKind::LinearMipClamp);
                     const bool inset = faceSlot < customSkyVb.size() && customSkyVb[faceSlot];
-                    Submit(View::World, s,
+                    Submit(skyView, s,
                            {inset ? customSkyVb[faceSlot] : customSkyCube,
                             static_cast<uint64_t>((inset ? 24 : 0) + face * 4) * sizeof(TextureVertex)},
                            &quad, conduit::index_type::u16, 0, 6);
@@ -250,7 +252,7 @@ namespace perlin {
             uni.Vec4("u_modulator", mod[0], mod[1], mod[2], mod[3]);
             BindTexture("s_sky", customSkyTex[slot].handle, gpu::SamplerKind::LinearMipClamp);
             const Source quads{starIdx, 0};
-            Submit(View::World, s, {box, 0}, &quads, conduit::index_type::u16, 0, kBoxIndices);
+            Submit(skyView, s, {box, 0}, &quads, conduit::index_type::u16, 0, kBoxIndices);
         }
     }
 
@@ -373,7 +375,7 @@ namespace perlin {
             Submit(skyView, s, {starVerts, 0}, &indices, conduit::index_type::u16, 0, starIndexCount);
         }
         if (sky.customCount > 0)
-            DrawCustomSky(view, celestial);
+            DrawCustomSky(view, celestial, afterTerrain);
         const auto body = [&](float angle, float scale) {
             glm::mat4 pose = glm::rotate(celestial, angle, glm::vec3(1.0f, 0.0f, 0.0f));
             pose = glm::translate(pose, glm::vec3(0.0f, 100.0f, 0.0f));
