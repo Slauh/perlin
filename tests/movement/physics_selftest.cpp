@@ -723,6 +723,7 @@ TEST(PlayerPhysics, FluidAroundAsksForEachBlockOnce) {
         ++asked;
         BlockShape b;
         b.fluid = static_cast<uint8_t>(y == 0 ? x == 0 ? fluid : 1 : 0);
+        b.fluidLevel = b.fluid ? 8.0f / 9.0f : 0.0f;
         return b;
     };
     Walker s;
