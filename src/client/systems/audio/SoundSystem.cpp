@@ -717,7 +717,9 @@ namespace perlin::audio {
                     return !own.Valid() || own.volumeHi == 0.0f ||
                            Play(own.sound, 1.0f, baby && !own.babyVariant ? 1.3f : 1.0f, position, positional,
                                 &own) != 0;
-                if (extra != 0 && blockNamer)
+                // A splash potion or a horse lands with its own sound, whatever is below it.
+                const bool ownEvent = key != "step" && events->HasEntityEvent(entityType, key, baby);
+                if (!ownEvent && !material.empty())
                     return PlayBlockEvent(blockNamer(extra), key == "heavystep" ? "step" : key, position);
             }
             if (PlayEntityEvent(entityType, key, position, baby))

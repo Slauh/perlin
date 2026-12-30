@@ -265,6 +265,14 @@ namespace perlin::audio {
                 FindInGroup(interactiveEntities, "*", key, interactive, baby, material);
             return PreferInteractive(defaultFound, ordinary, defaultInteractiveFound, interactive, out);
         }
+        // Whether the entity itself lists the event, not the defaults for every entity.
+        bool HasEntityEvent(const std::string& type, const std::string& event, bool baby = false) const {
+            const auto key = EventKey(event);
+            const auto name = EntityKey(type);
+            EventSound found;
+            return FindInGroup(entities, name, key, found, baby, {}) ||
+                   FindInGroup(interactiveEntities, name, key, found, baby, {});
+        }
         const EventSound* FindNamed(const std::string& name) const {
             const auto it = named.find(name);
             return it == named.end() ? nullptr : &it->second;

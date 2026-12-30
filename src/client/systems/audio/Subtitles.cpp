@@ -123,6 +123,7 @@ namespace perlin::audio {
             {"mob.enderdragon.death", "entity.ender_dragon.death"},
             {"mob.enderdragon.hit", "entity.ender_dragon.hurt"},
             {"mob.endermen.portal", "entity.enderman.teleport"},
+            {"entity.player.teleport", "entity.player.teleport"},
             {"mob.endermen.scream", "entity.enderman.scream"},
             {"mob.endermen.stare", "entity.enderman.stare"},
             {"mob.creeper.say", "entity.creeper.hurt"},

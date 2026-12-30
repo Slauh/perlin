@@ -288,7 +288,8 @@ TEST_F(AudioTest, SoundSystem) {
         root / "sounds.json",
         R"({"block_sounds":{"stone":{"events":{"break":{"sound":"break.stone","volume":1.0},"item.use.on":{"sound":"step.stone"}}},"normal":{"events":{"place":{"sound":"step.stone"}}}},
         "interactive_sounds":{"block_sounds":{"stone":{"events":{"step":{"sound":"step.stone","volume":0.5,"pitch":[0.9,1.1]}}}}},
-        "entity_sounds":{"defaults":{"events":{"hurt":"mob.generic.hurt"}},"entities":{"cow":{"pitch":0.6,"events":{"ambient":"mob.cow.say","step":{"sound":"mob.cow.step"}}}}},
+        "entity_sounds":{"defaults":{"events":{"hurt":"mob.generic.hurt"}},"entities":{"cow":{"pitch":0.6,"events":{"ambient":"mob.cow.say","step":{"sound":"mob.cow.step"}}},
+            "splash_potion":{"events":{"land":"mob.cow.say"}}}},
         "individual_named_sounds":{"sounds":{"cow.moo":{"sound":"mob.cow.say","volume":0.4}}}})");
     Write(root / "blocks.json", R"({"stone":{"sound":"stone","textures":"stone"}})");
 
@@ -336,6 +337,14 @@ TEST_F(AudioTest, SoundSystem) {
     EXPECT_TRUE(sounds.PlayLevelSound("ambient", {0, 0, 0}, 0, "minecraft:cow", false, false));
     EXPECT_EQ(lastSubtitle, "mob.cow.say");
     EXPECT_EQ(SubtitleText(lastSubtitle), "Cow moos");
+    for (const int32_t below : {-1, 0, 7}) {
+        lastSubtitle.clear();
+        EXPECT_TRUE(sounds.PlayLevelSound("Land", {}, below, "minecraft:splash_potion", false, false)) << below;
+        EXPECT_EQ(lastSubtitle, "mob.cow.say") << "a potion breaks with its own sound";
+    }
+    lastSubtitle.clear();
+    EXPECT_FALSE(sounds.PlayLevelSound("Land", {}, 7, "minecraft:cow", false, false));
+    EXPECT_TRUE(lastSubtitle.empty()) << "a cow has no landing sound of its own";
     EXPECT_TRUE(sounds.PlayNamed("cow.moo", {0, 0, 0}, 1.0f, 1.0f));
     EXPECT_TRUE(sounds.PlayNamed("mob.cow.say", {0, 0, 0}, 1.0f, 1.0f, false));
     EXPECT_TRUE(lastGlobal);
