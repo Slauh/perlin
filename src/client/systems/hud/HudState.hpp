@@ -174,6 +174,7 @@ namespace perlin::ui {
         std::string actionBar;
         float actionBarAlpha = 0.0f;
         uint32_t actionBarSerial = 0;
+        uint32_t actionBarEntrance = 0; // changes when the bar should slide in again
         double actionBarAge = 0.0;
         std::string tipText; // the last tip, kept after it fades
         bool tipVisible = false;

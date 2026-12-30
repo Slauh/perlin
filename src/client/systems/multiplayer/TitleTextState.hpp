@@ -34,6 +34,14 @@ namespace perlin {
         Time titleAt{}, actionAt{}, tipAt{};
         int fadeIn = 10, stay = 70, fadeOut = 20;
         uint32_t serial = 0, titleSerial = 0, actionSerial = 0, tipSerial = 0;
+        // Counts the action bars that are news. Servers keep one on screen by sending it again and again,
+        // and that must not play its entrance each time.
+        uint32_t actionEntrance = 0;
+        struct SeenAction {
+            std::string text;
+            Time at{};
+        };
+        std::vector<SeenAction> seenActions;
         // The title a subtitle with its own time first appeared with.
         std::optional<Phase> subtitleShown;
         bool titleActive = false, actionActive = false, tipActive = false;
@@ -113,8 +121,29 @@ namespace perlin {
                 subtitleShown = TitlePhase();
             ++serial;
         }
+        bool NewAction(const std::string& value, Time now) {
+            constexpr size_t kept = 4;
+            std::erase_if(seenActions, [&](const SeenAction& seen) {
+                return Elapsed(seen.at, now) >= ActionTicks;
+            });
+            // Text of three lines or more is a panel of the server. New numbers in it are not a new panel.
+            const std::string key = std::ranges::count(value, '\n') >= 2 ? "\n" : value;
+            if (const auto it = std::ranges::find(seenActions, key, &SeenAction::text);
+                it != seenActions.end()) {
+                it->at = now;
+                return false;
+            }
+            if (seenActions.size() == kept)
+                seenActions.erase(std::ranges::min_element(seenActions, {}, &SeenAction::at));
+            seenActions.push_back({key, now});
+            return true;
+        }
         void SetAction(std::string value, Time now) {
             Expire(now);
+            if (value.empty())
+                seenActions.clear();
+            else if (NewAction(value, now))
+                ++actionEntrance;
             actionBar = std::move(value);
             actionAt = now;
             actionActive = !actionBar.empty();

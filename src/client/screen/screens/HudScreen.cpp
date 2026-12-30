@@ -389,6 +389,7 @@ namespace perlin::screen {
         const int titleTicks = static_cast<int>(std::ceil(titleRemaining));
         s.actionBar = actionTicks > 0 ? std::move(text.actionBar) : std::string{};
         s.actionBarSerial = text.actionSerial;
+        s.actionBarEntrance = text.actionEntrance;
         s.actionBarAge = actionTicks > 0 ? TitleTextState::Elapsed(text.actionAt, now) / 20.0 : 0.0;
         s.actionBarAlpha = ui::ActionBarAlpha(actionTicks, static_cast<float>(actionTicks - actionRemaining));
         s.tipVisible = text.TipRemaining(now) > 0;
@@ -605,7 +606,7 @@ namespace perlin::screen {
         hudState.selectionOffset = slot - hudState.selectedSlot;
         hudState.itemSlideY = itemSlide.Sample(hudState.itemNameSerial, nowMs, hudState.itemNameAlpha,
                                               effects, active && effects.item && !hudState.itemName.empty());
-        hudState.actionSlideY = actionSlide.Sample(hudState.actionBarSerial, nowMs, hudState.actionBarAlpha,
+        hudState.actionSlideY = actionSlide.Sample(hudState.actionBarEntrance, nowMs, hudState.actionBarAlpha,
                                                   effects, active && effects.action && !hudState.actionBar.empty());
     }
 

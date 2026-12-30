@@ -134,10 +134,12 @@ namespace perlin {
                 return Status::Ok;
             }
             const auto now = mods::OverrideNow();
+            const bool same = actionBar.plugin == ctx.plugin && actionBar.text == r.text;
+            const uint32_t entrance = actionBar.entrance + (same ? 0 : 1);
             actionBar = {
                 ctx.plugin,   r.text,
                 now,          r.stayMs ? now + std::chrono::milliseconds(r.stayMs) : TimePoint::max(),
-                r.background, actionBar.serial + 1};
+                r.background, actionBar.serial + 1, entrance};
             return Status::Ok;
         });
 
@@ -362,6 +364,7 @@ namespace perlin {
         s.actionBar = actionBar.text;
         s.actionBarAlpha = std::clamp(left * 4.0f, 0.0f, 1.0f);
         s.actionBarSerial = 0x80000000u | actionBar.serial;
+        s.actionBarEntrance = 0x80000000u | actionBar.entrance;
         s.actionBarAge = std::chrono::duration<double>(now - actionBar.since).count();
         s.pluginActionBar = actionBar.background;
     }
