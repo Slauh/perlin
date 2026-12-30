@@ -94,6 +94,10 @@ namespace perlin {
                 pinned.resize(quad + 1, 0);
             pinned[quad] = 1;
         }
+        // Coordinates past this belong to merged faces: atlas_pages.slang turns the tile of each block.
+        static constexpr float kTurnedFrom = 48.0f;
+        // The quarter turns apply only where the last face stays out of the merge.
+        void TurnLastQuad(int turns);
         void SetBlock(uint16_t id, float x, float y, float z) {
             curBlock = id;
             curX = x;
@@ -210,9 +214,11 @@ namespace perlin {
         std::array<std::array<std::vector<uint32_t>, kFaceGroups>, kSplitLayers> pending;
         void FlushFaces();
         void MergeGroup(std::vector<uint32_t>& group, int normalGroup);
+        void TurnQuad(size_t quad, int turns);
         void Compact();
         std::vector<uint8_t> dead;
         std::vector<uint8_t> pinned;
+        std::vector<uint8_t> turned;
         size_t mergedAway = 0;
         bool merging = false;
         static inline std::atomic<bool> mergeFaces{true};

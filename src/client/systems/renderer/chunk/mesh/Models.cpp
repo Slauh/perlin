@@ -343,19 +343,6 @@ namespace perlin::mesh_detail {
             if (Hidden(q, tex, flush, neighbour))
                 return;
             const int dir = q.dir;
-            // Rotate about the tile centre so partial faces keep their crop and texel density.
-            if (const int turns = blk.TextureTurns(dir); turns && !entry.direct && !tex.glass) {
-                for (auto& [u, v] : tex.uv) {
-                    if (turns & 1) {
-                        std::swap(u, v);
-                        u = 16.0f - u;
-                    }
-                    if (turns & 2) {
-                        u = 16.0f - u;
-                        v = 16.0f - v;
-                    }
-                }
-            }
             int axis1, axis2;
             FaceAxes(kFaceNormal[dir], axis1, axis2);
             const Corners& light = nativePlant ? corners[0] : CornersFor(dir, flush);
@@ -407,6 +394,8 @@ namespace perlin::mesh_detail {
                             : tex.alpha.holes     ? RenderLayer::CutoutCull
                                                   : RenderLayer::Solid);
             m.tess.AddQuad(pos, col, uv, false, lt, vertexAo, dirShade);
+            if (const auto turns = blk.TextureTurns(dir); turns && !entry.direct && !tex.glass)
+                m.tess.TurnLastQuad(*turns);
         }
 
         BlockMesher& m;

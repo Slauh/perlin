@@ -235,6 +235,70 @@ TEST(BlockTextures, QuarterTurnsRespectThePackAndSurviveRemeshing) {
     }
 }
 
+TEST(BlockTextures, TurningFacesMergeAndKeepTheTurnOfEachBlock) {
+    const perlin::test::TempDirectory temporary;
+    const auto& root = temporary.Path();
+    WritePack(root);
+    BlockLibrary blocks;
+    ASSERT_TRUE(blocks.EnsureLoaded((root / "perlin").string(), (root / "resource_pack").string()));
+    Level level;
+    for (int cx = -2; cx <= 0; ++cx)
+        for (int cz = -1; cz <= 1; ++cz) {
+            level.EnsureChunk(cx, cz);
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z)
+                    level.SetBlock(cx * 16 + x, 1, cz * 16 + z, BlockId("minecraft:test_rotating"));
+        }
+
+    // The coordinates at the middle of every block of the top, and the number of faces it takes.
+    struct Top {
+        size_t faces = 0;
+        std::array<std::array<float, 2>, 256> middles{};
+    };
+    const auto build = [&] {
+        Tessellator mesh;
+        mesh.Begin();
+        BuildChunkMesh(level, {-1, 0}, mesh, &blocks, nullptr);
+        mesh.End();
+        Top top;
+        const auto& vertices = mesh.Vertices();
+        for (size_t i = 0; i + 3 < vertices.size(); i += 4) {
+            const Vertex* v = &vertices[i];
+            if (!std::all_of(v, v + 4, [](const Vertex& a) {
+                    return a.y == 2;
+                }))
+                continue;
+            ++top.faces;
+            const Vertex& low = *std::min_element(v, v + 4, [](const Vertex& a, const Vertex& b) {
+                return a.x + a.z < b.x + b.z;
+            });
+            const Vertex& high = *std::max_element(v, v + 4, [](const Vertex& a, const Vertex& b) {
+                return a.x + a.z < b.x + b.z;
+            });
+            for (float x = low.x; x < high.x; ++x)
+                for (float z = low.z; z < high.z; ++z)
+                    top.middles[static_cast<size_t>(z) * 16 + static_cast<size_t>(x + 16)] = {
+                        low.u + (x + 0.5f - low.x) * (high.u - low.u) / (high.x - low.x),
+                        low.v + (z + 0.5f - low.z) * (high.v - low.v) / (high.z - low.z)};
+        }
+        return top;
+    };
+    const Top flat = build();
+    EXPECT_EQ(flat.faces, 1u);
+    for (const auto& [u, v] : flat.middles) {
+        EXPECT_GE(u, Tessellator::kTurnedFrom);
+        EXPECT_GE(v, 0.0f);
+    }
+
+    level.SetBlock(-8, 1, 8, 0);
+    const Top broken = build();
+    EXPECT_GT(broken.faces, 1u);
+    for (size_t i = 0; i < flat.middles.size(); ++i)
+        if (i != 8 * 16 + 8) {
+            EXPECT_EQ(broken.middles[i], flat.middles[i]) << i;
+        }
+}
+
 TEST(GroundFireMesh, WallsAndFireMatchBedrock) {
     const perlin::test::TempDirectory temporary;
     const auto& root = temporary.Path();

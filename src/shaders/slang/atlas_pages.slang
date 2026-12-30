@@ -19,6 +19,38 @@ SAMPLER2DARRAY(s_atlas4, 90, 91);
 #endif
 #endif
 
+#define PERLIN_TURNED_FROM 48.0
+// Merged faces of blocks whose tile may turn start past PERLIN_TURNED_FROM: give each block its quarter turn.
+float2 perlinTurnedUv(float2 uv, inout float2 du, inout float2 dv)
+{
+    [branch] if (uv.x < PERLIN_TURNED_FROM)
+        return uv;
+    float2 cell = floor(uv);
+    uint hash = (uint(cell.x) * 0x9E3779B1u) ^ (uint(max(cell.y, 0.0)) * 0x85EBCA77u);
+    hash = (hash ^ (hash >> 15u)) * 0x2C1B3C6Du;
+    uint turns = hash >> 30u;
+    float2 local = uv - cell;
+    if ((turns & 1u) != 0u)
+    {
+        local = float2(1.0 - local.y, local.x);
+        du = float2(-du.y, du.x);
+        dv = float2(-dv.y, dv.x);
+    }
+    if ((turns & 2u) != 0u)
+    {
+        local = float2(1.0, 1.0) - local;
+        du = -du;
+        dv = -dv;
+    }
+    return local;
+}
+
+float2 perlinTurnedUv(float2 uv)
+{
+    float2 du = float2(0.0, 0.0), dv = float2(0.0, 0.0);
+    return perlinTurnedUv(uv, du, dv);
+}
+
 // Devices with fewer than 2048 texture layers keep a square of tiles in every layer.
 // Wrap inside the tile here, since the sampler can only wrap the whole layer.
 float3 perlinAtlasPlace(float2 uv, float index)
@@ -110,15 +142,23 @@ float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod, int t
 
 float4 perlinAtlas(float3 uvl)
 {
+#ifdef PERLIN_TERRAIN_SINGLE_PAGE
+    float2 du = ddx(uvl.xy);
+    float2 dv = ddy(uvl.xy);
+    float2 uv = perlinTurnedUv(uvl.xy, du, dv);
+#endif
 #ifdef PERLIN_TERRAIN_HARDWARE_LOD_CELLS
     // The flat tile ID was rounded in the terrain vertex shader.
-    float3 local = perlinAtlasPlace(uvl.xy, uvl.z);
-    return s_atlas.SampleGrad(s_atlas_s, local, ddx(uvl.xy) * u_atlasGrid.y, ddy(uvl.xy) * u_atlasGrid.y);
+    float3 local = perlinAtlasPlace(uv, uvl.z);
+    return s_atlas.SampleGrad(s_atlas_s, local, du * u_atlasGrid.y, dv * u_atlasGrid.y);
 #elif defined(PERLIN_TERRAIN_IMPLICIT_LOD)
+    // A turned tile jumps at each block edge, so it needs the gradients of the whole face.
+    [branch] if (uvl.x >= PERLIN_TURNED_FROM)
+        return s_atlas.SampleGrad(s_atlas_s, float3(uv, uvl.z), du, dv);
     // The terrain vertex shader emits the integer tile ID with flat interpolation.
     return s_atlas.Sample(s_atlas_s, uvl);
 #elif defined(PERLIN_TERRAIN_SINGLE_PAGE)
-    return s_atlas.SampleGrad(s_atlas_s, float3(uvl.xy, floor(uvl.z + 0.5)), ddx(uvl.xy), ddy(uvl.xy));
+    return s_atlas.SampleGrad(s_atlas_s, float3(uv, floor(uvl.z + 0.5)), du, dv);
 #else
     float scale = u_atlasGrid.x > 1.0 ? u_atlasGrid.y : 1.0;
     float2 gx = ddx(uvl.xy) * scale;

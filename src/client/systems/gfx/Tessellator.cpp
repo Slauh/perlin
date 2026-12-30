@@ -40,6 +40,7 @@ namespace perlin {
         merging = MergeFaces() && !CaptureQuadInfo() && !noMerge;
         dead.clear();
         pinned.clear();
+        turned.clear();
         mergedAway = 0;
     }
 
@@ -148,13 +149,76 @@ namespace perlin {
                 return 1;
             return -1;
         }
+
+        constexpr uint8_t kTurnedCode = 0x40;
+
+        // Picks one of 16 stretches of blocks, so that the turns do not repeat in every chunk.
+        std::array<float, 2> TurnedOrigin(int a, int b, int along, int normalAxis) {
+            uint32_t hash = static_cast<uint32_t>(a) * 0x9E3779B1u ^ static_cast<uint32_t>(b) * 0x85EBCA77u ^
+                            static_cast<uint32_t>(along * 3 + normalAxis) * 0xC2B2AE3Du;
+            hash = (hash ^ hash >> 15) * 0x2C1B3C6Du;
+            return {Tessellator::kTurnedFrom + 32.0f + static_cast<float>(hash >> 30) * 16.0f,
+                    16.0f + static_cast<float>(hash >> 28 & 3u) * 16.0f};
+        }
+    }
+
+    void Tessellator::TurnLastQuad(int turns) {
+        if (vertices.size() < 4)
+            return;
+        const size_t quad = vertices.size() / 4 - 1;
+        const bool mayMerge = merging && !sections.empty() && SplitSlot(layer) >= 0 &&
+                              materialOpacity >= 1.0f && (quad >= pinned.size() || !pinned[quad]);
+        if (!mayMerge) {
+            TurnQuad(quad, turns);
+            return;
+        }
+        if (turned.size() <= quad)
+            turned.resize(quad + 1, 0);
+        turned[quad] = static_cast<uint8_t>(turns + 1);
+    }
+
+    void Tessellator::TurnQuad(size_t quad, int turns) {
+        if (!turns)
+            return;
+        const auto turn = [turns](float& u, float& v) {
+            if (turns & 1) {
+                std::swap(u, v);
+                u = 1.0f - u;
+            }
+            if (turns & 2) {
+                u = 1.0f - u;
+                v = 1.0f - v;
+            }
+        };
+        Vertex* q = &vertices[quad * 4];
+        for (int i = 0; i < 4; i++) {
+            turn(q[i].u, q[i].v);
+            turn(q[i].midU, q[i].midV);
+        }
+        const QuadFrame frame = FrameOf({{q[1].x - q[0].x, q[1].y - q[0].y, q[1].z - q[0].z},
+                                         {q[2].x - q[0].x, q[2].y - q[0].y, q[2].z - q[0].z},
+                                         q[1].u - q[0].u,
+                                         q[1].v - q[0].v,
+                                         q[2].u - q[0].u,
+                                         q[2].v - q[0].v});
+        for (int i = 0; i < 4; i++)
+            q[i].tangent = frame.tangent + Ao(q[i]);
     }
 
     void Tessellator::MergeGroup(std::vector<uint32_t>& group, int normalGroup) {
         static constexpr int kNormalAxis[kFaceGroups] = {0, 1, 2, -1, 2, 1, 0};
         const int n = kNormalAxis[normalGroup];
         const size_t quadCount = group.size() / 6;
-        if (n < 0 || quadCount < 2)
+        const auto turnsOf = [&](size_t quad) {
+            return quad < turned.size() ? turned[quad] : uint8_t{0};
+        };
+        if (n < 0) {
+            for (size_t k = 0; k < quadCount; k++)
+                if (const size_t quad = group[k * 6] >> 2; turnsOf(quad))
+                    TurnQuad(quad, turnsOf(quad) - 1);
+            return;
+        }
+        if (quadCount < 2 && turned.empty())
             return;
         const int a = n == 0 ? 1 : 0, b = n == 2 ? 1 : 2;
         const bool positive = normalGroup < 3;
@@ -206,7 +270,8 @@ namespace perlin {
                      PlaneOf(corners, shade);
                 if (ok) {
                     code = static_cast<uint8_t>(ub[0] | (ub[1] << 1) | (ub[2] << 2) | (vb[0] << 3) |
-                                                (vb[1] << 4) | (vb[2] << 5) | 0x80);
+                                                (vb[1] << 4) | (vb[2] << 5) | 0x80 |
+                                                (turnsOf(quadIndex) ? kTurnedCode : 0));
                     const int along = static_cast<int>(p0[n]);
                     plane = (positive ? along - 1 : along) & 15;
                     la = static_cast<int>(minA) & 15;
@@ -215,6 +280,8 @@ namespace perlin {
                 }
             }
             if (!ok) {
+                if (turnsOf(quadIndex))
+                    TurnQuad(quadIndex, turnsOf(quadIndex) - 1);
                 keep.insert(keep.end(), idx, idx + 6);
                 continue;
             }
@@ -271,7 +338,7 @@ namespace perlin {
                             mergedAway++;
                         }
                     }
-                if (w > 1 || h > 1) {
+                if (w > 1 || h > 1 || (code & kTurnedCode)) {
                     Vertex* q = &vertices[base];
                     float minA = (&q[0].x)[a], minB = (&q[0].x)[b];
                     for (int i = 1; i < 4; i++) {
@@ -304,13 +371,26 @@ namespace perlin {
                     }
                     const int u0 = code & 1, u1 = (code >> 1) & 1, u2 = (code >> 2) & 1;
                     const int v0 = (code >> 3) & 1, v1 = (code >> 4) & 1, v2 = (code >> 5) & 1;
+                    float originU = 0.0f, originV = 0.0f;
+                    if (code & kTurnedCode) {
+                        // Follow the block grid, so that a block keeps its turn whatever it merges with.
+                        const int blockA = static_cast<int>(minA), blockB = static_cast<int>(minB);
+                        const auto alongGrid = [&](int stepA, int stepB) {
+                            const int start = (blockA & 15) * stepA + (blockB & 15) * stepB;
+                            return static_cast<float>(stepA + stepB < 0 ? start + 15 : start);
+                        };
+                        const auto origin =
+                            TurnedOrigin(blockA >> 4, blockB >> 4, static_cast<int>((&q[0].x)[n]), n);
+                        originU = origin[0] + alongGrid(u1 - u0, u2 - u0);
+                        originV = origin[1] + alongGrid(v1 - v0, v2 - v0);
+                    }
                     for (int i = 0; i < 4; i++) {
                         float* p = &q[i].x;
                         const int da = p[a] != minA ? w : 0, db = p[b] != minB ? h : 0;
                         p[a] = minA + static_cast<float>(da);
                         p[b] = minB + static_cast<float>(db);
-                        q[i].u = static_cast<float>(u0 + da * (u1 - u0) + db * (u2 - u0));
-                        q[i].v = static_cast<float>(v0 + da * (v1 - v0) + db * (v2 - v0));
+                        q[i].u = originU + static_cast<float>(u0 + da * (u1 - u0) + db * (u2 - u0));
+                        q[i].v = originV + static_cast<float>(v0 + da * (v1 - v0) + db * (v2 - v0));
                         q[i].rgba = shade[i].rgba;
                         q[i].light = shade[i].light;
                         q[i].tangent = shade[i].tangent;
@@ -344,6 +424,7 @@ namespace perlin {
         }
         vertices.resize(static_cast<size_t>(live) * 4);
         pinned.clear();
+        turned.clear();
         for (auto& list : indices) {
             // All six indices of a tessellated quad refer to its same four
             // vertices, including flipped diagonals and appended sections.
@@ -623,14 +704,17 @@ namespace perlin {
         dead.shrink_to_fit();
         pinned.clear();
         pinned.shrink_to_fit();
+        turned.clear();
+        turned.shrink_to_fit();
     }
 
     size_t Tessellator::RetainedBytes() const noexcept {
         const auto bytes = [](const auto& v) {
             return v.capacity() * sizeof(v[0]);
         };
-        size_t total = sizeof(*this) + bytes(vertices) + bytes(packVertices) +
-                       bytes(orderedVertices) + bytes(sections) + bytes(visibility) + bytes(specials) + bytes(quads) + bytes(dead) + bytes(pinned);
+        size_t total = sizeof(*this) + bytes(vertices) + bytes(packVertices) + bytes(orderedVertices) +
+                       bytes(sections) + bytes(visibility) + bytes(specials) + bytes(quads) + bytes(dead) +
+                       bytes(pinned) + bytes(turned);
         for (const auto& list : indices)
             total += bytes(list);
         for (const auto& layer : pending)

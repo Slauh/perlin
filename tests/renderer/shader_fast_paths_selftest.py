@@ -117,4 +117,8 @@ generator = (root.parents[2] / "tools/gen_renderdragon_shaders.py").read_text()
 assert "flat_varyings=('v_layer'," in generator
 assert "v_layer = floor(a_texcoord1.z * 255.0 + 0.5)" in generator
 assert "return s_atlas.Sample(s_atlas_s, uvl);" in atlas
-assert "SampleGrad(s_atlas_s, local, ddx(uvl.xy) * u_atlasGrid.y" in atlas
+assert "SampleGrad(s_atlas_s, local, du * u_atlasGrid.y, dv * u_atlasGrid.y)" in atlas
+
+# The mesher and the shader agree on where the coordinates of turned tiles start.
+header = (root.parents[2] / "src/client/systems/gfx/Tessellator.hpp").read_text()
+assert "kTurnedFrom = 48.0f" in header and "#define PERLIN_TURNED_FROM 48.0" in atlas

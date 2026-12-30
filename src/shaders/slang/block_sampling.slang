@@ -40,6 +40,7 @@ vec4 sampleBlock(vec2 uv, float layer)
     float pixelSize = u_textureInfo.x;
     vec2 du = dFdx(uv);
     vec2 dv = dFdy(uv);
+    uv = perlinTurnedUv(uv, du, dv);
     vec2 screenSize2 = du * du + dv * dv;
     float du2 = dot(du, du), dv2 = dot(dv, dv);
     float maxSize2 = max(screenSize2.x, screenSize2.y);

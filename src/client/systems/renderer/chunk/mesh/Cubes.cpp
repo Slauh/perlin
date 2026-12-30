@@ -469,9 +469,9 @@ namespace perlin::mesh_detail {
             return mask;
         }
 
-        void FaceCoordinates(const Face& f, float (&fu)[4], float (&fv)[4], int turns) const {
+        void FaceCoordinates(const Face& f, float (&fu)[4], float (&fv)[4]) const {
             for (int i = 0; i < 4; i++) {
-                const auto& c = f.corners[(i + turns) & 3];
+                const auto& c = f.corners[i];
                 if (f.nx != 0) {
                     fu[i] = static_cast<float>(c[2]);
                     if (f.nx > 0)
@@ -565,7 +565,7 @@ namespace perlin::mesh_detail {
             return true;
         }
 
-        void EmitFace(const Face& f, int turns = 0) {
+        void EmitFace(const Face& f, std::optional<int> turns = {}) {
             if (FaceHidden(f))
                 return;
             int tile = f.tile;
@@ -578,7 +578,7 @@ namespace perlin::mesh_detail {
             }
             float verts[4][3], fu[4], fv[4], uv[4][2];
             Corners(f, verts);
-            FaceCoordinates(f, fu, fv, glassMode ? 0 : turns);
+            FaceCoordinates(f, fu, fv);
             if (water && f.ny == 0) {
                 // Bedrock uses one quadrant of a flowing frame on the side of a full block.
                 // Crop within that quadrant to match each vertex's height.
@@ -682,10 +682,13 @@ namespace perlin::mesh_detail {
                 }
                 tess().AddQuad(bv, bc, bu, flip, bl, ba, f.shade, alpha);
             }
-            if (overlay.tile && f.ny == 0) {
+            const bool covered = overlay.tile && f.ny == 0;
+            if (covered)
                 tess().PinLastQuad();
+            if (turns && !glassMode)
+                tess().TurnLastQuad(*turns);
+            if (covered)
                 EmitOverlay(f, verts, fu, fv, kv, lt, ao, flip, layer);
-            }
         }
 
         void EmitOverlay(const Face& f, const float (&verts)[4][3], const float (&fu)[4],

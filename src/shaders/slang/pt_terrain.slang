@@ -48,11 +48,12 @@ vec4 ptTerrain(PtVarying v, int layer) {
     vec3 face=ptNormal(v.rel);
     vec3 dx=dFdx(v.rel), dy=dFdy(v.rel);
     vec2 tx=dFdx(v.uv), ty=dFdy(v.uv);
+    vec2 uv=perlinTurnedUv(v.uv,tx,ty);
     float alpha=tex.a*v.color.a;
     if (layer == 1 && alpha < 0.5) discard;
     if (layer == 2 && alpha < 0.001) discard;
     float lava=max(step(abs(v.tile-u_tiles.y),0.5),step(abs(v.tile-u_tiles.w),0.5));
-    PtMaterial m=ptMaterial(tex.rgb*v.color.rgb,v.tile,v.uv,lava,true);
+    PtMaterial m=ptMaterial(tex.rgb*v.color.rgb,v.tile,uv,lava,true);
     if (u_skyParams.z < 0.5) {
         vec2 lm=clamp(light*240.0/256.0+vec2_splat(0.5/16.0),vec2_splat(0.5/16.0),vec2_splat(15.5/16.0));
         return vec4(ptDisplay(m.albedo*(ptDecode(texture2DLod(s_lightmap,lm,0.0).rgb)*1.5+vec3_splat(m.emission*4.0))),alpha);
@@ -77,10 +78,10 @@ vec4 ptTerrain(PtVarying v, int layer) {
         if (u_sceneInfo.x>0.5 && u_packEffects.w>=0.5) {
             vec3 through=refract(normalize(v.rel),n,1.0/1.5);
             vec4 projected=mul(u_terrainClipFromRelative,vec4(v.rel+through*0.35,1.0));
-            vec2 uv=projected.xy*vec2(0.5,u_sceneInfo.z>0.5 ? 0.5 : -0.5)/max(0.0001,projected.w)+0.5;
-            if (projected.w>0.0 && all(uv>vec2_splat(0.0)) && all(uv<vec2_splat(1.0)) &&
-                texture2DLod(s_sceneDepth,uv,0.0).r < v.position.z) {
-                vec3 behind=ptSceneRadiance(uv);
+            vec2 screen=projected.xy*vec2(0.5,u_sceneInfo.z>0.5 ? 0.5 : -0.5)/max(0.0001,projected.w)+0.5;
+            if (projected.w>0.0 && all(screen>vec2_splat(0.0)) && all(screen<vec2_splat(1.0)) &&
+                texture2DLod(s_sceneDepth,screen,0.0).r < v.position.z) {
+                vec3 behind=ptSceneRadiance(screen);
                 vec3 tint=mix(vec3_splat(1.0),m.albedo,alpha);
                 color=mix(behind*tint,color,alpha);
                 alpha=1.0;

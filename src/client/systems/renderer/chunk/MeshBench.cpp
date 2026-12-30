@@ -243,8 +243,15 @@ namespace perlin {
                             const float d = std::fabs(fr(x) - fr(y));
                             return d < 1e-3f || d > 1.0f - 1e-3f;
                         };
-                        same = same && std::fabs(want.ao - got.ao) < 1e-4f && wrapNear(want.u, got.u) &&
-                               wrapNear(want.v, got.v);
+                        // The shader picks the quarter turn of these faces: any of the four is right.
+                        const auto sameTurn = [&](float u, float v) {
+                            return wrapNear(want.u, u) && wrapNear(want.v, v);
+                        };
+                        const float u = got.u, v = got.v;
+                        const bool sameTile =
+                            sameTurn(u, v) || (u >= Tessellator::kTurnedFrom &&
+                                               (sameTurn(-v, u) || sameTurn(-u, -v) || sameTurn(v, -u)));
+                        same = same && std::fabs(want.ao - got.ao) < 1e-4f && sameTile;
                         if (!same && bad++ < 5)
                             std::printf(
                                 "[meshbench] merge differs at (%.2f,%.2f,%.2f) layer %d: %s rgb %.1f/%.1f light %.1f,%.1f/%.1f,%.1f "
