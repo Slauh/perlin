@@ -10,6 +10,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -83,7 +84,9 @@ namespace perlin {
                     std::ranges::all_of(s.views, gpu::OverlayTailView)) {
                     size_t draws = 0;
                     for (View v : s.views)
-                        draws += views[static_cast<size_t>(v)].draws.size();
+                        draws +=
+                            views[static_cast<size_t>(v)].draws.size() +
+                            (v == View::Top ? views[static_cast<size_t>(View::TopOver)].draws.size() : 0);
                     if (!draws)
                         continue;
                 }
@@ -313,7 +316,8 @@ namespace perlin {
         inputs.bloom = params.bloom;
         inputs.motionBlur = params.motionBlur;
         inputs.menuBlur = std::max(params.menuBlur, params.modPost.enabled ? params.modPost.blur : 0.0f);
-        inputs.modEffect = params.modPost.enabled;
+        // Ground fog reads the depth of the world.
+        inputs.modEffect = params.modPost.enabled || (params.groundFog && !PackRunning() && !javaActive);
         inputs.disableUpscale = noUpscale;
         inputs.disableSsr = noSsr;
         inputs.disableBloom = noBloom;
@@ -659,4 +663,264 @@ namespace perlin {
         stages.insert(stages.begin() + index + 1, std::move(preview));
     }
 
+    bool RenderContext_rhi::EnsureBackdrop() {
+        const uint32_t w = gpu.TargetWidth(), h = gpu.TargetHeight();
+        if (!w || !h || ProgramIndex(Program::Upscale) < 0 ||
+            !conduit::has(gpu.Caps().format_support(gpu.TargetFormat()), conduit::format_use::sampled))
+            return false;
+        backdropIdle = 0;
+        if (backdrop[0] && backdropW == w && backdropH == h)
+            return true;
+        ReleaseBackdrop();
+        for (int level = 0; level < kBackdropLevels; ++level) {
+            auto& target = backdrop[static_cast<size_t>(level)];
+            target = MakeTarget(gpu, w >> level, h >> level, gpu.TargetFormat(), kColorRt, "ui backdrop");
+            if (!target) {
+                ReleaseBackdrop();
+                return false;
+            }
+            postTextures.push_back(target);
+        }
+        backdropW = w;
+        backdropH = h;
+        return true;
+    }
+
+    void RenderContext_rhi::ReleaseBackdrop() {
+        for (auto& target : backdrop)
+            ReleasePostTexture(target);
+        backdropW = backdropH = 0;
+    }
+
+    namespace {
+        constexpr View kBackdropViews[] = {View::Backdrop1, View::Backdrop2, View::Backdrop3,
+                                           View::Backdrop4};
+
+        uint32_t LevelSize(uint32_t full, int level) {
+            return std::max(1u, full >> level);
+        }
+    }
+
+    // Records the smaller copies. Draws are only taken while the frame is open.
+    void RenderContext_rhi::PrepareBackdrop() {
+        const auto wanted = [this](View view) {
+            return !views[static_cast<size_t>(view)].draws.empty();
+        };
+        if (!wanted(View::GuiOver) && !wanted(View::TopOver)) {
+            if (backdrop[0] && ++backdropIdle > 600)
+                ReleaseBackdrop();
+            return;
+        }
+        if (!backdrop[0])
+            return;
+        ResetBindings();
+        for (int level = 1; level < kBackdropLevels; ++level) {
+            const uint32_t w = LevelSize(backdropW, level), h = LevelSize(backdropH, level);
+            uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
+            uni.Vec4("u_up", gpu::upscale_shader::kBilinear, 0.0f, 0.0f, 0.0f);
+            uni.Vec4("u_upSize", static_cast<float>(LevelSize(backdropW, level - 1)),
+                     static_cast<float>(LevelSize(backdropH, level - 1)), static_cast<float>(w),
+                     static_cast<float>(h));
+            BindTexture("s_cur", backdrop[static_cast<size_t>(level - 1)], gpu::SamplerKind::LinearClamp);
+            FullscreenPass(kBackdropViews[level - 1], Program::Upscale, gpu.TargetFormat(), w, h, false);
+        }
+        ResetBindings();
+    }
+
+    void RenderContext_rhi::InsertBackdrop(const Target& screen) {
+        const auto draws = [this](View view) -> auto& {
+            return views[static_cast<size_t>(view)].draws;
+        };
+        if (draws(View::GuiOver).empty() && draws(View::TopOver).empty())
+            return;
+        const auto* desc = gpu.Dev().get_desc(screen.color);
+        const bool readable = desc && (conduit::has(desc->usage, conduit::texture_usage::copy_src) ||
+                                       gpu.Api() == conduit::api::d3d12);
+        if (!readable || !backdrop[0]) {
+            draws(View::GuiOver).clear();
+            draws(View::TopOver).clear();
+            return;
+        }
+        std::vector<Stage> copies;
+        Stage copy;
+        copy.kind = Stage::Kind::Copy;
+        copy.copySrc = screen.color;
+        copy.copyDst = backdrop[0];
+        copy.copyW = std::min(screen.w, backdropW);
+        copy.copyH = std::min(screen.h, backdropH);
+        copies.push_back(std::move(copy));
+        for (int level = 1; level < kBackdropLevels; ++level) {
+            Stage down;
+            down.target.color = backdrop[static_cast<size_t>(level)];
+            down.target.w = LevelSize(backdropW, level);
+            down.target.h = LevelSize(backdropH, level);
+            down.target.colorFormat = gpu.TargetFormat();
+            down.clearColor = true;
+            down.views = {kBackdropViews[level - 1]};
+            copies.push_back(std::move(down));
+        }
+        for (const View base : {View::Gui, View::Top}) {
+            const View over = BackdropView(base);
+            if (draws(over).empty())
+                continue;
+            size_t index = 0, split = 0;
+            for (size_t i = 0; i < stages.size(); ++i) {
+                const auto at = std::ranges::find(stages[i].views, base);
+                if (stages[i].kind != Stage::Kind::Pass || !stages[i].toScreen || at == stages[i].views.end())
+                    continue;
+                index = i;
+                split = static_cast<size_t>(at - stages[i].views.begin()) + 1;
+            }
+            if (!split) {
+                draws(over).clear();
+                continue;
+            }
+            Stage rest = stages[index];
+            rest.clearColor = rest.overwrite = false;
+            rest.views.assign(stages[index].views.begin() + static_cast<ptrdiff_t>(split),
+                              stages[index].views.end());
+            rest.views.insert(rest.views.begin(), over);
+            stages[index].views.resize(split);
+            const auto next = stages.begin() + static_cast<ptrdiff_t>(index) + 1;
+            stages.insert(stages.insert(next, copies.begin(), copies.end()) +
+                              static_cast<ptrdiff_t>(copies.size()),
+                          std::move(rest));
+        }
+    }
+
+    // Records the passes of plugins. InsertModGrade puts them into the frame.
+    void RenderContext_rhi::PrepareModGrade() {
+        const auto& grade = frame.modGrade;
+        const bool fog = frame.groundFog && plan.active && post.worldDepth && !PackRunning() && !javaActive;
+        if ((!grade.enabled && !fog) || ProgramIndex(Program::ModGrade) < 0)
+            return;
+        if (fog) {
+            const glm::mat4 back = glm::inverse(glm::make_mat4(
+                frame.hasRelativeViewProjection ? frame.relativeViewProjection : frame.skyViewProjection));
+            const auto wayTo = [&](float x, float y) {
+                const glm::vec4 a = back * glm::vec4(x, y, 0.25f, 1.0f),
+                                b = back * glm::vec4(x, y, 0.75f, 1.0f);
+                const glm::vec3 way = glm::vec3(b) / b.w - glm::vec3(a) / a.w;
+                return glm::normalize(way);
+            };
+            glm::vec3 middle = wayTo(0, 0);
+            if (glm::dot(middle, glm::vec3(frame.playerLook[0], frame.playerLook[1], frame.playerLook[2])) <
+                0)
+                middle = -middle;
+            // Points one block in front of the eye.
+            const auto ahead = [&](float x, float y) {
+                const glm::vec3 way = wayTo(x, y);
+                return way / glm::dot(way, middle);
+            };
+            const glm::vec3 right = ahead(1, 0) - middle, up = ahead(0, 1) - middle;
+            constexpr float kDensity = 0.05f;
+            uni.Vec4("u_groundFog", frame.groundFogTop, kDensity, frame.cameraNear, frame.cameraFar);
+            uni.Vec4("u_groundColor", frame.fogColor[0], frame.fogColor[1], frame.fogColor[2], 1.0f);
+            uni.Vec4("u_rayMiddle", middle.x, middle.y, middle.z, 0.0f);
+            uni.Vec4("u_rayRight", right.x, right.y, right.z, 0.0f);
+            uni.Vec4("u_rayUp", up.x, up.y, up.z, 0.0f);
+            uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
+            BindTexture("s_depth", post.worldDepth, gpu::SamplerKind::PointClamp);
+            ViewData& view = views[static_cast<size_t>(View::GroundFog)];
+            view.x = view.y = 0;
+            view.w = static_cast<uint32_t>(plan.w);
+            view.h = static_cast<uint32_t>(plan.h);
+            view.colorFormat = post.worldFormat;
+            view.depthFormat = conduit::format::unknown;
+            DrawState state = Base(Program::ModGrade, false, false, conduit::compare_op::always);
+            state.layout = gpu::VertexLayout::Position;
+            state.mask = conduit::color_mask::rgb;
+            state.cull = conduit::cull_mode::none;
+            state.blend = true;
+            state.srcColor = conduit::blend_factor::src_alpha;
+            state.dstColor = conduit::blend_factor::inv_src_alpha;
+            Submit(View::GroundFog, state, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
+            ResetBindings();
+        }
+        if (grade.enabled && EnsureBackdrop()) {
+            ResetBindings();
+            uni.Vec4("u_groundColor", 0.0f, 0.0f, 0.0f, 0.0f);
+            uni.Vec4("u_gradeBasic", grade.hue, grade.saturation, grade.brightness, grade.contrast);
+            uni.Vec4("u_gradeMore", grade.gamma, grade.temperature, grade.grain, grade.chromatic);
+            uni.Vec4("u_gradeShape", grade.vignette, grade.softness, grade.sharpen, grade.pixelate);
+            uni.Vec4("u_gradeTint", grade.tint[0], grade.tint[1], grade.tint[2],
+                     std::fmod(frame.timeSeconds, 1000.0f));
+            uni.Vec4("u_gradeVignette", grade.vignetteColor[0], grade.vignetteColor[1],
+                     grade.vignetteColor[2], 1.0f);
+            uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
+            uni.Vec4("u_viewRect", 0.0f, 0.0f, static_cast<float>(backdropW), static_cast<float>(backdropH));
+            BindTexture("s_cur", backdrop[0], gpu::SamplerKind::LinearClamp);
+            BindTexture("s_depth", gpu.White2D(), gpu::SamplerKind::PointClamp);
+            FullscreenPass(View::ModGrade, Program::ModGrade, gpu.TargetFormat(), backdropW, backdropH,
+                           false);
+            ResetBindings();
+        }
+    }
+
+    void RenderContext_rhi::InsertModGrade(const Target& screen) {
+        const auto recorded = [this](View view) -> auto& {
+            return views[static_cast<size_t>(view)].draws;
+        };
+        // Fog belongs to the world, so it comes before bloom and the other effects.
+        if (!recorded(View::GroundFog).empty())
+            for (size_t i = stages.size(); i-- > 0;) {
+                if (stages[i].kind != Stage::Kind::Pass || stages[i].target.color != post.worldColor)
+                    continue;
+                Stage pass;
+                pass.target = stages[i].target;
+                pass.target.depth = {};
+                pass.views = {View::GroundFog};
+                stages.insert(stages.begin() + static_cast<ptrdiff_t>(i) + 1, std::move(pass));
+                break;
+            }
+        if (recorded(View::ModGrade).empty())
+            return;
+        const auto* desc = gpu.Dev().get_desc(screen.color);
+        if (!backdrop[0] || !desc ||
+            !(conduit::has(desc->usage, conduit::texture_usage::copy_src) ||
+              gpu.Api() == conduit::api::d3d12))
+            return;
+        // Where the stage begins that draws the first of these views.
+        const auto splitBefore = [&](std::initializer_list<View> firsts) {
+            for (size_t i = 0; i < stages.size(); ++i) {
+                if (stages[i].kind != Stage::Kind::Pass || !stages[i].toScreen)
+                    continue;
+                const auto at = std::ranges::find_first_of(stages[i].views, firsts);
+                if (at == stages[i].views.end())
+                    continue;
+                if (at == stages[i].views.begin())
+                    return i;
+                Stage rest = stages[i];
+                rest.clearColor = rest.overwrite = false;
+                rest.views.assign(at, stages[i].views.end());
+                stages[i].views.erase(at, stages[i].views.end());
+                stages.insert(stages.begin() + static_cast<ptrdiff_t>(i) + 1, std::move(rest));
+                return i + 1;
+            }
+            return stages.size();
+        };
+        const auto insert = [&](size_t at, View view) {
+            Stage copy;
+            copy.kind = Stage::Kind::Copy;
+            copy.copySrc = screen.color;
+            copy.copyDst = backdrop[0];
+            copy.copyW = std::min(screen.w, backdropW);
+            copy.copyH = std::min(screen.h, backdropH);
+            Stage pass;
+            pass.toScreen = pass.overwrite = true;
+            pass.target = screen;
+            pass.target.depth = {};
+            pass.views = {view};
+            const auto where = stages.begin() + static_cast<ptrdiff_t>(at);
+            stages.insert(stages.insert(where, std::move(copy)) + 1, std::move(pass));
+        };
+        {
+            const auto& grade = frame.modGrade;
+            const size_t at = grade.ui     ? stages.size()
+                              : grade.hand ? splitBefore({View::Gui, View::GuiOver, View::HudDoll,
+                                                          View::Debug, View::Doll, View::Top, View::ExportUi})
+                                           : splitBefore({View::Hand});
+            insert(at, View::ModGrade);
+        }
+    }
 }

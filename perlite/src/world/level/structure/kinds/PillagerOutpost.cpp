@@ -6,6 +6,12 @@ namespace perlin::server::structure {
                              "jagged_peaks", "stony_peaks", "snowy_slopes", "grove", "cherry_grove"})) {
             return;
         }
+        if (start.world.bedrockProfile) {
+            const int x = start.CenterX(), z = start.CenterZ();
+            if (PlaceModel(start, "pillageroutpost/watchtower", x, start.world.ground(x,z) - 1,
+                           z, start.random.NextInt(4)))
+                return;
+        }
         Blueprint b("watchtower", 9, 19, 9);
         b.Hollow(1, 0, 1, 7, 17, 7, "dark_oak_planks");
         for (int y = 4; y < 17; y += 4) {

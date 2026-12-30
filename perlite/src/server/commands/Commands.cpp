@@ -38,7 +38,7 @@ namespace perlin::server {
             size_t i = 0;
             const size_t n = line.size();
             while (i < n) {
-                while (i < n && line[i] == ' ')
+                while (i < n && (line[i] == ' ' || line[i] == '\t'))
                     i++;
                 if (i >= n)
                     break;
@@ -56,7 +56,7 @@ namespace perlin::server {
                 } else {
                     int depth = 0;
                     bool inQuote = false;
-                    while (i < n && (depth > 0 || inQuote || line[i] != ' ')) {
+                    while (i < n && (depth > 0 || inQuote || (line[i] != ' ' && line[i] != '\t'))) {
                         const char c = line[i];
                         if (c == '"')
                             inQuote = !inQuote;
@@ -72,6 +72,35 @@ namespace perlin::server {
                 out.push_back(std::move(t));
             }
             return out;
+        }
+
+        bool ParseStates(std::string_view states, ArgValue& v) {
+            if (states.size() < 2 || states.front() != '[' || states.back() != ']')
+                return false;
+            states.remove_prefix(1);
+            states.remove_suffix(1);
+            const auto clean = [](std::string_view part) {
+                auto value = str::Trim(std::string(part));
+                if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+                    value = value.substr(1, value.size() - 2);
+                return value;
+            };
+            while (!states.empty()) {
+                const auto comma = states.find(',');
+                const auto pair = states.substr(0, comma);
+                const auto eq = pair.find('=');
+                if (eq == std::string_view::npos)
+                    return false;
+                auto key = clean(pair.substr(0, eq)), value = clean(pair.substr(eq + 1));
+                if (key.empty() || value.empty() || !v.blockStates.emplace(key, value).second)
+                    return false;
+                if (comma == std::string_view::npos)
+                    break;
+                states.remove_prefix(comma + 1);
+                if (states.empty())
+                    return false;
+            }
+            return true;
         }
 
         bool ParseInteger(const std::string& s, int64_t& out) {
@@ -668,7 +697,9 @@ namespace perlin::server {
                 const size_t cut = name.find_first_of("[{");
                 if (cut != std::string::npos)
                     name.resize(cut);
-                std::string full = "minecraft:" + StripNamespace(str::Lower(name));
+                std::string full = str::Lower(name);
+                if (!full.contains(':'))
+                    full.insert(0, "minecraft:");
                 if (p.kind == ArgKind::Item && !(scope.config && scope.config->Beta())) {
                     if (full == "minecraft:boat")
                         full = "minecraft:oak_boat";
@@ -681,39 +712,51 @@ namespace perlin::server {
                     st.error = full + " is unavailable in Beta 1.7.3";
                     return st;
                 }
-                if (p.kind == ArgKind::Block && (full == "minecraft:air" || full == "minecraft:cave_air" ||
-                                                 full == "minecraft:void_air")) {
-                    v.text = "minecraft:air";
-                    v.index = 0;
-                    v.block = 0;
-                    break;
-                }
-                const CatalogItem* item = BlockCatalog::Instance().ItemByName(full);
-                if (p.kind == ArgKind::Block && (!item || !item->block) &&
-                    BlockCatalog::Instance().Knows(full)) {
-                    v.text = full;
-                    v.index = -1;
-                    std::string states =
-                        cut != std::string::npos && t.text[cut] == '[' ? t.text.substr(cut) : std::string();
-                    std::erase(states, '"');
-                    v.block = BlockCatalog::Instance().Resolve(full + states);
-                    break;
-                }
-                if (!item || (p.kind == ArgKind::Block && !item->block)) {
+                const auto& catalog = BlockCatalog::Instance();
+                const bool air = p.kind == ArgKind::Block &&
+                    (full == "minecraft:air" || full == "minecraft:cave_air" || full == "minecraft:void_air");
+                const auto* item = catalog.ItemByName(full);
+                if (p.kind == ArgKind::Item ? !item : !air && (!item || !item->block) && !catalog.Knows(full)) {
                     st.status = 1;
-                    st.error =
-                        std::string(p.kind == ArgKind::Block ? "Unknown block type '" : "Unknown item '") +
-                        full + "'";
+                    st.error = std::string(p.kind == ArgKind::Block ? "Unknown block type '" : "Unknown item '") +
+                               full + "'";
                     return st;
                 }
-                v.text = full;
-                v.index = item->networkId;
-                if (p.kind == ArgKind::Block) {
-                    std::string states =
-                        cut != std::string::npos && t.text[cut] == '[' ? t.text.substr(cut) : std::string();
-                    std::erase(states, '"');
-                    v.block = states.empty() ? BlockCatalog::Instance().RegistryId(item->blockHash)
-                                             : BlockCatalog::Instance().Resolve(full + states);
+                v.text = air ? "minecraft:air" : full;
+                v.index = air ? 0 : item ? item->networkId : -1;
+                if (p.kind == ArgKind::Item)
+                    break;
+                std::string_view states;
+                if (cut != std::string::npos && t.text[cut] == '[')
+                    states = std::string_view(t.text).substr(cut);
+                else if (at + 1 < tokens.size() && tokens[at + 1].text.starts_with('[')) {
+                    states = tokens[++at].text;
+                    st.reached = at + 1;
+                }
+                if (!states.empty() && !ParseStates(states, v)) {
+                    st.status = 1;
+                    st.error = "Invalid block states";
+                    return st;
+                }
+                if (air) {
+                    v.block = BlockRegistry::kAir;
+                } else if (v.blockStates.empty() && item && item->block) {
+                    v.block = catalog.RegistryId(item->blockHash);
+                } else {
+                    std::string key = full;
+                    for (const auto& [k, value] : v.blockStates)
+                        key += (key == full ? "[" : ",") + k + "=" + value;
+                    if (!v.blockStates.empty())
+                        key += "]";
+                    v.block = catalog.Resolve(key);
+                }
+                for (const auto& [key, value] : v.blockStates) {
+                    const auto* state = BlockRegistry::Instance().State(static_cast<uint16_t>(v.block), key);
+                    if (!state || StateText(*state) != value) {
+                        st.status = 1;
+                        st.error = "Invalid state " + key + "=" + value + " for " + full;
+                        return st;
+                    }
                 }
                 break;
             }
@@ -863,6 +906,10 @@ namespace perlin::server {
             std::vector<std::string>& list = blocks ? blockNames : itemNames;
             if (list.empty()) {
                 std::set<std::string> seen;
+                if (blocks) {
+                    seen.insert("air");
+                    list.emplace_back("air");
+                }
                 for (const CatalogItem& item : BlockCatalog::Instance().Items()) {
                     if (blocks && !item.block)
                         continue;
@@ -881,8 +928,13 @@ namespace perlin::server {
             if (biomeSoft < 0) {
                 proto::AvailableCommandsPacketDynamicEnumsEntry d;
                 d.name = "Biome";
-                for (const GeneratorBiome& b : kGeneratorBiomes)
-                    d.values.push_back("minecraft:" + std::string(b.bedrockName));
+                std::set<std::string_view> names;
+                for (const GeneratorBiome& b : kGeneratorBiomes) {
+                    names.insert(b.bedrockName);
+                    names.insert(b.name);
+                }
+                for (auto name : names)
+                    d.values.push_back("minecraft:" + std::string(name));
                 biomeSoft = static_cast<int>(out.dynamicEnums.size());
                 out.dynamicEnums.push_back(std::move(d));
             }

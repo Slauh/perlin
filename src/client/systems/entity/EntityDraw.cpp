@@ -144,6 +144,8 @@ namespace perlin::entity {
         if (any) {
             const glm::vec3 centre = (lo + hi) * 0.5f;
             skinBounds = {centre.x, centre.y, centre.z, glm::length(hi - centre)};
+            skinLo = lo;
+            skinHi = hi;
         }
     }
 
@@ -233,12 +235,24 @@ namespace perlin::entity {
         }
         if (dollModel) {
             const float dollRotation = dollFacing ? *dollFacing : rotation;
-            model =
-                *dollModel * glm::rotate(glm::mat4(1.0f), dollRotation * kDeg, glm::vec3(0, 1, 0)) * mirrorZ;
+            glm::mat4 stand = *dollModel;
+            if (in.dollPitch != 0.0f) {
+                const glm::vec3 middle(0.0f, HitBox(e).second * 0.5f, 0.0f);
+                stand = glm::translate(stand, middle);
+                stand = glm::rotate(stand, in.dollPitch * kDeg, glm::vec3(1, 0, 0));
+                stand = glm::translate(stand, -middle);
+            }
+            model = stand * glm::rotate(glm::mat4(1.0f), dollRotation * kDeg, glm::vec3(0, 1, 0)) * mirrorZ;
             if (paperDoll && rotateBody)
                 model *= bodyRotation;
             model = glm::scale(model, glm::vec3(scale / 16.0f) * v.axisScale);
             light = glm::vec3(1.0f);
+        }
+
+        if (style && style->emissive > 0.0f) {
+            light = glm::mix(light, glm::vec3(1.0f), style->emissive);
+            if (levels.x >= 0)
+                levels.x = std::max(levels.x, static_cast<int>(std::lround(style->emissive * 15.0f)));
         }
 
         if (in.bedrockStyle) {
@@ -263,6 +277,7 @@ namespace perlin::entity {
                 return blendLess(*a, *b);
             });
         }
+        const auto mod = in.modLook && !fpModel ? in.modLook(e) : std::nullopt;
         const bool ghost = in.spectatorView && e.isPlayer && !v.fp && (e.spectator || e.Has(flag::Invisible));
         const bool hideBody =
             !ghost && e.Has(flag::Invisible) && !e.spectator && !v.fp && (!dollModel || paperDoll);
@@ -285,6 +300,16 @@ namespace perlin::entity {
                 if (!style)
                     std::copy_n(layerTint, 4, styledTint);
                 styledTint[3] *= 38.0f / 255.0f;
+                layerTint = styledTint;
+            }
+            const float modAlpha = (mod ? mod->alpha * (layer.armor ? mod->armorAlpha : 1.0f) : 1.0f) *
+                                   (style ? style->alpha : 1.0f);
+            if (modAlpha <= 0.0f)
+                continue;
+            if (modAlpha < 1.0f) {
+                if (layerTint != styledTint)
+                    std::copy_n(layerTint, 4, styledTint);
+                styledTint[3] *= modAlpha;
                 layerTint = styledTint;
             }
             const bool packSplit = packLit && (layer.material.emissive == 1 || layer.material.emissive == 3);
@@ -367,11 +392,17 @@ namespace perlin::entity {
                 texture = eyesTexture;
                 eyesTexture = 0;
             }
+            if (mod && mod->texture && layer.body && !layer.armor && !texturePath.starts_with("#cape"))
+                texture = mod->texture;
             if (!texture)
+                continue;
+            if (mod && !shadowOnlyPass && (mod->wireframe || mod->outlineWidth > 0.0f))
+                AddModQuads(layer, model, *mod, layerTint, in);
+            if (mod && mod->wireframe && !shadowOnlyPass)
                 continue;
             static thread_local std::vector<UiVertex> scratch;
             std::span<const UiVertex> vertices;
-            const bool fullbright = layer.material.emissive == 2;
+            const bool fullbright = layer.material.emissive == 2 || (mod && mod->fullbright);
             const glm::vec3 tint(layerTint[0], layerTint[1], layerTint[2]);
             const glm::vec3 layerLight = layer.ignoreLighting ? glm::vec3(layer.lightMultiplier) : light;
             const FaceShading shading = !layer.material.faceShading ? FaceShading::None
@@ -540,12 +571,16 @@ namespace perlin::entity {
             if (!fpModel && in.damageTint && v.hurtTimer > 0.0f && (layer.armor || layer.body)) {
                 if (const auto& tint = layer.armor ? in.hurtTint.armor : in.hurtTint.body)
                     hurt = (*tint)[3] > 0.0f ? tint->data() : nullptr;
+                if (layer.armor && in.hurtArmor)
+                    hurt = !*in.hurtArmor ? nullptr : hurt ? hurt : kBedrockHurtColor;
             }
             const float* overlay = layer.material.hurtTint && hurt               ? hurt
                                    : layer.hasFireColor && e.Has(flag::Onfire)   ? layer.fireColor
                                    : layer.hasOverlay && layer.overlay[3] > 0.0f ? layer.overlay
                                                                                  : nullptr;
-            if (overlay) {
+            if (mod && mod->overlay[3] > 0.0f && !(layer.material.hurtTint && hurt))
+                std::copy_n(mod->overlay, 4, draw.overlay);
+            else if (overlay) {
                 std::copy_n(overlay, 4, draw.overlay);
                 if (in.bedrockStyle && !fullbright && !packLit)
                     for (int i = 0; i < 3; ++i)
@@ -554,6 +589,10 @@ namespace perlin::entity {
             if (translucentBody) {
                 draw.alphaCutoff = 0.001f;
                 draw.blend = 1;
+            }
+            if (modAlpha < 1.0f) {
+                draw.alphaCutoff = std::min(draw.alphaCutoff, 0.1f * modAlpha);
+                draw.blend = std::max<uint8_t>(draw.blend, 1);
             }
             draw.depthWrite = layer.material.depthWrite && draw.blend != 2 && !translucentBody;
             draw.depth = layer.material.depthTest;
@@ -584,6 +623,7 @@ namespace perlin::entity {
                 if (armorGlintTexture) {
                     UiDraw overlay = draw;
                     overlay.glintTexture = armorGlintTexture;
+                    overlay.armorGlint = true;
                     overlay.depthWrite = false;
                     overlay.depthFunc = DepthFunc::Equal;
                     renderer->UiSubmit(target, overlay);
@@ -603,6 +643,7 @@ namespace perlin::entity {
         if (itemRenderer && !e.spectator && !fpModel && (!dollModel || dollClip)) {
             const bool leftMain = e.isSelf && in.ownLeftHanded;
             const HeldItemView items{e, leftMain};
+            const glm::vec3 itemLight = mod && mod->fullbright ? glm::vec3(1.0f) : light;
             const auto held = [&](const std::string& name, int aux, const std::string& headTexture,
                                   const glm::mat4& arm, bool left) {
                 if (name.empty())
@@ -649,9 +690,9 @@ namespace perlin::entity {
                             const glm::mat4 placement =
                                 model * (scoped ? v.headItem : itemBone) * *attachment;
                             const bool ranged = kind == HeldKind::Bow || kind == HeldKind::Crossbow;
-                            if (ranged
-                                    ? itemRenderer->DrawBedrockRanged(item, placement, light, useTicks, true)
-                                    : itemRenderer->DrawBedrockHeld(item, placement, light, true))
+                            if (ranged ? itemRenderer->DrawBedrockRanged(item, placement, itemLight, useTicks,
+                                                                         true)
+                                       : itemRenderer->DrawBedrockHeld(item, placement, itemLight, true))
                                 return;
                         }
                     }
@@ -668,7 +709,7 @@ namespace perlin::entity {
                         if (hasBone) {
                             const glm::mat4 placement = bedrock::SpearAttachmentTransform(
                                 attachment.roll, attachment.reach + 16 * recoil, left);
-                            if (itemRenderer->DrawBedrockHeld(item, model * itemBone * placement, light,
+                            if (itemRenderer->DrawBedrockHeld(item, model * itemBone * placement, itemLight,
                                                               true))
                                 return;
                         }
@@ -683,22 +724,28 @@ namespace perlin::entity {
                                glm::translate(glm::mat4(1), glm::vec3(0, -0.4375f, recoil));
                     }
                 }
-                itemRenderer->DrawHeldItem(item, grip, left, light, bowTicks, raised, e.javaEdition,
+                itemRenderer->DrawHeldItem(item, grip, left, itemLight, bowTicks, raised, e.javaEdition,
                                            in.bedrockAnimations, v.attackTime);
             };
             itemRenderer->SetWorldShadowOnly(shadowOnlyPass);
             itemRenderer->SetDollClip(dollModel ? dollClip : nullptr, dollLayer);
             itemRenderer->SetPackLight(levels.x, levels.y);
             itemRenderer->SetPackEntity(e.type.c_str());
+            if (mod)
+                itemRenderer->SetWorldLook(mod->alpha, mod->overlay);
             if (v.hasArmR && !v.attachedItem[0])
                 held(items.RightName(), items.RightAux(), items.RightHeadTexture(), v.armR, false);
             if (v.hasArmL && !v.attachedItem[1])
                 held(items.LeftName(), items.LeftAux(), items.LeftHeadTexture(), v.armL, true);
+            if (mod)
+                itemRenderer->SetWorldLook();
             itemRenderer->SetPackLight(-1, -1);
             itemRenderer->SetPackEntity(nullptr);
             itemRenderer->SetDollClip(nullptr);
             itemRenderer->SetWorldShadowOnly(false);
         }
+        if (mod && mod->outlineWidth > 0.0f)
+            FinishModOutline(*mod, in);
     }
 
     bool EntityRenderer::RenderFirstPerson(const Entity& e, const FrameIn& in, const FpState& state) {

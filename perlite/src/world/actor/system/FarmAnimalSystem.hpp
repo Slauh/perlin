@@ -26,9 +26,9 @@ namespace perlin::server::actor {
         }
     }
 
-    // A shorn sheep eats grass, and its wool grows back.
+    // Lambs graze more frequently. Adults can graze with or without wool.
     inline void
-    graze(Self<Read<Position>, Read<ActorId>, Has<Woolly, Sheared, OnGround>, Without<Panicking>> self,
+    graze(Self<Read<Position>, Read<ActorId>, Has<Woolly, OnGround>, Maybe<Baby, Sheared>, Without<Panicking>> self,
           Reach<Grazing> meals, Change<Grazing> grazing, Change<Sheared> sheared, Shared<Level> level,
           SharedWrite<Random> random, SharedWrite<Outbox> outbox) {
         constexpr int kEatGrass = 10, kMealTicks = 36;
@@ -55,8 +55,9 @@ namespace perlin::server::actor {
                                     BlockCatalog::Instance().DefaultBlock("minecraft:dirt"));
                 }
             }
-            sheared.remove(self);
-        } else if (grass && random->oneIn(1000)) {
+            if (self.has<Sheared>())
+                sheared.remove(self);
+        } else if (grass && random->oneIn(self.has<Baby>() ? 50 : 1000)) {
             grazing.put(self, {kMealTicks});
             outbox->events.push_back({id.value, kEatGrass});
         }

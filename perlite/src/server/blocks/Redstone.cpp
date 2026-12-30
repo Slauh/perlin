@@ -330,6 +330,15 @@ namespace perlin::server {
         if (!old && !next)
             return;
         const Info &before = Describe(old), &after = Describe(next);
+        if (outside.bedrockTiming && (before.kind == Kind::Block || after.kind == Kind::Block ||
+                                       before.kind == Kind::Lever || after.kind == Kind::Lever)) {
+            // Changes before the same sample collapse. Keep distinct samples
+            // when a source changes again before its previous edge is delivered.
+            const auto due = clock.tick + 2 + (clock.tick & 1u);
+            auto& edges = signalDue[p];
+            if (edges.empty() || edges.back().due != due)
+                edges.push_back({due, old});
+        }
         if (after.detector)
             detectors.insert(p);
         else if (before.detector)
@@ -452,11 +461,20 @@ namespace perlin::server {
                 return i.power;
         return 0;
     }
+    std::optional<uint16_t> Redstone::SignalBlock(const BlockPos& p) {
+        if (!signalDue.empty()) {
+            const auto it = signalDue.find(p);
+            if (it != signalDue.end())
+                return it->second.front().previous;
+        }
+        return blocks.Read(p);
+    }
+
     int Redstone::Input(const BlockPos& p, bool wire) {
         int power = 0;
         for (const auto& side : kSides) {
             const BlockPos q = p.Offset(side);
-            const auto id = blocks.Read(q);
+            const auto id = SignalBlock(q);
             if (!id)
                 continue;
             const Info& i = Describe(*id);
@@ -471,8 +489,9 @@ namespace perlin::server {
     }
     int Redstone::RepeaterInput(const BlockPos& p, const Info& i) {
         const BlockPos q = p.Offset(i.support);
-        int power = std::max(DirectPower(q, p, false), WirePower(q, p));
-        if (const auto id = blocks.Read(q); id && outside.conducts(*id))
+        const auto source = SignalBlock(q);
+        int power = std::max(source ? PowerOf(Describe(*source), q, p, false) : 0, WirePower(q, p));
+        if (const auto id = SignalBlock(q); id && outside.conducts(*id))
             for (const auto& side : kSides) {
                 const BlockPos from = q.Offset(side);
                 power = std::max(power, DirectPower(from, q, true));
@@ -888,7 +907,8 @@ namespace perlin::server {
             if ((RepeaterInput(p, i) > 0) != i.on || repeaters.contains(p)) {
                 auto it = timers.find(p);
                 if (it == timers.end() || it->second.expected != next)
-                    timers[p] = {tick + 2, TimerKind::RepeaterSwitch, next};
+                    timers[p] = {sampled.contains(p.Offset(i.support)) ? tick : tick + 2,
+                                 TimerKind::RepeaterSwitch, next};
             } else
                 timers.erase(p);
         } else if (i.kind == Kind::Torch) {
@@ -1043,6 +1063,21 @@ namespace perlin::server {
     }
     void Redstone::Tick() {
         const uint64_t tick = clock.tick;
+        sampled.clear();
+        for (auto it = signalDue.begin(); it != signalDue.end();) {
+            auto& edges = it->second;
+            if (edges.front().due <= tick) {
+                sampled.insert(it->first);
+                Notify(it->first);
+                do {
+                    edges.pop_front();
+                } while (!edges.empty() && edges.front().due <= tick);
+            }
+            if (edges.empty())
+                it = signalDue.erase(it);
+            else
+                ++it;
+        }
         if (tick % 20 == 0 && outside.daylight) {
             for (auto it = detectors.begin(); it != detectors.end();) {
                 const BlockPos pos = *it++;

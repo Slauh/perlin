@@ -4,9 +4,11 @@
 #include "network/loopback/LoopbackListener.hpp"
 #include "network/session/Session.hpp"
 #include "plugin/ContentRegistry.hpp"
+#include "plugin/CustomProjectiles.hpp"
 #include "plugin/PluginEvents.hpp"
 #include "plugin/PluginHost.hpp"
 #include "plugin/PluginRecipes.hpp"
+#include "plugin/VolumeEdits.hpp"
 #include "server/Config.hpp"
 #include "server/ItemPackets.hpp"
 #include "server/TickRate.hpp"
@@ -174,6 +176,8 @@ namespace perlin::server {
         ItemClick clicks{blocks, blockUse, placement, buckets, digging, equipment, itemUse, ranged, events};
         StackRequests requests{rate, players, windows, items, events};
 
+        VolumeEdits volumes{dimensions, blocks};
+        CustomProjectiles projectiles{blocks, actors, players};
         ContentRegistry content{config, dimensions, players, actors};
         WorldSaver saver{
             {config, clock, rules, weather, spawn, dimensions, players, containers, actors, portals, fight}};

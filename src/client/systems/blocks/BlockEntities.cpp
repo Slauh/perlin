@@ -30,7 +30,8 @@ namespace perlin {
         }
     }
 
-    void BlockEntityStore::Set(int x, int y, int z, const json::Value& nbt) {
+    void BlockEntityStore::Set(int x, int y, int z, const json::Value& nbt,
+                               std::span<const uint8_t> bytes) {
         if (!nbt.IsObject())
             return;
         BlockEntity be;
@@ -88,6 +89,8 @@ namespace perlin {
         be.nbt = nbt.Dump();
         if (be.nbt.size() > 65536)
             be.nbt.clear();
+        if (KeepBytes() && bytes.size() <= 65536)
+            be.bytes.assign(bytes.begin(), bytes.end());
         std::lock_guard lock(mutex);
         const uint64_t key = Key(x, y, z);
         chunks[ChunkOf(key)][key] = std::move(be);

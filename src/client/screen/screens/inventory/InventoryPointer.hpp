@@ -1,6 +1,7 @@
 #pragma once
 #include "client/screen/ScreenHost.hpp"
 #include "client/screen/screens/inventory/InventoryView.hpp"
+#include "client/ui/ItemTooltip.hpp"
 
 #include <chrono>
 #include <optional>
@@ -71,6 +72,7 @@ namespace perlin::screen {
     template <class View> struct Drawn {
         View view;
         int guiW = 0, guiH = 0;
+        uint32_t tooltip = ui::TooltipRevision();
         bool operator==(const Drawn&) const = default;
     };
 }

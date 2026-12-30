@@ -1,3 +1,4 @@
+#include "world/actor/ai/AnimalMovement.hpp"
 #include "world/actor/mob/MobComponents.hpp"
 
 #include "world/actor/component/Components.hpp"
@@ -15,7 +16,7 @@ namespace perlin::server::actor {
         constexpr int kForgetTicks = 60;
 
         void describeAnimal(entt::handle mob, const MobDef& def) {
-            if (const auto* rules = animalRules(def)) {
+            if (const auto* rules = animalRules(def); rules && !rules->breed.empty()) {
                 mob.emplace<Breeds>(rules->loveTicks, rules->breedCooldown, rules->allowSitting,
                                     rules->tameHealth);
                 mob.emplace<Grows>(rules->growTicks);
@@ -59,7 +60,8 @@ namespace perlin::server::actor {
                                brain.mustSee);
         }
         if (*def.tempt) {
-            mob.emplace<TemptedBy>(def.tempt);
+            const auto movement = MovementFor(def.baseId ? def.baseId : def.id);
+            mob.emplace<TemptedBy>(def.tempt, movement.radius, movement.food);
         }
         give(mobflag::Hostile, Hostile{});
         give(mobflag::Neutral, Neutral{});

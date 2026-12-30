@@ -119,6 +119,11 @@ def translate(bname, st, jb):
             props["powered"] = b(sig > 0)
         return jn, props, search
 
+    if jn == "end_rod":
+        face = int(st["facing_direction"])
+        props["facing"] = FD[face ^ 1 if face >= 2 else face]
+        return jn, props, search
+
     if jn == "ladder":
         props["facing"] = FD.get(int(st["facing_direction"]), "north")
         return jn, props, search

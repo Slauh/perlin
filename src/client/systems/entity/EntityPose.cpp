@@ -1031,12 +1031,15 @@ namespace perlin::entity {
             const bool single = groups.size() == 1;
             // A controller may split one skin into several material groups.
             // Keep the primary mesh on the view to avoid a locked lookup every pose.
+            // Pack mobs use Bedrock box UVs independently of lighting and player animation style.
+            // The underside of a quarter-turned torso is its rear face.
+            const bool bedrockLayout = !e.isPlayer || in.bedrockStyle;
             const bool body = geometry == bindGeometry || voxelizedSkin;
             std::shared_ptr<SkinCache> extra;
             auto& skin = body ? rig.skin : extra;
-            if (body && (rig.body != geometry || rig.bedrockStyle != in.bedrockStyle)) {
+            if (body && (rig.body != geometry || rig.bedrockStyle != bedrockLayout)) {
                 rig.body = geometry;
-                rig.bedrockStyle = in.bedrockStyle;
+                rig.bedrockStyle = bedrockLayout;
                 skin.reset();
             }
             for (const std::string_view group : groups) {
@@ -1053,7 +1056,7 @@ namespace perlin::entity {
                 if (!attachable::MaskSkinBones(*geometry, filter, bones))
                     continue;
                 if (!skin)
-                    skin = SkinFor(*geometry, in.bedrockStyle);
+                    skin = SkinFor(*geometry, bedrockLayout);
                 if (skin->vertices.empty())
                     continue;
                 Layer& copy = layers.emplace_back(single ? std::move(layer) : layer);
@@ -1196,7 +1199,7 @@ namespace perlin::entity {
             static const int kOrder[4] = {0, 1, 2, 3};
             for (int slot : kOrder) {
                 const std::string& item = e.armor[slot];
-                if (EmptyHand(item))
+                if (EmptyHand(item) || (in.pluginCull && !in.pluginCull->armor && !item.ends_with("elytra")))
                     continue;
                 const auto& memo = v.armorMemo[slot];
                 if (!memo.found)
@@ -1271,6 +1274,7 @@ namespace perlin::entity {
                 Layer layer;
                 layer.glint = e.armorEnchanted[slot];
                 layer.texture = (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0 &&
+                                 !e.skin->plainElytra &&
                                  (!e.skin->providerCape || in.providerElytra))
                                     ? std::string("#cape")
                                     : texture;

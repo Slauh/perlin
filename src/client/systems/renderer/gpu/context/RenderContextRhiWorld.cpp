@@ -1340,6 +1340,7 @@ namespace perlin {
             terrain.ResetOcclusionTiming();
         const Frustum terrainFrustum =
             pack ? gpu::PackTerrainFrustum(frustum, jpack->FrustumCulling()) : frustum;
+        sectionView = {terrainFrustum, camX, camZ, chunkCullRadius, caveCulling && !pack};
         if (pack) {
             // Fixed-slot commands index the same expanded vertices as the pack's CPU path.
             // No depth/face/cave rejection or unordered translucent draws are used here.
@@ -1524,9 +1525,9 @@ namespace perlin {
             // CPU Vulkan has to transform and rasterize every solid twice
             // with a prepass. Prefer one pass until timing proves otherwise.
             const bool softwareRaster = adapter.type == conduit::adapter_type::cpu;
-            terrainPrepass = tuner.Choose(gpu::Tunable::TerrainPrepass,
-                                          supported,
-                                          !stockD3D && !softwareRaster && !gpu::GpuFeatures::TileBased(profile));
+            terrainPrepass =
+                tuner.Choose(gpu::Tunable::TerrainPrepass, supported,
+                             !stockD3D && !softwareRaster && !gpu::GpuFeatures::TileBased(profile));
             tunerSample = tuner.Sample();
         }
 

@@ -35,6 +35,7 @@ namespace perlin::server {
             // How many players look into a trapped chest.
             std::function<int(const BlockPos&)> chestViewers;
             std::function<int(const BlockPos&, bool)> daylight;
+            bool bedrockTiming = false;
         };
 
         Redstone(BlockWorld& blocks, const WorldClock& clock, Outside outside);
@@ -120,6 +121,14 @@ namespace perlin::server {
         bool haveCircuit = false, havePlate = false, haveObserver = false;
         std::deque<BlockPos> queue;
         std::set<BlockPos> pending;
+        // Direct sources are sampled every two game ticks. Dust propagates within that update.
+        struct PendingSignal {
+            uint64_t due;
+            uint16_t previous;
+        };
+        std::map<BlockPos, std::deque<PendingSignal>> signalDue;
+        std::set<BlockPos> sampled;
+        std::optional<uint16_t> SignalBlock(const BlockPos& p);
         std::map<BlockPos, Timer> timers;
         std::map<BlockPos, int> comparatorOutput;
         std::map<BlockPos, RepeaterLine> repeaters;

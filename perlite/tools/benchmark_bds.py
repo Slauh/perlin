@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run all full-chunk BDS 1.26.66.1 fixtures with major structures enabled.
+"""Run all full-chunk BDS fixtures for a chosen version with major structures enabled.
 
 Requires the built bedrock_reference_columns executable. --columns-dir/--prefix permits comparison of saved runs.
 """
@@ -68,11 +68,12 @@ def main():
     p.add_argument('--columns-dir', type=Path)
     p.add_argument('--prefix', default='')
     p.add_argument('--output', type=Path)
+    p.add_argument('--server-version', default='1.26.66.1')
     p.add_argument('--strict', action='store_true')
     args = p.parse_args()
     if args.columns_dir is None and not all((args.reference_exe,args.data)):
         p.error('supply --columns-dir or --reference-exe and --data')
-    paths = sorted(args.fixtures.glob('bds_1.26.66.1_*_full.json'))
+    paths = sorted(args.fixtures.glob(f'bds_{args.server_version}_*_full.json'))
     if not paths:
         p.error('no full fixtures found')
     totals = defaultdict(Counter)

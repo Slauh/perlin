@@ -195,6 +195,25 @@ def emit_namespace(
             pj.append(f"    case {number}: return Json<{struct}>(data, size, out);")
     pj += ["    default: return false;", "    }", "}", "}"]
     write_if_changed(os.path.join(out_dir, "PacketJson.cpp"), "\n".join(pj) + "\n")
+
+    visit = [
+        "#pragma once",
+        f'#include "{prefix}/Packets.hpp"',
+        "",
+        "#include <type_traits>",
+        "#include <utility>",
+        "",
+        "namespace perlin::" + namespace + " {",
+        "// Calls visitor(std::type_identity<Packet>) for every packet with a codec, in the order of the ids,",
+        "// until it answers true.",
+        "template <class Visitor> bool VisitPackets(Visitor&& visitor) {",
+        "    return false",
+    ]
+    for number, name, struct, mode, info in registry:
+        if mode == "generated":
+            visit.append(f"        || visitor(std::type_identity<{struct}>{{}})")
+    visit += ["        ;", "}", "}"]
+    write_if_changed(os.path.join(out_dir, "PacketVisit.hpp"), "\n".join(visit) + "\n")
     return type_decls
 
 

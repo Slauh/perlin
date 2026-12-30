@@ -139,11 +139,12 @@ namespace perlin {
         int64_t AttachedUid() const;
         bool Shaking() const;
         bool Fading() const;
+        // A curve of the camera command by its number, see CameraEaseIndex.
+        static float EaseValue(int type, float t);
 
     private:
         using Clock = std::chrono::steady_clock;
         double Now() const;
-        static float EaseValue(int type, float t);
         static glm::vec3 Sample(const std::vector<glm::vec3>& curve, float p, bool smooth);
         void TickLocked(const CameraPose& base, const EntityLookup& lookup,
                         const std::optional<CameraPose>& renderedBase,

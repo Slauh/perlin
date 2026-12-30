@@ -1,4 +1,5 @@
 #include "client/features/worldview/LevelPass.hpp"
+#include "client/features/mods/ModVisuals.hpp"
 #include "client/features/worldview/LocalPlayerView.hpp"
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
@@ -88,7 +89,7 @@ namespace perlin::worldview {
         auto& handSky = stage.loop.handSky;
         auto& handBlock = stage.loop.handBlock;
         if ((live || preview) && OwnEyes(f) && options.showHud && localPlayerShowsHand(f) && !deathOpen &&
-            !uiAssets.VanillaRoot().empty()) {
+            !uiAssets.VanillaRoot().empty() && modHost.ModVisuals().show.hand) {
             const auto resources = entityRenderer.Resources();
             HandRenderer::FrameIn handFrame;
             handFrame.owner = fpSelf;
@@ -129,6 +130,14 @@ namespace perlin::worldview {
                                             dyn, glm::dvec3(camera.x, camera.y, camera.z))));
                 const uint8_t* px = params.lightmap + (static_cast<size_t>(sky) * kLightmapSize + blk) * 4;
                 handFrame.light = {px[0] / 255.0f, px[1] / 255.0f, px[2] / 255.0f};
+                if (params.dynColored && blk > std::clamp(handBlock, 0, 15)) {
+                    const uint8_t* own =
+                        params.lightmap +
+                        (static_cast<size_t>(sky) * kLightmapSize + std::clamp(handBlock, 0, 15)) * 4;
+                    const glm::vec3 unlit(own[0] / 255.0f, own[1] / 255.0f, own[2] / 255.0f);
+                    handFrame.light = dynlight::Tint(unlit, handFrame.light,
+                                                     dynlight::ColorAt(dyn, {camera.x, camera.y, camera.z}));
+                }
             }
             handFrame.viewEffect = handViewEffect;
             handFrame.skins3d = options.skins3d;
@@ -174,7 +183,8 @@ namespace perlin::worldview {
             const auto& settings = modHost.ModHand();
             if (settings.viewBobbing && settings.bobHand)
                 handFrame.breathingBob =
-                    0.5f * std::sin(glm::radians(static_cast<float>(std::fmod(f.gameSeconds, 8.0)) * 45.0f));
+                    settings.handBob * 0.5f *
+                    std::sin(glm::radians(static_cast<float>(std::fmod(f.gameSeconds, 8.0)) * 45.0f));
             if (live && live->Camera().PlayerEffectsEnabled()) {
                 handFrame.walkDistance = player.Bob().BedrockDistance(player.PartialTick());
                 handFrame.walkSpeed = player.Bob().bedrockSpeed;
@@ -240,15 +250,19 @@ namespace perlin::worldview {
     void LevelPass::RenderFire(const FrameContext& f, const Stage& stage) {
         if (!OwnEyes(f) || !localPlayerBurns(f) || (f.live && !f.live->Camera().PlayerEffectsEnabled()))
             return;
+        const mods::Visuals& look = modHost.ModVisuals();
+        if (!look.show.fireOverlay)
+            return;
         const BlockLibrary& blocks = stage.levelRenderer.Blocks();
         const BlockAppearance* flames = blocks.LookByName("minecraft:fire");
         std::vector<uint8_t> frame;
         if (!flames || flames->bottom == 0 || !blocks.TilePixels(flames->bottom, frame))
             return;
-        const auto fire =
-            options.BedrockRendering()
-                ? hand::bedrockScreenFire(camera.RelativeView(), camera.yaw - 90.0f, -camera.pitch)
-                : hand::javaScreenFire();
-        handRenderer.RenderFire(fire, blocks.OwnTilePx(), frame);
+        auto fire = options.BedrockRendering()
+                        ? hand::bedrockScreenFire(camera.RelativeView(), camera.yaw - 90.0f, -camera.pitch)
+                        : hand::javaScreenFire();
+        hand::styleScreenFire(fire, look.limits.fireHeight, look.limits.overlayAlpha);
+        if (!fire.vertices.empty())
+            handRenderer.RenderFire(fire, blocks.OwnTilePx(), frame);
     }
 }

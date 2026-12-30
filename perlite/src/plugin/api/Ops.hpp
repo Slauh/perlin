@@ -14,6 +14,7 @@ namespace perlin::server {
     class ContainerWindows;
     class Containers;
     class ContentRegistry;
+    class CustomProjectiles;
     class Dimensions;
     class DroppedItems;
     class GameRules;
@@ -23,6 +24,7 @@ namespace perlin::server {
     class PluginRecipes;
     class Presence;
     class TickRate;
+    class VolumeEdits;
     class Weather;
     class WorldSaver;
     class WorldSpawn;
@@ -47,7 +49,9 @@ namespace perlin::server::api {
                        PluginEvents& events);
     void AddPlayerOps(Ops& ops, const PlayerList& players, const Dimensions& dimensions, Presence& presence,
                       AccessControl& access);
+    void AddProjectileOps(Ops& ops, CustomProjectiles& projectiles);
     void AddRecipeOps(Ops& ops, PluginRecipes& recipes, const PlayerList& players);
+    void AddVolumeOps(Ops& ops, VolumeEdits& volumes);
     void AddWorldOps(Ops& ops, ServerConfig& config, const PlayerList& players, Dimensions& dimensions,
                      GameRules& rules, WorldClock& clock, Weather& weather, WorldSpawn& spawn,
                      const TickRate& rate);

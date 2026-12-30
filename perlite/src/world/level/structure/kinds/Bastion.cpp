@@ -1,3 +1,4 @@
+#include "world/level/structure/kinds/BastionLayout.hpp"
 #include "world/level/structure/kinds/Kinds.hpp"
 
 #include <algorithm>
@@ -7,6 +8,8 @@ namespace perlin::server::structure {
         if (!start.CenterIn({"nether_wastes", "soul_sand_valley", "warped_forest", "crimson_forest"})) {
             return;
         }
+        if (start.world.bedrockProfile && AssembleBastion(start))
+            return;
         const int y = std::clamp(33 + start.random.NextInt(12), start.world.minY, start.world.maxY - 17);
         Blueprint b("bastion_hall", 27, 17, 21);
         b.Hollow(0, 0, 0, 26, 15, 20, "polished_blackstone_bricks");

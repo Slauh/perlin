@@ -39,6 +39,7 @@ namespace perlin {
             case P::Weather:
             case P::Cracks:
             case P::Nametag:
+            case P::UiEffect:
                 return true;
             default:
                 return false;
@@ -656,6 +657,55 @@ namespace perlin {
         return true;
     }
 
+    void RenderContext_rhi::ApplyUiEffect(DrawState& state, gpu::UiInstance& instance,
+                                          const UiDraw& draw) const {
+        using Kind = UiEffect::Kind;
+        using Factor = conduit::blend_factor;
+        const UiEffect& effect = *draw.effect;
+        Factor from = Factor::one, to = Factor::inv_src_alpha;
+        float kind = 0;
+        switch (effect.kind) {
+        case Kind::Alpha:
+            break;
+        case Kind::Add:
+            to = Factor::one;
+            break;
+        case Kind::Invert:
+            from = Factor::inv_dst_color;
+            to = Factor::inv_src_color;
+            break;
+        case Kind::Multiply:
+            from = Factor::dst_color;
+            break;
+        case Kind::Screen:
+            to = Factor::inv_src_color;
+            break;
+        case Kind::Replace:
+            kind = 1;
+            break;
+        case Kind::Difference:
+            kind = 2;
+            break;
+        case Kind::Blur:
+            kind = 3;
+            break;
+        }
+        // The shader gives premultiplied colours. The alpha of the picture stays.
+        state.mask = conduit::color_mask::rgb;
+        state.blend = true;
+        state.srcColor = from;
+        state.dstColor = to;
+        state.srcAlpha = Factor::zero;
+        state.dstAlpha = Factor::one;
+        instance.params[0] = draw.premultiplied ? 1.0f : 0.0f;
+        instance.params[1] = draw.opacity;
+        instance.params[2] = 1.0f / static_cast<float>(std::max(1u, backdropW));
+        instance.params[3] = 1.0f / static_cast<float>(std::max(1u, backdropH));
+        std::memcpy(instance.overlay, effect.clip, sizeof(instance.overlay));
+        const float values[4] = {effect.corner, effect.strength, effect.saturation, kind};
+        std::memcpy(instance.glint, values, sizeof(instance.glint));
+    }
+
     // Keep the particle path specialized for glint=false and avoid a call per draw.
 #if __has_cpp_attribute(gnu::always_inline)
     [[gnu::always_inline]]
@@ -862,7 +912,16 @@ namespace perlin {
             std::copy_n(glint.matrix, 4, animatedGlint->glintMatrix);
             std::copy_n(glint.offset, 2, animatedGlint->glintOffset);
             animatedGlint->glintStrength *= frame.glintStrength;
-            uni.Set("u_uiGlintB", frame.glintColor, 4);
+            const bool world =
+                layer == UiLayer::World || layer == UiLayer::WorldLate || layer == UiLayer::Hand;
+            const float* color = !world             ? frame.glintUiColor
+                                 : input.armorGlint ? frame.glintArmorColor
+                                                    : frame.glintColor;
+            if (color[3] <= 0.0f)
+                color = frame.glintColor;
+            uni.Set("u_uiGlintB", color, 4);
+            if (frame.glintTexture)
+                animatedGlint->glintTexture = frame.glintTexture;
         }
         const UiDraw& draw = animatedGlint ? *animatedGlint : input;
         UiMeshGpu* found = LookupUiMesh(draw.mesh);
@@ -917,7 +976,7 @@ namespace perlin {
             vertices = {page.vb.Buffer(), static_cast<uint64_t>(mesh.vFirst) * sizeof(UiVertex)};
             indices = {page.ib.Buffer(), static_cast<uint64_t>(mesh.iFirst) * sizeof(uint32_t)};
         }
-        const View view = UiView(layer);
+        View view = UiView(layer);
 
         if (layer == UiLayer::World && shadow.active && shadow.entities && !glint && draw.depth &&
             draw.depthWrite && draw.blend != gpu::kUiAdditiveBlend &&
@@ -948,7 +1007,12 @@ namespace perlin {
         const glm::mat4 placement = world ? gpu::FromCamera(modelMatrix, frame.cameraPosition) : modelMatrix;
         const DrawMaterial domain =
             draw.material == DrawMaterial::Auto && entityView ? DrawMaterial::Entity : draw.material;
-        const Program program = UiProgram(draw, domain, glint);
+        const bool effect = draw.effect && !glint && !entityView && ProgramIndex(Program::UiEffect) >= 0;
+        const Program program = effect ? Program::UiEffect : UiProgram(draw, domain, glint);
+        const bool readsBelow = effect && (draw.effect->kind == UiEffect::Kind::Blur ||
+                                           draw.effect->kind == UiEffect::Kind::Difference);
+        if (readsBelow && !EnsureBackdrop())
+            return;
 
         DrawState state = Base(program, draw.depth && !glint, draw.depthWrite, ToRhi(draw.depthFunc));
         state.layout = gpu::VertexLayout::Ui;
@@ -996,6 +1060,11 @@ namespace perlin {
         inst.material[1] = draw.premultiplied ? opacity : 1.0f;
         inst.material[2] = 0.0f;
         inst.material[3] = opacity * (domain == DrawMaterial::Nametag ? draw.nametagOpacity : 1.0f);
+        if (effect)
+            ApplyUiEffect(state, inst, draw);
+        // Everything after a draw that reads the picture goes into the pass that starts with it.
+        if (readsBelow || !views[static_cast<size_t>(BackdropView(view))].draws.empty())
+            view = BackdropView(view);
         float worldBounds[4] = {0, 0, 0, -1};
         // GUI, hand, doll and clipped draws never enter the world culler.
         if (world && !draw.scissor && mesh.bounds[3] >= 0.0f) {
@@ -1033,6 +1102,16 @@ namespace perlin {
         if (glint) {
             bindings.glint = glintRec->handle;
             bindings.glintSampler = glintRec->sampler;
+        }
+        if (effect) {
+            // The taps of a wide blur stay a few texels apart.
+            int level = 0;
+            if (draw.effect->kind == UiEffect::Kind::Blur)
+                while (level + 1 < kBackdropLevels &&
+                       draw.effect->strength > 6.0f * static_cast<float>(1 << level))
+                    ++level;
+            bindings.glint = readsBelow ? backdrop[static_cast<size_t>(level)] : gpu.White2D();
+            bindings.glintSampler = gpu::SamplerKind::LinearClamp;
         }
         bindings.view = view;
         bindings.state = state;
@@ -1136,6 +1215,7 @@ namespace perlin {
         ApplyMaterial(state, "ui_crosshair");
         const Source vertices{tv.buffer, tv.offset};
         const Source indices{quadIdx, 0};
-        Submit(View::Gui, state, vertices, &indices, conduit::index_type::u16, 0, 6);
+        const bool over = !views[static_cast<size_t>(View::GuiOver)].draws.empty();
+        Submit(over ? View::GuiOver : View::Gui, state, vertices, &indices, conduit::index_type::u16, 0, 6);
     }
 }

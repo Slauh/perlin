@@ -16,6 +16,7 @@
 #include "client/systems/actor/system/shared/InterpolationSystem.hpp"
 #include "client/systems/actor/system/shared/ProjectileFlight.hpp"
 #include "client/systems/actor/ProjectileMotion.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "util/Angles.hpp"
 #include "util/SimClock.hpp"
 
@@ -126,6 +127,7 @@ namespace perlin::entity {
         actors->set<OnGround>(actor, onGround);
         actors->settleTnt(actor);
         ++world.get<MoveSerial>(actor).moveSerial;
+        mods::ActorWatch::Get().Moved(rid, next, yaw, onGround);
     }
 
     void EntityTracker::MoveJava(uint64_t rid, glm::dvec3 position, bool relative, bool hasPosition,
@@ -183,9 +185,11 @@ namespace perlin::entity {
                 next.pos = transform.pos;
             motion::receive(world, actor, next, MoveKind::Lerp, 3, false, onGround);
             world.get<ServerPose>(actor).pos = sent;
+            next.pos = sent;
         }
         actors->set<OnGround>(actor, onGround);
         ++world.get<MoveSerial>(actor).moveSerial;
+        mods::ActorWatch::Get().Moved(rid, next.pos, next.yaw, onGround);
     }
 
     void EntityTracker::CorrectJavaVehicle(uint64_t rid, glm::dvec3 pos, float yaw, float pitch) {
@@ -349,6 +353,7 @@ namespace perlin::entity {
         actors->set<OnGround>(actor, onGround);
         actors->settleTnt(actor);
         ++world.get<MoveSerial>(actor).moveSerial;
+        mods::ActorWatch::Get().Moved(rid, next.pos, next.yaw, onGround);
     }
 
     void EntityTracker::RotateHead(uint64_t rid, float pitch, float headYaw, bool onGround) {

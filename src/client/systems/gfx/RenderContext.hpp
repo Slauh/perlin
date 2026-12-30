@@ -39,6 +39,11 @@ namespace perlin {
         float rainBrightness = 1.0f;
         float starBrightness = 0.0f;
         float sunrise[4] = {};
+        float sunTint[3] = {1, 1, 1}, moonTint[3] = {1, 1, 1};
+        float sunScale = 1.0f, moonScale = 1.0f;
+        // The colour of the horizon where it differs from that of the fog.
+        bool ownHorizon = false;
+        float horizon[3] = {};
         int moonPhase = 0;
         bool darkDisc = false;
         struct CustomLayer {
@@ -64,6 +69,7 @@ namespace perlin {
         float height = 192.33f;
         double gameTicks = 0.0;
         bool bedrock = false;
+        float thickness = 1.0f;
     };
 
     struct NativeHandleInfo {
@@ -77,6 +83,16 @@ namespace perlin {
     };
 
     enum class DrawMaterial : uint8_t { Auto, Entity, Particle, Weather, Cracks, Nametag };
+
+    // How a whole layer of the interface is put on the picture. GUI and top layers only.
+    struct UiEffect {
+        enum class Kind : uint8_t { Alpha, Add, Invert, Multiply, Screen, Difference, Replace, Blur };
+        Kind kind = Kind::Alpha;
+        float clip[4] = {-1e5f, -1e5f, 1e5f, 1e5f}; // left, top, right, bottom in framebuffer pixels
+        float corner = 0;
+        // Blur draws what lies below; the vertex colour is laid over it.
+        float strength = 0, saturation = 1;
+    };
 
     struct UiDraw {
         DrawMaterial material = DrawMaterial::Auto;
@@ -106,6 +122,7 @@ namespace perlin {
         float glintMatrix[4] = {1, 0, 0, 1};
         float glintOffset[2] = {0, 0};
         float glintStrength = 1.0f;
+        bool armorGlint = false;
         bool shadowOnly = false;
         bool player = false;
         bool packOpaqueHand = false;
@@ -130,6 +147,7 @@ namespace perlin {
         // Fades a whole draw of the interface.
         float opacity = 1.0f;
         bool particleBasis = false;
+        const UiEffect* effect = nullptr; // read while the draw is submitted
     };
 
     struct FrameParams {
@@ -161,6 +179,9 @@ namespace perlin {
         bool glintApplyItems = true;
         bool glintApplyArmor = true;
         float glintColor[4] = {1.0f, 1.0f, 1.0f, 0.0f};
+        // In place of glintColor in the UI and on armor. No alpha means there is none.
+        float glintUiColor[4] = {}, glintArmorColor[4] = {};
+        uint32_t glintTexture = 0; // 0 keeps the texture of the game
         int shadowQuality = 2;
         int shadowDistance = 0;
         bool shadowEntities = true;
@@ -173,6 +194,17 @@ namespace perlin {
             float tint[3] = {0, 0, 0};
             float tintStrength = 0, vignette = 0, vignetteRadius = .75f, blur = 0, grayscale = 0, invert = 0;
         } modPost;
+        // The colour grade of plugins over the world, the hand or the whole picture.
+        struct ModGrade {
+            bool enabled = false, hand = true, ui = false;
+            float hue = 0, saturation = 1, brightness = 1, contrast = 1, gamma = 1, temperature = 0;
+            float tint[3] = {1, 1, 1};
+            float vignette = 0, softness = 0.5f, vignetteColor[3] = {};
+            float sharpen = 0, grain = 0, chromatic = 0, pixelate = 0;
+        } modGrade;
+        // Fog of plugins on the ground. Its top is measured from the eye.
+        bool groundFog = false;
+        float groundFogTop = 0.0f;
         float renderScale = 1.0f;
         int upscaler = 0; // off, bicubic, FSR1, temporal, bilinear (0..4)
         float view[16];
@@ -202,6 +234,9 @@ namespace perlin {
         int dynMode = 0;
         int dynCount = 0;
         float dynLights[8][4] = {};
+        // Red, green, blue, and what a light loses for each block.
+        float dynColors[8][4] = {};
+        bool dynColored = false;
         float packSettings[36] = {};
         float heldLight = 0.0f;
         float playerHealth = 20.0f, playerMaxHealth = 20.0f, playerFood = 20.0f, playerAir = 300.0f,
@@ -395,6 +430,8 @@ namespace perlin {
             return false;
         }
         virtual void RequestFrameCapture(CaptureSink) {}
+        // The same before the frame is complete: without the hand and HUD, or without what is drawn on top.
+        virtual void RequestStageCapture(CaptureSink, [[maybe_unused]] bool withHud) {}
         // Capture the resolved world before the hand, GUI and mod overlays.
         virtual void RequestWorldCapture(CaptureSink) {}
 
@@ -513,6 +550,12 @@ namespace perlin {
         virtual bool SectionReached(int sx, int sy, int sz) const {
             return true;
         }
+        // Terrain sections that plugins leave out of the picture. Replaces the previous list.
+        virtual void SetHiddenSections(std::span<const glm::ivec3>) {}
+        // Meshed sections around a column, all of them for a negative radius: visit(cell, drawn, hidden).
+        virtual void
+        VisitTerrainSections(int, int, int,
+                             const std::function<void(const glm::ivec3&, bool drawn, bool hidden)>&) const {}
         enum class UiTextureStatus : uint8_t { Missing, Pending, Ready };
         virtual UiTextureStatus UiTextureState(uint32_t texture) {
             return texture ? UiTextureStatus::Ready : UiTextureStatus::Missing;

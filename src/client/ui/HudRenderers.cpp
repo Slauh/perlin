@@ -1,7 +1,9 @@
 #include "client/systems/hud/BetaBars.hpp"
 #include "client/ui/SceneKit.hpp"
 #include "client/ui/Scrollbar.hpp"
+#include "client/ui/HudOverrides.hpp"
 #include "client/ui/HudRenderers.hpp"
+#include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/MotionPreview.hpp"
 #include "client/systems/text/WrapFormattedText.hpp"
 #include "client/ui/UiExpr.hpp"
@@ -457,13 +459,25 @@ namespace perlin::ui {
         void JavaSidebar(const HudState& s, const LNode& n, SceneWriter& w) {
             if (!s.visible || s.style != HudStyle::Java || !s.sidebarVisible || s.sidebar.empty())
                 return;
+            const HudOverrides* overrides = CurrentHudOverrides();
+            const HudScoreboardView look =
+                overrides && overrides->scoreboard ? *overrides->scoreboard : HudScoreboardView{};
+            const auto shade = [&](float x, float y, float width, float height, uint32_t argb, float alpha) {
+                if (look.custom)
+                    w.Rect(x, y, width, height, n.layer, static_cast<float>(argb >> 16 & 255) / 255.f,
+                           static_cast<float>(argb >> 8 & 255) / 255.f,
+                           static_cast<float>(argb & 255) / 255.f, static_cast<float>(argb >> 24) / 255.f);
+                else
+                    w.Rect(x, y, width, height, n.layer, 0, 0, 0, alpha);
+            };
             const McFont& font = McFont::Instance();
             float width = font.Width(s.sidebarTitle);
             for (const auto& row : s.sidebar)
-                width = std::max(width, font.Width(row.name +
-                                                   ": \xc2\xa7"
-                                                   "c" +
-                                                   std::to_string(row.score)));
+                width = std::max(width, font.Width(look.hideNumbers ? row.name
+                                                                    : row.name +
+                                                                          ": \xc2\xa7"
+                                                                          "c" +
+                                                                          std::to_string(row.score)));
             // Protocol-47 GuiIngame: right edge is one logical pixel from the window,
             // rows are nine pixels high and the title has a separate one-pixel rule.
             const float right = std::floor(s.guiW) - 1.f;
@@ -473,18 +487,19 @@ namespace perlin::ui {
             for (size_t i = 0; i < s.sidebar.size(); ++i) {
                 const auto& row = s.sidebar[i];
                 const float y = base - 9.f * float(s.sidebar.size() - i);
-                w.Rect(left - 2, y, right - left + 2, 9, n.layer, 0, 0, 0, 80.f / 255.f);
+                shade(left - 2, y, right - left + 2, 9, look.background, 80.f / 255.f);
                 const auto score = std::to_string(row.score);
                 const float sw = font.Width(score);
                 w.Text(left, y, std::max(1.f, font.Width(row.name) + 1.f), 9, n.layer + 1, {row.name}, text);
                 TextStyle red = text;
                 red.r = 1;
                 red.g = red.b = 1.f / 3.f;
-                w.Text(right - sw, y, sw + 1, 9, n.layer + 1, {score}, red);
+                if (!look.hideNumbers)
+                    w.Text(right - sw, y, sw + 1, 9, n.layer + 1, {score}, red);
             }
             const float header = base - 9.f * float(s.sidebar.size() + 1);
-            w.Rect(left - 2, header - 1, right - left + 2, 9, n.layer, 0, 0, 0, 96.f / 255.f);
-            w.Rect(left - 2, header + 8, right - left + 2, 1, n.layer, 0, 0, 0, 80.f / 255.f);
+            shade(left - 2, header - 1, right - left + 2, 9, look.header, 96.f / 255.f);
+            shade(left - 2, header + 8, right - left + 2, 1, look.background, 80.f / 255.f);
             const float titleWidth = font.Width(s.sidebarTitle);
             w.Text(left + std::floor((width - titleWidth) * .5f), header, titleWidth + 1, 9, n.layer + 1,
                    {s.sidebarTitle}, text);
@@ -493,6 +508,8 @@ namespace perlin::ui {
         void TabList(const HudState& s, const LNode& n, SceneWriter& w) {
             if (!s.tabOpen || s.tabEntries.empty())
                 return;
+            const HudOverrides* overrides = CurrentHudOverrides();
+            const HudTabView look = overrides && overrides->tab ? *overrides->tab : HudTabView{};
             const McFont& font = McFont::Instance();
             const int count = std::min<int>(static_cast<int>(s.tabEntries.size()), 80);
             int columns = 1, rows = count;
@@ -500,6 +517,11 @@ namespace perlin::ui {
                 columns++;
                 rows = (count + columns - 1) / columns;
             }
+            if (look.columns > 0) {
+                columns = std::min(look.columns, count);
+                rows = (count + columns - 1) / columns;
+            }
+            const float face = look.faces ? 9.0f : 1.0f;
             float widest = 0.0f;
             for (int i = 0; i < count; i++) {
                 const HudState::TabEntry& e = s.tabEntries[static_cast<size_t>(i)];
@@ -507,8 +529,8 @@ namespace perlin::ui {
             }
             const float maxColumn = (s.guiW - 50.0f) / static_cast<float>(columns);
             const bool showsPing = s.style == HudStyle::Java;
-            const float pingWidth = showsPing ? 11.0f : 0.0f;
-            const float cell = std::min(9.0f + widest + 4.0f + pingWidth, maxColumn);
+            const float pingWidth = look.latencyNumbers ? 28.0f : showsPing ? 11.0f : 0.0f;
+            const float cell = std::min(face + widest + 4.0f + pingWidth, maxColumn);
             const float total = cell * static_cast<float>(columns) + static_cast<float>(columns - 1) * 1.0f;
             const float x0 = std::floor((s.guiW - total) * 0.5f);
             float y0 = 10.0f;
@@ -550,7 +572,7 @@ namespace perlin::ui {
                 }
                 return y + 2;
             };
-            y0 = decoration(s.tabHeader, y0);
+            y0 = decoration(look.header.empty() ? s.tabHeader : look.header, y0);
             w.Rect(x0 - 1, y0 - 1, total + 2, static_cast<float>(rows) * 9.0f + 1.0f, z, 0, 0, 0, 0.5f);
             for (int i = 0; i < count; i++) {
                 const int col = i / rows, row = i % rows;
@@ -559,8 +581,9 @@ namespace perlin::ui {
                 w.Rect(x, y, cell, 8.0f, z + 1, 1, 1, 1, 0.125f);
                 const HudState::TabEntry& e = s.tabEntries[static_cast<size_t>(i)];
                 ImageStyle st;
-                w.Image(x, y, 8, 8, z + 2, "mchead:" + e.headKey, st);
-                float textX = x + 9.0f;
+                if (look.faces)
+                    w.Image(x, y, 8, 8, z + 2, "mchead:" + e.headKey, st);
+                float textX = x + face;
                 if (!e.badgeKey.empty()) {
                     w.Image(textX, y, 8, 8, z + 2, "mchead:" + e.badgeKey, st);
                     textX += 9.0f;
@@ -576,7 +599,16 @@ namespace perlin::ui {
                                           e.name
                                     : e.name},
                        ts);
-                if (showsPing) {
+                if (look.latencyNumbers) {
+                    const std::string ping = e.latency < 0 ? "?" : std::to_string(e.latency);
+                    TextStyle number;
+                    number.shadow = true;
+                    number.r = e.latency < 150 ? .33f : 1.0f;
+                    number.g = e.latency < 300 ? 1.0f : .33f;
+                    number.b = .33f;
+                    const float width = font.Width(ping);
+                    w.Text(x + cell - width - 1, y, width + 2, 9, z + 2, {ping}, number);
+                } else if (showsPing) {
                     const int bars = e.latency < 0      ? 0
                                      : e.latency < 150  ? 5
                                      : e.latency < 300  ? 4
@@ -591,7 +623,119 @@ namespace perlin::ui {
                     }
                 }
             }
-            decoration(s.tabFooter, y0 + rows * 9.0f + 2);
+            decoration(look.footer.empty() ? s.tabFooter : look.footer, y0 + rows * 9.0f + 2);
+        }
+
+        // A plugin can colour parts of the text.
+        void ChatText(const HudState::ChatLine& l, float x, float y, float w, TextStyle st, SceneWriter& out) {
+            if (l.paints.empty()) {
+                out.Text(x, y, w, 9 * st.scale, 2, {l.text}, st);
+                return;
+            }
+            const McFont& font = McFont::Instance();
+            const float alpha = st.a;
+            const auto part = [&](size_t begin, size_t end, uint32_t argb) {
+                begin = std::min(begin, l.text.size());
+                end = std::min(end, l.text.size());
+                if (begin >= end)
+                    return;
+                FormatState format;
+                for (size_t i = 0; i < begin; ++i)
+                    if (IsFormatCode(l.text, i))
+                        format.Apply(static_cast<unsigned char>(l.text[i + 2]));
+                st.a = alpha * static_cast<float>(argb >> 24) / 255.0f;
+                st.r = static_cast<float>(argb >> 16 & 255) / 255.0f;
+                st.g = static_cast<float>(argb >> 8 & 255) / 255.0f;
+                st.b = static_cast<float>(argb & 255) / 255.0f;
+                out.Text(x + font.Width(l.text.substr(0, begin)) * st.scale, y, w, 9 * st.scale, 2,
+                         {format.Codes() + l.text.substr(begin, end - begin)}, st);
+            };
+            size_t at = 0;
+            for (const auto& paint : l.paints) {
+                part(at, paint.begin, 0xFFFFFFFF);
+                part(std::max(at, paint.begin), paint.end, paint.argb);
+                at = std::max(at, paint.end);
+            }
+            part(at, l.text.size(), 0xFFFFFFFF);
+        }
+
+        // The panel behind a line. Plugins can give it a colour of its own.
+        void ChatPanel(const HudState& s, const ChatLineView& view, SceneWriter& w, float x, float y, float width,
+                       float height, float alpha) {
+            if (view.customBackground) {
+                const uint32_t c = view.background;
+                if (c >> 24)
+                    w.Rect(x, y, width, height, 1, static_cast<float>(c >> 16 & 255) / 255,
+                           static_cast<float>(c >> 8 & 255) / 255, static_cast<float>(c & 255) / 255,
+                           static_cast<float>(c >> 24) / 255 * alpha);
+            } else if (s.chatBackgroundAlpha > 0) {
+                w.Rect(x, y, width, height, 1, 0, 0, 0, s.chatBackgroundAlpha * alpha);
+            }
+        }
+
+        void RestingChat(const HudState& s, SceneWriter& w, float textAlpha, int topRows, float bottom) {
+            const float width = static_cast<float>(s.chatWrapWidth), lineH = static_cast<float>(s.chatLineHeight);
+            const float rowH = lineH * s.chatScale;
+            // Between two lines of a smooth scroll the first and the last line are cut.
+            const float part = s.chatScrollPart;
+            if (part > 0) {
+                const float page = static_cast<float>(std::max(1, s.chatPageLines)) * rowH;
+                w.BeginBox(0, s.chatAtTop ? 0 : bottom - page, 328, page, 1, "", "", true);
+            }
+            for (const HudState::ChatLine& l : s.chatLines) {
+                const float a = textAlpha * l.view.alpha;
+                if (a * 255.0f <= 3.0f)
+                    continue;
+                const float sc = s.chatScale * l.view.scale;
+                const float down = part - static_cast<float>(l.row) - 1.0f;
+                float top = s.chatAtTop ? (static_cast<float>(topRows - (part > 0)) + down) * lineH * s.chatScale
+                                        : bottom + down * lineH * s.chatScale;
+                if (l.view.scale != 1) {
+                    // All lines of a message grow around the same middle.
+                    int low = l.row, high = l.row;
+                    for (const HudState::ChatLine& other : s.chatLines)
+                        if (other.message == l.message) {
+                            low = std::min(low, other.row);
+                            high = std::max(high, other.row);
+                        }
+                    const float middle =
+                        top + (static_cast<float>(l.row) - static_cast<float>(low + high) * 0.5f + 0.5f) * rowH;
+                    top = middle + (top - middle) * l.view.scale;
+                }
+                const float textTop = top + ((lineH - 9.0f) * 0.5f + 1.0f) * sc;
+                w.Translate(l.view.dx, l.view.dy);
+                ChatPanel(s, l.view, w, 0, top, (width + 8) * sc, lineH * sc, l.view.alpha);
+                if (!l.headKey.empty()) {
+                    ImageStyle icon;
+                    icon.alpha = a;
+                    w.Image(4 * sc, textTop, 8 * sc, 8 * sc, 2, "mchead:" + l.headKey, icon);
+                }
+                if (!l.image.texture.empty()) {
+                    ImageStyle style;
+                    style.alpha = a * l.image.alpha;
+                    w.Image((4 + l.image.x) * sc, top + ((lineH - 9) * 0.5f + l.image.y) * sc,
+                            l.image.width * sc, l.image.height * sc, 2, l.image.texture, style);
+                    w.Translate(-l.view.dx, -l.view.dy);
+                    continue;
+                }
+                for (const HudState::ChatLine::Click& c : l.clicks) {
+                    const bool url = c.command.starts_with("url:");
+                    if (url)
+                        w.Rect((4 + l.textOffset + c.x) * sc, textTop + 8.0f * sc, c.w * sc, sc, 3, 0.33f, 0.55f,
+                               1.0f, a);
+                    const bool open = url || c.command.starts_with("java:") || c.command.starts_with("mod:");
+                    if (!open || s.chatOpen)
+                        w.Link((4 + l.textOffset + c.x) * sc, top, c.w * sc, lineH * sc, 4, c.command);
+                }
+                TextStyle st;
+                st.shadow = true;
+                st.a = a;
+                st.scale = sc;
+                ChatText(l, (4 + l.textOffset) * sc, textTop, (width - l.textOffset) * sc, st, w);
+                w.Translate(-l.view.dx, -l.view.dy);
+            }
+            if (part > 0)
+                w.EndBox();
         }
 
         // Keep wrapped text, item rows and their clips in one moving message.
@@ -617,10 +761,12 @@ namespace perlin::ui {
                 while (i < lines.size() && lines[i].message == lines[begin].message)
                     ++i;
                 const auto& pose = lines[begin].pose;
+                // What a plugin does to the message comes on top of its animation.
+                const auto& view = lines[begin].view;
                 const float h = (i - begin) * rowH;
                 const float low = y;
                 y -= h * pose.push;
-                if (pose.push <= 0 || pose.alpha < .001f || pose.reveal <= 0 || low <= edge)
+                if (pose.push <= 0 || pose.alpha * view.alpha < .001f || pose.reveal <= 0 || low <= edge)
                     continue;
                 float box = width + inset * 2;
                 if (v[motion::Fit]) {
@@ -635,27 +781,35 @@ namespace perlin::ui {
                 }
                 const float x = left + pose.x * sc;
                 const float bg = left + pose.x * sc * v[motion::Follow] * .01f;
-                const float z = sc * pose.scale;
+                const float z = sc * pose.scale * view.scale;
+                const float middle = (y + low) * .5f;
+                const auto grown = [&](float at) {
+                    return view.scale == 1 ? at : middle + (at - middle) * view.scale;
+                };
+                w.Translate(view.dx, view.dy);
                 const float clipY = std::max(edge, y + (i == lines.size() ? std::min(0.f, pose.y * sc) : 0.f));
                 const bool clip = y < edge || pose.push < 1 || pose.reveal < 1 || pose.y != 0 || pose.scale > 1;
                 if (clip)
-                    w.BeginBox(0, clipY, pose.reveal < 1 ? left + box * pose.reveal : left + box + std::abs(x),
-                               low - clipY, 1, "", "", true);
-                if (s.chatBackgroundAlpha > 0)
-                    w.Rect(std::min(bg, 0.f), y, box * pose.reveal + std::max(0.f, bg), low - y, 1, 0, 0, 0, s.chatBackgroundAlpha * pose.alpha);
+                    w.BeginBox(0, grown(clipY),
+                               (pose.reveal < 1 ? left + box * pose.reveal : left + box + std::abs(x)) *
+                                   view.scale,
+                               (low - clipY) * view.scale, 1, "", "", true);
+                ChatPanel(s, view, w, std::min(bg, 0.f), grown(y),
+                          (box * pose.reveal + std::max(0.f, bg)) * view.scale, (low - y) * view.scale,
+                          pose.alpha * view.alpha);
                 for (size_t k = begin; k < i; ++k) {
                     const auto& line = lines[k];
                     const float row = float(i - k - 1);
-                    const float top = y + pose.y * sc + h * (1 - pose.scale) * .5f + row * rowH * pose.scale;
+                    const float top = grown(y + pose.y * sc + h * (1 - pose.scale) * .5f + row * rowH * pose.scale);
                     const float edgeFade = motion::Unit((edge - y - row * rowH) / rowH);
-                    const float alpha = line.pose.alpha * s.chatTextAlpha * v[motion::Opacity] * .01f *
+                    const float alpha = line.pose.alpha * view.alpha * s.chatTextAlpha * v[motion::Opacity] * .01f *
                                         (1 - edgeFade * v[motion::Edge] * .01f);
-                    const float start = x + inset + line.textOffset * z;
+                    const float start = x + inset * view.scale + line.textOffset * z;
                     const float base = top + (s.chatLineHeight - 9) * .5f * z;
                     if (!line.headKey.empty()) {
                         ImageStyle icon;
                         icon.alpha = alpha;
-                        w.Image(x + inset, base + z, 8 * z, 8 * z, 2, "mchead:" + line.headKey, icon);
+                        w.Image(x + inset * view.scale, base + z, 8 * z, 8 * z, 2, "mchead:" + line.headKey, icon);
                     }
                     if (!line.image.texture.empty()) {
                         ImageStyle style;
@@ -667,25 +821,26 @@ namespace perlin::ui {
                     for (const auto& click : line.clicks) {
                         if (click.command.starts_with("url:"))
                             w.Rect(start + click.x * z, base + 9 * z, click.w * z, z, 3, .33f, .55f, 1, alpha);
-                        else if (!click.command.starts_with("java:"))
-                            w.Link(start + click.x * z, top, click.w * z, rowH * pose.scale, 4, click.command);
+                        else if (!click.command.starts_with("java:") && !click.command.starts_with("mod:"))
+                            w.Link(start + click.x * z, top, click.w * z, rowH * pose.scale * view.scale, 4,
+                                   click.command);
                     }
                     TextStyle style;
                     style.shadow = v[motion::Shadow] != 0;
                     style.a = alpha;
                     style.scale = z;
-                    w.Text(start, base + z, (s.chatWrapWidth - line.textOffset) * z, 9 * z, 2, {line.text}, style);
+                    ChatText(line, start, base + z, (s.chatWrapWidth - line.textOffset) * z, style, w);
                 }
                 if (clip)
                     w.EndBox();
+                w.Translate(-view.dx, -view.dy);
             }
         }
 
         void Chat(const HudState& s, const LNode& n, SceneWriter& w) {
             TabList(s, n, w);
             const McFont& font = McFont::Instance();
-            const float sc = s.chatScale;
-            const float width = static_cast<float>(s.chatWrapWidth);
+            const float chatScale = s.chatScale;
             const float lineH = static_cast<float>(s.chatLineHeight);
             constexpr float kBottom = 180.0f;
             const float textAlpha = s.chatTextAlpha * 0.9f + 0.1f;
@@ -699,50 +854,13 @@ namespace perlin::ui {
             w.BeginSection();
             if (s.chatInMotion)
                 AnimatedChat(s, w, kBottom);
-            else {
-                for (const HudState::ChatLine& l : s.chatLines) {
-                    const float a = textAlpha;
-                    if (a * 255.0f <= 3.0f)
-                        continue;
-                    const float top = s.chatAtTop ? static_cast<float>(topRows - 1 - l.row) * lineH * sc
-                                                  : kBottom - (static_cast<float>(l.row) + 1.0f) * lineH * sc;
-                    const float textTop = top + ((lineH - 9.0f) * 0.5f + 1.0f) * sc;
-                    if (s.chatBackgroundAlpha > 0.0f)
-                        w.Rect(0, top, (width + 8) * sc, lineH * sc, 1, 0, 0, 0,
-                               s.chatBackgroundAlpha);
-                    if (!l.headKey.empty()) {
-                        ImageStyle icon;
-                        icon.alpha = a;
-                        w.Image(4 * sc, textTop, 8 * sc, 8 * sc, 2, "mchead:" + l.headKey, icon);
-                    }
-                    if (!l.image.texture.empty()) {
-                        ImageStyle style;
-                        style.alpha = a * l.image.alpha;
-                        w.Image((4 + l.image.x) * sc, top + ((lineH - 9) * 0.5f + l.image.y) * sc,
-                                l.image.width * sc, l.image.height * sc, 2, l.image.texture, style);
-                        continue;
-                    }
-                    for (const HudState::ChatLine::Click& c : l.clicks) {
-                        const bool url = c.command.starts_with("url:");
-                        if (url)
-                            w.Rect((4 + l.textOffset + c.x) * sc, textTop + 8.0f * sc, c.w * sc, sc, 3, 0.33f,
-                                   0.55f, 1.0f, a);
-                        if ((url || c.command.starts_with("java:")) ? s.chatOpen : true)
-                            w.Link((4 + l.textOffset + c.x) * sc, top, c.w * sc, lineH * sc, 4, c.command);
-                    }
-                    TextStyle st;
-                    st.shadow = true;
-                    st.a = a;
-                    st.scale = sc;
-                    w.Text((4 + l.textOffset) * sc, textTop, (width - l.textOffset) * sc, 9 * sc, 2, {l.text},
-                           st);
-                }
-            }
+            else
+                RestingChat(s, w, textAlpha, topRows, kBottom);
             w.EndSection("chat_lines");
             w.BeginSection();
             if (s.chatOpen && s.chatTotalLines > s.chatPageLines) {
                 const auto bar = ChatHistoryScrollbar(s.chatTotalLines, std::max(1, s.chatPageLines),
-                                                      s.chatScroll, lineH, sc, kBottom);
+                                                      s.chatScroll, lineH, chatScale, kBottom);
                 w.Rect(bar.x, bar.top, bar.w, bar.h, 1, 0.15f, 0.15f, 0.15f, 0.7f);
                 w.Rect(bar.x, bar.thumbY, bar.w, bar.thumbH, 2, 0.8f, 0.8f, 0.8f, 0.9f);
             }

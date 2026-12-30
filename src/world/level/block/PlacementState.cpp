@@ -1048,6 +1048,8 @@ namespace perlin {
 
     uint16_t OrientedState(BlockRegistry& registry, uint16_t base, const PlacementAim& aim) {
         const int face = aim.face;
+        if (face < kDown || face > kEast)
+            return base;
         const std::string name = registry.Name(base);
         const std::string bare = name.substr(name.find(':') + 1);
         StateList states = registry.States(base);
@@ -1111,8 +1113,14 @@ namespace perlin {
         };
         if (Has(states, "facing_direction") && !bare.ends_with("_stem")) {
             int f = facingFor();
-            if (bare == "end_rod" && f >= kNorth)
-                f = Opposite(f); // the end rod numbers its sideways faces the other way round
+            if (bare == "end_rod") {
+                // Horizontal rod states encode the base, vertical states encode the tip.
+                if (f >= kNorth)
+                    f = Opposite(f);
+                if (aim.support && registry.Name(*aim.support) == name &&
+                    registry.StateInt(*aim.support, "facing_direction", -1) == f)
+                    f = Opposite(f);
+            }
             Put(states, "facing_direction", static_cast<int32_t>(f));
         }
         if (bare == "crafter" && Has(states, "orientation")) {
@@ -1304,7 +1312,9 @@ namespace perlin {
                      z = click.feet[2] - plan.cell[2] - 0.5;
         uint16_t block =
             OrientedState(registry, OnFace(registry, held, face),
-                          {.face = face, .clickY = click.height, .yaw = click.yaw, .feet = {x, y, z}});
+                          {.face = face, .clickY = click.height, .yaw = click.yaw, .feet = {x, y, z},
+                           .support = name == "end_rod" ? site.At(Beside(plan.cell, Opposite(face)))
+                                                        : std::nullopt});
         if (face == kDown && name.ends_with("hanging_sign") &&
             (click.sneaking || !site.Holds(Beside(plan.cell, kUp), kDown, Hold::Whole))) {
             // Both chains meet in one point under a fence: the sign turns like one on the ground.

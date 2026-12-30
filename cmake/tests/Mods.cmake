@@ -4,6 +4,14 @@ perlin_test_program(perlin_mods_tests SOURCES
     tests/mods/packet_capture_selftest.cpp
     tests/mods/packet_rules_selftest.cpp
     tests/mods/local_forms_selftest.cpp
+    tests/mods/mod_cull_selftest.cpp
+    tests/mods/mod_visuals_selftest.cpp
+    tests/mods/mod_actors_selftest.cpp
+    tests/mods/mod_hud_selftest.cpp
+    tests/mods/mod_screens_selftest.cpp
+    tests/mods/mod_system_selftest.cpp
+    tests/mods/mod_scene_selftest.cpp
+    tests/mods/mod_motion_selftest.cpp
     tests/mods/mod_slots_test.cpp
     tests/mods/mod_target_selftest.cpp
     tests/mods/mod_selftest.cpp

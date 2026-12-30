@@ -699,6 +699,32 @@ namespace perlin::screen {
         HandleTitleClick(hover, now);
     }
 
+    bool TitleController::OpenRoute(std::string_view route, TimePoint now) {
+        if (title.page == ui::TitlePage::AccountSignIn)
+            ports.CancelSignIn();
+        title.protocolOpen = false;
+        const auto press = [&](const char* element) {
+            title.page = ui::TitlePage::Main;
+            HandleTitleClick(element, now);
+            return true;
+        };
+        if (route == "title") {
+            title.page = ui::TitlePage::Main;
+            return true;
+        }
+        if (route == "servers")
+            return press(ui::kTitleMulti);
+        if (route == "replays")
+            return press(ui::kTitleReplays);
+        if (route == "accounts")
+            return press(ui::kTitleAccounts);
+        if (route == "worlds") {
+            worldLibrary.Open();
+            return true;
+        }
+        return false;
+    }
+
     void TitleController::HandleTitleClick(const std::string& element, TimePoint now) {
         const bool panel = title.page == ui::TitlePage::Accounts;
         const std::string hover = panel ? ui::account_panel::Route(title, element) : element;

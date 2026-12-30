@@ -9,10 +9,10 @@ namespace perlin::server::mobs {
         def.health = 4.0f;
         def.speed = 0.2f;
         def.damage = 2.0f;
-        def.flags = mobflag::Hostile | mobflag::Ranged;
+        def.flags = mobflag::Ranged;
         def.tempt = "";
         def.drops = "snowball:0:15:1";
         def.families = "snowgolem,mob";
-        registry.Add(def, MobCategory::Hostile);
+        registry.Add(def, MobCategory::Passive);
     }
 }

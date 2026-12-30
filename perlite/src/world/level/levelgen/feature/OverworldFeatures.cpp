@@ -127,7 +127,6 @@ namespace perlin::server::bedrock {
 
             result.push_back(
                 Underground("perlite:dripstone", "dripstone_caves", 64, -48, 48, PointedDripstone()));
-            result.push_back(Underground("perlite:moss", "lush_caves", 48, -48, 48, MossVegetation()));
             return result;
         }
 
@@ -177,6 +176,69 @@ namespace perlin::server::bedrock {
             };
         }
 
+        void LushCavePatches(RegionView& view, ChunkPos source, uint32_t seed, bool ceiling) {
+            const auto rule = ceiling ? "minecraft:lush_caves_after_surface_moss_ceiling_feature"
+                                      : "minecraft:lush_caves_after_surface_vegetation_feature";
+            const auto key = FeatureRuleSeed(seed, FeatureRuleHash(rule));
+            MersenneTwister scatter(key), shape(key);
+            static const auto lush = BiomesTagged("lush_caves");
+            static const BlockKinds soil{"dirt", "coarse_dirt", "podzol", "dirt_with_roots", "grass_block",
+                                         "mycelium", "stone", "granite", "diorite", "andesite",
+                                         "deepslate", "tuff", "moss_block"};
+            static const MossVegetation plants;
+            const auto vine = view.blocks.Id("cave_vines");
+            const int step = ceiling ? 1 : -1;
+            std::vector<IVec3> sites;
+            for (int attempt = 0; attempt < 125; ++attempt) {
+                const int z = source.z * 16 + scatter.NextInt(16);
+                const int y = -64 + scatter.NextInt(320);
+                const int x = source.x * 16 + scatter.NextInt(16);
+                if (!lush.test(view.Raw(x,z).BlockNetBiome(x & 15, y, z & 15)))
+                    continue;
+                IVec3 center{x,y,z};
+                if (!view.Air(center))
+                    continue;
+                for (int n = 1; n < 12; ++n) {
+                    const auto next = center.Up(step);
+                    if (!RegionView::Contains(next) || !view.Air(next) ||
+                        !lush.test(view.Raw(x,z).BlockNetBiome(x & 15, next.y, z & 15)))
+                        break;
+                    center = next;
+                }
+                if (!view.Air(center) || !soil.Contains(view.Get(center.Up(step))))
+                    continue;
+                const int rx = 5 + shape.NextInt(4), rz = 5 + shape.NextInt(4);
+                sites.clear();
+                for (int dx = -rx; dx <= rx; ++dx)
+                    for (int dz = -rz; dz <= rz; ++dz) {
+                        const bool edgeX = std::abs(dx) == rx, edgeZ = std::abs(dz) == rz;
+                        if ((edgeX && edgeZ) || ((edgeX || edgeZ) && shape.NextFloat() > .3f))
+                            continue;
+                        IVec3 p = center + IVec3{dx,0,dz};
+                        for (int n = 0; n < 5 && view.Air(p); ++n)
+                            p = p.Up(step);
+                        for (int n = 0; n < 5 && !view.Air(p); ++n)
+                            p = p.Down(step);
+                        if (!view.Air(p) || !soil.Contains(view.Get(p.Up(step))))
+                            continue;
+                        const int depth = ceiling ? 1 + shape.NextInt(2) : 1;
+                        for (int d = 1; d <= depth && soil.Contains(view.Get(p.Up(step*d))); ++d)
+                            view.Set(p.Up(step*d), plants.moss);
+                        sites.push_back(p);
+                    }
+                for (auto p : sites) {
+                    if (shape.NextFloat() >= (ceiling ? .08f : .8f))
+                        continue;
+                    if (ceiling) {
+                        for (int n = 1 + shape.NextInt(5); n && view.Air(p); --n, p = p.Down())
+                            view.Set(p, vine);
+                    } else {
+                        plants.Place(view, p, shape);
+                    }
+                }
+            }
+        }
+
         std::vector<Rule> FlowerRules() {
             return {
                 OnSurface("perlite:allium_flower_forest", "flower_forest", 4, Flower("allium")),
@@ -223,6 +285,80 @@ namespace perlin::server::bedrock {
             if (rule.denominator > 1 && scatter.NextInt(rule.denominator) != 0)
                 return;
             if (rule.chance < 1.0 && scatter.NextFloat() >= rule.chance) {
+                return;
+            }
+            if (rule.draw == Rule::Draw::PlainsTree) {
+                if (scatter.NextInt(10) == 0 || scatter.NextFloat() >= .05f)
+                    return;
+                const bool large = scatter.NextInt(3) == 0;
+                const int z = source.z * 16 + 1 + scatter.NextInt(14);
+                const int x = source.x * 16 + 1 + scatter.NextInt(14);
+                const IVec3 p{x, view.Surface(x,z), z};
+                if (single || BiomeAt(rule,p) == biome) {
+                    static const Tree tall("oak", 6, 10);
+                    (large ? tall : std::get<Tree>(rule.feature)).Place(view,p,scatter);
+                }
+                return;
+            }
+            if (rule.draw == Rule::Draw::Pumpkin) {
+                const int z = source.z * 16 + scatter.NextInt(16);
+                const int x = source.x * 16 + scatter.NextInt(16);
+                const IVec3 p{x, view.Surface(x,z), z};
+                MersenneTwister shape(ruleSeed);
+                if (single || BiomeAt(rule,p) == biome)
+                    std::get<PlantPatch>(rule.feature).Place(view,p,shape);
+                return;
+            }
+            if (rule.draw == Rule::Draw::GrassPatch || rule.draw == Rule::Draw::DoubleGrass ||
+                rule.draw == Rule::Draw::PlainsFlowers) {
+                const bool floral = rule.draw == Rule::Draw::PlainsFlowers;
+                const bool tall = rule.draw == Rule::Draw::DoubleGrass;
+                int patches = rule.count;
+                if (patches == 10 || floral) {
+                    static const PerlinSimplex noise = [] {
+                        MersenneTwister rng(2345);
+                        return PerlinSimplex(rng, 1, false);
+                    }();
+                    if (noise.Sum2d((source.x * 16 + 8) / 200.f, (source.z * 16 + 8) / 200.f) < -.8f)
+                        patches = floral ? 4 : 5;
+                }
+                MersenneTwister shape(ruleSeed);
+                const auto& plant = std::get<Flower>(rule.feature);
+                const auto triangular = [&](int radius) {
+                    const int first = shape.NextInt(radius + 1);
+                    return first + shape.NextInt(radius + 1) - radius;
+                };
+                for (int i = 0; i < patches; ++i) {
+                    const int x = source.x * 16 + scatter.NextInt(16);
+                    const int z = source.z * 16 + scatter.NextInt(16);
+                    const int y = view.Surface(x,z);
+                    if (!single && BiomeAt(rule, {x,y,z}) != biome)
+                        continue;
+                    // The inner scatter uses Z, Y, X and keeps the original patch height.
+                    for (int attempt = 0; attempt < (floral ? 64 : 32); ++attempt) {
+                        const int pz = z + triangular(floral ? 6 : 7);
+                        const int py = y + triangular(floral ? 2 : 3);
+                        const int px = x + triangular(floral ? 6 : 7);
+                        const IVec3 p{px,py,pz};
+                        if (py <= kMinY || py >= kMinY + kHeight)
+                            continue;
+                        if (tall) {
+                            static const auto lower = view.blocks.With(view.blocks.Id("tall_grass"), "upper_block_bit", false);
+                            static const auto upper = view.blocks.With(lower, "upper_block_bit", true);
+                            if (RegionView::Contains(p.Up(1)) && view.Air(p) && view.Air(p.Up(1)) &&
+                                CanSurvive(view, plant.block, p)) {
+                                view.Set(p,lower);
+                                view.Set(p.Up(1),upper);
+                            }
+                        } else if (floral) {
+                            static const Flower types[]{Flower("poppy"), Flower("azure_bluet"),
+                                Flower("oxeye_daisy"), Flower("cornflower"), Flower("dandelion")};
+                            types[shape.NextInt(5)].Place(view,p,shape);
+                        } else {
+                            plant.Place(view,p,shape);
+                        }
+                    }
+                }
                 return;
             }
             if (rule.draw == Rule::Draw::SeagrassPatch) {
@@ -309,21 +445,45 @@ namespace perlin::server::bedrock {
             rules.push_back(OnSurface("minecraft:ice_plains_spikes_first_ice_patch_feature", "ice_spikes", 2,
                                       WinterIce{true}));
         }
+        if (!java) {
+            auto tall = OnSurface("minecraft:plains_first_double_plant_grass_feature", "plains", 1,
+                                  Flower("short_grass"));
+            tall.draw = Rule::Draw::DoubleGrass;
+            tall.denominator = 4;
+            rules.push_back(std::move(tall));
+        }
         passEnds[0] = rules.size();
         std::ranges::move(java ? UndergroundRules() : BedrockUndergroundRules(), std::back_inserter(rules));
         passEnds[1] = rules.size();
         auto surface = SurfaceRules();
         if (!java)
             std::erase_if(surface, [](const Rule& rule) {
-                return std::holds_alternative<Kelp>(rule.feature) ||
+                return rule.salt == FeatureRuleHash("perlite:pumpkin_grassland") ||
+                       rule.salt == FeatureRuleHash("perlite:oak_grassland") ||
+                       std::holds_alternative<SedimentDisk>(rule.feature) ||
+                       std::holds_alternative<Kelp>(rule.feature) ||
                        std::holds_alternative<Seagrass>(rule.feature);
             });
+        if (!java) {
+            const auto disk = [&](std::string_view id, const char* name, int count, int radius, int depth) {
+                auto rule = OnSurface(id, "overworld", count, SedimentDisk(name, radius, depth));
+                if (depth == 2)
+                    rule.biomes &= ~(BiomesTagged("swamp") | BiomesTagged("mangrove_swamp"));
+                rules.push_back(std::move(rule));
+            };
+            disk("minecraft:overworld_surface_clay_feature", "clay", 1, 4, 1);
+            disk("minecraft:overworld_surface_gravel_feature", "gravel", 1, 6, 2);
+            disk("minecraft:minecraft:overworld_surface_sand_feature", "sand", 3, 7, 2);
+        }
         std::ranges::move(surface, std::back_inserter(rules));
         if (java) {
             for (auto& rule : rules)
                 if (auto* tree = std::get_if<Tree>(&rule.feature))
                     tree->bedrockShape = false;
         } else {
+            auto oak = OnSurface("minecraft:plains_surface_trees_feature", "plains", 1, Tree("oak", 4, 7));
+            oak.draw = Rule::Draw::PlainsTree;
+            rules.push_back(std::move(oak));
             rules.push_back(OnSurface("perlite:pale_oak", "pale_garden", 7, Tree("pale_oak", 6, 9)));
             rules.push_back(OnSurface("perlite:forest_birch", "forest", 1, Tree("birch", 5, 8)));
             rules.push_back(OnSurface("perlite:swamp_oak", "swampland", 3, Tree("oak", 5, 9)));
@@ -362,7 +522,50 @@ namespace perlin::server::bedrock {
             patch("swamp", BiomesTagged("swamp") & ~BiomesTagged("mangrove_swamp"), 64, .6f);
             patch("warm_ocean", BiomesTagged("warm_ocean") | BiomesTagged("lukewarm_ocean"), 80, .3f);
         }
-        std::ranges::move(FlowerRules(), std::back_inserter(rules));
+        auto flowers = FlowerRules();
+        if (!java) {
+            // Replace the uniform short-grass rule only on the Bedrock backend.
+            std::erase_if(flowers, [](const Rule& r) {
+                return r.salt == FeatureRuleHash("perlite:short_grass_temperate_land");
+            });
+            for (auto& flower : flowers)
+                flower.biomes &= ~BiomesTagged("plains");
+            auto bloom = OnSurface("minecraft:plains_after_surface_flowers_feature_rules", "plains", 1,
+                                   Flower("poppy"));
+            bloom.denominator = 8;
+            bloom.draw = Rule::Draw::PlainsFlowers;
+            rules.push_back(std::move(bloom));
+            auto pumpkin = OnSurface("minecraft:overworld_after_surface_pumpkin_feature_rules", "overworld", 1,
+                                     PlantPatch(Plant("pumpkin"), 32, PlantPatch::Soil::Fertile));
+            pumpkin.biomes &= ~BiomesTagged("dappled_forest");
+            pumpkin.draw = Rule::Draw::Pumpkin;
+            pumpkin.denominator = 300;
+            rules.push_back(std::move(pumpkin));
+            const auto grass = [&](std::string biome, auto mask, int count) {
+                auto rule = OnSurface("minecraft:" + biome + "_after_surface_tall_grass_feature_rules",
+                                      biome, count, Flower("short_grass"));
+                rule.biomes = mask;
+                rule.draw = Rule::Draw::GrassPatch;
+                rules.push_back(std::move(rule));
+            };
+            const auto taiga = BiomesTagged("taiga"), forest = BiomesTagged("forest");
+            const auto savanna = BiomesTagged("savanna"), mega = BiomesTagged("mega_taiga");
+            const auto mutated = BiomesTagged("mutated");
+            grass("plains", BiomesTagged("plains"), 10);
+            grass("meadow", BiomesTagged("meadow"), 10);
+            grass("forest", forest & ~taiga, 2);
+            grass("jungle", BiomesTagged("jungle"), 25);
+            grass("swamp", BiomesTagged("swamp"), 5);
+            grass("mangrove_swamp", BiomesTagged("mangrove_swamp"), 5);
+            grass("savanna", savanna & ~mutated, 20);
+            grass("savanna_mutated", savanna & mutated, 5);
+            grass("taiga", taiga & ~mega, 1);
+            grass("mega_taiga", mega, 7);
+            grass("overworld", BiomesTagged("temperate_land") & ~(forest | taiga | savanna |
+                BiomesTagged("plains") | BiomesTagged("jungle") | BiomesTagged("swamp") |
+                BiomesTagged("mangrove_swamp")), 1);
+        }
+        std::ranges::move(flowers, std::back_inserter(rules));
         passEnds[3] = rules.size();
     }
 
@@ -391,6 +594,11 @@ namespace perlin::server::bedrock {
             first = end;
         }
         if (!javaSeed) {
+            static const auto lush = BiomesTagged("lush_caves");
+            if (std::ranges::any_of(biomes, [](uint8_t biome) { return lush.test(biome); })) {
+                LushCavePatches(view, source, local, true);
+                LushCavePatches(view, source, local, false);
+            }
             static const auto excluded = BiomesTagged("deep_dark") | BiomesTagged("ice_spikes") |
                                          BiomesTagged("frozen_ocean") | BiomesTagged("deep_frozen_ocean");
             MersenneTwister random(

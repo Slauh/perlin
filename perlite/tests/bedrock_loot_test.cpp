@@ -69,6 +69,8 @@ int main(int argc, char** argv) {
     s.rules.Set("domobspawning", 0);
     std::mt19937 rng(42);
     bl::Context ctx;
+    CHECK(bl::Supported("entities/cow"));
+    CHECK(bl::Supported("chests/spawn_bonus_chest"));
     if (pack) {
         const char* fixture = std::getenv("PERLITE_VANILLA_PACK");
         if (!fixture || !*fixture) {

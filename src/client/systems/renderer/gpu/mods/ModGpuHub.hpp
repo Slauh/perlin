@@ -216,6 +216,9 @@ namespace perlin::gpu {
         ModDeviceInfo Info() const;
 
         HubStatus LoadPack(const std::string& plugin, std::vector<uint8_t> bytes, ModPackSummary& out);
+        // Finds a program by name in the packs that the plugin has loaded.
+        bool FindProgram(const std::string& plugin, const std::string& name, uint32_t& pack,
+                         ModProgram& program, std::vector<ModSlot>& slots) const;
         HubStatus CreateBuffer(const std::string& plugin, ModBufferDesc desc, uint32_t& id);
         HubStatus WriteBuffer(const std::string& plugin, uint32_t id, uint64_t offset,
                               std::vector<uint8_t> data);

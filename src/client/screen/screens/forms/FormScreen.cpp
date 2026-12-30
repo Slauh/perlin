@@ -420,8 +420,8 @@ namespace perlin::screen {
 
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
         scroll = std::clamp(scroll, 0.0f, std::max(0.0f, contentH - viewH));
-        mouseX = gui.ToGui(host.input.MouseX());
-        mouseY = gui.ToGui(host.input.MouseY());
+        mouseX = gui.ToGui(host.input.ScreenX());
+        mouseY = gui.ToGui(host.input.ScreenY());
         hud.Overlay().MapPanelPointer(mouseX, mouseY);
         // Apply capture before the layout key so dragging paints in this frame.
         const auto bar =

@@ -214,6 +214,16 @@ int main(int argc, char** argv) {
     if (argc == 3)
         Recipes::Instance().SetPackDir(argv[2]);
     Recipes::Instance().Load();
+    const auto* ingot = Recipe("netherite_ingot");
+    CHECK(ingot && ingot->input.size() == 8);
+    const auto* cake = Recipe("cake");
+    CHECK(cake && cake->byproducts.size() == 1 && cake->byproducts.front().count == 3 &&
+          cake->byproducts.front().itemId == Id("bucket"));
+    CHECK(Recipes::FuelTicks("minecraft:birch_stairs") == 300);
+    CHECK(Recipes::FuelTicks("minecraft:copper_door") == 0);
+    CHECK(Recipes::FuelTicks("minecraft:stone_button") == 0);
+    CHECK(!Recipes::Matches("#logs", "minecraft:pumpkin_stem"));
+    CHECK(Recipes::Matches("#logs", "minecraft:stripped_warped_stem"));
     ManualAndAutoCrafting();
     RepeatedIngredients();
     MineAndTotem();

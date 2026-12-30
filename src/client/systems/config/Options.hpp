@@ -8,7 +8,9 @@
 #include "client/systems/diagnostics/report/Report.hpp"
 #include "util/Platform.hpp"
 
+#include <array>
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -46,6 +48,17 @@ namespace perlin {
         float scale = 1.0f;
         float armX = 0, armY = 0, armZ = 0, armRotX = 0, armRotY = 0, armRotZ = 0, armScale = 1.0f;
         float itemX = 0, itemY = 0, itemZ = 0, itemRotX = 0, itemRotY = 0, itemRotZ = 0, itemScale = 1.0f;
+
+        // Only plugins change what follows, and nothing of it is saved.
+        std::array<float, 3> mainAxes{1.0f, 1.0f, 1.0f}, offAxes{1.0f, 1.0f, 1.0f};
+        float swingAngle = 1.0f, handBob = 1.0f, swayStrength = 1.0f;
+        struct HeldPose {
+            enum class Kind : uint8_t { Default, SwordBlock, Eat, Bow, None };
+            Kind kind = Kind::Default;
+            // Shown without a use of the item.
+            bool active = false;
+        };
+        HeldPose mainPose, offPose;
     };
 
     struct SoundSettings {
@@ -129,6 +142,8 @@ namespace perlin {
         // Runtime only. The player's own values while a scene or an export overrides them.
         int savedSceneDistance = 0;
         std::optional<std::string> savedShaderPack;
+        // Puts the player's own values back where plugins lay others over them.
+        std::function<void(Options&)> restoreOwn;
         float fov = 70.0f;
         float gamma = 0.5f;
         std::string shaderPack;

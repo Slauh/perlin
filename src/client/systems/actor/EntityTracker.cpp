@@ -10,6 +10,7 @@
 #include "client/systems/actor/component/shared/Projectile.hpp"
 #include "client/systems/actor/ProjectileMotion.hpp"
 #include "client/systems/actor/SpearTiming.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "util/Angles.hpp"
 #include "util/ThreadPool.hpp"
 #include "util/SimClock.hpp"
@@ -623,7 +624,7 @@ namespace perlin::entity {
 
     void EntityTracker::Hurt(uint64_t rid) {
         const auto actor = actors->find(rid);
-        if (actor == entt::null)
+        if (actor == entt::null || mods::ActorWatch::Get().HidesHurt(rid))
             return;
         actors->world.get<Actor>(actor).hurtSerial++;
         if (actors->world.all_of<MobMotion>(actor))

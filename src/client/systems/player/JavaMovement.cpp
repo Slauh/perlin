@@ -132,12 +132,14 @@ namespace perlin {
         // GuiDownloadTerrain releases every key.
         const bool keys = !session.javaPlayer.BehindTerrainScreen();
         const bool riding = session.Movement().RidingUid() != 0;
-        const bool sneak = keys && (sneakToggle ? sneakLatch : input.IsDown(Action::Sneak));
+        const bool commanded = input.Commanded(Action::Sneak).has_value();
+        const bool sneak =
+            keys && (sneakToggle && !commanded ? sneakLatch : input.IsDown(Action::Sneak));
         const bool jump = keys && input.IsDown(Action::Jump);
         actors.get<movement::JumpInput>(self).update(jump);
         actors.get<movement::SneakInput>(self).update(sneak);
         actors.get<movement::SprintInput>(self).update(
-            keys && !session.World().betaWorld && (sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint))
+            keys && !session.World().betaWorld && (sprintToggle && !commanded ? (sprintLatch || input.InjectedDown(Action::Sprint))
                                   : input.IsDown(Action::Sprint)));
 
         const movement::StickInput stick{keys ? input.Axis(Action::Forward, Action::Back) : 0.0f,

@@ -849,7 +849,8 @@ namespace perlin {
         views[static_cast<size_t>(View::Hand)].proj = ReverseDepth(glm::make_mat4(params.handProjection));
         const glm::mat4 ortho = ReverseDepth(glm::orthoRH_ZO(
             0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, -1000.0f, 1000.0f));
-        for (View v : {View::HudDoll, View::Debug, View::Gui, View::Doll, View::Top, View::ExportUi})
+        for (View v : {View::HudDoll, View::Debug, View::Gui, View::GuiOver, View::Doll, View::Top,
+                       View::TopOver, View::ExportUi})
             views[static_cast<size_t>(v)].proj = ortho;
     }
 
@@ -886,14 +887,18 @@ namespace perlin {
         const float held[4] = {params.heldLight, 0.0f, 0.0f, 0.0f};
         uni.Set("u_heldLight", held, 4);
         const int dynCount = params.dynMode ? std::clamp(params.dynCount, 0, 8) : 0;
-        const float camera[4] = {params.cameraPosition[0], params.cameraPosition[1], params.cameraPosition[2],
-                                 gpu::DynamicLightRadiusSquared(params.dynLights, dynCount)};
+        const float camera[4] = {
+            params.cameraPosition[0], params.cameraPosition[1], params.cameraPosition[2],
+            gpu::DynamicLightRadiusSquared(params.dynLights, dynCount, params.dynColors)};
         uni.Set("u_camera", camera, 4);
-        const float dyn[4] = {static_cast<float>(params.dynMode), static_cast<float>(dynCount),
+        // A half on top of the count says that the lights have colours. Everything else cuts it off.
+        const float colored = dynCount && params.dynColored ? 0.5f : 0.0f;
+        const float dyn[4] = {static_cast<float>(params.dynMode), static_cast<float>(dynCount) + colored,
                               params.waterSurfaceAbove,
                               gpu::DynamicLightUpperBytes(params.dynLights, dynCount)};
         uni.Set("u_dynParams", dyn, 4);
         uni.Set("u_dynLights", &params.dynLights[0][0], 32);
+        uni.Set("u_dynColors", &params.dynColors[0][0], 32);
         // Respect the engine's cloud toggle in the shader sky and reflections.
         float packSettings[32];
         std::copy_n(params.packSettings, 32, packSettings);

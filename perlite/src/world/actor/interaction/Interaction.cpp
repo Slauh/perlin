@@ -66,7 +66,7 @@ namespace perlin::server::actor {
         };
 
         // Turns one item of the hand into another. False when there is no such item.
-        bool fill(const Use& use, const std::string& result) {
+        bool fill(const Use& use, const std::string& result, bool milking = true) {
             const auto stack = stackOf(result, 1);
             if (stack.Empty()) {
                 return false;
@@ -88,7 +88,8 @@ namespace perlin::server::actor {
                 }
             }
             use.by.SendInventory();
-            use.level.sound("Milk", use.at().x, use.at().y, use.at().z);
+            if (milking)
+                use.level.sound("Milk", use.at().x, use.at().y, use.at().z);
             return true;
         }
 
@@ -168,7 +169,7 @@ namespace perlin::server::actor {
             const auto color = dyeColor(use.item);
             const bool wool = use.mob.all_of<Woolly>() && !use.mob.all_of<Sheared>();
             const auto* current = use.mob.try_get<Color>();
-            if (!color || !(wool || owns(use)) || (current && current->value == *color)) {
+            if (!color || !(wool || (owns(use) && use.mob.all_of<Breeds>())) || (current && current->value == *color)) {
                 return false;
             }
             use.mob.emplace_or_replace<Color>(*color);
@@ -209,6 +210,13 @@ namespace perlin::server::actor {
             return true;
         }
 
+        bool consumeFood(const Use& use) {
+            if (use.item == "minecraft:tropical_fish_bucket")
+                return use.creative() || fill(use, "minecraft:water_bucket", false);
+            use.spendItem();
+            return true;
+        }
+
         bool eats(const std::vector<std::string>& foods, const std::string& item) {
             return std::ranges::find(foods, item) != foods.end();
         }
@@ -231,7 +239,8 @@ namespace perlin::server::actor {
                 return true;
             }
             use.mob.emplace<Tamed>(use.by.StorageId(), use.by.Id());
-            use.mob.emplace_or_replace<Color>(kRedCollar);
+            if (use.mob.all_of<Breeds>())
+                use.mob.emplace_or_replace<Color>(kRedCollar);
             use.mob.emplace_or_replace<Sitting>();
             use.mob.remove<Target>();
             use.keep();
@@ -252,6 +261,8 @@ namespace perlin::server::actor {
                 (rules.requireTame && !use.mob.all_of<Tamed>())) {
                 return false;
             }
+            if (!consumeFood(use))
+                return false;
             if (baby->growTicks < 0) {
                 baby->growTicks = rules.growTicks;
             }
@@ -259,7 +270,6 @@ namespace perlin::server::actor {
                 std::max(0, baby->growTicks -
                                 std::max(1, static_cast<int>(static_cast<float>(baby->growTicks) * growth)));
             use.keep();
-            use.spendItem();
             use.event(kGrows);
             return true;
         }
@@ -288,10 +298,11 @@ namespace perlin::server::actor {
                 (use.mob.all_of<Sitting>() && !rules.allowSitting) || !eats(rules.breed, use.item)) {
                 return false;
             }
+            if (!consumeFood(use))
+                return false;
             use.mob.emplace<InLove>(rules.loveTicks);
             use.mob.remove<Courting>();
             use.keep();
-            use.spendItem();
             use.event(kHearts);
             return true;
         }

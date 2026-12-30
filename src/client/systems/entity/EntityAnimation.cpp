@@ -356,7 +356,7 @@ namespace perlin::entity {
         }
         if (e.hurtSerial != v.hurtSerial) {
             v.hurtSerial = e.hurtSerial;
-            v.hurtTimer = 0.5f;
+            v.hurtTimer = in.hurtSeconds;
         }
         v.hurtTimer = std::max(0.0f, v.hurtTimer - dt);
         bool deathPoof = false;

@@ -1,3 +1,4 @@
+#include "world/level/block/RodBounds.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
 
 #include "world/level/block/BlockCatalog.hpp"
@@ -577,6 +578,8 @@ namespace perlin::server::bedrock {
                 std::copy(traits.box, traits.box + 6, e->collision.begin());
             else if (e->collisionCube)
                 e->collision = {0, 0, 0, 1, 1, 1};
+            if (e->name == "minecraft:end_rod")
+                e->collision = EndRodBounds(registry.StateInt(runtime, "facing_direction", 1));
             e->topCentre = faces != SupportFaces::None;
             e->raisedTop = faces == SupportFaces::Top;
             e->fluid = e->name == "minecraft:water" || e->flooded ? Fluid::Water

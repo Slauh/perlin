@@ -17,15 +17,6 @@ namespace perlin::server::api {
     using abi::Op;
 
     namespace {
-        // The default block of a name; nothing when there is no such block.
-        std::optional<uint16_t> PlainBlock(const std::string& named) {
-            const std::string name = FullName(named);
-            if (name == "minecraft:air")
-                return BlockRegistry::kAir;
-            const auto& catalog = BlockCatalog::Instance();
-            return catalog.Knows(name) ? std::optional(catalog.DefaultBlock(name)) : std::nullopt;
-        }
-
         using States = std::vector<std::pair<std::string, std::string>>;
 
         // The block with exactly these states; its default without any.

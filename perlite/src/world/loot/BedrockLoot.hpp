@@ -17,7 +17,7 @@ namespace perlin::server::bedrockloot {
     struct Coverage {
         size_t read = 0, supported = 0;
     };
-    Coverage Load(const std::string& pack);
+    Coverage Load(const std::string& pack, bool includeBuiltin = false);
     bool Supported(std::string_view key);
     // nullopt means absent/unsupported, not an empty successful loot roll.
     // On failure the caller's RNG is unchanged and no partial output escapes.

@@ -111,6 +111,15 @@ namespace perlin::interaction {
         Player& hands;
         Services services;
 
+    public:
+        struct Pauses {
+            int use = 0, block = 0;
+        };
+        // The ticks until a held button acts again.
+        Pauses pauses() const {
+            return {ticksToNextUse, ticksToNextBlock};
+        }
+
     private:
         void rightClick(java::GameSession& live);
         bool useOnEntity(java::GameSession& live, const java::Slot& held, bool offhand);

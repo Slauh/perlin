@@ -5,6 +5,29 @@ namespace perlin::server::structure {
         if (!start.CenterIn({"snowy_taiga", "snowy_plains", "snowy_slopes"})) {
             return;
         }
+        if (start.world.bedrockProfile) {
+            auto random = start.PopulationRandom();
+            const int x = start.CenterX(), z = start.CenterZ(), y = start.world.ground(x, z) - 1;
+            const int turn = random.NextInt(4);
+            const int depth = random.NextDouble() < 0.5 ? 0 : 4 + random.NextInt(8);
+            const bool cellar = depth && y - 3 * depth - 6 >= start.world.minY;
+            auto top = ReadPiece(start.world, cellar ? "igloo/igloo_top_trapdoor" : "igloo/igloo_top_no_trapdoor");
+            auto shaft = cellar ? ReadPiece(start.world, "igloo/igloo_middle") : nullptr;
+            auto bottom = cellar ? ReadPiece(start.world, "igloo/igloo_bottom") : nullptr;
+            if (top && (!cellar || (shaft && bottom))) {
+                auto add = [&](const auto& part, int u, int v, int w) {
+                    const auto [dx, dz] = Turned(turn, u - 3, w - 4);
+                    start.Add(part, turn, x + dx, y + v, z + dz);
+                };
+                add(top, 0, 0, 0);
+                if (cellar) {
+                    for (int i = 1; i <= depth; ++i)
+                        add(shaft, 2, -3 * i, 4);
+                    add(bottom, 0, -3 * depth - 6, -2);
+                }
+                return;
+            }
+        }
         Blueprint b("igloo", 7, 5, 7);
         b.Hollow(0, 0, 0, 6, 3, 6, "snow");
         b.Fill(1, 4, 1, 5, 4, 5, "snow");

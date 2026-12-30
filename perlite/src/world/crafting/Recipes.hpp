@@ -77,7 +77,7 @@ namespace perlin::server {
         uint32_t nextRecipeId = 1;
         void RebuildBody();
         std::string packDir;
-        void LoadPackRecipes();
+        void LoadPackRecipes(bool builtin);
         void AddBoxDyeing();
         std::vector<CraftRecipe> crafting;
         std::vector<SmeltRecipe> smelting;

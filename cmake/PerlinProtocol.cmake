@@ -22,7 +22,8 @@ configure_file("${CMAKE_CURRENT_LIST_DIR}/ProtocolVersion.hpp.in" "${PERLIN_PROT
 include_directories("${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 set(_specs "${PERLIN_PROTOGEN}/specs/bedrock-${PERLIN_PROTOCOL_GAME_VERSION}.json")
-set(PERLIN_PROTOCOL_HEADERS "${PERLIN_PROTOCOL_OUT}/Types.hpp" "${PERLIN_PROTOCOL_OUT}/Packets.hpp")
+set(PERLIN_PROTOCOL_HEADERS "${PERLIN_PROTOCOL_OUT}/Types.hpp" "${PERLIN_PROTOCOL_OUT}/Packets.hpp"
+    "${PERLIN_PROTOCOL_OUT}/PacketVisit.hpp")
 set(PERLIN_PROTOCOL_SOURCES)
 math(EXPR _last_part "${PERLIN_PROTOCOL_PARTS} - 1")
 foreach(_part RANGE ${_last_part})

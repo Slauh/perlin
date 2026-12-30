@@ -368,6 +368,9 @@ namespace perlin::gpu {
             }
         }
         g.PrepareLayerRanges();
+        if (!lod && !hiddenSections.empty())
+            if (const auto hidden = hiddenSections.find(key); hidden != hiddenSections.end())
+                g.HideSections(hidden->second);
         // Publish only after the replacement has been allocated and staged.
         g.surfaceRevision = ++meshEpoch;
         Note(key, lod);

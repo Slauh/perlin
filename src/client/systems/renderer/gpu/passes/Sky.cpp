@@ -213,12 +213,14 @@ namespace perlin {
         }
     }
 
-    void RenderContext_rhi::DrawCustomSky(const glm::mat4& view, const glm::mat4& celestial) {
+    void RenderContext_rhi::DrawCustomSky(const glm::mat4& view, const glm::mat4& celestial,
+                                          bool afterTerrain) {
         const SkyFrame& sky = frame.sky;
         const Source quad{quadIdx, 0};
         for (int i = 0; i < std::min(sky.customCount, SkyFrame::kMaxCustomLayers); i++) {
             const SkyFrame::CustomLayer& layer = sky.custom[i];
-            DrawState s = Base(Program::Celestial, false, false, conduit::compare_op::less_equal);
+            DrawState s = Base(Program::Celestial, afterTerrain, false,
+                               afterTerrain ? conduit::compare_op::equal : conduit::compare_op::less_equal);
             s.layout = gpu::VertexLayout::Texture;
             float mod[4];
             ApplySkyBlend(s, layer.blend, layer.brightness, mod);
@@ -234,7 +236,7 @@ namespace perlin {
                     uni.Vec4("u_modulator", mod[0], mod[1], mod[2], mod[3]);
                     BindTexture("s_sky", customSkyTex[faceSlot].handle, gpu::SamplerKind::LinearMipClamp);
                     const bool inset = faceSlot < customSkyVb.size() && customSkyVb[faceSlot];
-                    Submit(View::World, s,
+                    Submit(skyView, s,
                            {inset ? customSkyVb[faceSlot] : customSkyCube,
                             static_cast<uint64_t>((inset ? 24 : 0) + face * 4) * sizeof(TextureVertex)},
                            &quad, conduit::index_type::u16, 0, 6);
@@ -250,7 +252,7 @@ namespace perlin {
             uni.Vec4("u_modulator", mod[0], mod[1], mod[2], mod[3]);
             BindTexture("s_sky", customSkyTex[slot].handle, gpu::SamplerKind::LinearMipClamp);
             const Source quads{starIdx, 0};
-            Submit(View::World, s, {box, 0}, &quads, conduit::index_type::u16, 0, kBoxIndices);
+            Submit(skyView, s, {box, 0}, &quads, conduit::index_type::u16, 0, kBoxIndices);
         }
     }
 
@@ -285,11 +287,23 @@ namespace perlin {
         }
     }
 
+    // The sky fades into the colour of the fog. A plugin can give it a horizon of its own.
+    void RenderContext_rhi::SetHorizon(bool own) {
+        const auto& sky = frame.sky;
+        if (!sky.ownHorizon)
+            return;
+        if (own)
+            uni.Vec4("u_fogColor", sky.horizon[0], sky.horizon[1], sky.horizon[2], frame.fogColor[3]);
+        else
+            uni.Set("u_fogColor", frame.fogColor, 4);
+    }
+
     bool RenderContext_rhi::DrawDepthSkyBackground() {
         const auto& sky = frame.sky;
         uni.Mat4("u_mvp", frame.skyViewProjection);
         uni.Vec4("u_skyDepth", 1.0f, 0.0f, 0.0f, 0.0f);
         uni.Vec4("u_modulator", sky.skyColor[0], sky.skyColor[1], sky.skyColor[2], 1.0f);
+        SetHorizon(true);
         DrawState state = Base(Program::Sky, true, true, conduit::compare_op::less_equal);
         state.layout = gpu::VertexLayout::Terrain;
         state.mask = kRgbA;
@@ -301,6 +315,7 @@ namespace perlin {
             Push(View::World, draw, {topSky, 0}, &indices, conduit::index_type::u16, 0, skyFanIndexCount);
         }
         ResetBindings();
+        SetHorizon(false);
         uni.Vec4("u_skyDepth", 0.0f, 0.0f, 0.0f, 0.0f);
         SetMatrix(mvp);
         return ready;
@@ -339,6 +354,7 @@ namespace perlin {
             ResetBindings();
             return;
         }
+        SetHorizon(true);
         if (drawBackground) {
             const Source indices{fanIdx, 0};
             Submit(skyView, drawState(Program::Sky, gpu::VertexLayout::Terrain), {topSky, 0}, &indices,
@@ -373,7 +389,7 @@ namespace perlin {
             Submit(skyView, s, {starVerts, 0}, &indices, conduit::index_type::u16, 0, starIndexCount);
         }
         if (sky.customCount > 0)
-            DrawCustomSky(view, celestial);
+            DrawCustomSky(view, celestial, afterTerrain);
         const auto body = [&](float angle, float scale) {
             glm::mat4 pose = glm::rotate(celestial, angle, glm::vec3(1.0f, 0.0f, 0.0f));
             pose = glm::translate(pose, glm::vec3(0.0f, 100.0f, 0.0f));
@@ -390,20 +406,21 @@ namespace perlin {
             return true;
         };
         if (!javaActive && !softwareRayTracing && (sunTex.used || sky.sunTexture >= 0)) {
-            matrix(body(sky.sunAngle, 30.0f));
+            matrix(body(sky.sunAngle, 30.0f * sky.sunScale));
             DrawState s = drawState(Program::Celestial, gpu::VertexLayout::Texture);
             if (!replaced(sky.sunTexture, sky.sunBlend, s)) {
-                uni.Vec4("u_modulator", 1.0f, 1.0f, 1.0f, sky.rainBrightness);
+                uni.Vec4("u_modulator", sky.sunTint[0], sky.sunTint[1], sky.sunTint[2], sky.rainBrightness);
                 BindTexture("s_sky", sunTex.handle, gpu::SamplerKind::PointClamp);
                 ApplyMaterial(s, "sun_moon");
             }
             Submit(skyView, s, {sunVerts, 0}, &quad, conduit::index_type::u16, 0, 6);
         }
         if (!javaActive && !softwareRayTracing && (moonTex.used || sky.moonTexture >= 0)) {
-            matrix(body(sky.moonAngle, 20.0f));
+            matrix(body(sky.moonAngle, 20.0f * sky.moonScale));
             DrawState s = drawState(Program::Celestial, gpu::VertexLayout::Texture);
             if (!replaced(sky.moonTexture, sky.moonBlend, s)) {
-                uni.Vec4("u_modulator", 1.0f, 1.0f, 1.0f, sky.rainBrightness);
+                uni.Vec4("u_modulator", sky.moonTint[0], sky.moonTint[1], sky.moonTint[2],
+                         sky.rainBrightness);
                 BindTexture("s_sky", moonTex.handle, gpu::SamplerKind::PointClamp);
                 ApplyMaterial(s, "sun_moon");
             }
@@ -417,6 +434,7 @@ namespace perlin {
             Submit(skyView, drawState(Program::Sky, gpu::VertexLayout::Terrain), {bottomSky, 0}, &indices,
                    conduit::index_type::u16, 0, skyFanIndexCount);
         }
+        SetHorizon(false);
         uni.Vec4("u_skyDepth", 0.0f, 0.0f, 0.0f, 0.0f);
         SetMatrix(mvp);
     }
@@ -645,8 +663,8 @@ namespace perlin {
             if (!cloudPackCount || !cloudPackVb.Buffer())
                 return;
             // Same frustum and padded block test as the built-in clouds, in camera-relative space.
-            const Frustum cloudFrustum = Frustum::FromViewProjection(
-                FromArray(frame.hasRelativeViewProjection ? frame.relativeViewProjection : frame.skyViewProjection));
+            const Frustum cloudFrustum = Frustum::FromViewProjection(FromArray(
+                frame.hasRelativeViewProjection ? frame.relativeViewProjection : frame.skyViewProjection));
             const float rel[3] = {offset[0] - frame.cameraPosition[0], offset[1] - frame.cameraPosition[1],
                                   offset[2] - frame.cameraPosition[2]};
             if (!CloudMeshVisible(cloudFrustum, rel[0], rel[1], rel[2], cloudBuiltRange, now.bedrock))
@@ -689,8 +707,8 @@ namespace perlin {
         Source indices{cloudIb.Buffer(), 0};
         uint32_t indexCount = cloudIndexCount;
         if (!packActive) {
-            const Frustum cloudFrustum = Frustum::FromViewProjection(
-                FromArray(frame.hasRelativeViewProjection ? frame.relativeViewProjection : frame.skyViewProjection));
+            const Frustum cloudFrustum = Frustum::FromViewProjection(FromArray(
+                frame.hasRelativeViewProjection ? frame.relativeViewProjection : frame.skyViewProjection));
             if (!CloudMeshVisible(cloudFrustum, offsetX, now.relativeBottomY, offsetZ, cloudBuiltRange,
                                   now.bedrock))
                 return;
@@ -734,10 +752,15 @@ namespace perlin {
             }
         }
 
-        uni.Vec4("u_cloudOffset", offsetX, now.relativeBottomY, offsetZ, CloudCellSize(now.bedrock));
+        // Clouds grow upwards from their height.
+        uni.Vec4("u_cloudOffset", offsetX, now.relativeBottomY / clouds.thickness, offsetZ,
+                 CloudCellSize(now.bedrock));
         uni.Set("u_cloudColor", clouds.color, 4);
         // Clouds intersect terrain. Match its camera-relative depth, view bob and temporal jitter.
-        SetMatrix(glm::value_ptr(views[static_cast<size_t>(View::World)].proj));
+        glm::mat4 cloudView = views[static_cast<size_t>(View::World)].proj;
+        if (clouds.thickness != 1.0f)
+            cloudView = glm::scale(cloudView, glm::vec3(1.0f, clouds.thickness, 1.0f));
+        SetMatrix(glm::value_ptr(cloudView));
         DrawState s = Base(Program::Cloud, true, true, conduit::compare_op::less_equal);
         s.layout = gpu::VertexLayout::Texture;
         s.mask = conduit::color_mask::rgb;

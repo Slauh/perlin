@@ -150,7 +150,8 @@ namespace perlin {
             [this] {
                 return ModHost::ScreenFlags{death.IsOpen(), inventory.IsOpen(),  inventory.ShowsWorkbench(),
                                             pause.IsOpen(), disconnect.IsOpen(), replayStudio.MenuOpen(),
-                                            form.IsOpen(),  pause.view};
+                                            form.IsOpen(),  pause.view,          screenRoute(),
+                                            serverScreen(), screenTypes()};
             },
             [this] {
                 return ModHost::FrameStats{debugOverlay.state.fps, debugOverlay.state.on};
@@ -285,6 +286,9 @@ namespace perlin {
             },
             [this](abi::Op op, abi::Reader& r, abi::Writer& w) {
                 return pluginApplicationOp(op, r, w);
+            },
+            [this](const std::string& fog) {
+                return fogDefs.Resolve({fog}, FogType::Air).color;
             }}};
     }
 }

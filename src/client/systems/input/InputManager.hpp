@@ -8,6 +8,7 @@
 #include <bitset>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -17,6 +18,12 @@ namespace perlin {
     struct MoveAxes {
         float strafe = 0;
         float forward = 0;
+    };
+
+    // Movement that replaces what the devices ask for.
+    struct MoveCommand {
+        MoveAxes axes;
+        bool jump = false, sneak = false, sprint = false;
     };
 
     class InputManager {
@@ -100,7 +107,12 @@ namespace perlin {
         }
         // Keep transitions in order, even when both edges occur in one frame.
         std::vector<InputEvent> TakeGuiButtons() {
-            return std::exchange(guiButtons, {});
+            auto taken = std::exchange(guiButtons, {});
+            for (InputEvent& event : taken) {
+                event.x = input.OnScreenX(event.x);
+                event.y = input.OnScreenY(event.y);
+            }
+            return taken;
         }
 
         struct PluginInput {
@@ -110,6 +122,39 @@ namespace perlin {
             float x = 0, y = 0;
             std::string text;
         };
+        // Asked before the game sees an input. True keeps it from the game.
+        struct PluginHooks {
+            std::function<bool(Action action, const Binding& binding, bool down, bool inScreen)> action;
+            // Keys and mouse buttons of an open screen.
+            std::function<bool(const InputEvent& event)> screen;
+            std::function<bool(float dx, float dy)> wheel;
+            std::function<bool(int device, int button, int axis, bool down, float value)> pad;
+            std::function<bool(const FingerEvent& finger)> finger;
+        };
+        void SetPluginHooks(std::shared_ptr<const PluginHooks> hooks);
+        // Actions a plugin keeps from the game, whatever is pressed.
+        void SetConsumedActions(std::bitset<kActionCount> actions) {
+            consumed = actions;
+        }
+        void SetMoveCommand(std::optional<MoveCommand> command) {
+            move = command;
+        }
+        // What a plugin wants of this action, if one steers the player.
+        std::optional<bool> Commanded(Action action) const;
+        // What the devices ask for, without plugins and locks of the server.
+        MoveCommand DeviceMove() const;
+        // Walking goes on while a screen is open. Sneaking does not: its key moves stacks there.
+        void SetScreenMovement(bool on) {
+            screenMovement = on;
+        }
+        bool PrivateScreen() const {
+            return privateScreen;
+        }
+        // Set while a screen shows something about accounts. Plugins hear nothing of its keys.
+        void SetPrivateScreen(bool on) {
+            privateScreen = on;
+        }
+
         void SetPluginGrab(bool mouse, bool keyboard) {
             grabMouse = mouse;
             grabKeyboard = keyboard;
@@ -158,9 +203,20 @@ namespace perlin {
         }
 
     private:
+        bool screenMovement = false;
         void RecordGrabEscape();
         void PollLookAndScroll();
         void Dispatch(const Binding& pressedBinding, bool ctrl = false);
+        bool Kept(Action action) const {
+            const auto i = static_cast<size_t>(action);
+            return consumed.test(i) || suppressed.test(i);
+        }
+        void PollFingers();
+        // True when the event is only for plugins, or when one of them took it.
+        bool TakenByPlugin(const InputEvent& event);
+        bool TakenInScreen(const InputEvent& event, const Binding& binding, bool down);
+        void Consume(const InputEvent& event, bool on);
+        bool DeviceDown(Action action, bool includeAnalog) const;
         bool Matches(Action action, const Binding& binding) const;
         bool ActionAllowed(Action action, bool applyServerLocks) const;
         bool IsDownImpl(Action action, bool applyServerLocks, bool includeAnalog = true) const;
@@ -179,6 +235,13 @@ namespace perlin {
         std::bitset<kActionCount> controlActions, controlPressed, heldPressed;
         uint64_t controlTick = 0, controlUntil = 0;
         std::optional<Action> rebinding;
+        std::shared_ptr<const PluginHooks> hooks;
+        std::bitset<kActionCount> consumed;
+        // Presses a plugin cancelled, until they are released.
+        std::bitset<kActionCount> suppressed;
+        std::optional<MoveCommand> move;
+        std::vector<int64_t> takenFingers;
+        bool privateScreen = false, dropPad = false, dropText = false;
         std::vector<Typed> typed;
         std::vector<InputEvent> guiButtons;
         LookDelta look;

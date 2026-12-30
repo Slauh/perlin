@@ -471,7 +471,7 @@ namespace perlin {
     }
 
     bool java::PlayerActions::DropSelected(int count) {
-        if (count < 0)
+        if (count < 0 || game.Carried().Locked(game.Carried().inventory.selected))
             return false;
         java::Writer p;
         p.U8(count == 0 || count > 1 ? 3 : 4);

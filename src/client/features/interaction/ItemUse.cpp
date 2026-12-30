@@ -1,4 +1,5 @@
 #include "client/features/interaction/PlayerInteraction.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
@@ -518,6 +519,9 @@ namespace perlin::interaction {
             return;
         if (live)
             bedrock::Of(*live).bedrockPlayer.PredictPlacement(plan);
+        if (live && !plan.refused)
+            mods::ActorWatch::Get().Add(
+                mods::note::Block{target.cell, blockPalette.Registry().Name(block), aim.face, true});
         // The sound of the server is only an echo when this one was heard.
         if (sounds.PlayBlockEvent(blockPalette.Registry().Name(block), "place",
                                   glm::dvec3(target.cell) + 0.5))

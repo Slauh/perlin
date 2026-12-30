@@ -2,6 +2,7 @@
 
 #include "client/systems/hand/PoseMath.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -53,5 +54,26 @@ namespace perlin::hand {
             addFace(fire, {at(0.5f, 0.5f), at(-0.5f, 0.5f), at(-0.5f, -0.5f), at(0.5f, -0.5f)});
         }
         return fire;
+    }
+
+    void styleScreenFire(ScreenFire& fire, float height, float opacity) {
+        if (height == 0.0f || opacity == 0.0f) {
+            fire.vertices.clear();
+            return;
+        }
+        if (height > 0.0f) {
+            // How far the flames reach into the picture in the units of their vertices.
+            const auto [low, high] = std::ranges::minmax(fire.vertices, {}, &UiVertex::y);
+            const float reach = (high.y - low.y) * 0.55f;
+            for (UiVertex& vertex : fire.vertices)
+                vertex.y += (std::min(height, 2.0f) - 1.0f) * reach;
+        }
+        if (opacity > 0.0f) {
+            opacity = std::min(opacity, 1.0f);
+            const auto alpha = static_cast<uint32_t>(kFireAlpha * opacity * 255.0f + 0.5f);
+            for (UiVertex& vertex : fire.vertices)
+                vertex.abgr = alpha << 24 | (vertex.abgr & 0xFFFFFFu);
+            fire.alphaCutoff *= opacity;
+        }
     }
 }

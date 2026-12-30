@@ -20,7 +20,7 @@
 #include <tuple>
 
 namespace perlin::server {
-    extern const char* const kRecipeText[];
+    extern const char* const kRecipeDocuments[];
     void SetPackBrews(std::vector<std::tuple<int, std::string, int>> brews);
 
     namespace {
@@ -32,16 +32,6 @@ namespace perlin::server {
         }
         bool Ends(std::string_view s, std::string_view t) {
             return s.ends_with(t);
-        }
-        std::vector<std::string> Split(const std::string& s, char c) {
-            std::vector<std::string> out;
-            if (s.empty())
-                return out;
-            size_t start = 0;
-            for (size_t end; (end = s.find(c, start)) != std::string::npos; start = end + 1)
-                out.emplace_back(s, start, end - start);
-            out.emplace_back(s, start);
-            return out;
         }
         // The behavior pack still uses legacy identifiers/aux values in some recipes. Map only
         // known transitions, preserving metadata for genuinely variant-based items (maps, banners).
@@ -236,9 +226,11 @@ namespace perlin::server {
         if (t == "planks")
             return Ends(n, "_planks");
         if (t == "logs")
-            return n.contains("_log") || Ends(n, "_wood") || Ends(n, "_stem") || Ends(n, "_hyphae");
+            return Ends(n, "_log") || Ends(n, "_wood") || n == "crimson_stem" ||
+                   n == "warped_stem" || n == "stripped_crimson_stem" || n == "stripped_warped_stem" ||
+                   Ends(n, "_hyphae");
         if (t == "logs_that_burn")
-            return (n.contains("_log") || Ends(n, "_wood")) && !n.contains("crimson") &&
+            return (Ends(n, "_log") || Ends(n, "_wood")) && !n.contains("crimson") &&
                    !n.contains("warped");
         if (t == "coals")
             return n == "coal" || n == "charcoal";
@@ -253,7 +245,7 @@ namespace perlin::server {
                    (n.contains("oak") || n.contains("spruce") || n.contains("birch") ||
                     n.contains("jungle") || n.contains("acacia") || n.contains("cherry") ||
                     n.contains("mangrove") || n.contains("bamboo") || n.contains("crimson") ||
-                    n.contains("warped") || n.contains("pale_oak")) &&
+                    n.contains("warped") || n.contains("poplar")) &&
                    !n.contains("mosaic");
         if (t == "mushrooms_for_stew")
             return n == "brown_mushroom" || n == "red_mushroom";
@@ -282,6 +274,12 @@ namespace perlin::server {
 
     int Recipes::FuelTicks(std::string_view item) {
         const std::string_view n = Short(item);
+        constexpr std::string_view woods[] = {"oak", "dark_oak", "pale_oak", "birch", "spruce",
+            "jungle", "acacia", "cherry", "mangrove", "bamboo", "bamboo_mosaic", "poplar"};
+        const auto wooden = [&](std::string_view suffix) {
+            return n.ends_with(suffix) &&
+                   std::ranges::find(woods, n.substr(0, n.size() - suffix.size())) != std::end(woods);
+        };
         if (n.contains("crimson") || n.contains("warped"))
             return 0;
         if (n == "lava_bucket")
@@ -296,27 +294,25 @@ namespace perlin::server {
             return 1600;
         if (Ends(n, "_boat") || Ends(n, "_raft"))
             return 1200;
-        if (Ends(n, "_planks") || n.contains("_log") || Ends(n, "_wood") || Ends(n, "_fence") ||
-            Ends(n, "_fence_gate") || n == "crafting_table" || n == "chest" || n == "trapped_chest" ||
+        if (Ends(n, "_planks") || Ends(n, "_log") || Ends(n, "_wood") || wooden("_fence") ||
+            wooden("_fence_gate") || n == "crafting_table" || n == "chest" || n == "trapped_chest" ||
             n == "bookshelf" || n == "barrel" || n == "jukebox" || n == "noteblock" || n == "lectern" ||
-            n == "composter" || (Ends(n, "_stairs") && n.contains("oak")) || n == "bamboo_block" ||
+            n == "composter" || wooden("_stairs") || n == "bamboo_block" || n == "stripped_bamboo_block" ||
             n == "cartography_table" || n == "fletching_table" || n == "smithing_table" || n == "loom" ||
             n == "daylight_detector")
             return 300;
-        if (Ends(n, "_slab") &&
-            (n.contains("oak") || n.contains("spruce") || n.contains("birch") || n.contains("jungle") ||
-             n.contains("acacia") || n.contains("cherry") || n.contains("mangrove")))
+        if (wooden("_slab"))
             return 150;
         if ((Ends(n, "_sword") && n.contains("wooden")) || (Ends(n, "_pickaxe") && n.contains("wooden")) ||
             (Ends(n, "_axe") && n.contains("wooden")) || (Ends(n, "_shovel") && n.contains("wooden")) ||
             (Ends(n, "_hoe") && n.contains("wooden")) || n == "bow" || n == "fishing_rod" || n == "ladder" ||
-            (Ends(n, "_door") && !n.contains("iron")) || (Ends(n, "_trapdoor") && !n.contains("iron")) ||
+            wooden("_door") || wooden("_trapdoor") || n == "wooden_spear" ||
             Ends(n, "_sign"))
             return 200;
-        if (n == "stick" || Ends(n, "_sapling") || Ends(n, "_wool") || n == "bowl" || Ends(n, "_button") ||
+        if (n == "stick" || Ends(n, "_sapling") || Ends(n, "_wool") || n == "bowl" || wooden("_button") ||
             n == "dead_bush" || n == "azalea" || n == "mangrove_propagule")
             return 100;
-        if (Ends(n, "_carpet"))
+        if (Ends(n, "_carpet") && !n.contains("moss"))
             return 67;
         if (n == "bamboo" || n == "scaffolding")
             return 50;
@@ -327,132 +323,9 @@ namespace perlin::server {
         if (loaded)
             return;
         loaded = true;
-        std::string text;
-        for (int i = 0; kRecipeText[i]; i++)
-            text += kRecipeText[i];
-        std::istringstream lines(text);
-        std::string line;
-        while (std::getline(lines, line)) {
-            const std::vector<std::string> f = Split(line, '|');
-            if (f.empty())
-                continue;
-            const auto parseOut = [&](const std::string& o, std::string& name, int& count, int& data) {
-                const std::vector<std::string> p = Split(o, ':');
-                name = !p.empty() ? p[0] : "";
-                count = p.size() > 1 ? std::max(1, std::atoi(p[1].c_str())) : 1;
-                data = p.size() > 2 ? std::atoi(p[2].c_str()) : 0;
-            };
-            if ((f[0] == "S" && f.size() == 7) || (f[0] == "L" && f.size() == 5)) {
-                CraftRecipe r;
-                r.identifier = "minecraft:" + f[1];
-                r.shaped = f[0] == "S";
-                bool ok = true;
-                if (r.shaped) {
-                    r.width = std::atoi(f[3].c_str());
-                    r.height = std::atoi(f[4].c_str());
-                    for (const std::string& c : Split(f[5], ',')) {
-                        if (!c.empty() && c[0] != '#' && !ItemId(c))
-                            ok = false;
-                        r.input.push_back({c, 1});
-                    }
-                    parseOut(f[6], r.output, r.outputCount, r.outputData);
-                } else {
-                    for (const std::string& c : Split(f[3], ',')) {
-                        const size_t star = c.find('*');
-                        RecipeIngredient in{c.substr(0, star),
-                                            star == std::string::npos ? 1 : std::atoi(c.c_str() + star + 1)};
-                        if (!in.item.empty() && in.item[0] != '#' && !ItemId(in.item))
-                            ok = false;
-                        for (int k = 0; k < std::max(1, in.count); k++)
-                            r.input.push_back({in.item, 1});
-                    }
-                    parseOut(f[4], r.output, r.outputCount, r.outputData);
-                }
-                r.block = f[2];
-                r.outputId = ItemId(r.output);
-                if (!ok || !r.outputId || r.input.size() > 9)
-                    continue;
-                r.netId = static_cast<uint32_t>(crafting.size() + 1);
-                crafting.push_back(std::move(r));
-            } else if (f[0] == "F" && f.size() == 4) {
-                SmeltRecipe s;
-                for (const std::string& t : Split(f[1], ',')) {
-                    s.furnace |= t == "furnace";
-                    s.blast |= t == "blast_furnace";
-                    s.smoker |= t == "smoker";
-                    s.campfire |= t == "campfire" || t == "soul_campfire";
-                }
-                s.input = f[2];
-                int data = 0;
-                parseOut(f[3], s.output, s.outputCount, data);
-                s.outputData = data;
-                s.outputId = ItemId(s.output);
-                if (s.outputId)
-                    smelting.push_back(std::move(s));
-            }
-        }
-        // Native stonecutter rules. Build only recipes with known protocol item IDs.
-        const auto cut = [&](std::string from, std::string to, int count = 1) {
-            if (!ItemId(from) || !ItemId(to))
-                return;
-            CraftRecipe r;
-            r.identifier = "perlite:stonecut_" + from + "_" + to;
-            r.block = "stonecutter";
-            r.input = {{from, 1}};
-            r.output = to;
-            r.outputId = ItemId(to);
-            r.outputCount = count;
-            crafting.push_back(std::move(r));
-        };
-        for (const auto* material : {"stone",
-                                     "cobblestone",
-                                     "mossy_cobblestone",
-                                     "granite",
-                                     "diorite",
-                                     "andesite",
-                                     "sandstone",
-                                     "red_sandstone",
-                                     "quartz",
-                                     "purpur",
-                                     "brick",
-                                     "stone_brick",
-                                     "mossy_stone_brick",
-                                     "nether_brick",
-                                     "red_nether_brick",
-                                     "prismarine",
-                                     "dark_prismarine",
-                                     "end_stone_brick",
-                                     "blackstone",
-                                     "polished_blackstone",
-                                     "cobbled_deepslate",
-                                     "polished_deepslate",
-                                     "deepslate_brick",
-                                     "deepslate_tile",
-                                     "mud_brick",
-                                     "tuff",
-                                     "polished_tuff",
-                                     "tuff_brick"}) {
-            std::string base(material);
-            std::string input = base;
-            if (base == "brick" || base.ends_with("_brick") || base == "deepslate_tile")
-                input += "s";
-            if (base == "quartz" || base == "purpur")
-                input += "_block";
-            cut(input, base + "_slab", 2);
-            cut(input, base + "_stairs");
-            cut(input, base + "_wall");
-        }
-        for (const auto* material : {"granite", "diorite", "andesite", "blackstone", "tuff"}) {
-            std::string base(material), polished = "polished_" + base;
-            cut(base, polished);
-            cut(base, polished + "_slab", 2);
-            cut(base, polished + "_stairs");
-            cut(base, polished + "_wall");
-        }
-        cut("stone", "stone_bricks");
-        cut("cobbled_deepslate", "polished_deepslate");
-        cut("cobbled_deepslate", "deepslate_bricks");
-        cut("cobbled_deepslate", "deepslate_tiles");
+        LoadPackRecipes(true);
+        if (!packDir.empty())
+            LoadPackRecipes(false);
         // The smithing recipes are available even when the vanilla behavior pack has not been imported.
         if (std::ranges::none_of(crafting, [](const CraftRecipe& r) {
                 return r.smithing && !r.trim;
@@ -576,6 +449,15 @@ namespace perlin::server {
                 for (const auto& in : r.input)
                     s.input.push_back(ingredient(in));
                 s.output.push_back(out);
+                for (const auto& extra : r.byproducts) {
+                    proto::ItemLegacy item{};
+                    item.networkId = extra.itemId;
+                    item.count = static_cast<uint16_t>(extra.count);
+                    item.metadata = static_cast<uint32_t>(extra.metadata);
+                    if (const auto* entry = BlockCatalog::Instance().ItemById(extra.itemId); entry && entry->block)
+                        item.blockRuntimeId = entry->blockHash;
+                    s.output.push_back(item);
+                }
                 s.uuid = uuid;
                 s.block = r.block;
                 s.networkId = r.netId;
@@ -587,6 +469,15 @@ namespace perlin::server {
                 for (const auto& in : r.input)
                     s.input.push_back(ingredient(in));
                 s.output.push_back(out);
+                for (const auto& extra : r.byproducts) {
+                    proto::ItemLegacy item{};
+                    item.networkId = extra.itemId;
+                    item.count = static_cast<uint16_t>(extra.count);
+                    item.metadata = static_cast<uint32_t>(extra.metadata);
+                    if (const auto* entry = BlockCatalog::Instance().ItemById(extra.itemId); entry && entry->block)
+                        item.blockRuntimeId = entry->blockHash;
+                    s.output.push_back(item);
+                }
                 s.uuid = uuid;
                 s.block = r.block;
                 s.networkId = r.netId;
@@ -617,19 +508,19 @@ namespace perlin::server {
     }
 
     // Use the supplied version's recipe catalog, including ingredient metadata and container returns.
-    // The compiled fallback is retained only if a usable crafting pack was not found.
-    void Recipes::LoadPackRecipes() {
+    // Both the compiled snapshot and optional pack overrides pass through the same validator.
+    void Recipes::LoadPackRecipes(bool builtin) {
         namespace fs = std::filesystem;
         std::error_code ec;
         const fs::path dir = fs::path(packDir) / "recipes";
-        if (packDir.empty() || !fs::is_directory(dir, ec))
+        if (!builtin && !fs::is_directory(dir, ec))
             return;
         const auto itemOf = [](json::View v) {
             if (v.isString())
                 return Bare(v.str());
             if (const std::string tag = v["tag"].str(); !tag.empty())
                 return "#" + Bare(tag);
-            return Bare(v["item"].str());
+            return Bare(v["item"].isString() ? v["item"].str() : v["item"]["name"].str());
         };
         const auto ingredientOf = [&](json::View v) -> RecipeIngredient {
             int data = static_cast<int>(v["data"].int64(-1));
@@ -652,21 +543,33 @@ namespace perlin::server {
             return {ItemId(name), static_cast<int>(v["count"].int64(1)), data};
         };
         std::vector<fs::path> files;
-        for (const auto& e : fs::recursive_directory_iterator(dir, ec))
-            if (e.is_regular_file() && e.path().extension() == ".json")
-                files.push_back(e.path());
-        std::ranges::sort(files);
+        size_t count = 0;
+        if (builtin) {
+            while (kRecipeDocuments[count])
+                ++count;
+        } else {
+            for (const auto& e : fs::recursive_directory_iterator(dir, ec))
+                if (e.is_regular_file() && e.path().extension() == ".json")
+                    files.push_back(e.path());
+            std::ranges::sort(files);
+            count = files.size();
+        }
         std::vector<CraftRecipe> packCraft;
         std::vector<SmeltRecipe> packSmelt;
         std::vector<std::tuple<int, std::string, int>> brews;
         size_t brewContainers = 0;
         std::unordered_set<std::string> identifiers;
         size_t normal = 0, station = 0, rejected = 0, unsupported = 0;
-        for (const fs::path& file : files) {
-            std::ifstream in(file);
-            std::stringstream text;
-            text << in.rdbuf();
-            std::string contents = text.str();
+        for (size_t index = 0; index < count; ++index) {
+            std::string contents;
+            if (builtin) {
+                contents = kRecipeDocuments[index];
+            } else {
+                std::ifstream in(files[index]);
+                std::stringstream text;
+                text << in.rdbuf();
+                contents = text.str();
+            }
             if (contents.starts_with("\xef\xbb\xbf"))
                 contents.erase(0, 3);
             const auto document = json::Document::Parse(contents);
@@ -733,7 +636,9 @@ namespace perlin::server {
                     continue;
                 }
                 CraftRecipe r;
-                r.identifier = def["description"]["identifier"].str("minecraft:" + file.stem().string());
+                r.identifier = def["description"]["identifier"].str();
+                if (r.identifier.empty() && !builtin)
+                    r.identifier = "minecraft:" + files[index].stem().string();
                 r.priority = static_cast<int>(def["priority"].int64(0));
                 if (kind == "minecraft:recipe_smithing_transform" ||
                     kind == "minecraft:recipe_smithing_trim") {
@@ -798,8 +703,20 @@ namespace perlin::server {
                             continue;
                         }
                     } else {
-                        for (const auto& i : def["ingredients"].items())
-                            r.input.push_back(ingredientOf(i));
+                        for (const auto& i : def["ingredients"].items()) {
+                            auto ingredient = ingredientOf(i);
+                            if (r.block == "crafting_table" && ingredient.count > 1) {
+                                if (ingredient.count > 9) {
+                                    r.input.clear();
+                                    break;
+                                }
+                                const int slots = ingredient.count;
+                                ingredient.count = 1;
+                                r.input.insert(r.input.end(), slots, ingredient);
+                            } else {
+                                r.input.push_back(std::move(ingredient));
+                            }
+                        }
                     }
                     const auto& result = def["result"];
                     const auto& primary = result.isArray() ? result[0] : result;

@@ -64,6 +64,7 @@ namespace perlin::server {
 
         int index = -1;
         int block = -1;
+        std::map<std::string, std::string> blockStates;
     };
 
     struct CommandOrigin {

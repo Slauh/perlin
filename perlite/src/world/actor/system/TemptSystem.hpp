@@ -18,7 +18,9 @@ namespace perlin::server::actor {
             const std::string_view name = std::string_view(item->name).substr(item->name.find(':') + 1);
             while (!items.empty()) {
                 const size_t end = items.find(',');
-                if (items.substr(0, end) == name) {
+                const auto itemName = items.substr(0, end);
+                if (itemName == name || (itemName == "fish" && name == "cod") ||
+                    (itemName == "appleEnchanted" && name == "enchanted_golden_apple")) {
                     return true;
                 }
                 items = end == std::string_view::npos ? std::string_view{} : items.substr(end + 1);
@@ -27,22 +29,33 @@ namespace perlin::server::actor {
         }
     }
 
-    inline void followFood(Self<Read<TemptedBy>, Read<Position>, ReadWrite<Rotation>, Read<Age>,
+    inline void followFood(Self<ReadWrite<TemptedBy>, Read<Position>, ReadWrite<Rotation>, Read<Age>,
+                                ReadWrite<Pace>,
                                 Without<Decided, Target>, Thinking>
                                self,
                            Change<Goal> goals, Change<Patience> patience, Change<Decided> decided,
                            Shared<Level> level) {
-        const auto [tempted, position, rotation, age] = *self;
-        if (age.ticks % 5 != 0) {
+        const auto [tempted, position, rotation, age, pace] = *self;
+        if (!tempted.following && age.ticks % 5 != 0) {
             return;
         }
-        Session* player = level->nearest(position, 10.0);
-        if (!player || !detail::tempts(tempted.items, *player)) {
+        Session* player = level->nearest(position, tempted.radius, [&](Session& candidate) {
+            return !candidate.Spectator() && !candidate.Dead() && detail::tempts(tempted.items, candidate);
+        });
+        if (!player) {
+            if (tempted.following) {
+                tempted.following = false;
+                goals.remove(self);
+                patience.remove(self);
+            }
             return;
         }
+        tempted.following = true;
+        pace.speed *= tempted.speed;
+        const double dy = player->Y() - kEyeHeight - position.y;
         const double dx = player->X() - position.x, dz = player->Z() - position.z;
-        if (dx * dx + dz * dz > 4.0) {
-            goals.put(self, {player->X(), player->Y(), player->Z()});
+        if (dx * dx + dy * dy + dz * dz > 4.0) {
+            goals.put(self, {player->X(), player->Y() - kEyeHeight, player->Z()});
         } else {
             goals.remove(self);
         }

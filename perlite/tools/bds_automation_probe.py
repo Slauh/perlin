@@ -104,7 +104,7 @@ def main():
     parser.add_argument('--server-version', default='1.26.65.1')
     parser.add_argument('--port', type=int, default=25132)
     parser.add_argument('--isolated-offline-reference', action='store_true', help='Only in a network-isolated disposable extraction: allow startup without Minecraft services; no client connections are needed.')
-    parser.add_argument('--probe', action='append', choices=('automation', 'dispenser', 'openable', 'portable_storage', 'crafter', 'animals', 'loot', 'fishing_loot'), help='Run a selected probe; repeat to run multiple. Default: automation, dispenser and openable.')
+    parser.add_argument('--probe', action='append', choices=('automation', 'dispenser', 'openable', 'portable_storage', 'crafter', 'animals', 'circuits', 'loot', 'fishing_loot'), help='Run a selected probe; repeat to run multiple. Default: automation, dispenser and openable.')
     args = parser.parse_args()
     base = args.bds_dir.resolve()
     output = args.output.resolve()

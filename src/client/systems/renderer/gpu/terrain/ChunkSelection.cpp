@@ -98,6 +98,88 @@ namespace perlin::gpu {
         return !HiddenByCave(it->second, sy);
     }
 
+    void ChunkMeshStore::Chunk::HideSections(std::span<const int> heights) {
+        const auto hides = [&](const Section& section) {
+            return std::ranges::binary_search(heights, section.sy);
+        };
+        if (!allSections.empty()) {
+            sections = std::move(allSections);
+            allSections.clear();
+        }
+        if (std::ranges::any_of(sections, hides)) {
+            allSections = sections;
+            std::erase_if(sections, hides);
+        }
+        PrepareLayerRanges();
+    }
+
+    void ChunkMeshStore::SetHiddenSections(std::span<const glm::ivec3> cells) {
+        if (cells.empty() && hiddenSections.empty())
+            return;
+        std::unordered_map<int64_t, std::vector<int>> next;
+        for (const glm::ivec3& cell : cells)
+            next[Key(cell.x, cell.z)].push_back(cell.y);
+        for (auto& [key, heights] : next) {
+            std::ranges::sort(heights);
+            heights.erase(std::ranges::unique(heights).begin(), heights.end());
+        }
+        next.swap(hiddenSections);
+        const auto publish = [&](int64_t key, std::span<const int> heights) {
+            const auto it = chunks.find(key);
+            if (it == chunks.end())
+                return;
+            Chunk& chunk = it->second;
+            const size_t before = chunk.sections.size(), all = chunk.allSections.size();
+            chunk.HideSections(heights);
+            // A list that names no meshed section of this column changes nothing.
+            if (!all && chunk.allSections.empty() && before == chunk.sections.size())
+                return;
+            chunk.surfaceRevision = ++meshEpoch;
+            if (chunk.page >= 0 && chunk.page < static_cast<int>(pages.size()))
+                pages[static_cast<size_t>(chunk.page)].revision = ++pageRevision;
+            Note(key, false);
+            ++hiddenRevision;
+        };
+        for (const auto& [key, heights] : next)
+            if (!hiddenSections.contains(key))
+                publish(key, {});
+        for (const auto& [key, heights] : hiddenSections)
+            if (const auto old = next.find(key); old == next.end() || old->second != heights)
+                publish(key, heights);
+    }
+
+    void
+    ChunkMeshStore::VisitSections(const SectionView& view, int cx, int cz, int radius,
+                                  const std::function<void(const glm::ivec3&, bool, bool)>& visit) const {
+        const int viewX = static_cast<int>(std::floor(view.camX / 16.0f)),
+                  viewZ = static_cast<int>(std::floor(view.camZ / 16.0f));
+        for (const auto& entry : chunks) {
+            const Chunk& g = entry.second;
+            if (g.page < 0 || (radius >= 0 &&
+                               std::max(std::abs(int64_t{g.cx} - cx), std::abs(int64_t{g.cz} - cz)) > radius))
+                continue;
+            const bool inRange =
+                view.cullRadius <= 0 || InJavaViewDistance(viewX, viewZ, g.cx, g.cz, view.cullRadius);
+            const float x0 = g.cx * 16.0f, z0 = g.cz * 16.0f;
+            // Both lists have the same order, so one walk tells which sections are left.
+            auto left = g.sections.begin();
+            for (const Section& section : g.allSections.empty() ? g.sections : g.allSections) {
+                const bool hidden = left == g.sections.end() || left->sy != section.sy;
+                if (!hidden)
+                    ++left;
+                if (std::ranges::none_of(section.count, [](uint32_t count) {
+                        return count != 0;
+                    }))
+                    continue;
+                const bool drawn =
+                    !hidden && inRange && !(view.caveCulling && HiddenByCave(g, section.sy)) &&
+                    FrustumSectionVisible(view.frustum.planes, kAllFrustumPlanes, x0, g.minY, g.maxY, z0,
+                                          section.minY, section.maxY, x0 + 16.0f, z0 + 16.0f);
+                visit({g.cx, section.sy, g.cz}, drawn, hidden);
+            }
+        }
+    }
+
     void ChunkMeshStore::ClearSelections() {
         // These calls accompany a world/mesh-format reset, not an individual mesh upload. Give back
         // peak-world capacities here; ordinary queries retain them to avoid per-frame allocations.

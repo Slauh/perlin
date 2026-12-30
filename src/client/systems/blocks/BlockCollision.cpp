@@ -17,6 +17,7 @@
 #include "util/ResourcePaths.hpp"
 #include "world/level/block/BlockDefinition.hpp"
 #include "world/level/block/Blocks.hpp"
+#include "world/level/block/RodBounds.hpp"
 
 #include <algorithm>
 #include <array>
@@ -703,6 +704,13 @@ namespace perlin {
         if (n.starts_with("minecraft:"))
             n.erase(0, 10);
 
+        if (n == "end_rod") {
+            const auto b = EndRodBounds(BlockRegistry::Instance().StateInt(id, "facing_direction", 1));
+            Add(s, b[0], b[1], b[2], b[0] + b[3], b[1] + b[4], b[2] + b[5]);
+            info.selectionDefined = true;
+            info.selection = s.boxes;
+            return info;
+        }
         // The crosshair passes through fire of any state, also of states that the table does not know.
         if (n == "fire" || n == "soul_fire")
             info.selectionDefined = true;

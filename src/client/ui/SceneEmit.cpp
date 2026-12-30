@@ -3,6 +3,7 @@
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/GuiScale.hpp"
 #include "client/ui/Scrollbar.hpp"
+#include "client/ui/HudOverrides.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/hud/HudState.hpp"
 #include "client/systems/hud/BetaBars.hpp"
@@ -431,6 +432,17 @@ namespace perlin::ui {
         st.keepRatio = n.Bool("keep_ratio", true);
         st.bilinear = n.Bool("bilinear", false);
         st.grayscale = n.Bool("grayscale", false);
+        if (const auto* overrides = emitLayout == EmitLayout::Hud ? CurrentHudOverrides() : nullptr)
+            if (const HudBarView* bar = overrides->Bar("xp"); bar && texture.contains("experiencebar")) {
+                const uint32_t color = texture.contains("full") ? bar->color : bar->background;
+                if (color != 0xFFFFFFFF) {
+                    st.grayscale = true;
+                    st.r = static_cast<float>(color >> 16 & 255) / 255.0f;
+                    st.g = static_cast<float>(color >> 8 & 255) / 255.0f;
+                    st.b = static_cast<float>(color & 255) / 255.0f;
+                    st.alpha *= static_cast<float>(color >> 24) / 255.0f;
+                }
+            }
         if (st.alpha <= 0.0f)
             return;
         if (emitLayout == EmitLayout::Hud && texture.find("selected_hotbar_slot") != std::string::npos) {
@@ -477,9 +489,55 @@ namespace perlin::ui {
         out.Image(n.ax, n.ay, n.w, n.h, n.layer, std::move(texture), st);
     }
 
+    // Another text in a label that was as wide as its own text stays at the same anchor.
+    void SceneEmitter::EmitRelabeled(const LNode& source, const std::string& text, SceneWriter& out) {
+        LNode& n = const_cast<LNode&>(source);
+        std::vector<std::string> lines;
+        for (size_t at = 0; at <= text.size();) {
+            const size_t end = std::min(text.find('\n', at), text.size());
+            lines.push_back(text.substr(at, end - at));
+            at = end + 1;
+        }
+        const auto factor = jsonui::detail::label_number(n.p, "font_scale_factor", 1.f);
+        const float scale =
+            std::clamp(factor, 0.f, 64.f) * jsonui::font_size_multiplier(n.Str("font_size", "normal"));
+        const auto widest = [&](const std::vector<std::string>& all) {
+            float width = 0;
+            for (const std::string& line : all)
+                width = std::max(width, McFont::Instance().Width(line) * scale);
+            return width;
+        };
+        const float before = widest(n.lines), after = widest(lines);
+        const std::string anchor = n.Str("anchor_from");
+        const float x = n.ax, y = n.ay, w = n.w, h = n.h;
+        if (std::abs(before - w) <= 2.f * scale) {
+            n.w = after + (w - before);
+            n.ax += (w - n.w) * (anchor.ends_with("left") || anchor == "left_middle"     ? 0.f
+                                 : anchor.ends_with("right") || anchor == "right_middle" ? 1.f
+                                                                                         : .5f);
+        }
+        const float grown =
+            (static_cast<float>(lines.size()) - static_cast<float>(n.lines.size())) * 10.f * scale;
+        n.h += grown;
+        n.ay -= grown * (anchor.starts_with("top") ? 0.f : anchor.starts_with("bottom") ? 1.f : .5f);
+        n.lines.swap(lines);
+        relabeling = true;
+        EmitLabel(n, out);
+        relabeling = false;
+        n.lines.swap(lines);
+        n.ax = x;
+        n.ay = y;
+        n.w = w;
+        n.h = h;
+    }
+
     void SceneEmitter::EmitLabel(const LNode& n, SceneWriter& out) {
         if (n.lines.empty())
             return;
+        if (const auto* overrides = emitLayout == EmitLayout::Hud ? CurrentHudOverrides() : nullptr;
+            overrides && !relabeling)
+            if (const auto text = overrides->texts.find(n.id); text != overrides->texts.end())
+                return EmitRelabeled(n, text->second, out);
         TextStyle st;
         const auto factor = jsonui::detail::label_number(n.p, "font_scale_factor", 1.f);
         const float scale =
@@ -1346,7 +1404,56 @@ namespace perlin::ui {
         scrollClip = outerClip;
     }
 
+    bool SceneEmitter::VisitChanged(const LNode& n, SceneWriter& out) {
+        const HudOverrides* overrides = CurrentHudOverrides();
+        if (!overrides || changed == &n || parent == &n)
+            return false;
+        const std::string renderer = n.type == "custom" ? n.Str("renderer") : std::string();
+        const bool visible = n.visible && (n.alpha > 0 || n.descendantAlpha > 0);
+        const HudControlView* view = overrides->Find(n.id, renderer);
+        if (overrides->record && (!n.id.empty() || !renderer.empty())) {
+            HudControlSeen seen{n.id, renderer, {}, visible && !(view && view->hidden), n.ax, n.ay, n.w, n.h};
+            for (const std::string& line : n.lines)
+                seen.text += (seen.text.empty() ? "" : "\n") + line;
+            SeenHudControls().push_back(std::move(seen));
+        }
+        if (!visible)
+            return true;
+        std::string key;
+        if (view)
+            key = overrides->controls.contains(n.id) ? n.id : renderer;
+        else if (overrides->hotbar && n.id == "hotbar_parent" && n.index >= 0 && n.index < 9 && hudState)
+            key = std::string(kHotbarSlotView) + std::to_string(n.index) + ":" +
+                  std::to_string(hudState->selectedSlot) + ":" +
+                  SceneNumber(20 * HotbarScale(hudState->guiW, hudState->hotbarScale));
+        if (key.empty())
+            return false;
+        if (view && view->hidden)
+            return true;
+        const bool chatBefore = out.Sections().contains("chat_lines");
+        SceneNode& box =
+            out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n) + (view ? view->layer : 0), "hud-view", "", false);
+        box.key = key;
+        if (view && view->tint != 0xFFFFFFFF)
+            box.tint = HudTint(view->tint);
+        SceneNode copy;
+        copy.kind = SceneNode::Box;
+        copy.cls = box.cls;
+        copy.key = box.key;
+        copy.tint = box.tint;
+        const LNode* before = std::exchange(changed, &n);
+        Visit(n, out);
+        changed = before;
+        out.EndBox();
+        // The chat is placed outside of the controls.
+        if (!chatBefore && out.Sections().contains("chat_lines"))
+            chatViews.push_back(std::move(copy));
+        return true;
+    }
+
     void SceneEmitter::Visit(const LNode& n, SceneWriter& out) {
+        if (emitLayout == EmitLayout::Hud && VisitChanged(n, out))
+            return;
         if (!n.visible || (n.alpha <= 0 && n.descendantAlpha <= 0))
             return;
         // A slot, clip or named layer can visit the same control again inside its wrapper.
@@ -1686,6 +1793,8 @@ namespace perlin::ui {
         pointerActions.clear();
         sliderTracks.clear();
         SceneWriter writer;
+        changed = nullptr;
+        chatViews.clear();
         writer.Nodes().reserve(lastNodes);
         unknown.clear();
         slotTooltips.clear();
@@ -1728,6 +1837,12 @@ namespace perlin::ui {
             kit::Container(chat, "chat-scroll", 0, chatTop, 4, 180, "31", std::move(sec["chat_scroll"]));
             kit::Container(chat, "chat-input", 2, guiH - 14.0f, guiW - 4.0f, 12, "32",
                            std::move(sec["chat_input"]));
+            for (SceneNode& box : chatViews) {
+                box.z = "30";
+                box.children = std::move(chat);
+                chat.clear();
+                chat.push_back(std::move(box));
+            }
         }
         std::vector<SceneNode> hud = std::move(writer.Nodes());
         auto& out = result.scene.nodes;

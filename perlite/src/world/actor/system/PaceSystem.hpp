@@ -10,7 +10,7 @@ namespace perlin::server::actor {
     }
 
     inline void
-    slowToStroll(Self<ReadWrite<Pace>, Read<Strolls>, Without<Target>, Maybe<Panicking>, Thinking> self) {
+    slowToStroll(Self<ReadWrite<Pace>, Read<Strolls>, Without<Target, Decided>, Maybe<Panicking>, Thinking> self) {
         const auto [pace, strolls] = *self;
         if (const auto* panic = self.find<Panicking>(); !panic || panic->ticks <= 0) {
             pace.speed *= strolls.speed;

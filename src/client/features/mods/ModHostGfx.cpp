@@ -1,4 +1,4 @@
-#include "client/features/mods/ModHost.hpp"
+#include "client/features/mods/ModHudState.hpp"
 #include "client/systems/mods/GfxGeometry.hpp"
 #include "client/systems/mods/ModManager.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
@@ -105,7 +105,7 @@ namespace perlin {
             SyncModGfxTextures();
             RefreshModGfxLayers();
         }
-        if (fbW <= 0 || fbH <= 0 || deps.replayHidesHud())
+        if (fbW <= 0 || fbH <= 0 || !hudArea || deps.replayHidesHud())
             return;
         // One bounded workspace per rendering thread, shared across retained layers.
         // Failed uploads leave the decoded data in the layer for the next attempt.
@@ -119,9 +119,14 @@ namespace perlin {
             std::remove_reference_t<decltype(data)>().swap(data);
         };
         const size_t end = hudBand ? modHudEnd : modDrawOrder.size();
+        if (hudBand)
+            hudArea->RefreshHosted();
+        size_t hosted = 0;
+        const UiLayer band = hudBand ? UiLayer::Gui : UiLayer::Top;
         for (size_t pos = hudBand ? 0 : modHudEnd; pos < end; ++pos) {
             const size_t i = modDrawOrder[pos];
             const auto& layer = modGfxLayerSnapshot[i];
+            hudArea->DrawHosted(*this, hosted, layer.z, hudBand);
             if (!layer.visible || !layer.data)
                 continue;
             auto& cached = *modLayerSlots[i];
@@ -178,6 +183,10 @@ namespace perlin {
             }
             if (!mesh)
                 continue;
+            const ui::draw::LayerLook* look =
+                ui::draw::AnyLayerLook() ? ui::draw::FindLayerLook(layer.plugin + "/" + layer.name) : nullptr;
+            if (look)
+                ui::draw::SubmitLayerBlur(*deps.renderer, band, *look, 1);
             uint32_t lastTexture = 0, lastGpu = 0;
             for (const auto& range : geometry.ranges) {
                 const int x0 =
@@ -215,8 +224,12 @@ namespace perlin {
                 draw.scissorRect[2] = x1 - x0;
                 draw.scissorRect[3] = y1 - y0;
                 ++submittedGfxRanges;
-                deps.renderer->UiSubmit(hudBand ? UiLayer::Gui : UiLayer::Top, draw);
+                UiEffect effect;
+                if (look)
+                    ui::draw::PaintLayer(draw, effect, *look, 1);
+                deps.renderer->UiSubmit(band, draw);
             }
         }
+        hudArea->DrawHosted(*this, hosted, INT64_MAX, hudBand);
     }
 }

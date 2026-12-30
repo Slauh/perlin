@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/bedrock/handlers/Handlers.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "util/Log.hpp"
 #include "client/systems/multiplayer/bedrock/Emote.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
@@ -96,7 +97,10 @@ namespace perlin {
             const CrossbowState crossbow = name == "minecraft:crossbow"
                                                ? game.inventoryState.ConvertItemStack(p.item).crossbow
                                                : CrossbowState{};
-            if (static_cast<int>(p.windowId) == 119)
+            const bool offhand = static_cast<int>(p.windowId) == 119;
+            game.inventoryState.KeepActorItem(p.runtimeEntityId,
+                          offhand ? session::ActorItems::OffHand : session::ActorItems::MainHand, p.item);
+            if (offhand)
                 game.Entities().SetOffHand(p.runtimeEntityId, name, static_cast<int>(p.item.metadata), {},
                                            crossbow);
             else
@@ -110,6 +114,7 @@ namespace perlin {
             const ItemV4* items[] = {&p.helmet, &p.chestplate, &p.leggings, &p.boots};
             for (int slot = 0; slot < 4; ++slot) {
                 const auto item = game.inventoryState.ConvertItemStack(*items[slot]);
+                game.inventoryState.KeepActorItem(p.runtimeEntityId, session::ActorItems::Head + slot, *items[slot]);
                 const int64_t color = item.hasColor ? static_cast<int64_t>(item.color & 0xFFFFFFu) : -1;
                 game.Entities().SetArmor(p.runtimeEntityId, slot, item.name, color, item.enchanted);
             }
@@ -371,6 +376,7 @@ namespace perlin {
             }
             session::ParticleEvent pe;
             pe.totemTarget = p.runtimeEntityId;
+            mods::ActorWatch::Get().Add(mods::note::Totem{p.runtimeEntityId});
             game.Events().PushParticle(std::move(pe));
         });
 

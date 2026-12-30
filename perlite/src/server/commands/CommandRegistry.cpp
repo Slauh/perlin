@@ -79,8 +79,10 @@ namespace perlin::server {
             if (from)
                 console.Say("[" + from->Name() + ": " + message + "]");
         };
-        const size_t space = text.find(' ');
-        const std::string name = str::Lower(text.substr(0, space));
+        const size_t space = text.find_first_of(" \t");
+        std::string name = str::Lower(text.substr(0, space));
+        if (name.starts_with("minecraft:") && !commands.contains(name))
+            name.erase(0, 10);
         const std::string args = space == std::string::npos ? "" : str::Trim(text.substr(space + 1));
         const auto it = commands.find(name);
         if (it == commands.end() || (it->second.operatorOnly && from && !from->Operator() && !elevated)) {

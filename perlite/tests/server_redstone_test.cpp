@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     };
     int sounds = 0, primed = 0;
     std::optional<Redstone> circuits;
-    const auto restart = [&] {
+    const auto restart = [&](bool bedrockTiming = false) {
         world.clear();
         circuits.emplace(
             blocks, clock,
@@ -112,7 +112,8 @@ int main(int argc, char** argv) {
                 .daylight =
                     [&](const Pos&, bool inverted) {
                         return Daylight::at(clock.TimeOfDay(), false, false, false).power(15, inverted);
-                    }});
+                    },
+                .bedrockTiming = bedrockTiming});
     };
     restart();
     blocks.changed = [&](const BlockChange& change) {
@@ -239,6 +240,146 @@ int main(int argc, char** argv) {
         CHECK(catalog.KnownHash(hash));
         return catalog.RegistryId(hash);
     };
+    // Same six independent lanes as tools/bds_probes/circuits.js.
+    {
+        constexpr int expected[][6] = {
+            {0, 0, 0, 0, 0, 0},
+            {1, 0, 0, 0, 1, 15},
+            {1, 0, 0, 0, 1, 15},
+            {1, 1, 0, 0, 1, 15},
+            {1, 1, 0, 0, 1, 15},
+            {1, 1, 1, 0, 1, 15},
+            {1, 1, 1, 0, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {0, 1, 1, 1, 1, 0},
+            {0, 1, 1, 1, 1, 0},
+            {0, 0, 1, 1, 1, 0},
+            {0, 0, 1, 1, 1, 0},
+            {0, 0, 0, 1, 0, 0},
+            {0, 0, 0, 1, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+        };
+        restart(true);
+        for (int lane = 0; lane < 6; ++lane) {
+            const auto p = at(5, 80, lane * 3);
+            set(at(5, 79, lane * 3), named("stone"));
+            set(p, lane < 4 ? state("unpowered_repeater", {{"locked", false},
+                                  {"minecraft:cardinal_direction", std::string("west")},
+                                  {"repeater_delay", int32_t(lane)}})
+                            : named(lane == 4 ? "redstone_lamp" : "redstone_wire"));
+        }
+        for (int t = 0; t < 20; ++t)
+            tick(t);
+        for (int t = 0; t <= 24; ++t) {
+            clock.tick = 20 + t;
+            if (t == 0 || t == 12)
+                for (int lane = 0; lane < 6; ++lane)
+                    set(at(4, 80, lane * 3), t == 0 ? named("redstone_block") : BlockRegistry::kAir);
+            tick(20 + t);
+            if (!t)
+                continue;
+            for (int lane = 0; lane < 6; ++lane) {
+                const auto p = at(5, 80, lane * 3);
+                const int actual = lane == 5 ? power(p) : block(p, lane == 4 ? "lit_redstone_lamp" : "powered_repeater");
+                if (actual != expected[t - 1][lane])
+                    std::fprintf(stderr, "tick %d lane %d expected %d got %d\n",t,lane,expected[t-1][lane],actual);
+                CHECK(actual == expected[t - 1][lane]);
+            }
+        }
+    }
+    // Input edges between redstone updates, including a one-tick pulse.
+    {
+        constexpr int train[][6] = {
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {1, 0, 0, 0, 1, 15},
+            {1, 0, 0, 0, 1, 15},
+            {0, 1, 0, 0, 1, 0},
+            {0, 1, 0, 0, 1, 0},
+            {0, 1, 1, 0, 1, 0},
+            {0, 1, 1, 0, 1, 0},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {0, 1, 1, 1, 1, 0},
+            {0, 1, 1, 1, 1, 0},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {0, 1, 0, 1, 1, 0},
+            {0, 1, 0, 1, 1, 0},
+            {0, 0, 0, 1, 1, 0},
+            {0, 0, 0, 1, 1, 0},
+            {0, 0, 0, 1, 0, 0},
+            {0, 0, 0, 1, 0, 0},
+            {1, 0, 0, 1, 1, 15},
+            {1, 0, 0, 1, 1, 15},
+            {1, 1, 0, 1, 1, 15},
+            {1, 1, 0, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {1, 1, 1, 1, 1, 15},
+            {0, 1, 1, 1, 1, 0},
+            {0, 1, 1, 1, 1, 0},
+            {0, 0, 1, 1, 1, 0},
+            {0, 0, 1, 1, 1, 0},
+            {0, 0, 0, 1, 0, 0},
+            {0, 0, 0, 1, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0},
+        };
+        restart(true);
+        for (int lane = 0; lane < 6; ++lane) {
+            const auto p = at(5, 80, lane * 3);
+            set(at(5, 79, lane * 3), named("stone"));
+            set(p, lane < 4 ? state("unpowered_repeater", {{"locked", false},
+                                  {"minecraft:cardinal_direction", std::string("west")},
+                                  {"repeater_delay", int32_t(lane)}})
+                            : named(lane == 4 ? "redstone_lamp" : "redstone_wire"));
+        }
+        for (int t = 0; t < 21; ++t)
+            tick(t);
+        constexpr int edges[] = {0, 1, 6, 8, 12, 16, 18, 20, 26, 33};
+        int edge = 0;
+        for (int t = 0; t <= 48; ++t) {
+            clock.tick = 21 + t;
+            if (edge < 10 && edges[edge] == t) {
+                for (int lane = 0; lane < 6; ++lane)
+                    set(at(4, 80, lane * 3), edge % 2 ? BlockRegistry::kAir : named("redstone_block"));
+                ++edge;
+            }
+            tick(21 + t);
+            if (!t)
+                continue;
+            for (int lane = 0; lane < 6; ++lane) {
+                const auto p = at(5, 80, lane * 3);
+                const int actual = lane == 5 ? power(p) : block(p, lane == 4 ? "lit_redstone_lamp" : "powered_repeater");
+                if (actual != train[t-1][lane])
+                    std::fprintf(stderr, "train %d lane %d expected %d got %d\n",t,lane,train[t-1][lane],actual);
+                CHECK(actual == train[t-1][lane]);
+            }
+        }
+    }
     restart();
     set(at(0), named("redstone_block"));
     set(at(1), state("unpowered_repeater", {{"locked", false},

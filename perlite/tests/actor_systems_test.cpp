@@ -4,6 +4,7 @@
 #include "world/actor/Turn.hpp"
 #include "world/actor/component/Components.hpp"
 #include "world/actor/mob/MobComponents.hpp"
+#include "world/actor/mob/AnimalRules.hpp"
 #include "world/actor/mob/MobRegistry.hpp"
 #include "world/actor/system/BreedingSystem.hpp"
 #include "world/actor/system/EffectSystem.hpp"
@@ -33,6 +34,21 @@ namespace {
         const auto creeper = make(world, "minecraft:creeper"), sheep = make(world, "minecraft:sheep"),
                    enderman = make(world, "minecraft:enderman"),
                    dragon = make(world, "minecraft:ender_dragon");
+        for (const auto* id : {"minecraft:axolotl", "minecraft:iron_golem", "minecraft:snow_golem",
+                               "minecraft:zombie_pigman"})
+            CHECK(!make(world, id).all_of<Hunts>());
+        for (const auto* id : {"minecraft:armadillo", "minecraft:axolotl", "minecraft:bee", "minecraft:camel",
+                               "minecraft:fox", "minecraft:hoglin", "minecraft:ocelot", "minecraft:strider"})
+            CHECK((make(world, id).all_of<Breeds, Grows>()));
+        const auto parrot = make(world, "minecraft:parrot");
+        const auto* rules = animalRules(*parrot.get<Definition>().def);
+        CHECK(!parrot.all_of<Breeds>());
+        CHECK(rules && rules->breed.empty() && rules->tame.size() == 6 && rules->tameChance == .33f);
+        for (const auto* id : {"minecraft:wolf", "minecraft:cat"}) {
+            const auto pet = make(world, id);
+            const auto* petRules = animalRules(*pet.get<Definition>().def);
+            CHECK(petRules && petRules->tameHealth == (std::string_view(id) == "minecraft:wolf" ? 40 : 20));
+        }
         CHECK((creeper.all_of<Explodes, Hunts, Hostile>()));
         CHECK(!creeper.all_of<Fuse>()); // only while it swells
         CHECK((sheep.all_of<Woolly, Breeds, Grows, Timid>()) && !(sheep.any_of<Hunts, Explodes>()));

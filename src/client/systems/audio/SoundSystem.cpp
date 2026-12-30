@@ -373,7 +373,7 @@ namespace perlin::audio {
                 v = pendingVoices.erase(v);
                 // A sound that would start noticeably late is dropped rather than
                 // played out of sync with what caused it.
-                if (!pcm || now - pending.requested > std::chrono::milliseconds(400))
+                if (!pcm || (!pending.late && now - pending.requested > std::chrono::milliseconds(400)))
                     continue;
                 Voice voice = std::move(pending.voice);
                 voice.pcm = pcm;
@@ -403,6 +403,25 @@ namespace perlin::audio {
                     Log("audio", "no sound definition {}", definition);
             }
             return 0;
+        }
+        if (startHook && !starting) {
+            Starting sound{definition, position,  volume, pitch, CategoryFor(found->category, definition),
+                           fromServer};
+            starting = true;
+            const bool wanted = startHook(sound);
+            starting = false;
+            // Callers read 0 as a missing sound and play another one.
+            if (!wanted)
+                return (uint64_t(1) << 63) | nextPendingId++;
+            if (sound.name != definition) {
+                starting = true;
+                const uint64_t id =
+                    PlayNamed(sound.name, position, sound.volume, sound.pitch, positional, playback);
+                starting = false;
+                return id;
+            }
+            volume = sound.volume;
+            pitch = sound.pitch;
         }
         const SoundDefinition& def = *found;
         const SoundDefinition* current = &def;
@@ -474,7 +493,7 @@ namespace perlin::audio {
         }
         voice.volume = std::max(0.0f, volume * eventVolume * entryVolume);
         voice.pitch = std::clamp(pitch * eventPitch * entryPitch, 0.1f, 4.0f);
-        voice.category = CategoryFor(def.category, definition);
+        voice.category = playback.category.value_or(CategoryFor(def.category, definition));
         const bool positionalRequested = positional && chosen->positional && def.category != "ui" &&
                                          voice.category != Category::Music &&
                                          voice.category != Category::Record;
@@ -511,6 +530,7 @@ namespace perlin::audio {
             pending.javaFile = javaFile;
             pending.positionalRequested = positionalRequested;
             pending.subtitleVolume = volume * eventVolume;
+            pending.late = playback.late;
             pending.requested = std::chrono::steady_clock::now();
             pending.voice = std::move(voice);
             pendingVoices.push_back(std::move(pending));
@@ -524,6 +544,22 @@ namespace perlin::audio {
         if (subtitles)
             subtitles(definition, position, volume * eventVolume, global);
         return id;
+    }
+
+    std::optional<bool> SoundSystem::KnownAsMusic(const std::string& name) const {
+        std::string definition = name;
+        if (!javaMode)
+            if (const auto* event = events->FindNamed(name); event && event->Valid())
+                definition = event->sound;
+        const std::string bare = ShortName(definition);
+        const auto java = javaDefinitions.find(bare);
+        const SoundDefinition* found =
+            javaMode && java != javaDefinitions.end() ? &java->second : FindDefinition(definition);
+        if (!found)
+            found = FindDefinition(bare);
+        if (!found || found->entries.empty())
+            return std::nullopt;
+        return CategoryFor(found->category, definition) == Category::Music;
     }
 
     uint64_t SoundSystem::PlayNamed(const std::string& name, const glm::dvec3& position, float volume,

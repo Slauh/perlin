@@ -14,6 +14,14 @@ namespace perlin::server::api {
         return name.contains(':') ? name : "minecraft:" + name;
     }
 
+    std::optional<uint16_t> PlainBlock(const std::string& named) {
+        const std::string name = FullName(named);
+        if (name == "minecraft:air")
+            return BlockRegistry::kAir;
+        const auto& catalog = BlockCatalog::Instance();
+        return catalog.Knows(name) ? std::optional(catalog.DefaultBlock(name)) : std::nullopt;
+    }
+
     std::string NumberText(double value) {
         char text[32];
         std::snprintf(text, sizeof text, "%.6g", value);

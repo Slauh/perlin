@@ -2,6 +2,7 @@
 #include "client/ui/Motion.hpp"
 #include "client/ui/Notifications.hpp"
 #include "client/ui/Scene.hpp"
+#include "client/ui/ScreenPlace.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -15,6 +16,7 @@
 namespace perlin {
     class RenderContext;
     struct Texture;
+    enum class UiLayer : uint8_t;
 }
 
 namespace perlin::ui {
@@ -48,6 +50,7 @@ namespace perlin::ui {
         // Transitions only affect the interactive panel and its retained exit visual.
         void SetScreenFades(bool enabled);
         void SetPanelMotion(const motion::Panels& panels);
+        // Where the panel is drawn, in pixels, with the placement of plugins. For models on it.
         motion::Pose PanelPose() const;
         void MapPanelPointer(float& x, float& y) const;
         // A closed screen is still fading out.
@@ -72,10 +75,41 @@ namespace perlin::ui {
         void ClearServerLayer();
         Notifications::Target RenderNotification(Notifications::Frame frame, bool menuCard, float pointerX,
                                                  float pointerY, bool titleFooter);
+        // A layer that plugins fill with nodes of the game. It is rebuilt when `version` changes.
+        // `layer` is the name under which plugins move it.
+        void DrawHosted(const std::string& key, const std::string& layer, uint64_t version,
+                        const std::function<void(SceneBuilder&)>& build, UiLayer band);
+        void DropHosted(const std::string& key);
+        int GuiScale() const;
         void SetPrimaryDown(bool down);
         bool HasPluginLayer() const;
         bool HasOverlay() const;
         void MoveOverlayElement(const char* id, int guiX, int guiY);
+        struct Rect {
+            float x = 0, y = 0, w = 0, h = 0;
+        };
+        // Moves and fades the open screen as a whole. The pointer has to be moved back by who reads it.
+        void SetScreenPlace(const ScreenPlace& place);
+        // With the way in or out of the screen, for the open one and the one that closes.
+        ScreenPlace PlacedScreen() const;
+        // A plugin lets the open screen come and go.
+        bool ScreenTravels() const;
+        // Only what plugins do. The pointer goes back through this first, then through MapPanelPointer.
+        draw::Affine PlacedTransform() const;
+        // Both together: where the open screen is seen, in GUI units.
+        draw::Affine SeenTransform() const;
+        struct ScreenNode {
+            const SceneNode* node = nullptr;
+            int parent = -1; // index in the same list
+            Rect rect;       // where it is seen
+            bool hovered = false, takesPointer = false;
+        };
+        // What the open screen painted, outer nodes first. Valid until the scene changes.
+        std::vector<ScreenNode> OverlayNodes();
+        // Where the tooltip of the open screen is, in GUI units.
+        std::optional<Rect> TooltipRect();
+        // Frees an image that no scene shows any more. Returns false while one does.
+        bool ReleaseImage(const std::string& source);
 
         void MouseMove(float guiX, float guiY);
         std::string OverlayHover();

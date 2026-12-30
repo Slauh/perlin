@@ -239,7 +239,9 @@ namespace perlin {
                                 cp.softEnum = p.dynamicEnums[index].name;
                             }
                         } else if (flags & 0x20) {
+                            cp.hardEnum = true;
                             if (index < p.enums.size()) {
+                                cp.block = p.enums[index].name == "Block";
                                 cp.values.reserve(p.enums[index].values.size());
                                 for (const uint32_t v : p.enums[index].values)
                                     if (v < p.enumValues.size())
@@ -247,6 +249,11 @@ namespace perlin {
                             }
                         } else if (a.valueType == VT::Target || a.valueType == VT::WildcardTarget) {
                             cp.target = true;
+                        } else if (a.valueType == VT::Position || a.valueType == VT::BlockPosition) {
+                            cp.position = true;
+                            cp.values = {"~", "^"};
+                        } else if (a.valueType == VT::RawText) {
+                            cp.rest = true;
                         }
                         params.push_back(std::move(cp));
                     }

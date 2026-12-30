@@ -56,7 +56,7 @@ namespace perlin::session {
 
     struct ScoreboardView {
         bool visible = false;
-        std::string title;
+        std::string objective, title;
         bool descending = true;
         std::vector<ScoreRow> rows;
     };

@@ -39,7 +39,11 @@ namespace perlin::server {
     void RegisterLocateCommand(CommandRegistry& commands, const ServerConfig& config, Dimensions& dimensions,
                                const WorldSpawn& spawn, LocateSearch& search) {
         commands.Add({"locate"}, "Find the nearest biome or structure", true,
-                     {"biome <biome:biome>", "structure <structure:string>"}, [&](CommandCtx& c) {
+                     {"biome <biome:biome>", "structure <structure:enum(village|village_plains|village_desert|village_taiga|village_savanna|village_snowy|"
+                     "abandoned_camp|pillager_outpost|ancient_city|trail_ruins|trial_chambers|trial_chamber|"
+                     "shipwreck|ocean_ruin|ocean_ruins|ruins|ruined_portal|ruined_portal_nether|buried_treasure|"
+                     "mineshaft|monument|mansion|stronghold|temple|desert_pyramid|jungle_pyramid|swamp_hut|igloo|"
+                     "bastion_remnant|bastion|fortress|nether_fossil|end_city|endcity)>"}, [&](CommandCtx& c) {
                          TerrainBackend& terrain = dimensions.World(CommandDimension(c.source)).Backend();
                          const bool structure = c.overload == 1;
                          const uint64_t id = c.source ? c.source->Id() : 0;

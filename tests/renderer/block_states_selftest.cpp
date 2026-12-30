@@ -124,3 +124,15 @@ TEST(BlockStates, LastEntityLineWins) {
     EXPECT_EQ(JavaEntityName("minecraft:zombie_pigman"), "zombified_piglin") << "entity rename";
     EXPECT_EQ(JavaItemName("minecraft:record_cat"), "music_disc_cat");
 }
+
+TEST(BlockStates, RodDirections) {
+    constexpr const char* faces[] = {"down", "up", "north", "south", "west", "east"};
+    for (int side = 0; side < 6; ++side) {
+        const auto rod = ToJavaBlock("minecraft:end_rod|facing_direction=" + std::to_string(side));
+        const auto lightning = ToJavaBlock("minecraft:lightning_rod|facing_direction=" + std::to_string(side));
+        ASSERT_TRUE(rod.Find("facing"));
+        ASSERT_TRUE(lightning.Find("facing"));
+        EXPECT_EQ(*rod.Find("facing"), faces[side < 2 ? side : (side ^ 1)]);
+        EXPECT_EQ(*lightning.Find("facing"), faces[side]);
+    }
+}

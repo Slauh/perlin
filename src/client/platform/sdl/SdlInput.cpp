@@ -273,6 +273,7 @@ void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
 }
 
 void AppPlatform_SDL::OnGamepadAdded(const SDL_Event& e, perlin::Input* input) {
+    devices.PadAdded();
     if (gamepad)
         return;
     gamepad = SDL_OpenGamepad(e.gdevice.which);
@@ -281,6 +282,7 @@ void AppPlatform_SDL::OnGamepadAdded(const SDL_Event& e, perlin::Input* input) {
 }
 
 void AppPlatform_SDL::OnGamepadRemoved(const SDL_Event& e, perlin::Input* input) {
+    devices.PadRemoved(e.gdevice.which);
     if (!gamepad || SDL_GetGamepadID(gamepad) != e.gdevice.which)
         return;
     SDL_CloseGamepad(gamepad);
@@ -367,9 +369,11 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
         return;
     }
     if (code == perlin::Pad::LeftShoulder && pressed)
-        input->OnMouseWheel(1.0f, false);
+        padWheel = 1.0f;
     else if (code == perlin::Pad::RightShoulder && pressed)
-        input->OnMouseWheel(-1.0f, false);
+        padWheel = -1.0f;
+    if (padWheel != 0.0f)
+        input->OnMouseWheel(padWheel, false);
     SetPadButton(*input, code, pressed);
 }
 
@@ -583,29 +587,47 @@ void AppPlatform_SDL::OnFinger(const SDL_Event& e, perlin::Input* input) {
     touch.SetViewport(pixels.width, pixels.height);
     const float w = static_cast<float>(pixels.width), h = static_cast<float>(pixels.height);
     const int64_t id = static_cast<int64_t>(e.tfinger.fingerID);
-    const float x = e.tfinger.x * w, y = e.tfinger.y * h;
-    switch (e.type) {
-    case SDL_EVENT_FINGER_DOWN: {
+    using Phase = perlin::FingerEvent::Phase;
+    const Phase phase = e.type == SDL_EVENT_FINGER_DOWN     ? Phase::Down
+                        : e.type == SDL_EVENT_FINGER_MOTION ? Phase::Move
+                        : e.type == SDL_EVENT_FINGER_UP     ? Phase::Up
+                                                            : Phase::Cancel;
+    const perlin::FingerEvent finger{
+        phase,           id, e.tfinger.x * w, e.tfinger.y * h, e.tfinger.dx * w, e.tfinger.dy * h,
+        e.tfinger.pressure};
+    if (phase == Phase::Cancel)
+        devices.ForgetFingers();
+    else
+        devices.NoteFinger({static_cast<uint64_t>(id), finger.x, finger.y, finger.pressure},
+                           phase != Phase::Up);
+    if (!input->DeferFinger(finger))
+        ApplyFinger(finger, *input);
+}
+
+void AppPlatform_SDL::ApplyFinger(const perlin::FingerEvent& finger, perlin::Input& input) {
+    using Phase = perlin::FingerEvent::Phase;
+    switch (finger.phase) {
+    case Phase::Down: {
 #ifdef PERLIN_MOBILE
         pointerShown = false;
-        if (input->Keyboard() && !keyboardShown)
+        if (input.Keyboard() && !keyboardShown)
             keyboardRequested = false;
 #else
         constexpr int keyboardDelayFrames = 4;
-        if (input->Keyboard())
+        if (input.Keyboard())
             keyboardPending = keyboardDelayFrames;
 #endif
-        touch.FingerDown(*input, id, x, y);
+        touch.FingerDown(input, finger.id, finger.x, finger.y);
         break;
     }
-    case SDL_EVENT_FINGER_MOTION:
-        touch.FingerMove(*input, id, x, y, e.tfinger.dx * w, e.tfinger.dy * h);
+    case Phase::Move:
+        touch.FingerMove(input, finger.id, finger.x, finger.y, finger.dx, finger.dy);
         break;
-    case SDL_EVENT_FINGER_UP:
-        touch.FingerUp(*input, id, x, y);
+    case Phase::Up:
+        touch.FingerUp(input, finger.id, finger.x, finger.y);
         break;
-    default:
-        touch.Cancel(*input);
+    case Phase::Cancel:
+        touch.Cancel(input);
     }
 }
 
@@ -741,6 +763,18 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        padWheel = 0.0f;
+        if (const int index = devices.PadIndex(e.gbutton.which);
+            input && index >= 0 && input->PadsWatched()) {
+            perlin::InputEvent report{perlin::InputEvent::PadButton, e.gbutton.button,
+                                      e.gbutton.down ? 1.0f : 0.0f, 0};
+            report.device = index;
+            report.down = e.gbutton.down;
+            input->OnPadReport(report);
+            OnGamepadButton(e, input);
+            input->OnPadReport({perlin::InputEvent::PadEnd, 0, padWheel, 0});
+            break;
+        }
         OnGamepadButton(e, input);
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -765,7 +799,11 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
     case SDL_EVENT_KEY_UP:
         OnKeyUp(e.key, input);
         break;
+    case SDL_EVENT_TEXT_EDITING:
+        devices.NoteComposing(e.edit.text);
+        break;
     case SDL_EVENT_TEXT_INPUT:
+        devices.NoteComposing(nullptr);
         OnTextInput(e.text, input);
         break;
     case SDL_EVENT_MOUSE_MOTION:
@@ -793,6 +831,7 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
                 input->NoteDevice(perlin::InputDevice::Mouse);
             }
             input->OnMouseWheel(e.wheel.y);
+            input->OnMouseWheelSideways(e.wheel.x);
         }
         break;
     case SDL_EVENT_FINGER_DOWN:
@@ -825,6 +864,8 @@ void AppPlatform_SDL::PumpGamepad() {
         return;
     }
     const auto axis = [&](SDL_GamepadAxis axisId) {
+        if (in.PadAxisMuted(axisId))
+            return 0.0f;
         return std::clamp(static_cast<float>(SDL_GetGamepadAxis(gamepad, axisId)) /
                               static_cast<float>(SDL_JOYSTICK_AXIS_MAX),
                           -1.0f, 1.0f);

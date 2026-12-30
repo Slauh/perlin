@@ -316,11 +316,12 @@ namespace perlin {
                 shadow.stableInputs = false;
                 continue;
             }
-            if (!batch.runs.empty() && batch.runs.back().first + batch.runs.back().count == g.iOff[slot]) {
-                batch.runs.back().count += g.layerCount[slot];
-                continue;
-            }
-            batch.runs.push_back({static_cast<uint32_t>(g.page), g.iOff[slot], g.layerCount[slot]});
+            g.EachLayerRange(slot, [&](uint32_t first, uint32_t indices) {
+                if (!batch.runs.empty() && batch.runs.back().first + batch.runs.back().count == first)
+                    batch.runs.back().count += indices;
+                else
+                    batch.runs.push_back({static_cast<uint32_t>(g.page), first, indices});
+            });
         }
         if (primedOk)
             FlushShadowBatch(batch, templ);

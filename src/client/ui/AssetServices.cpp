@@ -6,6 +6,7 @@
 #include "client/systems/text/McFont.hpp"
 #include "client/systems/text/TextTokens.hpp"
 #include "client/ui/TenFont.hpp"
+#include "client/ui/UiPatches.hpp"
 #include "util/Paths.hpp"
 
 namespace perlin::ui {
@@ -44,7 +45,8 @@ namespace perlin::ui {
             wanted += d + "|";
         wanted += paths::DataDir() + "|" + UiAssets::Instance().VanillaRoot() + "|" +
                   std::to_string(TexturePack::Instance().Generation()) + "|" +
-                  std::to_string(ServerPacks::Instance().Generation());
+                  std::to_string(ServerPacks::Instance().Generation()) + "|" +
+                  std::to_string(patches::Revision());
         return wanted;
     }
 }

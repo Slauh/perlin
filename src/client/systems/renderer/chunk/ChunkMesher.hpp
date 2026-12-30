@@ -2,6 +2,7 @@
 #include "world/level/Level.hpp"
 #include "world/level/lighting/LightRegistry.hpp"
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -36,6 +37,8 @@ namespace perlin {
     }
 
     int BlockLightOpacity(BlockLibrary& library, uint16_t id);
+    // A whole block that nothing behind it shows through, as the mesher draws it now.
+    bool BlockHidesView(BlockLibrary& library, uint16_t id);
     bool BlockFaceOcclusion(uint16_t id, FaceOcclusion& out);
 
     void MeshProfilePrint();
@@ -43,8 +46,16 @@ namespace perlin {
     struct BlockMaterial {
         float opacity = 1.0f;
         bool fullbright = false;
+        std::array<float, 3> tint{1, 1, 1};
     };
     struct BlockRemapTable {
+        // In place of the colours of the biome.
+        struct Colors {
+            std::optional<std::array<float, 3>> grass, foliage, water;
+            // How white grass and leaves are, from 0 to 1.
+            float snow = 0.0f;
+            bool operator==(const Colors&) const = default;
+        } colors;
         std::vector<BlockMaterial> materials;
         BlockMaterial Material(uint16_t id) const {
             return id < materials.size() ? materials[id] : BlockMaterial{};

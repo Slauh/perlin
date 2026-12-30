@@ -169,6 +169,12 @@ namespace perlin::mods {
         // Updates in registry order. Returns true if the caller must rebuild draw order.
         bool UpdateGfxLayers(std::vector<GfxLayer>& snapshot);
         std::vector<GfxTexture> GfxTextures() const;
+        // A gfx texture that the client fills for a plugin. Zero makes a new one, the size may change later.
+        // Returns its id, or zero when there is no room or the plugin destroyed it.
+        uint32_t ShareGfxTexture(const std::string& plugin, uint32_t id, int width, int height, bool linear,
+                                 std::vector<uint8_t> rgba);
+        // Whether the plugin has a ui or gfx layer with this name.
+        bool HasLayer(const std::string& plugin, const std::string& name) const;
         bool GrabsMouse() const {
             return grabMouse.load();
         }

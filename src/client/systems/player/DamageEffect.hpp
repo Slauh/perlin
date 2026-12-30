@@ -45,13 +45,14 @@ namespace perlin {
             return hurtTime > 0;
         }
 
-        glm::mat4 ViewMatrix(float partialTick, int strength) const {
+        glm::mat4 ViewMatrix(float partialTick, int strength, float factor = 1.0f) const {
             float f = static_cast<float>(hurtTime) - partialTick;
             if (f < 0.0f || strength <= 0)
                 return glm::mat4(1.0f);
             f /= static_cast<float>(kDuration);
             f = JavaSin(f * f * f * f * 3.14159265f);
-            const float tilt = -f * kMaxRoll * (static_cast<float>(strength > 100 ? 100 : strength) / 100.0f);
+            const float tilt =
+                -f * kMaxRoll * factor * (static_cast<float>(strength > 100 ? 100 : strength) / 100.0f);
             const glm::vec3 up(0, 1, 0), forward(0, 0, 1);
             glm::mat4 m(1.0f);
             m = glm::rotate(m, glm::radians(-dir), up);

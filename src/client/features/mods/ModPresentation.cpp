@@ -250,11 +250,14 @@ namespace perlin {
         std::erase_if(modHooks.entities, [](const auto& p) {
             return p.second.empty();
         });
+        StyleModActors();
         PrepareModBones(in);
         if (!modFrameStyles.empty() || !modFrameTypeStyles.empty())
-            in.modStyle =
-                [this](const entity::Entity& e) -> const entity::EntityRenderer::FrameIn::ModStyle* {
-                if (const auto it = modFrameStyles.find(e.runtimeId); it != modFrameStyles.end())
+            // The local player is drawn under an id of its own.
+            in.modStyle = [this, own = modLive ? modLive->Movement().RuntimeId() : 0](
+                              const entity::Entity& e) -> const entity::EntityRenderer::FrameIn::ModStyle* {
+                if (const auto it = modFrameStyles.find(e.isSelf ? own : e.runtimeId);
+                    it != modFrameStyles.end())
                     return &it->second;
                 if (const auto it = modFrameTypeStyles.find(e.type); it != modFrameTypeStyles.end())
                     return &it->second;
@@ -353,8 +356,10 @@ namespace perlin {
         if (deps.options.BetaAnimations())
             hand.bedrockRig = false;
         std::lock_guard lock(modHooks.mutex);
-        if (mods::OverrideNow() >= modHooks.viewModel.first)
+        if (mods::OverrideNow() >= modHooks.viewModel.first) {
+            TuneModHand(hand);
             return hand;
+        }
         const abi::ViewModelData& v = modHooks.viewModel.second;
         using F = abi::ViewModelField;
         if (v.fields.has(F::SwingSpeed))
@@ -389,6 +394,7 @@ namespace perlin {
             hand.itemRotZ = v.itemRotZ;
             hand.itemScale = v.itemScale;
         }
+        TuneModHand(hand);
         return hand;
     }
 

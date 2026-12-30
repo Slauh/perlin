@@ -36,7 +36,7 @@ namespace perlin::server {
                                         ? BlockCatalog::Instance().ItemByName("minecraft:bucket")
                                         : nullptr;
         if (bucket)
-            fuel.networkId = bucket->networkId;
+            fuel = ItemStack{.networkId = bucket->networkId, .count = 1};
         else if (--fuel.count == 0)
             fuel = {};
         return true;
@@ -64,6 +64,12 @@ namespace perlin::server {
                 c.cook = 0;
                 result.count = static_cast<uint16_t>(result.count + (out.Empty() ? 0 : out.count));
                 out = result;
+                auto& fuel = c.slots[Fuel];
+                if (NameOf(in) == "minecraft:wet_sponge" && NameOf(fuel) == "minecraft:bucket" &&
+                    fuel.meta == 0 && fuel.count == 1) {
+                    if (const auto* water = BlockCatalog::Instance().ItemByName("minecraft:water_bucket"))
+                        fuel = ItemStack{.networkId = water->networkId, .count = 1};
+                }
                 if (--in.count == 0)
                     in = {};
                 changed = true;

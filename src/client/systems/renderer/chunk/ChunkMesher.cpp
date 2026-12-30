@@ -26,6 +26,27 @@ namespace perlin {
         return sectionvis::ComputePadded(cache.solid, cache.yBase, sy);
     }
 
+    bool BlockHidesView(BlockLibrary& library, uint16_t id) {
+        if (const auto remap = CurrentRemap()) {
+            if (id < remap->map.size())
+                id = remap->map[id];
+            if (remap->Material(id).opacity < 1.0f)
+                return false;
+        }
+        if (id == 0)
+            return false;
+        const physics::BlockShape& shape = LevelCollision::ShapeOf(id);
+        constexpr double eps = 1e-6;
+        const auto whole = [](const physics::Box& box) {
+            return box.x0 <= eps && box.y0 <= eps && box.z0 <= eps && box.x1 >= 1 - eps &&
+                   box.y1 >= 1 - eps && box.z1 >= 1 - eps;
+        };
+        if (std::ranges::none_of(shape.boxes, whole))
+            return false;
+        ResetBlockMemo(&library);
+        return BlockCache::ComputeSolid(&library, id);
+    }
+
     namespace {
         uint64_t SnapshotKey(const BlockCache::Snapshot& snapshot) {
             // Same row order and combined border version as DrainDirty and Recompute.
@@ -252,6 +273,8 @@ namespace perlin {
         const size_t expectQuads = reuse && reuse->mesh ? reuse->mesh->Vertices().size() / 4 : typicalQuads;
         tess.Reserve(expectQuads + expectQuads / 8 + 64);
         BlockMesher mesher(tess, cache, library, tints, lighting, pos, lights, terrainLighting);
+        if (remap && !(remap->colors == BlockRemapTable::Colors{}))
+            mesher.SetColors(remap->colors);
 
         bool renderingShell = false;
         auto selectMaterial = [&](uint16_t id) {
@@ -261,7 +284,7 @@ namespace perlin {
                 shell.swap(cache.solid);
                 renderingShell = translucent;
             }
-            tess.SetMaterial(material.opacity, material.fullbright);
+            tess.SetMaterial(material.opacity, material.fullbright, material.tint);
         };
         int rebuiltSections = 0, copiedSections = 0;
         for (int y = faceLo; y <= yHi; y++) {

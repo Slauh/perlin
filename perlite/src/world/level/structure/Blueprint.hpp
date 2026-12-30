@@ -28,13 +28,32 @@ namespace perlin::server::structure {
         void Hollow(int x0, int y0, int z0, int x1, int y1, int z1, std::string_view wall,
                     std::string_view inside = "air");
         void Chest(int x, int y, int z, std::string_view facing, std::string_view lootTable);
+        void Loot(int x, int y, int z, std::string_view table);
         void Mob(int x, int y, int z, std::string_view id);
         // A column of nether brick goes from here down to the ground.
         void Support(int x, int z);
+        void ShipWood(std::string_view light, std::string_view dark) {
+            for (auto& state : states) {
+                if (state.starts_with("wooden_door"))
+                    state.replace(0, 6, "oak");
+                if (state.starts_with("trapdoor"))
+                    state.insert(0, "oak_");
+                const size_t off = state.starts_with("stripped_") ? 9 : 0;
+                const auto block = std::string_view(state).substr(off);
+                if (block.starts_with("dark_oak_"))
+                    state.replace(off, 8, dark);
+                else if (block.starts_with("oak_"))
+                    state.replace(off, 3, light);
+                if (state.starts_with("oak_door"))
+                    state.replace(0, 3, "wooden");
+                if (state.starts_with("oak_trapdoor"))
+                    state.erase(0, 4);
+            }
+        }
 
         struct Extra {
             int x, y, z;
-            std::string_view text;
+            std::string text;
         };
         // 0 where nothing is drawn, else one above the index of a state.
         uint8_t At(int x, int y, int z) const {
@@ -51,7 +70,7 @@ namespace perlin::server::structure {
             return supports;
         }
 
-        const std::string_view name;
+        const std::string name;
         const int sizeX, sizeY, sizeZ;
 
     private:

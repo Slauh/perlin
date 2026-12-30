@@ -27,7 +27,8 @@ namespace perlin::server {
         }
         for (const char* name :
              {"cow", "sheep", "pig", "chicken", "mooshroom", "goat", "rabbit", "wolf", "cat", "horse",
-              "donkey", "mule", "fox", "llama", "polar_bear", "ocelot", "armadillo", "frog"}) {
+              "donkey", "mule", "fox", "llama", "polar_bear", "ocelot", "armadillo", "frog",
+              "axolotl", "bee", "camel", "hoglin", "strider"}) {
             auto& v = add(name);
             v.animal.growTicks = 24000;
             v.animal.goldenDandelion = true;

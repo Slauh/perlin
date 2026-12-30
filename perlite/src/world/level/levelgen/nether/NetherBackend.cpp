@@ -24,6 +24,7 @@ namespace perlin::server::nether {
         }
         structure::WorldProbe probe;
         probe.seed = seed;
+        probe.bedrockProfile = config.generator != "java";
         probe.dataDir = config.dataDir;
         probe.dimension = kNether;
         probe.minY = 0;
@@ -82,6 +83,11 @@ namespace perlin::server::nether {
 
     bool NetherBackend::LocateBiome(int biome, int fromX, int fromZ, int radius,
                                     const std::atomic<bool>& cancel, int& x, int& y, int& z) {
+        if (biome < 0 || biome >= static_cast<int>(kGeneratorBiomes.size()))
+            return false;
+        const auto id = kGeneratorBiomes[static_cast<size_t>(biome)].id;
+        if (id != 8 && (id < 178 || id > 181))
+            return false;
         const auto found = SearchRings(fromX, fromZ, radius, 16, cancel, [&](int px, int pz) {
             return BiomeAt(px, pz) == biome;
         });
@@ -96,7 +102,7 @@ namespace perlin::server::nether {
 
     bool NetherBackend::LocateStructure(const std::string& type, int fromX, int fromZ, int radius, int& x,
                                         int& z, bool& available) {
-        available = structures != nullptr;
-        return structures && structures->Locate(type, fromX, fromZ, radius, x, z);
+        available = structures && structures->Supports(type);
+        return available && structures->Locate(type, fromX, fromZ, radius, x, z);
     }
 }

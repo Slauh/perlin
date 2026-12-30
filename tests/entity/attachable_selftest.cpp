@@ -871,3 +871,29 @@ TEST(BedrockBoxLayout, MatchesTheClient) {
     attachable::BuildSkin(rig, true, vertices, bounds, attachable::BoxLayout::Bedrock);
     EXPECT_EQ(vertices.size(), 8u);
 }
+
+TEST(BedrockBoxLayout, QuarterTurnedTorsoKeepsUndersideAtBottom) {
+    attachable::Geometry rig;
+    rig.textureWidth = rig.textureHeight = 64;
+    auto& body = rig.bones.emplace_back();
+    body.name = "body";
+    auto& box = body.cubes.emplace_back();
+    box.origin = {-6, 29, 14};
+    box.size = {12, 18, 10};
+    box.pivot = {0, 18, 20};
+    box.hasRotation = true;
+    box.rotation = {90, 0, 0};
+    box.uv = {18, 4};
+    std::vector<SkinVertex> vertices;
+    std::vector<attachable::SkinBox> bounds;
+    attachable::BuildSkin(rig, true, vertices, bounds, attachable::BoxLayout::Bedrock);
+    int rear = 0;
+    for (const auto& v : vertices) {
+        if (v.nz < 0.99f)
+            continue;
+        ++rear;
+        EXPECT_NEAR(v.z, 9.0f, 0.001f);
+        EXPECT_NEAR(v.v * 64, v.y < 17 ? 14.f - 1.f / 32 : 4.f + 1.f / 32, 0.001f);
+    }
+    EXPECT_EQ(rear, 4);
+}

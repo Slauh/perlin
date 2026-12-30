@@ -30,7 +30,7 @@ namespace perlin::server::actor {
     template <class Animal>
     bool mayMate(const Animal& self, entt::entity other, const Position& position, uint64_t id,
                  bool whileSitting, const Level& level) {
-        if (other == self ||
+        if (other == self || !self.template find<Definition>(other) || !self.template find<Position>(other) ||
             self.template find<Definition>(other)->def != self.template find<Definition>()->def ||
             self.template has<Dying>(other) || !self.template has<InLove>(other) ||
             self.template has<Baby>(other) || self.template has<BreedCooldown>(other) ||

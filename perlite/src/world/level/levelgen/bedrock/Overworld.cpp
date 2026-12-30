@@ -91,12 +91,46 @@ namespace perlin::server::bedrock {
         }
         structure::WorldProbe probe;
         probe.seed = seed;
+        probe.bedrockProfile = !java;
+        probe.dataDir = config.dataDir;
         probe.ground = [this](int x, int z) {
             return GroundAt(x, z);
         };
         probe.surface = [this](int x, int z) {
             return std::max(GroundAt(x, z), kSeaLevel + 1);
         };
+        if (!java) {
+            probe.terrain = [this, cache = std::make_shared<ChunkCache<ChunkColumn>>(96)](int x, int z) {
+                return cache->Get(x, z, [&] {
+                    ChunkColumn column;
+                    StoreBlocks(Build(x, z).blocks, column);
+                    return column;
+                });
+            };
+            probe.villageFloor = [this](int x, int z) {
+                const auto heights = villageHeights.Get(x >> 4, z >> 4, [&] {
+                    const auto chunk = Build(x >> 4, z >> 4).blocks;
+                    std::array<int16_t, 256> result;
+                    result.fill(kMinY);
+                    for (int i = 0; i < 256; ++i) {
+                        for (int y = chunk.minY + chunk.height - 1; y >= chunk.minY; --y) {
+                            const auto id = chunk.Get(i & 15, y, i >> 4);
+                            if (id == kAirId)
+                                continue;
+                            const auto& entry = Blocks::Get().Entry(id);
+                            if (entry.liquid)
+                                break;
+                            if (entry.bdsSolid || entry.full) {
+                                result[i] = static_cast<int16_t>(y);
+                                break;
+                            }
+                        }
+                    }
+                    return result;
+                });
+                return int((*heights)[(z & 15) * 16 + (x & 15)]);
+            };
+        }
         probe.biome = [this](int x, int y, int z) {
             return GeneratorBiomeOf(static_cast<uint8_t>(BiomeAt(x, y, z)));
         };
@@ -216,8 +250,13 @@ namespace perlin::server::bedrock {
 
     bool OverworldBackend::LocateStructure(const std::string& type, int fromX, int fromZ, int radius, int& x,
                                            int& z, bool& available) {
-        available = structures != nullptr;
-        return structures && structures->Locate(type, fromX, fromZ, radius, x, z);
+        if (type == "trial_chambers" || type == "trial_chamber") {
+            available = chambers != nullptr;
+            return available && chambers->Locate(fromX, fromZ, radius, x, z,
+                [this](int px, int py, int pz) { return BiomeAt(px, py, pz); });
+        }
+        available = structures && structures->Supports(type);
+        return available && structures->Locate(type, fromX, fromZ, radius, x, z);
     }
 
     bool OverworldBackend::LocateBiome(int biome, int fromX, int fromZ, int radius,

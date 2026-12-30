@@ -16,6 +16,9 @@ namespace perlin {
     struct TouchState;
     struct TouchPlace;
 }
+namespace perlin::platform {
+    class DeviceAccess;
+}
 
 class AppPlatform : public perlin::RenderSurface {
 public:
@@ -76,6 +79,10 @@ public:
     }
     virtual bool WindowFocused() const {
         return true;
+    }
+    // Gamepads, sensors, the pointer and the on-screen keyboard, where the platform has them.
+    virtual perlin::platform::DeviceAccess* Devices() {
+        return nullptr;
     }
     virtual void Vibrate(int milliseconds) {
         (void)milliseconds;

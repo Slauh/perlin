@@ -37,6 +37,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include "client/systems/mods/GfxGeometry.hpp"
 #include <unordered_map>
@@ -49,9 +50,15 @@ namespace perlin::gpu {
 
 namespace perlin::mods {
     struct PacketAccess;
+    struct Visuals;
+}
+
+namespace perlin::ui {
+    struct ServerLayerData;
 }
 
 namespace perlin {
+    struct BlockRemapTable;
     class PackChoices;
     class TexturePack;
     namespace replay {
@@ -72,6 +79,9 @@ namespace perlin {
             bool death = false, inventory = false, workbench = false, pause = false, disconnect = false,
                  editor = false, form = false;
             int pauseView = pause_view::kMenu;
+            const char* route = ""; // name of the open page
+            bool server = false;    // the server opened it
+            bool typing = false;    // a text field has the keys
         };
         struct FrameStats {
             int fps = 0;
@@ -154,6 +164,8 @@ namespace perlin {
             std::function<bool(uint64_t, int)> chooseForm{};
             std::function<bool(abi::ClientBookState&)> readBook{};
             std::function<abi::Status(abi::Op, abi::Reader&, abi::Writer&)> applicationOp{};
+            // The colour that a fog of the resource packs gives the air.
+            std::function<std::optional<glm::vec3>(const std::string&)> airFogColor{};
         };
 
         explicit ModHost(Deps d) : deps(std::move(d)) {}
@@ -188,6 +200,8 @@ namespace perlin {
         }
         bool ReplaceScreen(abi::ScreenRoute route, int w, int h);
         void ApplyModPostEffect(FrameParams& params);
+        // Blur behind the open screen; menuScale is how much of the screen has opened.
+        void ApplyModScreenBlur(FrameParams& params, double menuScale);
         void SetupModHooks();
         void RegisterHudHooks();
         void RegisterRenderHooks();
@@ -241,6 +255,71 @@ namespace perlin {
         void PumpModForms(GameSession* live);
         void DropModForms(const std::string& plugin);
         bool DispatchFormShown(uint64_t token, uint32_t id, uint32_t kind, const std::string& title);
+        void SetupModCull();
+        void PumpModCull(GameSession* live);
+        void DropModCull(const std::string& plugin);
+        // The view that this frame is drawn with. Hidden terrain sections go to the renderer here.
+        void NoteCullView(const Frustum& frustum, const glm::vec3& eye, int renderDistance);
+        void PrepareModCull(entity::EntityRenderer::FrameIn& in);
+        // What plugins change about the picture. Main thread only, new once a frame.
+        const mods::Visuals& ModVisuals() const;
+        // `medium` is what the eye is in: 0 air, 1 water, 2 lava, 3 powder snow.
+        void StyleModFog(FogState& fog, int medium);
+        void StyleModFrame(FrameParams& params);
+        // Leaves out and repeats effects as plugins want, after they were asked.
+        void FilterModEffects(std::vector<session::ParticleEvent>& effects);
+        void FilterModEffects(std::vector<entity::EntityRenderer::ParticleRequest>& effects);
+        void SpawnModDust(particle::ParticleSystem& particles, const glm::dvec3& eye);
+        uint64_t TextureSteps(uint64_t steps);
+        // Whether plugins colour the terrain, and how. The caller may hold modRev2.mutex.
+        bool StylesModTerrain();
+        void StyleModTerrain(BlockRemapTable& table, const std::vector<std::string>& names);
+        void SetupModActors();
+        void PumpModActors(GameSession* live);
+        void DropModActors(const std::string& plugin);
+        // Equipment, capes and names that plugins give to the actors of one frame.
+        void ApplyModActors(std::span<entity::Entity> actors);
+        void PrepareModActors(entity::EntityRenderer::FrameIn& in);
+        void TuneModHand(HandSettings& hand);
+        // Draws the actors that plugins put on the screen. `in` is that of the dolls of the game.
+        void DrawModDolls(const entity::EntityRenderer::FrameIn& in,
+                          const std::optional<entity::Entity>& self, int fbW, int fbH);
+        struct PaperDollTune {
+            bool hidden = false;
+            float dx = 0, dy = 0, scale = 1;
+            float yaw = 0;
+        };
+        PaperDollTune ModPaperDoll();
+        void SetupModHud();
+        void PumpModHud(GameSession* live);
+        void DropModHud(const std::string& plugin);
+        bool ClickModChat(const std::string& link, bool right, GameSession* live);
+        void TuneModServerLayer(ui::ServerLayerData& layer);
+        void SetupModScreens();
+        void PumpModScreens(GameSession* live);
+        void DropModScreens(const std::string& plugin);
+        void SetupModSystem();
+        void PumpModSystem(GameSession* live);
+        void DropModSystem(const std::string& plugin);
+        // Whether a plugin shows a text field of its own.
+        bool WantsTextInput() const;
+        void SetupModScene();
+        void PumpModScene(GameSession* live);
+        void DropModScene(const std::string& plugin);
+        void CollectSceneLights(std::vector<dynlight::Light>& out);
+        void StyleSceneFog(FogState& fog, int medium);
+        void StyleSceneFrame(FrameParams& params);
+        // Decals and waypoints. The light of the frame has to be there already.
+        void PrepareModScene(entity::EntityRenderer::FrameIn& in);
+        void SetupModMotion();
+        void PumpModMotion(GameSession* live);
+        void DropModMotion(const std::string& plugin);
+        // Puts the camera of a running path in the place of a detached one.
+        void FollowCameraPath(const glm::vec3& eye);
+        void ShakeModCamera(glm::mat4& viewEffect);
+        // The bones, tints and scales that plugins gave to single actors.
+        void PoseModActors();
+        void StyleModActors();
         void SetupModRev2();
         void PumpModRev2();
         void DropModRev2(const std::string& plugin);
@@ -513,6 +592,23 @@ namespace perlin {
         const GameSession* commandSession = nullptr;
         bool commandsPublished = false;
         uint32_t modCommandsVersion = 0;
+        // Defined in the source files of these areas.
+        struct ModCullState;
+        std::shared_ptr<ModCullState> cullArea;
+        struct ModVisualState;
+        std::shared_ptr<ModVisualState> visualArea;
+        struct ModActorsState;
+        std::shared_ptr<ModActorsState> actorsArea;
+        struct ModHudState;
+        std::shared_ptr<ModHudState> hudArea;
+        struct ModScreensState;
+        std::shared_ptr<ModScreensState> screensArea;
+        struct ModSystemState;
+        std::shared_ptr<ModSystemState> systemArea;
+        struct ModSceneState;
+        std::shared_ptr<ModSceneState> sceneArea;
+        struct ModMotionState;
+        std::shared_ptr<ModMotionState> motionArea;
         mods::OpScope scope{deps.manager};
 
     private:

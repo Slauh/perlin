@@ -49,6 +49,8 @@ namespace perlin::server {
           containers(containers), players(players), events(events) {}
 
     bool BlockPlacement::Place(Session& by, const BlockPos& clicked, int face, double clickY) {
+        if (face < kDown || face >= static_cast<int>(kFaceOffsets.size()))
+            return false;
         const auto there = blocks.Read(clicked);
         BlockPos at = clicked.Beside(face);
         const auto refuse = [&] {
@@ -83,8 +85,28 @@ namespace perlin::server {
             const auto whole = DoubledSlab(at, block, face == kDown || (face != kUp && clickY > 0.5));
             return (whole && PlaceSlabHalf(by, at, *whole, *item)) || refuse();
         }
-        const auto form = FormOnFace(block, face);
-        return (form && PlaceNew(by, at, *form, {face, clickY, by.Yaw(), by.Pitch()}, *item)) || refuse();
+        PlacementAim aim{.face = face, .clickY = clickY, .yaw = by.Yaw(),
+                         .feet = {by.X() - at.x - 0.5, by.Y() - 1.62 - at.y, by.Z() - at.z - 0.5}};
+        auto& registry = BlockRegistry::Instance();
+        if (registry.Name(block) == "minecraft:end_rod")
+            aim.support = blocks.Read(at.Beside(face ^ 1));
+        if (table[block].footing == BlockRules::Footing::Torch) {
+            if (waterlog::IsWater(*space) || waterlog::IsWater(blocks.ReadLiquid(at)))
+                return refuse();
+            // Match the prediction order. Probe support before invoking any plugin or consuming an item.
+            const auto heldBy = [&](int side) {
+                if (side == kDown || !blocks.Read(at.Beside(side ^ 1)))
+                    return false;
+                aim.face = side;
+                const auto id = OrientedState(registry, block, aim);
+                const std::array<PlannedBlock, 1> plan{{{at, id, std::nullopt}}};
+                return support.Holds(at, id, plan);
+            };
+            if (!heldBy(face) && !heldBy(2) && !heldBy(3) && !heldBy(4) && !heldBy(5) && !heldBy(kUp))
+                return refuse();
+        }
+        const auto form = FormOnFace(block, aim.face);
+        return (form && PlaceNew(by, at, *form, aim, *item)) || refuse();
     }
 
     // The double slab of the slab at a place, when the other half is the free one.

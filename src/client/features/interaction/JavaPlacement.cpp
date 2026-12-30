@@ -1,4 +1,5 @@
 #include "client/features/interaction/JavaInteraction.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "world/level/ItemRules.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
@@ -121,6 +122,7 @@ namespace perlin::interaction {
             const auto& at = result.changes.front().at;
             if (!name.empty()) {
                 services.sounds.PlayBlockEvent(name, "place", glm::dvec3(at.x, at.y, at.z) + 0.5);
+                mods::ActorWatch::Get().Add(mods::note::Block{{at.x, at.y, at.z}, name, use.face, true});
             }
         }
         if (result.usesItem && SessionGameMode(live) != ui::GameMode::Creative) {

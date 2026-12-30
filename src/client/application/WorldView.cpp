@@ -79,6 +79,13 @@ namespace perlin {
                                     &interaction.aimHit,
                                     [this](const ui::HudItem& item, const glm::mat4& pose) {
                                         handRenderer.DrawActivatedItem(item, pose);
+                                    },
+                                    [this](const entity::EntityRenderer::FrameIn& in, int w, int h) {
+                                        modHost.DrawModDolls(in, dollSelf, w, h);
+                                    },
+                                    [this]() -> screen::HudScreen::PaperDollTune {
+                                        const auto tune = modHost.ModPaperDoll();
+                                        return {tune.hidden, tune.dx, tune.dy, tune.scale, tune.yaw};
                                     }}};
     }
 

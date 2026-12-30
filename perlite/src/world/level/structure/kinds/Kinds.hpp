@@ -5,6 +5,10 @@
 
 namespace perlin::server::structure {
     enum class VillageStyle { Plains, Desert, Savanna, Snowy, Taiga };
+    void BuildCamp(Start& start);
+    std::shared_ptr<Blueprint> ReadPiece(const WorldProbe& world, const std::string& path, bool carve = true);
+    bool PlaceModel(Start& start, const std::string& path, int x, int y, int z, int turn,
+                    bool mirror = false, bool carve = true);
     void BuildVillage(Start& start, VillageStyle style);
     void BuildPillagerOutpost(Start& start);
     void BuildAncientCity(Start& start);

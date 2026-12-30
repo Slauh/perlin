@@ -18,6 +18,7 @@ namespace perlin::server::structure {
     // Terrain queries used when choosing structure starts.
     struct WorldProbe {
         std::string dataDir;
+        bool bedrockProfile = true;
         int64_t seed = 0;
         int dimension = kOverworld;
         int minY = -64, maxY = 319;
@@ -25,6 +26,8 @@ namespace perlin::server::structure {
         std::function<int(int x, int z)> surface;
         // One above the highest solid block.
         std::function<int(int x, int z)> ground;
+        // Village foundations need the carved surface instead of a noise estimate.
+        std::function<int(int, int)> villageFloor;
         // The biome at a block, an index into kGeneratorBiomes.
         std::function<int(int x, int y, int z)> biome;
 
@@ -70,6 +73,11 @@ namespace perlin::server::structure {
 
         const WorldProbe& world;
         int chunkX, chunkZ;
+        bedrock::MersenneTwister PopulationRandom() const {
+            const auto seed = static_cast<uint32_t>(world.seed);
+            return bedrock::MersenneTwister(bedrock::DecorationSeed(
+                seed, bedrock::LargeFeatureMultipliers(seed), chunkX, chunkZ));
+        }
         LegacyRandom random;
         std::string_view type;
         bool levelsGround = false;
@@ -99,6 +107,7 @@ namespace perlin::server::structure {
         // Writes what falls in the chunk.
         void Place(int chunkX, int chunkZ, ChunkColumn& out) const;
         // The start of a structure type nearest (x, z) within `radius` chunks.
+        bool Supports(std::string_view type) const;
         bool Locate(const std::string& type, int x, int z, int radius, int& outX, int& outZ) const;
         std::vector<std::shared_ptr<const Start>> StartsNear(int chunkX, int chunkZ) const;
 

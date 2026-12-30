@@ -73,6 +73,7 @@ namespace perlin::server::bedrock {
         SpawnRules spawnRules;
         std::unique_ptr<structure::StructureGenerator> structures;
         std::unique_ptr<TrialChambers> chambers;
+        mutable ChunkCache<std::array<int16_t, 256>> villageHeights{512};
         mutable ChunkCache<CornerColumns> corners{1024};
         mutable ChunkCache<BiomeSamples> biomeSamples{16384};
         mutable ChunkCache<SurfaceWindow::Tile> surfaceTiles{16384};

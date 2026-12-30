@@ -19,6 +19,14 @@ namespace perlin::ui {
         float x = 0, y = 0, width = 0, height = 0, alpha = 1;
     };
 
+    // How a plugin shows a chat line. Moves and scales around the left side of its message.
+    struct ChatLineView {
+        float dx = 0, dy = 0, scale = 1, alpha = 1;
+        uint32_t background = 0; // ARGB
+        bool customBackground = false;
+        bool operator==(const ChatLineView&) const = default;
+    };
+
     struct HudItem {
         std::string name;
         int count = 0;
@@ -102,6 +110,7 @@ namespace perlin::ui {
         int fpsCounter = 0, hudOpacity = 100, hudTextBackground = 0;
         bool hudContrast = false;
         bool actionBarBackground = false;
+        bool pluginActionBar = false; // a plugin asks for that background
         bool animateChat = false;
         motion::Chat chatMotion{};
         bool chatInMotion = false;
@@ -191,8 +200,16 @@ namespace perlin::ui {
             std::vector<Click> clicks;
             ChatImage image;
             float textOffset = 0;
+            // Colours of a plugin for parts of the text.
+            struct Paint {
+                size_t begin = 0, end = 0;
+                uint32_t argb = 0;
+                bool operator==(const Paint&) const = default;
+            };
+            std::vector<Paint> paints;
+            ChatLineView view;
             std::string sender, headKey;
-            uint64_t message = 0;
+            uint64_t message = 0; // shared by the wrapped lines of a message
             motion::ChatPose pose{};
         };
         struct SubtitleLine {
@@ -231,6 +248,7 @@ namespace perlin::ui {
         bool chatOpen = false;
         bool chatScrolled = false;
         int chatTotalLines = 0, chatScroll = 0;
+        float chatScrollPart = 0; // part of a line that a smooth scroll is past chatScroll
         float chatScale = 1.0f;
         int chatWrapWidth = 320;
         int chatLineHeight = 9;

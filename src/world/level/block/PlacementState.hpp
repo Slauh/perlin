@@ -24,6 +24,7 @@ namespace perlin {
         // The player's feet, seen from the middle of the floor of the placed cell. Too far away to look
         // down or up at it unless told otherwise.
         std::array<double, 3> feet{0, 0, -3};
+        std::optional<uint16_t> support = std::nullopt;
     };
 
     // The other half of a door, a tall plant or a bed, seen from one half.

@@ -1,4 +1,5 @@
 #include "client/features/mods/ModHost.hpp"
+#include "client/features/mods/PacketFields.hpp"
 #include "client/features/mods/PacketRules.hpp"
 
 #include <bitset>
@@ -334,8 +335,9 @@ namespace perlin {
                 const std::string name = proto::PacketName(id);
                 if (name == "unknown")
                     continue;
+                const bool known = mods::packets::Known(id);
                 for (const auto direction : {abi::PacketDirection::Incoming, abi::PacketDirection::Outgoing})
-                    out.types.push_back({id, name, direction, false, false});
+                    out.types.push_back({id, name, direction, known, known});
             }
             w.write(out);
             return Status::Ok;

@@ -53,6 +53,8 @@ namespace perlin {
         TerrainSurfaceShade,
         TerrainSurfaceBake,
         TerrainSurfaceCopy,
+        UiEffect,
+        ModGrade,
         Count
     };
 
@@ -96,6 +98,15 @@ namespace perlin {
         TerrainVisibility,
         TerrainSurface,
         TerrainSurfaceBake,
+        // Interface draws after one that reads the picture below it.
+        GuiOver,
+        TopOver,
+        Backdrop1,
+        Backdrop2,
+        Backdrop3,
+        Backdrop4,
+        GroundFog,
+        ModGrade,
         Count
     };
     const char* ViewName(View v);

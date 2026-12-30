@@ -273,7 +273,7 @@ namespace {
         s.tracker.Swing(Stage::id);
     }
     void swims(Stage& s) {
-        motion::Terrain sea;
+        entity::motion::Terrain sea;
         sea.query = [](int, int, int) {
             physics::BlockShape water;
             water.fluid = 1;

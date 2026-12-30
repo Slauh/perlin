@@ -37,6 +37,7 @@ namespace perlin::server::structure {
                                                {"village_savanna", Village<VillageStyle::Savanna>, true},
                                                {"village_snowy", Village<VillageStyle::Snowy>, true},
                                                {"village_taiga", Village<VillageStyle::Taiga>, true}};
+        constexpr StructureKind kCamps[] = {{"abandoned_camp", BuildCamp}};
         constexpr StructureKind kOutposts[] = {{"pillager_outpost", BuildPillagerOutpost, true}};
         constexpr StructureKind kAncientCities[] = {{"ancient_city", BuildAncientCity, true}};
         constexpr StructureKind kTrailRuins[] = {{"trail_ruins", BuildTrailRuins}};
@@ -91,7 +92,7 @@ namespace perlin::server::structure {
             case Grid::Even:
             case Grid::Triangular: {
                 bedrock::MersenneTwister random(
-                    static_cast<uint32_t>(RegionSeed(seed, regionX, regionZ, salt)));
+                    bedrock::RegionSeed(static_cast<uint32_t>(seed), regionX, regionZ, salt));
                 const auto draw = [&] {
                     const int first = random.NextInt(range);
                     return grid == Grid::Even ? first : (first + random.NextInt(range)) / 2;
@@ -109,14 +110,17 @@ namespace perlin::server::structure {
     namespace {
         using Set = StructureGenerator::Set;
         using Grid = Set::Grid;
-        const Set kVillageSet{Grid::Triangular, 34, 8, 10387312, 1, kVillages};
+        const Set kCampSet{Grid::Legacy, 37, 8, 91231127, 2, kCamps};
+        const Set kBedrockTrail{Grid::Legacy, 34, 8, 83469867, 2, kTrailRuins};
+        const Set kBedrockPortal{Grid::Even, 25, 10, 40552231, 1, kNetherPortals};
+        const Set kVillageSet{Grid::Triangular, 34, 8, 10387312, 5, kVillages};
         const Set kOutpostSet{Grid::Triangular, 80, 24, 165745296, 1, kOutposts};
         // In the order they are written: later sets replace earlier ones.
-        const Set kOverworldSets[] = {{Grid::Triangular, 24, 8, 20083232, 1, kAncientCities},
+        const Set kOverworldSets[] = {{Grid::Triangular, 24, 8, 20083232, 3, kAncientCities},
                                       {Grid::Legacy, 34, 8, 83469867, 1, kTrailRuins},
                                       {Grid::Even, 24, 4, 165745295, 1, kShipwrecks},
                                       {Grid::Even, 20, 8, 14357621, 1, kOceanRuins},
-                                      {Grid::Even, 40, 15, 40552231, 1, kRuinedPortals},
+                                      {Grid::Even, 40, 15, 40552231, 2, kRuinedPortals},
                                       {Grid::Triangular, 4, 2, 16842397, 0, kBuriedTreasures},
                                       {Grid::AnyChunk, 1, 0, 0, 8, kMineshafts},
                                       {Grid::Triangular, 32, 5, 10387313, 2, kMonuments},
@@ -185,12 +189,14 @@ namespace perlin::server::structure {
         if (probe.dimension == kOverworld) {
             sets = {&kVillageSet, &kOutpostSet};
             for (const Set& set : kOverworldSets) {
-                sets.push_back(&set);
+                sets.push_back(probe.bedrockProfile && set.kinds.data() == kTrailRuins ? &kBedrockTrail : &set);
             }
+            if (probe.bedrockProfile)
+                sets.push_back(&kCampSet);
             strongholds = StrongholdChunks(probe.seed);
         } else {
             for (const Set& set : kNetherSets) {
-                sets.push_back(&set);
+                sets.push_back(probe.bedrockProfile && set.kinds.data() == kNetherPortals ? &kBedrockPortal : &set);
             }
         }
     }
@@ -280,6 +286,8 @@ namespace perlin::server::structure {
     namespace {
         // The names a structure answers to: its own and the game's names for groups.
         bool TypeMatches(std::string_view type, std::string_view name) {
+            if (type == "ruined_portal" && name == "ruined_portal_nether")
+                return true;
             if (type == "village") {
                 return name.starts_with("village");
             }
@@ -292,6 +300,14 @@ namespace perlin::server::structure {
             }
             return type == name || (type == "bastion" && name == "bastion_remnant");
         }
+    }
+
+    bool StructureGenerator::Supports(std::string_view type) const {
+        for (const auto* set : sets)
+            for (const auto& kind : set->kinds)
+                if (TypeMatches(type, kind.type))
+                    return true;
+        return false;
     }
 
     bool StructureGenerator::Locate(const std::string& type, int x, int z, int radius, int& outX,
@@ -338,23 +354,32 @@ namespace perlin::server::structure {
                     }
                 }
             } else {
-                for (int rx = FloorDiv(cx - radius, set->spacing); rx <= FloorDiv(cx + radius, set->spacing);
-                     ++rx) {
-                    for (int rz = FloorDiv(cz - radius, set->spacing);
-                         rz <= FloorDiv(cz + radius, set->spacing); ++rz) {
-                        const auto at = set->StartIn(probe.seed, rx, rz);
-                        const double d = at ? std::hypot(at->x - cx, at->z - cz) : best;
-                        if (d >= best) {
-                            continue;
-                        }
-                        const auto start = StartOf(i, *at);
-                        if (start && TypeMatches(type, start->type)) {
-                            best = d;
-                            outX = (start->box.x0 + start->box.x1) / 2;
-                            outZ = (start->box.z0 + start->box.z1) / 2;
-                        }
+                // Check the closest candidate first. Building a village may sample several chunks.
+                const int rx = FloorDiv(cx, set->spacing), rz = FloorDiv(cz, set->spacing);
+                const auto visit = [&](int dx, int dz) {
+                    const auto at = set->StartIn(probe.seed, rx + dx, rz + dz);
+                    if (!at)
+                        return;
+                    const double d = std::hypot(at->x * 16 + 8.0 - x, at->z * 16 + 8.0 - z);
+                    if (d > radius * 16.0 || d >= best)
+                        return;
+                    const auto start = StartOf(i, *at);
+                    if (start && TypeMatches(type, start->type)) {
+                        best = d;
+                        const auto& box = start->pieces.front().box;
+                        outX = (box.x0 + box.x1) / 2;
+                        outZ = (box.z0 + box.z1) / 2;
                     }
-                }
+                };
+                if (radius >= 0)
+                    visit(0, 0);
+                for (int r = 1; r <= radius / set->spacing + 1 && (r - 1) * set->spacing * 16 < best; ++r)
+                    for (int j = -r; j < r; ++j) {
+                        visit(j, -r);
+                        visit(r, j);
+                        visit(-j, r);
+                        visit(-r, -j);
+                    }
             }
             if (best < 1e300) {
                 return true;
@@ -395,14 +420,17 @@ namespace perlin::server::structure {
             }
 
             void Write(const Piece& piece, bool levelsGround) {
-                if (levelsGround) {
+                const auto& name = piece.blueprint->name;
+                const bool street = name.starts_with("village/") &&
+                    (name.contains("/streets/") || name.contains("/terminators/"));
+                if (levelsGround && !street) {
                     LevelGround(piece);
                 }
                 if (piece.sandstoneFrom) {
                     PropOnSandstone(piece);
                 }
                 PlaceSupports(piece);
-                PlaceBlocks(piece);
+                PlaceBlocks(piece, street);
                 PlaceExtras(piece);
             }
 
@@ -427,7 +455,9 @@ namespace perlin::server::structure {
                     const int topY = ground[static_cast<size_t>(x * 16 + z)] - 1;
                     const uint16_t top = out.Get(x, topY, z);
                     const uint16_t under = top == grass ? dirt : top;
-                    for (int y = piece.box.y0 + 1; y <= std::min(piece.box.y1, probe.maxY); ++y) {
+                    const int clearTo = piece.blueprint->name.find("/town_centers/") != std::string::npos
+                                            ? std::max(topY, piece.box.y1) : piece.box.y1;
+                    for (int y = piece.box.y0 + 1; y <= std::min(clearTo, probe.maxY); ++y) {
                         const uint16_t here = out.Get(x, y, z);
                         if (here != BlockRegistry::kAir && !NameHas(here, {"water"})) {
                             Set(x, y, z, BlockRegistry::kAir);
@@ -477,15 +507,24 @@ namespace perlin::server::structure {
                 }
             }
 
-            void PlaceBlocks(const Piece& piece) {
+            void PlaceBlocks(const Piece& piece, bool street) {
                 const Blueprint& blueprint = *piece.blueprint;
                 ForColumns(piece.box, [&](int x, int z) {
                     const auto [localX, mirroredZ] =
                         Turned(-piece.turns, baseX + x - piece.x, baseZ + z - piece.z);
                     const int localZ = piece.mirrorZ ? -mirroredZ : mirroredZ;
+                    int floor = piece.y;
+                    if (street) {
+                        if (!blueprint.At(localX, 0, localZ))
+                            return;
+                        floor = probe.villageFloor ? probe.villageFloor(baseX + x, baseZ + z) :
+                                                    probe.ground(baseX + x, baseZ + z) - 1;
+                        if (floor <= probe.minY || floor + blueprint.sizeY - 1 > probe.maxY)
+                            return;
+                    }
                     for (int y = 0; y < blueprint.sizeY; ++y) {
                         if (const uint8_t state = blueprint.At(localX, y, localZ)) {
-                            Set(x, piece.y + y, z, piece.blocks[state - 1]);
+                            Set(x, floor + y, z, piece.blocks[state - 1]);
                         }
                     }
                 });

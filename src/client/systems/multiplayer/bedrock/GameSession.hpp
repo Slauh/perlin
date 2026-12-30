@@ -74,6 +74,7 @@ namespace perlin::bedrock {
         std::optional<perlin::session::RecipeDetail> InspectRecipe(int index) override;
         std::vector<perlin::session::RecipeEntry> GetRecipes(int side) const override;
         bool TakeHorseOpened() override;
+        std::vector<uint8_t> StackTag(int address) const override;
         bool HeldItemUseOnCooldown() const override;
         bool HeldItemIsChargedCrossbow() const override;
         bool CanStartUsingHeldItem(bool inWaterOrRain) const override;

@@ -231,6 +231,10 @@ namespace perlin::server::bedrock {
         std::array<std::once_flag, std::size(templateNames)> once;
         std::array<Model, std::size(templateNames)> models;
         ChunkCache<std::vector<Piece>> layouts{64};
+        ChunkPos Candidate(int rx, int rz) const {
+            LegacyRandom grid(WrapAdd(seed, 94251327LL + 341873128712LL * rx + 132897987541LL * rz));
+            return {rx * 34 + grid.NextInt(22), rz * 34 + grid.NextInt(22)};
+        }
         const Model& Get(int i) {
             std::call_once(once[i], [&] {
                 models[i] = ReadModel(dir, i);
@@ -339,6 +343,35 @@ namespace perlin::server::bedrock {
         data->seed = seed;
         data->dir = std::move(dir);
     }
+    bool TrialChambers::Locate(int x, int z, int radius, int& outX, int& outZ,
+                               const std::function<int(int, int, int)>& biome) const {
+        const auto region = [](int v) { return v / 34 - (v % 34 < 0); };
+        std::vector<std::pair<int64_t, ChunkPos>> candidates;
+        for (int rx = region((x >> 4) - radius); rx <= region((x >> 4) + radius); ++rx)
+            for (int rz = region((z >> 4) - radius); rz <= region((z >> 4) + radius); ++rz) {
+                const auto pos = data->Candidate(rx, rz);
+                const int64_t dx = pos.x * 16LL - x, dz = pos.z * 16LL - z;
+                const auto distance = dx * dx + dz * dz;
+                if (distance <= 256LL * radius * radius)
+                    candidates.emplace_back(distance, pos);
+            }
+        std::stable_sort(candidates.begin(), candidates.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (const auto& entry : candidates) {
+            const auto pos = entry.second;
+            const auto plan = data->layouts.Get(pos.x, pos.z, [&] {
+                return data->Assemble(pos.x, pos.z, biome);
+            });
+            if (plan->empty())
+                continue;
+            const auto& box = plan->front().box;
+            outX = (box.lo.x + box.hi.x) / 2;
+            outZ = (box.lo.z + box.hi.z) / 2;
+            return true;
+        }
+        return false;
+    }
+
     void TrialChambers::Place(ChunkPos pos, ChunkColumn& column,
                               const std::function<int(int, int, int)>& biome) const {
         auto region = [](int v) {
@@ -348,9 +381,7 @@ namespace perlin::server::bedrock {
         const auto bulb = blocks.Id("waxed_copper_bulb");
         for (int rx = region(pos.x - 9); rx <= region(pos.x + 9); ++rx)
             for (int rz = region(pos.z - 9); rz <= region(pos.z + 9); ++rz) {
-                LegacyRandom grid(
-                    WrapAdd(data->seed, 94251327LL + 341873128712LL * rx + 132897987541LL * rz));
-                int x = rx * 34 + grid.NextInt(22), z = rz * 34 + grid.NextInt(22);
+                const auto [x, z] = data->Candidate(rx, rz);
                 if (std::abs(x - pos.x) > 9 || std::abs(z - pos.z) > 9)
                     continue;
                 auto plan = data->layouts.Get(x, z, [&] {

@@ -567,6 +567,14 @@ int main(int argc, char** argv) {
             run("/defaultgamemode spectator");
             CHECK(server.config.gameMode == 6);
             run("/defaultgamemode creative");
+            run("/setblock 5 60 5 oak_log [\"pillar_axis\" = \"x\"]");
+            CHECK(texts().contains("Changed the block"));
+            run("/testforblock 5 60 5 oak_log[pillar_axis=x]");
+            CHECK(texts().contains("Successfully found"));
+            run("/testforblock 5 60 5 oak_log[pillar_axis=z]");
+            CHECK(!texts().contains("Successfully found"));
+            run("/setblock 5 60 5 oak_log[pillar_axis=invalid]");
+            CHECK(texts().contains("Invalid state"));
             run("/setblock 5 60 5 stone");
             CHECK(texts().contains("Changed the block at 5, 60, 5"));
             CHECK(NameAt(server, 5, 60, 5).contains("stone"));
@@ -621,6 +629,8 @@ int main(int argc, char** argv) {
             run("/tellraw @s {\"text\":\"raw \",\"extra\":[{\"text\":\"words\"}]}");
             CHECK(texts().contains("raw words"));
             run("/locate biome plains");
+            CHECK(texts().contains("flat world"));
+            run("/minecraft:locate biome minecraft:plains");
             CHECK(texts().contains("flat world"));
             run("/locate biome nowhere_land");
             CHECK(texts().contains("Unknown biome 'nowhere_land'"));
@@ -895,6 +905,20 @@ int main(int argc, char** argv) {
             const proto::AvailableCommandsPacketCommandDataEntry* give = nullptr;
             const proto::AvailableCommandsPacketCommandDataEntry* gamemode = nullptr;
             for (const auto& e : packet.commandData) {
+                if (e.name == "locate") {
+                    CHECK(e.overloads.size() == 2);
+                    if (e.overloads.size() == 2 && e.overloads[1].parameters.size() == 2) {
+                        const auto index = static_cast<size_t>(e.overloads[1].parameters[1].valueType);
+                        CHECK(index < packet.enums.size());
+                        if (index < packet.enums.size()) {
+                            const auto& ids = packet.enums[index].values;
+                            for (const char* expected : {"village", "trial_chambers", "fortress", "end_city"})
+                                CHECK(std::ranges::any_of(ids, [&](auto id) {
+                                    return id < packet.enumValues.size() && packet.enumValues[id] == expected;
+                                }));
+                        }
+                    }
+                }
                 if (e.name == "give")
                     give = &e;
                 if (e.name == "gamemode")
@@ -1503,12 +1527,16 @@ int main(int argc, char** argv) {
             survival.dimensions.World(0).SetBlock(-12, -61, -12, farmland);
             survival.dimensions.World(0).SetBlock(-12, -60, -12, wheat);
             CHECK(survival.rules.Set("randomtickspeed", 4096));
-            carol.Settle(40);
-            const uint16_t now = survival.dimensions.World(0).GetBlock(-12, -60, -12);
+            uint16_t now = wheat;
             int growth = 0;
-            for (const auto& [k, v] : BlockRegistry::Instance().States(now))
-                if (k == "growth")
-                    growth = std::get<int32_t>(v);
+            // Growth is random: 40 ticks alone leave the wheat as it is in about one run of twenty.
+            for (int wait = 0; wait < 10 && growth == 0; ++wait) {
+                carol.Settle(40);
+                now = survival.dimensions.World(0).GetBlock(-12, -60, -12);
+                for (const auto& [k, v] : BlockRegistry::Instance().States(now))
+                    if (k == "growth")
+                        growth = std::get<int32_t>(v);
+            }
             CHECK(BlockRegistry::Instance().Name(now) == "minecraft:wheat" && growth > 0);
             CHECK(survival.rules.Set("randomtickspeed", 1));
         }

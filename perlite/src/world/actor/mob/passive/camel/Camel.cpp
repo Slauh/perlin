@@ -9,7 +9,7 @@ namespace perlin::server::mobs {
         def.health = 32.0f;
         def.speed = 0.09f;
         def.damage = 0.0f;
-        def.flags = mobflag::Panic;
+        def.flags = mobflag::Breeds | mobflag::Panic;
         def.tempt = "cactus";
         def.drops = "";
         def.families = "camel,mob";

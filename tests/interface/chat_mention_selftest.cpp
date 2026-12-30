@@ -586,3 +586,30 @@ TEST(ChatSender, ServerIdentityPrecedesDecoratedNames) {
     line.text = "A message mentioning Bob » hi";
     EXPECT_TRUE(resolve().empty());
 }
+
+TEST(ChatCommands, FiltersBranchesAndGroupsCoordinates) {
+    ChatLog chat;
+    HudState hud;
+    const CommandParam biome{.name = "biome", .values = {"biome"}, .hardEnum = true};
+    const CommandParam structure{.name = "structure", .values = {"structure"}, .hardEnum = true};
+    const CommandParam region{.name = "name", .values = {"minecraft:plains"}};
+    const CommandParam building{.name = "name", .values = {"village"}, .hardEnum = true};
+    const CommandParam pos{.name = "position", .position = true};
+    const CommandParam block{.name = "block", .values = {"stone"}, .hardEnum = true};
+    const CommandParam target{.name = "target", .target = true};
+    chat.SetCommands({{"locate", "", {{biome, region}, {structure, building}}},
+                      {"fill", "", {{pos, pos, block}}},
+                      {"give", "", {{target, block}}}});
+    const auto check = [&](const std::string& input, const std::string& expected) {
+        chat.Open(input, 0);
+        chat.Fill(hud, 0, 0);
+        EXPECT_EQ(hud.chatSuggestions, std::vector<std::string>{expected}) << input;
+        chat.Close();
+    };
+    check("/locate biome ", "minecraft:plains");
+    check("/locate STRUCTURE ", "village");
+    check("/locate structure minecraft:v", "minecraft:village");
+    check("/fill ~ ~ ~ 12 -4 11 st", "stone");
+    check("/give \"Alice Smith\" st", "stone");
+    check("/give @a[name=\"Alice Smith\", r=5] st", "stone");
+}

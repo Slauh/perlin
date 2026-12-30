@@ -20,7 +20,9 @@ namespace perlin::server::bedrock {
         const auto& tree = BiomeTree::Overworld();
         const auto def = terrain.Definition();
         const int bottom = def.minY + 5;
-        const int reach = std::min(radius, 4000);
+        if (radius < 0 || cancel.load())
+            return {};
+        const int reach = std::min(radius, 6400);
         const auto search = [&](int cx, int cz, int extent, int step, int top) -> std::optional<BiomeHit> {
             if (top < bottom || cancel.load())
                 return {};
@@ -67,7 +69,7 @@ namespace perlin::server::bedrock {
                         return {};
                     const auto [i, j, k] = cell.pos;
                     const int px = cx - extent + (a + i) * step, pz = cz - extent + (c + k) * step;
-                    if (radius < 4000 && (std::abs(px - x) > radius || std::abs(pz - z) > radius))
+                    if (std::abs(px - x) > reach || std::abs(pz - z) > reach)
                         continue;
                     const int y = bottom + (b + j) * step;
                     auto& column = columns[i * 16 + k];
@@ -79,6 +81,9 @@ namespace perlin::server::bedrock {
             }
             return {};
         };
+        const int here = surface(x, z);
+        if (ClimateBiomeAt(terrain, x, here, z) == id)
+            return BiomeHit{x, here, z};
         for (int offset : {0, 32}) {
             if (offset > reach || cancel.load())
                 break;

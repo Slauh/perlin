@@ -1,4 +1,5 @@
 #include "client/systems/hud/ButtonPalette.hpp"
+#include "client/ui/HudOverrides.hpp"
 #include "client/ui/draw/SceneView.hpp"
 
 #include <algorithm>
@@ -395,6 +396,7 @@ namespace perlin::ui::draw {
                 }
                 if (hitIndex.size() <= static_cast<size_t>(idx))
                     hitIndex.resize(static_cast<size_t>(idx) + 1, -1);
+                h.shift = canvas.Shift();
                 hitIndex[static_cast<size_t>(idx)] = static_cast<int>(out.hits.size());
                 out.hits.push_back(h);
             }
@@ -422,6 +424,17 @@ namespace perlin::ui::draw {
                 clipStack.pop_back();
                 canvas.PopClip();
             }
+            void AddShift(Shift shift) {
+                for (int outer = canvas.Shift(); outer >= 0;
+                     outer = out.shifts[static_cast<size_t>(outer)].parent)
+                    if (!out.shifts[static_cast<size_t>(outer)].view.empty()) {
+                        shift.parent = outer;
+                        break;
+                    }
+                out.shifts.push_back(std::move(shift));
+                canvas.SetShift(static_cast<int>(out.shifts.size()) - 1);
+            }
+
             bool PackBackdrop(const Ctx& c) const {
                 // Pack image and gradient names are lost during emission. Use the
                 // evaluated screen bounds, including overscan and ancestor clipping.
@@ -463,11 +476,19 @@ namespace perlin::ui::draw {
                                     : n.layer == "export" ? UiLayer::Export
                                                           : UiLayer::Gui);
                 const int previousShift = canvas.Shift();
+                const bool viewed = !n.key.empty() && HasClass(n, "hud-view");
+                if (viewed) {
+                    Shift shift{"view", c.ax, c.ay};
+                    shift.view = n.key;
+                    if (!n.tint.empty())
+                        shift.tint = static_cast<uint32_t>(std::strtoul(n.tint.c_str(), nullptr, 16));
+                    AddShift(std::move(shift));
+                    canvas.PushUnclipped();
+                }
                 const bool movable = n.id == "cursor" || n.id == "tip" || n.id == "dim" ||
                                      (scene.theme == Theme::Form && n.id == "bg");
                 if ((scene.theme == Theme::Title && n.id == "pano") || movable) {
-                    out.shifts.push_back({n.id, c.ax, c.ay});
-                    canvas.SetShift(static_cast<int>(out.shifts.size()) - 1);
+                    AddShift({n.id, c.ax, c.ay});
                 }
                 const bool followed = followsPointer;
                 if (follows) {
@@ -476,8 +497,7 @@ namespace perlin::ui::draw {
                     std::istringstream in(n.key);
                     if (in >> limits[0] >> limits[1] >> limits[2] >> limits[3])
                         shift.limits = limits;
-                    out.shifts.push_back(std::move(shift));
-                    canvas.SetShift(static_cast<int>(out.shifts.size()) - 1);
+                    AddShift(std::move(shift));
                     followsPointer = true;
                 }
                 RecordHit(idx);
@@ -506,6 +526,8 @@ namespace perlin::ui::draw {
                     }
                 }
                 canvas.SetShift(previousShift);
+                if (viewed)
+                    canvas.PopClip();
                 followsPointer = followed;
                 if (scopedLayer)
                     canvas.SetLayer(layerBefore);
@@ -957,10 +979,42 @@ namespace perlin::ui::draw {
         return static_cast<float>(Flow(runs, style, std::max(1.0f, width)).size()) * style.line;
     }
 
+    namespace {
+        // The colours of the views are fixed in the vertices. Their middle is the one of what they draw.
+        void FinishViews(Rendered& out) {
+            for (Batch& batch : out.batches)
+                for (int at = batch.shift; at >= 0; at = out.shifts[static_cast<size_t>(at)].parent) {
+                    Shift& shift = out.shifts[static_cast<size_t>(at)];
+                    if (shift.view.empty())
+                        continue;
+                    const Bounds& box = batch.bounds;
+                    shift.drawn.Add({box.left, box.top, box.right, box.bottom});
+                    if (shift.tint != 0xFFFFFFFF)
+                        for (UiVertex& vertex : batch.vertices)
+                            vertex.abgr = TintPremultiplied(vertex.abgr, shift.tint);
+                }
+        }
+    }
+
+    ShiftState ViewOfShift(const Rendered& r, int shift) {
+        ShiftState out;
+        for (; shift >= 0; shift = r.shifts[static_cast<size_t>(shift)].parent) {
+            const Shift& at = r.shifts[static_cast<size_t>(shift)];
+            if (at.view.empty())
+                continue;
+            const HudViewState view = HudViewNow(CurrentHudOverrides(), at.view, at.drawn);
+            out.transform = view.transform * out.transform;
+            out.alpha *= view.alpha;
+            out.viewed = true;
+        }
+        return out;
+    }
+
     void RenderScene(const Scene& scene, const HoverSet& hover, TextureSource& textures, int guiW, int guiH,
                      Rendered& out) {
         Drawer drawer(scene, hover, textures, out);
         drawer.Run(guiW, guiH);
+        FinishViews(out);
         if (scene.opacityPercent < 100) {
             const unsigned opacity = std::clamp(scene.opacityPercent, 0, 100);
             for (auto& batch : out.batches)
@@ -978,6 +1032,15 @@ namespace perlin::ui::draw {
             const Hit& h = r.hits[static_cast<size_t>(i)];
             if (!h.pointer)
                 continue;
+            if (h.shift >= 0) {
+                const ShiftState view = ViewOfShift(r, h.shift);
+                if (view.viewed && !(view.transform == Affine{})) {
+                    const auto at = view.transform.Inverse().Apply(x, y);
+                    if (at[0] >= h.x0 && at[1] >= h.y0 && at[0] < h.x1 && at[1] < h.y1)
+                        return i;
+                    continue;
+                }
+            }
             if (x < h.x0 || y < h.y0 || x >= h.x1 || y >= h.y1)
                 continue;
             if (x < h.cx0 || y < h.cy0 || x >= h.cx1 || y >= h.cy1)

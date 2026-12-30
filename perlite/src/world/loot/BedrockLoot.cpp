@@ -14,6 +14,7 @@
 
 namespace perlin::server::bedrockloot {
     namespace {
+#include "BedrockTables.inc"
         using V = json::View;
         namespace fs = std::filesystem;
         std::map<std::string, json::Document> tables;
@@ -502,38 +503,41 @@ namespace perlin::server::bedrockloot {
             }
         };
     }
-    Coverage Load(const std::string& pack) {
+    Coverage Load(const std::string& pack, bool includeBuiltin) {
         tables.clear();
         supported.clear();
         Coverage result;
-        if (pack.empty())
-            return result;
+        if (includeBuiltin) {
+            for (const auto& source : builtinTables)
+                if (auto table = json::Document::Parse(source.json))
+                    tables.emplace(source.key, std::move(*table));
+        }
         const fs::path root = fs::path(pack) / "loot_tables";
         std::error_code ec;
-        if (!fs::is_directory(root, ec))
-            return result;
-        for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec),
-             end;
-             it != end && !ec; it.increment(ec)) {
-            if (!it->is_regular_file(ec) || it->path().extension() != ".json")
-                continue;
-            if (it->file_size(ec) > 2 * 1024 * 1024 || ec)
-                continue;
-            std::ifstream in(it->path());
-            std::ostringstream text;
-            text << in.rdbuf();
-            auto table = json::Document::Parse(text.str());
-            if (!table)
-                continue;
-            auto key = Key(it->path().lexically_relative(root).generic_string());
-            // BDS deliberately represents no-loot tables by empty objects.
-            if (table->root().isObject() && table->root().empty())
-                table = json::Document::Parse(R"({"pools": []})");
-            if (!table->root()["pools"].isArray())
-                continue;
-            tables.emplace(key, std::move(*table));
-            ++result.read;
+        if (!pack.empty() && fs::is_directory(root, ec)) {
+            for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec),
+                 end;
+                 it != end && !ec; it.increment(ec)) {
+                if (!it->is_regular_file(ec) || it->path().extension() != ".json")
+                    continue;
+                if (it->file_size(ec) > 2 * 1024 * 1024 || ec)
+                    continue;
+                std::ifstream in(it->path());
+                std::ostringstream text;
+                text << in.rdbuf();
+                auto table = json::Document::Parse(text.str());
+                if (!table)
+                    continue;
+                auto key = Key(it->path().lexically_relative(root).generic_string());
+                // BDS deliberately represents no-loot tables by empty objects.
+                if (table->root().isObject() && table->root().empty())
+                    table = json::Document::Parse(R"({"pools": []})");
+                if (!table->root()["pools"].isArray())
+                    continue;
+                tables.insert_or_assign(key, std::move(*table));
+            }
         }
+        result.read = tables.size();
         for (const auto& [key, v] : tables) {
             std::set<std::string> stack;
             if (TableValid(key, stack))

@@ -9,6 +9,7 @@
 #include "world/level/lighting/LightRegistry.hpp"
 #include "client/features/worldview/FrameParamsBuilder.hpp"
 #include "client/features/interaction/PlayerInteraction.hpp"
+#include "client/features/mods/ModVisuals.hpp"
 #include "client/features/worldview/LocalPlayerView.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/ui/GuiScale.hpp"
@@ -146,11 +147,12 @@ namespace perlin::worldview {
             const float alpha = player.PartialTick();
             if (hand.viewBobbing) {
                 cameraBob = BobViewMatrix(bob, alpha, hand.bobStrength);
-                handBob = cameraBob;
+                handBob = hand.handBob == 1.0f ? cameraBob
+                                               : BobViewMatrix(bob, alpha, hand.bobStrength * hand.handBob);
                 if (bedrockHands) {
                     const float distance = bob.BedrockDistance(alpha);
                     const float amount = std::lerp(bob.bedrockBobO, bob.bedrockBob, alpha) * hand.bobStrength;
-                    handBob = entity::bedrock::HandView(distance, amount);
+                    handBob = entity::bedrock::HandView(distance, amount * hand.handBob);
                     if (options.BedrockAnimations())
                         cameraBob = entity::bedrock::CameraBob(distance, amount, camera.pitch);
                 }
@@ -158,8 +160,11 @@ namespace perlin::worldview {
             const float pitch = jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, alpha);
             jumpMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1, 0, 0));
         }
-        const glm::mat4 hurtMatrix =
-            live && playerEffects ? damage.ViewMatrix(partial, options.damageTilt) : glm::mat4(1.0f);
+        const auto& hurtFlash = modHost.ModVisuals().hurtFlash;
+        const float hurtShake = hurtFlash ? hurtFlash->shake : 1.0f;
+        const glm::mat4 hurtMatrix = live && playerEffects
+                                         ? damage.ViewMatrix(partial, options.damageTilt, hurtShake)
+                                         : glm::mat4(1.0f);
         camera.viewEffect = hurtMatrix * (hand.bobCamera ? cameraBob : glm::mat4(1.0f)) * jumpMatrix;
         if (live) {
             camera.viewEffect = live->Camera().ShakeMatrix() * camera.viewEffect;
@@ -205,6 +210,7 @@ namespace perlin::worldview {
         frustum = Frustum::FromViewProjection(viewProjection);
         eye = camera.EyePosition();
         graphics = GraphicsSettings::From(options);
+        modHost.NoteCullView(frustum, eye, stage.levelRenderer.EffectiveDistance());
     }
 
     EffectFog FrameParamsBuilder::SightEffects(const FrameContext& f, const Stage& stage) const {
@@ -319,7 +325,16 @@ namespace perlin::worldview {
         if (!eyeInLava && f.fogType != FogType::PowderSnow)
             ApplyEffectFog(fog, SightEffects(f, stage),
                            static_cast<float>(fogInput.renderDistanceChunks * 16));
+        const auto medium = [&] {
+            using enum FogType;
+            return f.fogType == Water                                 ? 1
+                   : f.fogType == Lava || f.fogType == LavaResistance ? 2
+                   : f.fogType == PowderSnow                          ? 3
+                                                                      : 0;
+        };
+        modHost.StyleModFog(fog, medium());
         modHost.ApplyModFog(fog);
+        modHost.StyleSceneFog(fog, medium());
         if (replayCtl.Playing()) {
             const auto& scene = replayStudio.Scene();
             if (scene.fog == 1) {
@@ -365,8 +380,10 @@ namespace perlin::worldview {
                 }
             }
         }
-        if (live || previewLevel)
+        if (live || previewLevel) {
             modHost.CollectModLights(dyn);
+            modHost.CollectSceneLights(dyn);
+        }
         if (!dyn.empty()) {
             // Explicit, permitted plugin lights work even with automatic held-item lights off.
             if (!dynMode)
@@ -394,6 +411,8 @@ namespace perlin::worldview {
         FillOverlayParams(f, stage);
         FillTimeAndTileParams(f, stage);
         FillLightmapParams(f, stage);
+        modHost.StyleModFrame(f.params);
+        modHost.StyleSceneFrame(f.params);
     }
 
     void FrameParamsBuilder::FillSettingsParams(FrameContext& f, const Stage& stage,
@@ -439,6 +458,7 @@ namespace perlin::worldview {
         }
         params.menuBlur = static_cast<float>(std::max(0, options.menuBlur) * screen.menuScale);
         modHost.ApplyModPostEffect(params);
+        modHost.ApplyModScreenBlur(params, screen.menuScale);
         params.dynMode = dynMode;
         const auto vitals = f.live ? f.live->Player().vitals : session::Vitals{};
         params.playerHealth = vitals.health;
@@ -496,11 +516,16 @@ namespace perlin::worldview {
             }
         }
         params.dynCount = static_cast<int>(dyn.size());
+        params.dynColored = std::ranges::any_of(dyn, [](const auto& light) {
+            return light.color != glm::vec3(1.0f);
+        });
         for (size_t i = 0; i < dyn.size(); i++) {
             params.dynLights[i][0] = static_cast<float>(dyn[i].pos.x - camera.x);
             params.dynLights[i][1] = static_cast<float>(dyn[i].pos.y - camera.y);
             params.dynLights[i][2] = static_cast<float>(dyn[i].pos.z - camera.z);
             params.dynLights[i][3] = dyn[i].level;
+            std::copy_n(glm::value_ptr(dyn[i].color), 3, params.dynColors[i]);
+            params.dynColors[i][3] = dyn[i].Slope();
         }
     }
 

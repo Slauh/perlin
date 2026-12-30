@@ -56,10 +56,15 @@ namespace perlin::entity {
     using attachable::Pose;
     using molang::Value;
 
+    static bool HiddenByPlugin(const Entity& e, const EntityRenderer::FrameIn& in) {
+        return in.pluginCull && in.pluginCull->actor && !e.isSelf &&
+               in.pluginCull->actor(e) != PluginCull::Actor::Draw;
+    }
+
     void EntityRenderer::QueueHitboxes(const std::vector<Entity>& entities, const FrameIn& in) {
         const uint32_t white = 0xFFFFFFFFu, red = 0xFF0000FFu, blue = 0xFFFF0000u;
         for (const Entity& e : entities) {
-            if (e.HiddenByMetadata() || (e.isSelf && in.firstPerson))
+            if (e.HiddenByMetadata() || (e.isSelf && in.firstPerson) || HiddenByPlugin(e, in))
                 continue;
             const auto v = views.find(e.runtimeId);
             const glm::dvec3 pos = v != views.end() ? v->second->pos : e.pos;
@@ -99,6 +104,146 @@ namespace perlin::entity {
             tag.at = label.at;
             tag.script = &label;
         }
+    }
+
+    void EntityRenderer::QueueModTexts(const std::vector<Entity>& entities, const FrameIn& in) {
+        modLabels.clear();
+        if (!in.modTexts)
+            return;
+        // The tags point at the labels, which must not move any more.
+        modLabels.reserve(in.modTexts->size());
+        for (const auto& text : *in.modTexts) {
+            glm::dvec3 at = text.label.at;
+            if (text.actor) {
+                const auto found = std::ranges::find_if(entities, [&](const Entity& e) {
+                    return *text.actor == 0 ? e.isSelf : e.runtimeId == *text.actor;
+                });
+                if (found == entities.end())
+                    continue;
+                const auto view = views.find(found->runtimeId);
+                at += view != views.end() ? view->second->pos : found->pos;
+            }
+            if (text.maxDistance > 0.0 && glm::distance(at, in.camera) > text.maxDistance)
+                continue;
+            auto& label = modLabels.emplace_back(text.label);
+            label.at = at;
+            Tag& tag = tags.emplace_back();
+            tag.text = ui::ExpandTextTokens(label.text);
+            tag.at = at;
+            tag.script = &label;
+            tag.opacity = static_cast<float>(label.colour >> 24) / 255.0f;
+        }
+    }
+
+    void EntityRenderer::DrawModItems(const FrameIn& in) {
+        if (!in.modItems || !itemRenderer)
+            return;
+        for (const auto& piece : *in.modItems) {
+            glm::vec3 light(1.0f);
+            if (piece.light < 0) {
+                if (in.light)
+                    light = in.light(piece.at);
+                SetPackLightAt(piece.at, in);
+            } else {
+                constexpr float kDarkest = 0.05f;
+                light = glm::vec3(std::max(static_cast<float>(piece.light) / 15.0f, kDarkest));
+                itemRenderer->SetPackLight(piece.light, piece.light);
+            }
+            glm::mat4 cell(piece.pose);
+            cell[3] = glm::vec4(glm::vec3(piece.at) - piece.pose * glm::vec3(0.5f), 1.0f);
+            itemRenderer->DrawWorldBlock(piece.item, cell, light);
+            itemRenderer->SetPackLight(-1, -1);
+        }
+    }
+
+    void EntityRenderer::AddModQuads(const Layer& layer, const glm::mat4& model, const FrameIn::ModLook& look,
+                                     const float* tint, const FrameIn& in) {
+        const float yaw = in.cameraYaw * kDeg, pitch = in.cameraPitch * kDeg;
+        const glm::vec3 forward(-std::sin(yaw) * std::cos(pitch), -std::sin(pitch),
+                                std::cos(yaw) * std::cos(pitch));
+        const glm::vec3 right(-std::cos(yaw), 0.0f, -std::sin(yaw));
+        const glm::vec3 up = glm::cross(right, forward);
+        const float amount = look.overlay[3];
+        const glm::vec3 wire = glm::mix(glm::vec3(tint[0], tint[1], tint[2]),
+                                        glm::vec3(look.overlay[0], look.overlay[1], look.overlay[2]), amount);
+        const uint32_t colour = PackColor(wire, tint[3]);
+        const auto add = [&](const std::array<glm::vec3, 4>& corners) {
+            if (look.wireframe)
+                for (size_t i = 0; i < 4; ++i)
+                    lines.push_back({corners[i], corners[(i + 1) % 4], colour, 0.4f});
+            if (look.outlineWidth <= 0.0f)
+                return;
+            ActorOutline::Quad flat;
+            for (size_t i = 0; i < 4; ++i) {
+                const glm::vec3 to = glm::vec3(glm::dvec3(corners[i]) - in.camera);
+                const float depth = glm::dot(to, forward);
+                constexpr float kNear = 0.05f;
+                if (depth < kNear)
+                    return;
+                flat[i] = {glm::dot(to, right) / depth, glm::dot(to, up) / depth};
+                modShape.nearest =
+                    modShape.outline.Empty() && i == 0 ? depth : std::min(modShape.nearest, depth);
+            }
+            modShape.outline.Add(flat);
+        };
+        const auto place = [&](const glm::mat4& pose, float x, float y, float z) {
+            return glm::vec3(pose * glm::vec4(x, y, z, 1.0f));
+        };
+        if (layer.skin && !layer.bones.empty()) {
+            const auto& vertices = layer.skin->vertices;
+            for (size_t at = 0; at + 3 < vertices.size(); at += 4) {
+                const SkinVertex* v = &vertices[at];
+                if (v->bone >= layer.bones.size())
+                    continue;
+                const glm::mat4& bone = layer.bones[v->bone];
+                if (bone[3][3] == 0.0f)
+                    continue;
+                const glm::mat4 pose = model * bone;
+                std::array<glm::vec3, 4> corners;
+                for (size_t i = 0; i < 4; ++i)
+                    corners[i] = place(pose, v[i].x, v[i].y, v[i].z);
+                add(corners);
+            }
+            return;
+        }
+        for (const attachable::Quad& quad : layer.quads) {
+            std::array<glm::vec3, 4> corners;
+            for (size_t i = 0; i < 4; ++i)
+                corners[i] = place(model, quad.p[i].x, quad.p[i].y, quad.p[i].z);
+            add(corners);
+        }
+    }
+
+    void EntityRenderer::FinishModOutline(const FrameIn::ModLook& look, const FrameIn& in) {
+        if (modShape.outline.Empty())
+            return;
+        const float pixel = in.pixelScale > 0.0f ? in.pixelScale : 0.002f;
+        const auto runs = modShape.outline.Trace(pixel, look.outlineWidth * pixel);
+        modShape.outline.Clear();
+        if (runs.empty())
+            return;
+        const float yaw = in.cameraYaw * kDeg, pitch = in.cameraPitch * kDeg;
+        const glm::vec3 forward(-std::sin(yaw) * std::cos(pitch), -std::sin(pitch),
+                                std::cos(yaw) * std::cos(pitch));
+        const glm::vec3 right(-std::cos(yaw), 0.0f, -std::sin(yaw));
+        const glm::vec3 up = glm::cross(right, forward);
+        FrameIn::ModMesh mesh;
+        mesh.origin = in.camera;
+        mesh.depthTest = !look.outlineThroughWalls;
+        mesh.vertices.reserve(runs.size() * 6);
+        const auto corner = [&](float x, float y) {
+            const glm::vec3 at = (forward + right * x + up * y) * modShape.nearest;
+            mesh.vertices.push_back({at.x, at.y, at.z, look.outlineColour, 0.0f, 0.0f});
+        };
+        for (const auto& run : runs) {
+            corner(run.x0, run.y0);
+            corner(run.x1, run.y0);
+            corner(run.x1, run.y1);
+            corner(run.x0, run.y0);
+            corner(run.x1, run.y1);
+            corner(run.x0, run.y1);
+        }
+        outlineMeshes.push_back(std::move(mesh));
     }
 
     void EntityRenderer::QueueChunkBorders(const FrameIn& in) {
@@ -420,20 +565,21 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::DrawModMeshes(const FrameIn& in) {
-        if (!in.modMeshes)
-            return;
-        for (const FrameIn::ModMesh& m : *in.modMeshes) {
-            if (m.vertices.size() < 3)
-                continue;
+        const auto show = [&](const FrameIn::ModMesh& m) {
+            if (!m.mesh && m.vertices.size() < 3)
+                return;
             std::vector<uint32_t> indices(m.vertices.size() - m.vertices.size() % 3);
             for (uint32_t i = 0; i < indices.size(); i++)
                 indices[i] = i;
             const uint32_t mesh =
-                renderer->UiCreateFrameMesh(m.vertices.data(), static_cast<uint32_t>(m.vertices.size()),
-                                            indices.data(), static_cast<uint32_t>(indices.size()));
+                m.mesh
+                    ? m.mesh
+                    : renderer->UiCreateFrameMesh(m.vertices.data(), static_cast<uint32_t>(m.vertices.size()),
+                                                  indices.data(), static_cast<uint32_t>(indices.size()));
             if (!mesh)
-                continue;
-            pendingMeshes.push_back(mesh);
+                return;
+            if (!m.mesh)
+                pendingMeshes.push_back(mesh);
             UiDraw draw;
             draw.mesh = mesh;
             draw.texture = m.texture;
@@ -446,7 +592,11 @@ namespace perlin::entity {
             model[3] = glm::vec4(glm::vec3(m.origin), 1.0f);
             std::copy_n(&model[0][0], 16, draw.model);
             renderer->UiSubmit(UiLayer::World, draw);
-        }
+        };
+        if (in.modMeshes)
+            std::ranges::for_each(*in.modMeshes, show);
+        std::ranges::for_each(outlineMeshes, show);
+        outlineMeshes.clear();
     }
 
     void EntityRenderer::DrawAttachedMeshes(const std::vector<Entity>& entities, const FrameIn& in) {
@@ -464,6 +614,8 @@ namespace perlin::entity {
             if (!target)
                 continue;
             if (target->isSelf && in.firstPerson && m.hideInFirstPerson)
+                continue;
+            if (HiddenByPlugin(*target, in))
                 continue;
 
             const auto found = views.find(target->runtimeId);

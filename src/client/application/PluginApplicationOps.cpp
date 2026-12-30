@@ -53,6 +53,22 @@ namespace perlin {
                                                 gameSignals.reported, gameSignals.saver,
                                                 gameSignals.thermal});
             return Status::Ok;
+        case Op::InteractionStateGet: {
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            auto* live = OwnedSession();
+            if (!live)
+                return Status::Unavailable;
+            const auto ready = interaction.ReadyState(*live);
+            const auto reach =
+                interaction.ReachOf(live, interaction::SessionGameMode(*live) == ui::GameMode::Creative);
+            const auto* use = interaction.ItemInUse();
+            w.write(abi::InteractionStateGetResponse{ready.attack, ready.useTicks, ready.breakTicks,
+                                                     static_cast<float>(reach.block),
+                                                     static_cast<float>(reach.entity), use != nullptr,
+                                                     use ? interaction.HeldItemUseTicks() : 0});
+            return Status::Ok;
+        }
         case Op::FramePolicyGet:
             if (!r.Ok() || r.Remaining())
                 return Status::BadArguments;
@@ -633,7 +649,9 @@ namespace perlin {
             return Status::Ok;
         }
         default:
-            return Status::UnknownOp;
+            if (const auto done = pluginScreenOp(op, r, w); done != Status::UnknownOp)
+                return done;
+            return pluginSystemOp(op, r, w);
         }
     }
 }

@@ -77,9 +77,8 @@ namespace perlin::server::theend {
     }
     bool EndBackend::LocateStructure(const std::string& type, int fromX, int fromZ, int radius, int& x,
                                      int& z, bool& available) {
-        available = bool(cities);
-        return available && (type == "end_city" || type == "minecraft:end_city" || type == "endcity") &&
-               cities->Locate(fromX, fromZ, radius, x, z);
+        available = cities && (type == "end_city" || type == "minecraft:end_city" || type == "endcity");
+        return available && cities->Locate(fromX, fromZ, radius, x, z);
     }
 
     int EndBackend::BiomeOf(int chunkX, int chunkZ, const IslandField& field) const {
@@ -127,6 +126,8 @@ namespace perlin::server::theend {
 
     bool EndBackend::LocateBiome(int biome, int fromX, int fromZ, int radius, const std::atomic<bool>& cancel,
                                  int& x, int& y, int& z) {
+        if (biome != center && biome != highlands && biome != midlands && biome != islands && biome != barrens)
+            return false;
         const uint64_t blur = BlurSeed(seed);
         const auto found = SearchRings(fromX, fromZ, radius, 16, cancel, [&](int px, int pz) {
             const auto [cx, cz] = BlurredChunk(blur, px, 60, pz);

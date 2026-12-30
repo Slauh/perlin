@@ -253,6 +253,7 @@ namespace perlin {
     void RenderContext_rhi::DestroyPostTargets() {
         ReleasePostTexture(editorPreviewColor);
         editorPreviewW = editorPreviewH = 0;
+        ReleaseBackdrop();
         for (conduit::texture_handle* t :
              {&post.worldColor, &post.worldDepth, &post.hist[0],    &post.hist[1], &post.bloom[0],
               &post.bloom[1],   &post.bloom[2],   &post.bloom[3],   &post.up[0],   &post.up[1],

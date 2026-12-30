@@ -550,82 +550,77 @@ namespace perlin::particle {
         return count;
     }
 
-    bool ParticleSystem::SpawnNamed(const std::string& rawName, const glm::dvec3& at) {
-        std::string name = rawName;
-        if (name.starts_with("minecraft:"))
-            name = name.substr(10);
-        const auto has = [&](const char* s) {
-            return name.contains(s);
+    namespace {
+        // How an effect of the game is drawn with the particles of the client. The first word that the name
+        // contains counts.
+        struct NamedBurst {
+            std::string_view word;
+            Kind kind;
+            int count;
+            double spread;
         };
-        const auto burst = [&](Kind k, int n, double spread, float scale = 1.0f) {
-            for (int i = 0; i < n; i++)
-                Spawn(k,
-                      at +
-                          glm::dvec3((Rand() - 0.5) * spread, Rand() * spread * 0.5, (Rand() - 0.5) * spread),
-                      glm::dvec3(0.0), scale);
+        constexpr NamedBurst kNamedBursts[] = {
+            {"heart", Kind::Heart, 1, 0.6},         {"angry", Kind::Angry, 1, 0.6},
+            {"crop_growth", Kind::Happy, 6, 1.2},   {"happy", Kind::Happy, 6, 1.2},
+            {"crit", Kind::Crit, 8, 0.6},           {"large_smoke", Kind::LargeSmoke, 1, 0.3},
+            {"campfire", Kind::LargeSmoke, 1, 0.3}, {"explosion", Kind::Poof, 8, 1.2},
+            {"death_smoke", Kind::Poof, 8, 1.2},    {"evaporation", Kind::Poof, 8, 1.2},
+            {"poof", Kind::Poof, 8, 1.2},           {"smoke", Kind::Smoke, 1, 0.2},
+            {"lava", Kind::Lava, 1, 0.3},           {"flame", Kind::Flame, 1, 0.2},
+            {"fire", Kind::Flame, 1, 0.2},          {"splash", Kind::Splash, 8, 0.8},
+            {"bubble", Kind::Bubble, 2, 0.5},       {"note", Kind::Note, 1, 0.2},
+            {"redstone", Kind::Dust, 1, 0.2},       {"dust", Kind::Dust, 1, 0.2},
+            {"drip", Kind::Drip, 1, 0.1},           {"totem", Kind::Totem, 1, 0.0},
         };
-        if (has("heart")) {
-            burst(Kind::Heart, 1, 0.6);
-            return true;
+
+        const NamedBurst* FindBurst(std::string_view name) {
+            if (name.starts_with("minecraft:"))
+                name.remove_prefix(10);
+            const auto found = std::ranges::find_if(kNamedBursts, [&](const NamedBurst& burst) {
+                return name.contains(burst.word);
+            });
+            return found == std::end(kNamedBursts) ? nullptr : found;
         }
-        if (has("villager_angry") || has("angry")) {
-            burst(Kind::Angry, 1, 0.6);
-            return true;
-        }
-        if (has("villager_happy") || has("crop_growth") || has("happy")) {
-            burst(Kind::Happy, 6, 1.2);
-            return true;
-        }
-        if (has("critical_hit") || has("crit")) {
-            burst(Kind::Crit, 8, 0.6);
-            return true;
-        }
-        if (has("large_smoke") || has("campfire")) {
-            burst(Kind::LargeSmoke, 1, 0.3);
-            return true;
-        }
-        if (has("explosion") || has("death_smoke") || has("evaporation") || has("poof")) {
-            burst(Kind::Poof, 8, 1.2);
-            return true;
-        }
-        if (has("smoke")) {
-            burst(Kind::Smoke, 1, 0.2);
-            return true;
-        }
-        if (has("lava")) {
-            burst(Kind::Lava, 1, 0.3);
-            return true;
-        }
-        if (has("flame") || has("fire")) {
-            burst(Kind::Flame, 1, 0.2);
-            return true;
-        }
-        if (has("splash")) {
-            burst(Kind::Splash, 8, 0.8);
-            return true;
-        }
-        if (has("bubble")) {
-            burst(Kind::Bubble, 2, 0.5);
-            return true;
-        }
-        if (has("note")) {
-            burst(Kind::Note, 1, 0.2);
-            return true;
-        }
-        if (has("redstone") || has("dust")) {
-            burst(Kind::Dust, 1, 0.2);
-            return true;
-        }
-        if (has("drip")) {
-            burst(Kind::Drip, 1, 0.1);
-            return true;
-        }
-        if (has("totem")) {
+    }
+
+    std::optional<Kind> ParticleSystem::KindNamed(std::string_view name) {
+        const auto* burst = FindBurst(name);
+        return burst ? std::optional(burst->kind) : std::nullopt;
+    }
+
+    bool ParticleSystem::SpawnNamed(const std::string& name, const glm::dvec3& at) {
+        const auto* burst = FindBurst(name);
+        if (!burst)
+            return false;
+        if (burst->kind == Kind::Totem) {
             // The Bedrock effect is played at the eyes of a player.
             AddTotem(std::nullopt, at - glm::dvec3(0, 1.62, 0), 0.6f, 1.8f);
             return true;
         }
-        return false;
+        const double spread = burst->spread;
+        for (int i = 0; i < burst->count; i++)
+            Spawn(burst->kind,
+                  at + glm::dvec3((Rand() - 0.5) * spread, Rand() * spread * 0.5, (Rand() - 0.5) * spread));
+        return true;
+    }
+
+    void ParticleSystem::SpawnBurst(Kind kind, const Burst& burst) {
+        constexpr size_t kMost = 6000;
+        for (uint32_t i = 0; i < burst.count && particles.size() < kMost; ++i) {
+            const glm::dvec3 offset(Rand() * 2 - 1, Rand() * 2 - 1, Rand() * 2 - 1);
+            const size_t before = particles.size();
+            Spawn(kind, burst.at + offset * burst.spread);
+            for (size_t made = before; made < particles.size(); ++made) {
+                Particle& p = particles[made];
+                p.vel = burst.velocity;
+                p.colour = glm::vec3(burst.colour);
+                p.endColour.reset();
+                p.alpha = burst.colour.w;
+                p.quadSize *= burst.scale;
+                if (burst.lifetime > 0)
+                    p.lifetime = burst.lifetime;
+            }
+        }
     }
 
     bool ParticleSystem::SpawnLevelEvent(int event, const glm::dvec3& at, int data) {

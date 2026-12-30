@@ -109,8 +109,9 @@ namespace perlin {
         size_t RetainedBytes() const noexcept;
         void Reserve(size_t quads);
 
-        void SetMaterial(float opacity, bool fullbright) {
+        void SetMaterial(float opacity, bool fullbright, const std::array<float, 3>& tint = {1, 1, 1}) {
             materialOpacity = opacity;
+            materialTint = tint;
             materialFullbright = fullbright;
         }
         void SetLayer(RenderLayer value) {
@@ -221,6 +222,7 @@ namespace perlin {
         float curX = 0, curY = 0, curZ = 0;
         static inline std::atomic<bool> capture{false};
         float materialOpacity = 1.0f;
+        std::array<float, 3> materialTint{1, 1, 1};
         bool materialFullbright = false;
         RenderLayer layer = RenderLayer::Solid;
         bool building = false;

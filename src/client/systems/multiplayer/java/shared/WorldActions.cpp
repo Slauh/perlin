@@ -604,6 +604,7 @@ namespace perlin {
                         static_cast<uint16_t>((field.item.id << 4) | (field.item.damage & 15)))));
                 entities.AddItem(eid, eid, e.pos, name, field.item.count, field.item.damage, block, false,
                                  game.javaInventory.DescribeItem(field.item).headTexture);
+                game.javaInventory.KeepActorItem(eid, perlin::session::ActorItems::Dropped, field.item);
                 break;
             }
             case Kind::FramedItem:

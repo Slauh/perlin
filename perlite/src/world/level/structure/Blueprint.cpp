@@ -40,6 +40,8 @@ namespace perlin::server::structure {
         const auto known = std::ranges::find(states, state);
         const size_t index = static_cast<size_t>(known - states.begin());
         if (known == states.end()) {
+            if (index >= 255)
+                return;
             states.emplace_back(state);
         }
         cells[Index(x, y, z)] = static_cast<uint8_t>(index + 1);
@@ -79,12 +81,12 @@ namespace perlin::server::structure {
             return;
         }
         Set(x, y, z, "chest[minecraft:cardinal_direction=" + std::string(facing) + "]");
-        chests.push_back({x, y, z, lootTable});
+        Loot(x, y, z, lootTable);
     }
 
     void Blueprint::Mob(int x, int y, int z, std::string_view id) {
         if (Contains(x, y, z)) {
-            mobs.push_back({x, y, z, id});
+            mobs.push_back({x, y, z, std::string(id)});
         }
     }
 
@@ -111,6 +113,8 @@ namespace perlin::server::structure {
         constexpr std::array<std::string_view, 4> kNames = {"north", "east", "south", "west"};
         constexpr Directional kDirectional[] = {{"minecraft:cardinal_direction", kNames},
                                                 {"lever_direction", kNames},
+                                                {"torch_facing_direction", kNames},
+                                                {"direction", {"2", "3", "0", "1"}},
                                                 {"facing_direction", {"2", "5", "3", "4"}},
                                                 {"weirdo_direction", {"3", "0", "2", "1"}}};
 
@@ -120,13 +124,20 @@ namespace perlin::server::structure {
                 return state;
             }
             const std::string_view text = state;
+            if ((turns & 1) && state.ends_with("[pillar_axis=x]"))
+                return state.substr(0, open) + "[pillar_axis=z]";
+            if ((turns & 1) && state.ends_with("[pillar_axis=z]"))
+                return state.substr(0, open) + "[pillar_axis=x]";
+            const size_t end = state.find_first_of(",]", equals);
+            if (end == std::string::npos)
+                return state;
             const auto property = std::ranges::find(kDirectional, text.substr(open + 1, equals - open - 1),
                                                     &Directional::property);
             if (property == std::end(kDirectional)) {
                 return state;
             }
             const auto value =
-                std::ranges::find(property->values, text.substr(equals + 1, text.size() - equals - 2));
+                std::ranges::find(property->values, text.substr(equals + 1, end - equals - 1));
             if (value == property->values.end()) {
                 return state;
             }
@@ -135,7 +146,7 @@ namespace perlin::server::structure {
                 direction = 2 - direction;
             }
             direction = (direction + static_cast<size_t>(turns)) % 4;
-            return state.substr(0, equals + 1) + std::string(property->values[direction]) + "]";
+            return state.substr(0, equals + 1) + std::string(property->values[direction]) + state.substr(end);
         }
     }
 

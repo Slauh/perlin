@@ -679,6 +679,13 @@ namespace perlin {
     }
 
     void Options::Save() const {
+        if (restoreOwn) {
+            Options own = *this;
+            own.restoreOwn = nullptr;
+            restoreOwn(own);
+            own.Save();
+            return;
+        }
         Stored stored{maxFps,
                       vsync,
                       eulaAccepted,

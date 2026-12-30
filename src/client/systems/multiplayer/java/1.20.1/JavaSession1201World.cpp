@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/java/GameSession.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/multiplayer/java/shared/JavaSessionInternal.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include "network/java/JavaPlayState.hpp"
@@ -111,6 +112,11 @@ namespace perlin {
             static constexpr int kFacing[] = {2, 3, 4, 5}; // Bedrock facing_direction
             static constexpr const char* kAxis[] = {"x", "y", "z"};
             name = std::string(BedrockName(java));
+            if (java == "minecraft:end_rod" && count == 6 && off < 6) {
+                const int face = kFacing6[off];
+                props = {{"facing_direction", std::to_string(face < 2 ? face : (face ^ 1))}};
+                return true;
+            }
             const bool pillarName = EndsWith(java, "_log") || EndsWith(java, "_wood") ||
                                     EndsWith(java, "_stem") || EndsWith(java, "_hyphae") ||
                                     java == "minecraft:basalt" || java == "minecraft:polished_basalt" ||
@@ -702,6 +708,8 @@ namespace perlin {
                     game.Player().NoteKnockback(game.javaPlay.position[0] - origin->x,
                                                 game.javaPlay.position[2] - origin->z);
             } else {
+                if (const auto source = cause ? cause : direct)
+                    mods::ActorWatch::Get().NameAttacker(source - 1);
                 game.Entities().Hurt(victim);
             }
 

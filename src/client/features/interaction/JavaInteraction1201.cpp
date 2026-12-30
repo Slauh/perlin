@@ -1,4 +1,5 @@
 #include "client/features/interaction/JavaCombat.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
 #include "client/features/interaction/JavaInteraction.hpp"
 #include "client/features/interaction/PlayerInteraction.hpp"
@@ -137,6 +138,8 @@ namespace perlin::interaction {
                     return false;
                 }
                 services.sounds.PlayBlockEvent(slab, "place", glm::dvec3(cell.x, cell.y, cell.z) + 0.5);
+                mods::ActorWatch::Get().Add(
+                    mods::note::Block{{cell.x, cell.y, cell.z}, std::string(slab), use.face, true});
                 if (SessionGameMode(live) != ui::GameMode::Creative) {
                     live.javaInventory.AdjustHeldCount(-1, offhand);
                 }

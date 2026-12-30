@@ -46,8 +46,11 @@ namespace perlin {
         std::erase_if(modForms.open, [&](const auto& entry) {
             if (entry.second.plugin != plugin)
                 return false;
-            if (modLive && modLive == modForms.session)
-                modLive->ServerUi().CloseLocalForm(entry.first);
+            // A plugin can also stop on its own thread.
+            scope.PostMain([this, live = modForms.session, id = entry.first] {
+                if (live && modLive == live)
+                    live->ServerUi().CloseLocalForm(id);
+            });
             return true;
         });
     }

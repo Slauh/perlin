@@ -34,21 +34,67 @@ namespace perlin::sky {
                 return;
             const int w = t.width / factor, h = t.height / factor;
             std::vector<unsigned char> out(static_cast<size_t>(w) * h * 4);
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++) {
-                    uint32_t sum[4] = {};
-                    for (int dy = 0; dy < factor; dy++) {
-                        const unsigned char* row =
-                            t.pixels.data() +
-                            (static_cast<size_t>(y * factor + dy) * t.width + x * factor) * 4;
-                        for (int dx = 0; dx < factor * 4; dx++)
-                            sum[dx & 3] += row[dx];
+            const size_t srcStride = static_cast<size_t>(t.width) * 4;
+            const unsigned char* src = t.pixels.data();
+            unsigned char* dst = out.data();
+            if (factor == 4) {
+                for (int y = 0; y < h; y++) {
+                    const unsigned char* r0 = src + static_cast<size_t>(y * 4) * srcStride;
+                    for (int x = 0; x < w; x++) {
+                        uint32_t r = 0, g = 0, b = 0, a = 0;
+                        const unsigned char* row = r0 + static_cast<size_t>(x) * 16;
+                        for (int dy = 0; dy < 4; dy++, row += srcStride) {
+                            r += row[0] + row[4] + row[8] + row[12];
+                            g += row[1] + row[5] + row[9] + row[13];
+                            b += row[2] + row[6] + row[10] + row[14];
+                            a += row[3] + row[7] + row[11] + row[15];
+                        }
+                        dst[0] = static_cast<unsigned char>(r >> 4);
+                        dst[1] = static_cast<unsigned char>(g >> 4);
+                        dst[2] = static_cast<unsigned char>(b >> 4);
+                        dst[3] = static_cast<unsigned char>(a >> 4);
+                        dst += 4;
                     }
-                    const uint32_t n = static_cast<uint32_t>(factor * factor);
-                    for (int c = 0; c < 4; c++)
-                        out[(static_cast<size_t>(y) * w + x) * 4 + c] =
-                            static_cast<unsigned char>(sum[c] / n);
                 }
+            } else if (factor == 2) {
+                for (int y = 0; y < h; y++) {
+                    const unsigned char* r0 = src + static_cast<size_t>(y * 2) * srcStride;
+                    const unsigned char* r1 = r0 + srcStride;
+                    for (int x = 0; x < w; x++) {
+                        const size_t ox = static_cast<size_t>(x) * 8;
+                        dst[0] = static_cast<unsigned char>((r0[ox] + r0[ox + 4] + r1[ox] + r1[ox + 4]) >> 2);
+                        dst[1] = static_cast<unsigned char>(
+                            (r0[ox + 1] + r0[ox + 5] + r1[ox + 1] + r1[ox + 5]) >> 2);
+                        dst[2] = static_cast<unsigned char>(
+                            (r0[ox + 2] + r0[ox + 6] + r1[ox + 2] + r1[ox + 6]) >> 2);
+                        dst[3] = static_cast<unsigned char>(
+                            (r0[ox + 3] + r0[ox + 7] + r1[ox + 3] + r1[ox + 7]) >> 2);
+                        dst += 4;
+                    }
+                }
+            } else {
+                const uint32_t n = static_cast<uint32_t>(factor * factor);
+                for (int y = 0; y < h; y++) {
+                    const unsigned char* r0 = src + static_cast<size_t>(y * factor) * srcStride;
+                    for (int x = 0; x < w; x++) {
+                        uint32_t r = 0, g = 0, b = 0, a = 0;
+                        const unsigned char* row = r0 + static_cast<size_t>(x * factor) * 4;
+                        for (int dy = 0; dy < factor; dy++, row += srcStride) {
+                            for (int dx = 0; dx < factor; dx++) {
+                                r += row[dx * 4];
+                                g += row[dx * 4 + 1];
+                                b += row[dx * 4 + 2];
+                                a += row[dx * 4 + 3];
+                            }
+                        }
+                        dst[0] = static_cast<unsigned char>(r / n);
+                        dst[1] = static_cast<unsigned char>(g / n);
+                        dst[2] = static_cast<unsigned char>(b / n);
+                        dst[3] = static_cast<unsigned char>(a / n);
+                        dst += 4;
+                    }
+                }
+            }
             Log("sky", "{}: {}x{} scaled to {}x{}", name, t.width, t.height, w, h);
             t.width = w;
             t.height = h;
@@ -65,11 +111,12 @@ namespace perlin::sky {
         };
         const auto loadCubemap = [&](const std::function<bool(int, Texture&)>& face) {
             std::vector<Texture> faces(6);
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 6; i++) {
                 if (!face(i, faces[i]) || faces[i].width <= 0 || faces[i].height <= 0)
                     return false;
-            for (int i = 0; i < 6; i++)
+                // Shrink immediately so we never keep all six full-res faces in RAM at once.
                 Shrink(faces[i], "cubemap_" + std::to_string(i), kMaxCubemapSide, false);
+            }
             Layer l;
             l.cubemap = true;
             l.rotate = false;

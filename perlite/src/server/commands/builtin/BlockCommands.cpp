@@ -237,12 +237,18 @@ namespace perlin::server {
                              c.Fail("Cannot test for block outside of the world");
                              return;
                          }
-                         const std::string here = BlockRegistry::Instance().Name(world.GetBlock(x, y, z));
+                         const auto id = world.GetBlock(x, y, z);
+                         const auto& registry = BlockRegistry::Instance();
+                         const std::string here = registry.Name(id);
                          std::string want = c["block"].text;
                          want = want.substr(0, want.find('['));
                          if (!want.contains(':'))
                              want = "minecraft:" + want;
-                         if (here == want)
+                         const bool matches = std::ranges::all_of(c["block"].blockStates, [&](const auto& pair) {
+                             const auto* value = registry.State(id, pair.first);
+                             return value && StateText(*value) == pair.second;
+                         });
+                         if (here == want && matches)
                              c.Say("Successfully found the block at " + BlockPosText(x, y, z) + ".");
                          else
                              c.Fail("The block at " + BlockPosText(x, y, z) + " is " + here +

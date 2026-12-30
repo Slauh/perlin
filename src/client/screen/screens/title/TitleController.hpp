@@ -45,6 +45,8 @@ namespace perlin::screen {
         bool Update(ui::Hud& hud, int fbW, int fbH);
         void HideOverlay(ui::Hud& hud);
         void Activate(const std::string& element, TimePoint now);
+        // Shows a page that the title screen leads to. False if it has no page of this name.
+        bool OpenRoute(std::string_view route, TimePoint now);
 
     private:
         void Show(TimePoint now);

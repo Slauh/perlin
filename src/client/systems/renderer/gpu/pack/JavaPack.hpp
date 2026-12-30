@@ -818,7 +818,8 @@ namespace perlin::gpu {
         struct ShadowColumn {
             int page, cx, cz, size;
             float minY, maxY;
-            std::array<uint32_t, kRenderLayerCount> iOff, layerCount;
+            // Alive while columnEpoch matches the mesh epoch.
+            const ChunkMeshStore::Chunk* mesh;
         };
         std::vector<ShadowColumn> shadowColumns;
         uint64_t columnEpoch = 0;

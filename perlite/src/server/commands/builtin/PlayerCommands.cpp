@@ -25,7 +25,7 @@ namespace perlin::server {
     void RegisterPlayerCommands(CommandRegistry& commands, const CommandScope& scope, ServerConfig& config,
                                 AccessControl& access, ActorWorlds& actors, Presence& presence) {
         commands.Add({"teleport", "tp"}, "Teleport entities", true,
-                     {"<destination:target>", "<location:pos>", "<targets:targets> <destination:target>",
+                     {"<destination:target>", "<location:pos> [yaw:float] [pitch:float]", "<targets:targets> <destination:target>",
                       "<targets:targets> <location:pos> [yaw:float] [pitch:float]"},
                      [&](CommandCtx& c) {
                          std::vector<Session*> who =
@@ -64,7 +64,7 @@ namespace perlin::server {
                              }
                              if (c.Has("yaw"))
                                  s->Teleport(p[0], p[1] + 1.62, p[2], static_cast<float>(c["yaw"].number),
-                                             static_cast<float>(c["pitch"].number));
+                                             c.Has("pitch") ? static_cast<float>(c["pitch"].number) : s->Pitch());
                              else
                                  s->Teleport(p[0], p[1] + 1.62, p[2]);
                              c.Say("Teleported " + s->Name() + " to " + Fixed(p[0]) + ", " + Fixed(p[1]) +

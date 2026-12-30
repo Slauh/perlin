@@ -8,8 +8,10 @@
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/block/VoxelShapes.hpp"
 #include "world/loot/Loot.hpp"
+#include "world/loot/BedrockLoot.hpp"
 
 #include <mutex>
+#include <cstdlib>
 
 namespace perlin::server {
     bool LoadGameData(const std::string& blockDataDir, std::string& error) {
@@ -31,6 +33,11 @@ namespace perlin::server {
         mobs.LoadBuiltin();
         MobRegistry::Instance().ApplyVanilla(mobs);
         VoxelShapes::Instance().LoadBuiltin();
+        const auto* dir = std::getenv("PERLITE_BEHAVIOR_PACK");
+        const auto coverage = bedrockloot::Load(dir ? dir : "", true);
+        Log("perlite", "Bedrock loot tables supported: {} of {}", coverage.supported, coverage.read);
+        if (dir && *dir)
+            Recipes::Instance().SetPackDir(dir);
         Recipes::Instance().Load();
         loaded = true;
         return true;

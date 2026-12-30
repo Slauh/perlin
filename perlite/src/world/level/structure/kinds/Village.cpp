@@ -1,6 +1,9 @@
+#include "world/level/structure/kinds/BastionLayout.hpp"
+#include <algorithm>
 #include "world/level/structure/kinds/Kinds.hpp"
 
 #include <array>
+#include <map>
 #include <cstdlib>
 
 namespace perlin::server::structure {
@@ -50,20 +53,222 @@ namespace perlin::server::structure {
 
     void BuildVillage(Start& start, VillageStyle villageStyle) {
         const int x = start.CenterX(), z = start.CenterZ();
-        const int ground = start.world.ground(x, z);
+
         const Style& style = kStyles[static_cast<size_t>(villageStyle)];
         if (!start.CenterIn({style.biomes[0], style.biomes[1]})) {
             return;
         }
-        start.Add(Well(), 0, x - 3, ground - 1, z - 3);
+        constexpr const char* names[] = {"plains", "desert", "savanna", "snowy", "taiga"};
+        const std::string name = names[static_cast<size_t>(villageStyle)];
+        const auto base = "village/" + name + "/";
+        std::vector<Joint> exits;
+        const auto place = [&](const std::string& path, std::shared_ptr<const Blueprint> fallback,
+                               int cx, int cz, int turn) {
+            std::shared_ptr<const Blueprint> model = path.empty() ? fallback :
+                ConnectedModel(start.world, path, false, start.pieces.empty() ? &exits : nullptr);
+            if (!model) {
+                model = std::move(fallback);
+                turn = 0;
+            }
+            const auto [dx, dz] = Turned(turn, model->sizeX / 2, model->sizeZ / 2);
+            if (start.pieces.empty() && start.world.bedrockProfile) {
+                cx = start.chunkX * 16 + dx;
+                cz = start.chunkZ * 16 + dz;
+            }
+            int floor = start.world.ground(cx, cz) - 1;
+            if (start.world.villageFloor) {
+                int low = start.world.maxY;
+                floor = start.world.minY;
+                for (int u = 0; u < model->sizeX; ++u)
+                    for (int v = 0; v < model->sizeZ; ++v) {
+                        const auto [rx, rz] = Turned(turn, u, v);
+                        const int y = start.world.villageFloor(cx - dx + rx, cz - dz + rz);
+                        low = std::min(low, y);
+                        floor = std::max(floor, y);
+                        if (low <= start.world.minY || floor - low > 4)
+                            return;
+                    }
+            }
+            // Grade an open square around its middle column. Enclosed houses
+            // still stand above the highest column under their full footprint.
+            if (start.pieces.empty() && start.world.villageFloor && start.levelsGround)
+                floor = start.world.villageFloor(cx, cz);
+            if (!start.pieces.empty() && std::abs(floor - start.pieces.front().box.y0) > 8)
+                return;
+            const auto [tx, tz] = Turned(turn, model->sizeX - 1, model->sizeZ - 1);
+            if (start.world.bedrockProfile && start.Clashes({
+                    cx - dx + std::min(0, tx), start.world.minY, cz - dz + std::min(0, tz),
+                    cx - dx + std::max(0, tx), start.world.maxY, cz - dz + std::max(0, tz)}))
+                return;
+            start.Add(std::move(model), turn, cx - dx, floor, cz - dz);
+        };
+        const auto region = [](int c) { return c / 34 - (c % 34 < 0); };
+        bedrock::MersenneTwister layout(bedrock::RegionSeed(static_cast<uint32_t>(start.world.seed),
+            region(start.chunkX), region(start.chunkZ), 10387312));
+        layout.Skip(4); // two spread draws per axis
+        const int rotation = layout.NextInt(4);
+        layout.Skip(1); // abandoned variant roll
+        const int variants = name == "taiga" ? 2 : name == "savanna" || name == "plains" ? 4 : 3;
+        const int variant = layout.NextInt(variants);
+        const auto centerName = name == "plains" && variant == 0 ? "plains_fountain_01" :
+            name + "_meeting_point_" + std::to_string(variant + (name != "plains"));
+        const auto town = base + "town_centers/" + centerName;
+        place(town, std::make_shared<const Blueprint>(Well()), x, z, rotation);
+        if (start.pieces.empty())
+            return;
+        if (start.world.bedrockProfile && !exits.empty()) {
+            struct Template {
+                std::shared_ptr<const Blueprint> model;
+                std::vector<Joint> joints;
+            };
+            static constexpr std::pair<std::string_view, std::string_view> files[] = {
+#include "VillagePools.inc"
+            };
+            std::vector<std::string_view> streets, houses, ends;
+            for (auto [styleName, path] : files) {
+                if (styleName != name)
+                    continue;
+                auto& pool = path.starts_with("houses/") ? houses :
+                             path.starts_with("streets/") ? streets : ends;
+                // Smaller dwellings and straight streets are more common.
+                const int weight = path.contains("_small_house_") || path.contains("/straight_") ? 3 : 1;
+                pool.insert(pool.end(), weight, path);
+            }
+            std::map<std::string_view, Template> cache;
+            const auto load = [&](std::string_view path) -> const Template& {
+                auto [it, fresh] = cache.try_emplace(path);
+                if (fresh)
+                    it->second.model = ConnectedModel(start.world, base + std::string(path), false,
+                                                      &it->second.joints);
+                return it->second;
+            };
+            const auto shuffle = [&](auto& choices) {
+                for (int i = 1; i < static_cast<int>(choices.size()); ++i)
+                    std::swap(choices[i], choices[layout.NextInt(i + 1)]);
+            };
+            const auto surface = [&](int u, int v) {
+                return start.world.villageFloor ? start.world.villageFloor(u,v) : start.world.ground(u,v) - 1;
+            };
+            const int originX = start.chunkX * 16, originZ = start.chunkZ * 16;
+            const auto expand = [&](auto&& recurse, size_t parent, std::vector<Joint> ports, int depth) -> void {
+                shuffle(ports);
+                const auto& piece = start.pieces[parent];
+                const int ox = piece.x, oz = piece.z, turn = piece.turns;
+                const Box bounds = piece.box;
+                for (const auto& exit : ports) {
+                    const bool road = exit.name == "street" && exit.pool.ends_with("/streets");
+                    const bool home = exit.name == "building_entrance" && exit.pool.ends_with("/houses");
+                    if (!(road || home) || exit.facing >= 4 || start.pieces.size() >= 96)
+                        continue;
+                    const auto [du,dv] = Turned(turn, exit.x, exit.z);
+                    const int face = (turn + exit.facing) % 4;
+                    const auto [dx,dz] = Turned(face, 0, -1);
+                    const int tx = ox + du + dx, tz = oz + dv + dz;
+                    const bool inside = tx >= bounds.x0 && tx <= bounds.x1 && tz >= bounds.z0 && tz <= bounds.z1;
+                    const int ground = surface(ox + du, oz + dv);
+                    if (ground <= start.world.minY)
+                        continue;
+                    auto choices = home ? houses : depth < 5 ? streets : ends;
+                    shuffle(choices);
+                    const auto tryJoin = [&]() {
+                        for (auto path : choices) {
+                            const auto& child = load(path);
+                            if (!child.model)
+                                continue;
+                            const auto& b = *child.model;
+                            std::array<int,4> rotations{1,2,3,0};
+                            shuffle(rotations);
+                            for (int rot : rotations) {
+                                auto joints = child.joints;
+                                shuffle(joints);
+                                for (const auto& joint : joints) {
+                                    if (joint.name != exit.name || joint.facing >= 4 ||
+                                        (joint.facing + rot) % 4 != (face + 2) % 4)
+                                        continue;
+                                    const auto [jx,jz] = Turned(rot, joint.x, joint.z);
+                                    const int ax = tx - jx, az = tz - jz;
+                                    const auto [sx,sz] = Turned(rot, b.sizeX - 1, b.sizeZ - 1);
+                                    const int x0 = ax + std::min(0,sx), x1 = ax + std::max(0,sx);
+                                    const int z0 = az + std::min(0,sz), z1 = az + std::max(0,sz);
+                                    if (x0 < originX - 80 || x1 > originX + 80 ||
+                                        z0 < originZ - 80 || z1 > originZ + 80)
+                                        continue;
+                                    if (inside && (x0 < bounds.x0 || x1 > bounds.x1 ||
+                                                   z0 < bounds.z0 || z1 > bounds.z1))
+                                        continue;
+                                    bool blocked = false;
+                                    for (size_t i = 0; i < start.pieces.size(); ++i) {
+                                        if (inside && i == parent) {
+                                            // The reserved lot can contain a bend or a crop row.
+                                            // Only the unoccupied portion may receive a house.
+                                            const auto& host = *start.pieces[parent].blueprint;
+                                            for (int x = x0; x <= x1 && !blocked; ++x)
+                                                for (int z = z0; z <= z1; ++z) {
+                                                    const auto [u,v] = Turned(-turn, x - ox, z - oz);
+                                                    if (host.At(u,0,v)) {
+                                                        blocked = true;
+                                                        break;
+                                                    }
+                                                }
+                                            if (blocked)
+                                                break;
+                                            continue;
+                                        }
+                                        const auto& other = start.pieces[i].box;
+                                        if (other.x0 <= x1 && other.x1 >= x0 &&
+                                            other.z0 <= z1 && other.z1 >= z0) {
+                                            blocked = true;
+                                            break;
+                                        }
+                                    }
+                                    if (blocked)
+                                        continue;
+                                    int y = ground + exit.y - joint.y;
+                                    int low = start.world.maxY, high = start.world.minY;
+                                    for (int u = 0; u < b.sizeX && !blocked; ++u)
+                                        for (int v = 0; v < b.sizeZ; ++v) {
+                                            if (road && !b.At(u,0,v))
+                                                continue;
+                                            const auto [rx,rz] = Turned(rot,u,v);
+                                            const int h = surface(ax + rx,az + rz);
+                                            low = std::min(low,h);
+                                            high = std::max(high,h);
+                                            if (low <= start.world.minY || high - low > (road ? 7 : 4)) {
+                                                blocked = true;
+                                                break;
+                                            }
+                                        }
+                                    if (blocked || high < low)
+                                        continue;
+                                    if (home)
+                                        y = std::max(high,y);
+                                    if ((home && (y - low > 4 || std::abs(y - ground) > 2)) ||
+                                        std::max(high,y) + b.sizeY - 1 > start.world.maxY)
+                                        continue;
+                                    const auto index = start.pieces.size();
+                                    start.Add(child.model, rot, ax, y, az);
+                                    if (index == start.pieces.size())
+                                        continue;
+                                    if (road && depth < 5)
+                                        recurse(recurse, index, child.joints, depth + 1);
+                                    return;
+                                }
+                            }
+                        }
+                    };
+                    tryJoin();
+                }
+            };
+            expand(expand, 0, std::move(exits), 0);
+            return;
+        }
         const auto house = std::make_shared<const Blueprint>(House(style.wall, style.roof));
         const int houses = 4 + start.random.NextInt(3);
         for (int i = 0; i < houses; ++i) {
             const int hx = x + (i % 2 ? 10 : -17), hz = z - 17 + (i / 2) * 13;
-            const int y = start.world.ground(hx + 3, hz + 3) - 1;
-            if (std::abs(y - ground) <= 12) {
-                start.Add(house, 0, hx, y, hz);
-            }
+            const int number = start.world.bedrockProfile ? 1 + start.random.NextInt(name == "taiga" ? 5 : 8) : 1;
+            place(base + "houses/" + name + "_small_house_" + std::to_string(number),
+                  house, hx + 3, hz + 3, i % 2 ? 1 : 3);
         }
     }
 }

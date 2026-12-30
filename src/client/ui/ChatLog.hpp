@@ -7,12 +7,15 @@
 #include "client/systems/hud/HudState.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <memory>
 #include <string>
+#include <optional>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -46,11 +49,68 @@ namespace perlin::ui {
 
         void AddMessage(const std::string& text, uint64_t tick, std::string senderUuid = {});
         void AddRichMessage(java::RichChat message, uint64_t tick);
+
+        // For plugins. An id can be reserved on any thread before its message is added.
+        uint64_t ReserveId() {
+            return ++messageId;
+        }
+        void AddLocalMessage(uint64_t id, java::RichChat message, uint64_t tick);
+        bool EditMessage(uint64_t id, java::RichChat message);
+        bool RemoveMessage(uint64_t id);
+        struct MessageView {
+            uint64_t id = 0, serial = 0, added = 0;
+            std::string text;
+            int row = 0, rows = 0; // wrapped lines from the bottom, without the scroll position
+            float width = 0;
+        };
+        // Newest first.
+        std::vector<MessageView> Messages() const;
+        // The text of the messages added after `serial`, oldest first. Updates `serial`.
+        std::vector<MessageView> AddedAfter(uint64_t& serial) const;
+        uint64_t Revision() const {
+            return rowRevision;
+        }
+        const Layout& CurrentLayout() const {
+            return layout;
+        }
+        using LineViews = std::unordered_map<uint64_t, ChatLineView>;
+        void SetLineViews(LineViews views) {
+            lineViews = std::move(views);
+        }
+        const std::string& Input() const {
+            return input;
+        }
+        size_t Caret() const {
+            return caret;
+        }
+        void SetInput(const std::string& text, size_t caretByte);
+        // Offered instead of the completions of the game while they match the text before the caret.
+        void SetOffers(std::vector<std::string> values, size_t from);
+        // An argument that a plugin completes. `before` is all text in front of the word.
+        struct Question {
+            std::string before, name, args, word;
+            size_t index = 0;
+            bool operator==(const Question&) const = default;
+        };
+        std::optional<Question> TakeQuestion() {
+            return std::exchange(question, std::nullopt);
+        }
+        void Answer(const std::string& before, std::vector<std::string> values);
+        // Scrolls to a line above the newest ones, which can take some time and stop between lines.
+        void ScrollTo(float target, uint64_t durationMs, uint64_t nowMs);
+        void UpdateScroll(uint64_t nowMs);
+        float ScrollPosition() const {
+            return static_cast<float>(scroll) + scrollPart;
+        }
+        int MaxScroll() const {
+            return std::max(0, static_cast<int>(lines.size()) - PageLines());
+        }
         void Clear() {
             lines.clear();
             messages.clear();
             InvalidateRows();
             scroll = 0;
+            StopScroll();
         }
         std::vector<std::string> RecentLines(size_t count) const {
             std::vector<std::string> out;
@@ -133,6 +193,23 @@ namespace perlin::ui {
             ChatImage image;
             bool centered = false;
         };
+        bool ApplyOffers();
+        void StopScroll() {
+            scrollPart = 0;
+            glideMs = 0;
+        }
+        const CommandInfo* LocalCommand() const;
+        std::optional<Question> question;
+        Question lastQuestion;
+        std::string answeredBefore;
+        std::vector<std::string> answers;
+        std::vector<std::string> offers;
+        size_t offersFrom = 0;
+        LineViews lineViews;
+        float scrollPart = 0;
+        float glideFrom = 0, glideTo = 0;
+        uint64_t glideStart = 0, glideMs = 0;
+        uint64_t addedMessages = 0;
         int WrapWidth() const {
             return std::max(1, static_cast<int>(layout.width / layout.scale));
         }
@@ -171,11 +248,12 @@ namespace perlin::ui {
             std::vector<java::ChatAction> actions;
             std::vector<uint8_t> signature;
             std::string senderUuid;
+            uint64_t serial = 0; // counts the added messages
         };
         void OnMessageAdded();
         void AppendMessage(const Message& message);
         std::shared_ptr<const Node> chatRows;
-        uint64_t messageId = 0;
+        std::atomic<uint64_t> messageId = 0;
         std::vector<std::string> visibilityExpressions;
         void InvalidateRows();
         uint64_t rowRevision = 0;

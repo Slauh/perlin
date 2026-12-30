@@ -7,6 +7,18 @@ namespace perlin::server::structure {
         if (!start.world.BiomeIn(x, floor, z, {"deep_dark"})) {
             return;
         }
+        if (start.world.bedrockProfile) {
+            const int turn = start.random.NextInt(4);
+            const auto centre = "ancient_city/city_center/city_center_" + std::to_string(1 + start.random.NextInt(3));
+            if (PlaceModel(start, centre, x, floor, z, turn)) {
+                for (int side = 0; side < 4; ++side) {
+                    const auto [dx, dz] = Turned(side, 0, 36);
+                    const auto path = "ancient_city/structures/chamber_" + std::to_string(1 + start.random.NextInt(3));
+                    PlaceModel(start, path, x + dx, floor, z + dz, side);
+                }
+                return;
+            }
+        }
         Blueprint b("ancient_city", 29, 10, 29);
         b.Fill(0, 0, 0, 28, 0, 28, "deepslate_bricks");
         b.Fill(12, 1, 12, 16, 1, 16, "reinforced_deepslate");
