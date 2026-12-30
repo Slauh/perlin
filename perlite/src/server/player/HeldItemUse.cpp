@@ -49,13 +49,15 @@ namespace perlin::server {
             if (!ranged.CanDraw(who))
                 return;
             if (who.Rules().instantBow && ItemNameOf(held.networkId) == "minecraft:bow") {
-                ranged.Release(who, player::ItemUse(held, who.Inventory().selected, who.Inventory().offActive));
+                ranged.Release(who,
+                               player::ItemUse(held, who.Inventory().selected, who.Inventory().offActive));
                 return;
             }
         } else {
-            const auto food = FoodOf(ItemNameOf(held.networkId));
-            if (!food || (!who.Rules().instantFood && !food->always && who.Food() >= player::Food::kFull &&
-                          !who.Creative()))
+            const std::string name = ItemNameOf(held.networkId);
+            const auto food = FoodOf(name);
+            const bool hungry = who.Rules().instantFood || who.Food() < player::Food::kFull;
+            if (!food || (who.Creative() ? name != "minecraft:potion" : !food->always && !hungry))
                 return;
         }
         who.Put(player::ItemUse(held, who.Inventory().selected, who.Inventory().offActive));

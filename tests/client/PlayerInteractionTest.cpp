@@ -458,6 +458,29 @@ namespace perlin::test {
         EXPECT_FALSE(b.Click({2, 65, 3}, 1, top)) << "milk is only drunk";
     }
 
+    TEST(PlayerInteraction, ServersHearOfFoodThatCannotBeEaten) {
+        Builder b("menu-food");
+        ReceiveHunger(b.session, 20);
+        b.Hold("minecraft:cookie", 1);
+        std::vector<proto::TransactionUseItemActionType> uses;
+        b.session.Observers().SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            net::ReadStream stream(body.data(), body.size());
+            proto::InventoryTransactionPacket packet;
+            if (id != proto::InventoryTransactionPacket::kId || !proto::Read(stream, packet))
+                return;
+            if (const auto* use = std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
+                uses.push_back(use->actionType);
+        });
+        FrameContext context;
+        context.live = &b.session;
+        b.rig.input.OnMouseDown(Mouse::Right);
+        b.rig.inputManager.Poll();
+        interaction::InteractionTestAccess::BlockUse(b.rig.interactionPlayer, context, b.rig.View(false));
+        b.session.Observers().SetSentTap({});
+        EXPECT_EQ(uses, std::vector{proto::TransactionUseItemActionType::ClickAir});
+        EXPECT_FALSE(b.rig.interactionPlayer.ItemInUse()) << "a full player does not start to eat";
+    }
+
     TEST(PlayerInteraction, PlacementsMatchTheServer) {
         std::ifstream clicks(PERLIN_SOURCE_DIR "/tests/bedrock/data/placements.txt");
         ASSERT_TRUE(clicks);

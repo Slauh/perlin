@@ -451,8 +451,7 @@ namespace perlin::interaction {
             actor.get<UseClock>().delayAirUse();
         if (request.click && !entityAnswered)
             UseOnBlock(live, held, click);
-        if (request.inAir && !entityAnswered && live && !held.Empty() &&
-            (!ui::IsFood(held.name) || CanEat(*live, held.name)))
+        if (request.inAir && !entityAnswered && live && !held.Empty())
             UseHeldInAir(*live, held);
     }
 
@@ -478,7 +477,8 @@ namespace perlin::interaction {
         const auto use = target.use;
         const bool pressed = player.Actor().get<UseInput>().pressed;
         const bool holdsBlock = block != BlockRegistry::kAir;
-        const bool eatsInstead = use == blockuse::Use::Nothing && !held.Empty() && ui::IsFood(held.name);
+        const bool eatsInstead = use == blockuse::Use::Nothing && !held.Empty() && ui::IsFood(held.name) &&
+                                 (!live || CanEat(*live, held.name));
         if (aim.kind != AimHit::Kind::Block || eatsInstead ||
             dispatchModInteract(abi::InteractKind::UseOnBlock, aim.bx, aim.by, aim.bz, aim.face, 0))
             return;
@@ -541,10 +541,11 @@ namespace perlin::interaction {
         player.Actor().remove<RepeatingUse>();
         const bool wet =
             held.name == "minecraft:trident" && (player.State().inWater || RainingOnPlayer(live));
-        const bool starts = held.name != "minecraft:brush" &&
-                            detail::HasAmmo(player.Equipped(), &live, held.name) &&
-                            live.CanStartUsingHeldItem(wet) &&
-                            (held.name == "minecraft:crossbow" || HeldUseDuration(held, live) != 0);
+        // Food that nobody can eat now is still used, only not eaten: servers open menus with it.
+        const bool starts =
+            held.name != "minecraft:brush" && (!ui::IsFood(held.name) || CanEat(live, held.name)) &&
+            detail::HasAmmo(player.Equipped(), &live, held.name) && live.CanStartUsingHeldItem(wet) &&
+            (held.name == "minecraft:crossbow" || HeldUseDuration(held, live) != 0);
         const bool onCooldown = live.HeldItemUseOnCooldown();
         if (!UseInAir(live, held, starts))
             return;
