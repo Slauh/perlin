@@ -293,7 +293,7 @@ namespace perlin::interaction {
             at + glm::ivec3(kFaceOffset[face][0], kFaceOffset[face][1], kFaceOffset[face][2]);
         if (BlockId(stateAt(live, front)) == physics::block::Fire) {
             live.javaWorld.PredictBreak(front.x, front.y, front.z);
-            services.sounds.PlayLocalBreak("minecraft:fire", glm::dvec3(front) + 0.5);
+            services.sounds.PlayLocalExtinguish(glm::dvec3(front) + 0.5);
             return;
         }
         finishMining(live, at);

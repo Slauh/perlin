@@ -388,7 +388,7 @@ namespace perlin::interaction {
         live.Actions().SendBreakAction(0, x, y, z, face);
         live.Actions().SendBreakAction(1, x, y, z, face);
         live.NetLevel().SetBlock(fire.x, fire.y, fire.z, 0);
-        sounds.PlayLocalBreak(name, glm::dvec3(fire) + 0.5);
+        sounds.PlayLocalExtinguish(glm::dvec3(fire) + 0.5);
         vibrateBlockBroken();
         return true;
     }

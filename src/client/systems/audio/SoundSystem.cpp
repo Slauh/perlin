@@ -672,6 +672,7 @@ namespace perlin::audio {
             {"splash", "random.splash"},
             {"swim", "random.swim"},
             {"fizz", "random.fizz"},
+            {"extinguishfire", "random.fizz"},
             {"attacknodamage", "game.player.attack.nodamage"},
             {"attackstrong", "game.player.attack.strong"},
             {"drink", "random.drink"},

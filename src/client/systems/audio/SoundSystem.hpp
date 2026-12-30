@@ -114,6 +114,10 @@ namespace perlin::audio {
             if (PlayBlockEvent(block, "break", at))
                 breaks.Played(at.x, at.y, at.z, true);
         }
+        void PlayLocalExtinguish(const glm::dvec3& at) {
+            if (PlayLevelSound("extinguish.fire", at, -1, "", false, false))
+                breaks.Played(at.x, at.y, at.z, true);
+        }
         bool PlayEntityEvent(const std::string& entityType, const std::string& event,
                              const glm::dvec3& position, bool baby = false);
         void CancelPending() {
