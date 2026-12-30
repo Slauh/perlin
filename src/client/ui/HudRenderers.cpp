@@ -627,7 +627,8 @@ namespace perlin::ui {
         }
 
         // A plugin can colour parts of the text.
-        void ChatText(const HudState::ChatLine& l, float x, float y, float w, TextStyle st, SceneWriter& out) {
+        void ChatText(const HudState::ChatLine& l, float x, float y, float w, TextStyle st,
+                      SceneWriter& out) {
             if (l.paints.empty()) {
                 out.Text(x, y, w, 9 * st.scale, 2, {l.text}, st);
                 return;
@@ -660,8 +661,8 @@ namespace perlin::ui {
         }
 
         // The panel behind a line. Plugins can give it a colour of its own.
-        void ChatPanel(const HudState& s, const ChatLineView& view, SceneWriter& w, float x, float y, float width,
-                       float height, float alpha) {
+        void ChatPanel(const HudState& s, const ChatLineView& view, SceneWriter& w, float x, float y,
+                       float width, float height, float alpha) {
             if (view.customBackground) {
                 const uint32_t c = view.background;
                 if (c >> 24)
@@ -674,7 +675,8 @@ namespace perlin::ui {
         }
 
         void RestingChat(const HudState& s, SceneWriter& w, float textAlpha, int topRows, float bottom) {
-            const float width = static_cast<float>(s.chatWrapWidth), lineH = static_cast<float>(s.chatLineHeight);
+            const float width = static_cast<float>(s.chatWrapWidth),
+                        lineH = static_cast<float>(s.chatLineHeight);
             const float rowH = lineH * s.chatScale;
             // Between two lines of a smooth scroll the first and the last line are cut.
             const float part = s.chatScrollPart;
@@ -683,13 +685,15 @@ namespace perlin::ui {
                 w.BeginBox(0, s.chatAtTop ? 0 : bottom - page, 328, page, 1, "", "", true);
             }
             for (const HudState::ChatLine& l : s.chatLines) {
-                const float a = textAlpha * l.view.alpha;
+                const float shown = l.alpha * l.view.alpha; // A closed chat fades its old messages out.
+                const float a = textAlpha * shown;
                 if (a * 255.0f <= 3.0f)
                     continue;
                 const float sc = s.chatScale * l.view.scale;
                 const float down = part - static_cast<float>(l.row) - 1.0f;
-                float top = s.chatAtTop ? (static_cast<float>(topRows - (part > 0)) + down) * lineH * s.chatScale
-                                        : bottom + down * lineH * s.chatScale;
+                float top = s.chatAtTop
+                                ? (static_cast<float>(topRows - (part > 0)) + down) * lineH * s.chatScale
+                                : bottom + down * lineH * s.chatScale;
                 if (l.view.scale != 1) {
                     // All lines of a message grow around the same middle.
                     int low = l.row, high = l.row;
@@ -699,12 +703,13 @@ namespace perlin::ui {
                             high = std::max(high, other.row);
                         }
                     const float middle =
-                        top + (static_cast<float>(l.row) - static_cast<float>(low + high) * 0.5f + 0.5f) * rowH;
+                        top +
+                        (static_cast<float>(l.row) - static_cast<float>(low + high) * 0.5f + 0.5f) * rowH;
                     top = middle + (top - middle) * l.view.scale;
                 }
                 const float textTop = top + ((lineH - 9.0f) * 0.5f + 1.0f) * sc;
                 w.Translate(l.view.dx, l.view.dy);
-                ChatPanel(s, l.view, w, 0, top, (width + 8) * sc, lineH * sc, l.view.alpha);
+                ChatPanel(s, l.view, w, 0, top, (width + 8) * sc, lineH * sc, shown);
                 if (!l.headKey.empty()) {
                     ImageStyle icon;
                     icon.alpha = a;
@@ -721,8 +726,8 @@ namespace perlin::ui {
                 for (const HudState::ChatLine::Click& c : l.clicks) {
                     const bool url = c.command.starts_with("url:");
                     if (url)
-                        w.Rect((4 + l.textOffset + c.x) * sc, textTop + 8.0f * sc, c.w * sc, sc, 3, 0.33f, 0.55f,
-                               1.0f, a);
+                        w.Rect((4 + l.textOffset + c.x) * sc, textTop + 8.0f * sc, c.w * sc, sc, 3, 0.33f,
+                               0.55f, 1.0f, a);
                     const bool open = url || c.command.starts_with("java:") || c.command.starts_with("mod:");
                     if (!open || s.chatOpen)
                         w.Link((4 + l.textOffset + c.x) * sc, top, c.w * sc, lineH * sc, 4, c.command);
@@ -787,8 +792,10 @@ namespace perlin::ui {
                     return view.scale == 1 ? at : middle + (at - middle) * view.scale;
                 };
                 w.Translate(view.dx, view.dy);
-                const float clipY = std::max(edge, y + (i == lines.size() ? std::min(0.f, pose.y * sc) : 0.f));
-                const bool clip = y < edge || pose.push < 1 || pose.reveal < 1 || pose.y != 0 || pose.scale > 1;
+                const float clipY =
+                    std::max(edge, y + (i == lines.size() ? std::min(0.f, pose.y * sc) : 0.f));
+                const bool clip =
+                    y < edge || pose.push < 1 || pose.reveal < 1 || pose.y != 0 || pose.scale > 1;
                 if (clip)
                     w.BeginBox(0, grown(clipY),
                                (pose.reveal < 1 ? left + box * pose.reveal : left + box + std::abs(x)) *
@@ -800,16 +807,18 @@ namespace perlin::ui {
                 for (size_t k = begin; k < i; ++k) {
                     const auto& line = lines[k];
                     const float row = float(i - k - 1);
-                    const float top = grown(y + pose.y * sc + h * (1 - pose.scale) * .5f + row * rowH * pose.scale);
+                    const float top =
+                        grown(y + pose.y * sc + h * (1 - pose.scale) * .5f + row * rowH * pose.scale);
                     const float edgeFade = motion::Unit((edge - y - row * rowH) / rowH);
-                    const float alpha = line.pose.alpha * view.alpha * s.chatTextAlpha * v[motion::Opacity] * .01f *
-                                        (1 - edgeFade * v[motion::Edge] * .01f);
+                    const float alpha = line.pose.alpha * view.alpha * s.chatTextAlpha * v[motion::Opacity] *
+                                        .01f * (1 - edgeFade * v[motion::Edge] * .01f);
                     const float start = x + inset * view.scale + line.textOffset * z;
                     const float base = top + (s.chatLineHeight - 9) * .5f * z;
                     if (!line.headKey.empty()) {
                         ImageStyle icon;
                         icon.alpha = alpha;
-                        w.Image(x + inset * view.scale, base + z, 8 * z, 8 * z, 2, "mchead:" + line.headKey, icon);
+                        w.Image(x + inset * view.scale, base + z, 8 * z, 8 * z, 2, "mchead:" + line.headKey,
+                                icon);
                     }
                     if (!line.image.texture.empty()) {
                         ImageStyle style;
@@ -820,7 +829,8 @@ namespace perlin::ui {
                     }
                     for (const auto& click : line.clicks) {
                         if (click.command.starts_with("url:"))
-                            w.Rect(start + click.x * z, base + 9 * z, click.w * z, z, 3, .33f, .55f, 1, alpha);
+                            w.Rect(start + click.x * z, base + 9 * z, click.w * z, z, 3, .33f, .55f, 1,
+                                   alpha);
                         else if (!click.command.starts_with("java:") && !click.command.starts_with("mod:"))
                             w.Link(start + click.x * z, top, click.w * z, rowH * pose.scale * view.scale, 4,
                                    click.command);
@@ -978,16 +988,17 @@ namespace perlin::ui {
         sample.chatMotion = chat;
         sample.chatScale = .01f * v[motion::Size];
         sample.chatLineHeight = 9 + v[motion::Spacing];
-        sample.chatWrapWidth = std::max(20, std::min(int(width / sample.chatScale) - 12, v[motion::Width] * 320 / 100));
+        sample.chatWrapWidth =
+            std::max(20, std::min(int(width / sample.chatScale) - 12, v[motion::Width] * 320 / 100));
         sample.chatPageLines = v[motion::Rows];
         sample.chatBackgroundAlpha = .01f * v[motion::Backdrop];
-        constexpr const char* messages[] = {"Ash joined the game", "<Ash> Where are you?", "<River> By the lake",
-                                            "<Ash> On my way!"};
+        constexpr const char* messages[] = {"Ash joined the game", "<Ash> Where are you?",
+                                            "<River> By the lake", "<Ash> On my way!"};
         const int t = milliseconds % 3300;
         for (int i = 3; i >= 0; --i) {
             const int start = section == 1 ? 400 + i * std::max(65, v[motion::Stagger]) : i * 460 - 420;
-            const int age = section == 2 ? t + v[motion::Lifetime] * 1000 - v[motion::Exit] - 200 - i * 490
-                                         : t - start;
+            const int age =
+                section == 2 ? t + v[motion::Lifetime] * 1000 - v[motion::Exit] - 200 - i * 490 : t - start;
             if (age < 0 || age >= v[motion::Lifetime] * 1000)
                 continue;
             auto& row = sample.chatLines.emplace_back();
