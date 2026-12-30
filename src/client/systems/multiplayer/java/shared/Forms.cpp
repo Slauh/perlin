@@ -88,7 +88,8 @@ namespace perlin {
 
     void java::Screens::RunChatCommand(std::string_view command) {
         java::Writer packet;
-        packet.String(java::Utf8(java::Utf16(std::string(command)).substr(0, 100)));
+        packet.String(
+            java::Utf8(java::Utf16(std::string(command)).substr(0, game.javaSession->Rules().chatLength)));
         game.javaPackets.Send(0x01, packet);
     }
 

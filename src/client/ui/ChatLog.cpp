@@ -351,7 +351,7 @@ namespace perlin::ui {
                     continue;
                 const bool colored = i >= 3 && IsFormatCode(text, i - 3);
                 const char before = i == 0 ? '\n' : text[i - 1];
-                const bool quoted = before == '`' || before == '"';
+                const bool quoted = before == '`' || before == '"' || before == '\'';
                 if (!colored && !quoted && before != ' ' && before != '\n' && before != '(' && before != '[')
                     continue;
                 size_t end = i + 1;
@@ -362,7 +362,7 @@ namespace perlin::ui {
                     ++end;
                 }
                 if (quoted || before == '\n' || colored) {
-                    const auto stop = text.find_first_of("\r\n`\"\xC2", end);
+                    const auto stop = text.find_first_of(before == '\'' ? "\r\n'\xC2" : "\r\n`\"\xC2", end);
                     if (!quoted || (stop != std::string::npos && text[stop] == before))
                         end = std::min(stop, text.size());
                     while (end > i && text[end - 1] == ' ')

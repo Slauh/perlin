@@ -409,6 +409,14 @@ TEST(ChatMention, PlainExamplesSuggestAndJavaComponentsKeepTheirAction) {
     EXPECT_EQ(hud.chatLines[2].clicks.front().command, "java:suggest:/settings");
     EXPECT_EQ(hud.chatLines[3].clicks.front().command, "url:https://example.org/help");
     EXPECT_EQ(hud.chatLines[4].clicks.front().command, "java:suggest:/party invite Alex");
+
+    chat.AddMessage("Type '/hub lobby' to leave", 0);
+    chat.AddMessage("/msg Alex don't", 0);
+    chat.Fill(hud, 0, 0);
+    ASSERT_EQ(hud.chatLines[0].clicks.size(), 1u);
+    EXPECT_EQ(hud.chatLines[0].clicks.front().command, "java:suggest:/msg Alex don't");
+    ASSERT_EQ(hud.chatLines[1].clicks.size(), 1u);
+    EXPECT_EQ(hud.chatLines[1].clicks.front().command, "java:suggest:/hub lobby");
 }
 
 TEST(ChatMention, CompletionAndClicksInTheChat) {
