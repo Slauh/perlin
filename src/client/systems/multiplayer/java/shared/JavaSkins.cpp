@@ -2,20 +2,57 @@
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
 #include "network/http/Http.hpp"
-#include <list>
 #include <algorithm>
+#include <list>
 #include <mutex>
 #include <unordered_map>
 namespace perlin::java {
     namespace {
-        bool ProviderCape(const std::string& key, Texture& image,
-                          std::shared_ptr<const std::vector<uint8_t>>& frames) {
-            if (key.empty())
+        // Worth another try: the server did not answer, or asked for patience.
+        bool Temporary(const http::Response& response) {
+            return response.status == 0 || response.status == 408 || response.status == 429 ||
+                   response.status >= 500;
+        }
+
+        // Returns the picture of a MinecraftCapes profile.
+        bool MinecraftCape(std::string& bytes, bool& retry) {
+            json::Value profile;
+            std::string error;
+            if (!json::Value::Parse(bytes, profile, error))
                 return false;
+            for (const auto field : {"animated_cape_url", "cape_url"}) {
+                const auto* value = profile.Find(field);
+                if (!value)
+                    continue;
+                const auto& link = value->StringOrEmpty();
+                const auto slash = link.find('/', 8);
+                if (!link.starts_with("https://") || slash == link.npos || link.size() > 2048 ||
+                    link.find_first_of("\r\n\\") != link.npos)
+                    continue;
+                const auto host = link.substr(8, slash - 8);
+                if (host != "minecraftcapes.net" && !host.ends_with(".minecraftcapes.net"))
+                    continue;
+                auto asset = http::GetUrlSystemFirst(link, {}, 5);
+                if (asset.status == 200 && asset.body.starts_with("\x89PNG")) {
+                    bytes = std::move(asset.body);
+                    return true;
+                }
+                retry = retry || Temporary(asset);
+            }
+            const auto* textures = profile.Find("textures");
+            const auto* cape = textures ? textures->Find("cape") : nullptr;
+            if (!cape)
+                return false;
+            const std::string encoded = cape->StringOrEmpty();
+            return DecodeTextureBase64(encoded, bytes, 3 * 1024 * 1024);
+        }
+
+        bool ProviderCape(std::string_view key, Texture& image,
+                          std::shared_ptr<const std::vector<uint8_t>>& frames, bool& retry) {
+            const std::string id(key.substr(key.find(':') + 1));
             std::string url;
-            const auto id = key.substr(key.find(':') + 1);
             if (key.starts_with("optifine:"))
-                url = "https://s.optifine.net/capes/" + id + ".png";
+                url = "http://s.optifine.net/capes/" + id + ".png"; // it has no HTTPS
             else if (key.starts_with("labymod:"))
                 url = "https://dl.labymod.net/capes/" + id;
             else if (key.starts_with("minecraftcapes:"))
@@ -23,79 +60,80 @@ namespace perlin::java {
             else
                 return false;
             auto response = http::GetUrlSystemFirst(url, {}, 5);
-            if (response.status != 200 || response.body.size() > 3 * 1024 * 1024)
+            if (response.status != 200 || response.body.size() > 3 * 1024 * 1024) {
+                retry = retry || Temporary(response);
                 return false;
+            }
             std::string bytes = std::move(response.body);
-            if (key.starts_with("minecraftcapes:")) {
-                json::Value profile;
-                std::string error;
-                if (!json::Value::Parse(bytes, profile, error))
-                    return false;
-                const auto* textures = profile.Find("textures");
-                const auto* cape = textures ? textures->Find("cape") : nullptr;
-                bool found = false;
-                for (const auto field : {"animated_cape_url", "cape_url"}) {
-                    const auto* value = profile.Find(field);
-                    if (!value)
-                        continue;
-                    const auto& link = value->StringOrEmpty();
-                    const auto slash = link.find('/', 8);
-                    if (!link.starts_with("https://") || slash == link.npos || link.size() > 2048 ||
-                        link.find_first_of("\r\n\\") != link.npos)
-                        continue;
-                    const auto host = link.substr(8, slash - 8);
-                    if (host != "minecraftcapes.net" && !host.ends_with(".minecraftcapes.net"))
-                        continue;
-                    auto asset = http::GetUrlSystemFirst(link, {}, 5);
-                    if (asset.status == 200 && asset.body.starts_with("\x89PNG")) {
-                        bytes = std::move(asset.body);
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found && (!cape || !DecodeTextureBase64(cape->StringOrEmpty(), bytes, 3 * 1024 * 1024)))
-                    return false;
+            if (key.starts_with("minecraftcapes:") && !MinecraftCape(bytes, retry))
+                return false;
+            return ReadProviderCape(bytes, image, frames);
+        }
+
+        // The first service that knows the player wins.
+        bool ProviderCapes(std::string_view keys, Texture& image,
+                           std::shared_ptr<const std::vector<uint8_t>>& frames, bool& retry) {
+            while (!keys.empty()) {
+                const auto end = keys.find('|');
+                if (ProviderCape(keys.substr(0, end), image, frames, retry))
+                    return true;
+                keys.remove_prefix(end == keys.npos ? keys.size() : end + 1);
             }
-            // Some services supply only the used 22x17 atlas area. Pad to the next 2:1 canvas.
-            if (bytes.size() < 33 || bytes.size() > 2 * 1024 * 1024 ||
-                !bytes.starts_with("\x89PNG\r\n\x1a\n") || bytes.compare(12, 4, "IHDR") != 0)
-                return false;
-            const auto* png = reinterpret_cast<const unsigned char*>(bytes.data());
-            if (png[16] || png[17] || png[20] || png[21])
-                return false;
-            const int w = png[18] * 256 + png[19], h = png[22] * 256 + png[23];
-            Texture raw;
-            if (w < 22 || h < 17 || w > 1024 || h > 2048 || !LoadTextureMemory(png, bytes.size(), raw) ||
-                raw.width != w || raw.height != h)
-                return false;
-            if (w >= 64 && (w & (w - 1)) == 0 && h >= w && h % (w / 2) == 0) {
-                image.width = w;
-                image.height = w / 2;
-                image.pixels.assign(raw.pixels.begin(), raw.pixels.begin() + w * image.height * 4);
-                frames = std::make_shared<const std::vector<uint8_t>>(std::move(raw.pixels));
-                return true;
-            }
-            int width = 64;
-            while (width < w || (width / 2 < h && w != width))
-                width *= 2;
-            if (width > 1024)
-                return false;
-            image.width = width;
-            image.height = width / 2;
-            image.pixels.assign(width * width * 2, 0);
-            for (int y = 0; y < std::min(h, image.height); ++y)
-                std::copy_n(raw.pixels.data() + y * w * 4, w * 4, image.pixels.data() + y * width * 4);
+            return false;
+        }
+    }
+
+    bool ReadProviderCape(const std::string& bytes, Texture& image,
+                          std::shared_ptr<const std::vector<uint8_t>>& frames) {
+        if (bytes.size() < 33 || bytes.size() > 3 * 1024 * 1024 ||
+            !bytes.starts_with("\x89PNG\r\n\x1a\n") || bytes.compare(12, 4, "IHDR") != 0)
+            return false;
+        const auto* png = reinterpret_cast<const unsigned char*>(bytes.data());
+        if (png[16] || png[17] || png[20] || png[21])
+            return false;
+        const int w = png[18] * 256 + png[19], h = png[22] * 256 + png[23];
+        constexpr int kMaxPixels = 2048 * 4096;
+        Texture raw;
+        if (w < 22 || h < 17 || w > 2048 || w * h > kMaxPixels ||
+            !LoadTextureMemory(png, bytes.size(), raw) || raw.width != w || raw.height != h)
+            return false;
+        // Animated capes have their frames below each other.
+        if (w % 64 == 0 && h >= w && h % (w / 2) == 0) {
+            image.width = w;
+            image.height = w / 2;
+            image.pixels.assign(raw.pixels.begin(), raw.pixels.begin() + size_t(w) * image.height * 4);
+            frames = std::make_shared<const std::vector<uint8_t>>(std::move(raw.pixels));
             return true;
         }
+        // Some services send only the used corner of the 64x32 layout, at any scale.
+        int width = 64;
+        if (w % 22 == 0 && h == w / 22 * 17)
+            width = w / 22 * 64;
+        else if (w % 46 == 0 && h == w / 46 * 22)
+            width = w / 46 * 64;
+        else
+            while (width < w || (width / 2 < h && w != width))
+                width *= 2;
+        if (width > 2048)
+            return false;
+        image.width = width;
+        image.height = width / 2;
+        image.pixels.assign(size_t(width) * image.height * 4, 0);
+        for (int y = 0; y < std::min(h, image.height); ++y)
+            std::copy_n(raw.pixels.data() + size_t(y) * w * 4, size_t(w) * 4,
+                        image.pixels.data() + size_t(y) * width * 4);
+        return true;
     }
 
     std::shared_ptr<const entity::SkinData>
     DownloadTextures(const Textures& textures,
-                     std::promise<std::shared_ptr<const entity::SkinData>> skinReady) {
+                     std::promise<std::shared_ptr<const entity::SkinData>> skinReady,
+                     std::atomic<bool>& incomplete) {
+        bool retry = false;
         auto data = std::make_shared<entity::SkinData>();
         data->skinId = "java:" + textures.skin;
         data->slim = textures.slim;
-        auto load = [](const std::string& path, bool cape, Texture& image) {
+        auto load = [&retry](const std::string& path, bool cape, Texture& image) {
             if (path.empty() || TexturePath("https://textures.minecraft.net" + path) != path)
                 return false;
             struct Entry {
@@ -118,8 +156,10 @@ namespace perlin::java {
                 http::Request("textures.minecraft.net", 443, true, "GET", path, {}, {}, {}, 8);
             if (response.status != 200 || !ValidTexturePng(response.body, cape) ||
                 !LoadTextureMemory(reinterpret_cast<const unsigned char*>(response.body.data()),
-                                   response.body.size(), image))
+                                   response.body.size(), image)) {
+                retry = retry || Temporary(response);
                 return false;
+            }
             {
                 std::lock_guard lock(mutex);
                 if (!cache.contains(key)) {
@@ -170,7 +210,7 @@ namespace perlin::java {
         const bool hasPreview = (!textures.capeOverride.empty() || !textures.cape.empty()) && !data->skinRgba.empty();
         skinReady.set_value(hasPreview ? data : nullptr);
         std::shared_ptr<const std::vector<uint8_t>> frames;
-        const bool provider = ProviderCape(textures.capeOverride, cape, frames);
+        const bool provider = ProviderCapes(textures.capeOverride, cape, frames, retry);
         if (provider || load(textures.cape, true, cape)) {
             if (hasPreview) {
                 data = std::make_shared<entity::SkinData>(*data);
@@ -182,6 +222,7 @@ namespace perlin::java {
             data->capeHeight = cape.height;
             data->capeRgba = std::move(cape.pixels);
         }
+        incomplete.store(retry);
         if (data->skinRgba.empty() && data->capeRgba.empty())
             return {};
         return data;

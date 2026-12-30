@@ -90,10 +90,18 @@ namespace perlin::java {
         }
         return true;
     }
+    enum class CapeProvider { Vanilla, OptiFine, LabyMod, MinecraftCapes, All };
+    inline CapeProvider ParseCapeProvider(std::string_view name) {
+        return name == "optifine"         ? CapeProvider::OptiFine
+               : name == "labymod"        ? CapeProvider::LabyMod
+               : name == "minecraftcapes" ? CapeProvider::MinecraftCapes
+               : name == "all"            ? CapeProvider::All
+                                          : CapeProvider::Vanilla;
+    }
     struct Textures {
         std::string skin, cape;
         bool slim = false;
-        std::string capeOverride{};
+        std::string capeOverride{}; // cape services to ask first, separated by '|'
         bool operator==(const Textures&) const = default;
         bool Empty() const {
             return skin.empty() && cape.empty() && capeOverride.empty();

@@ -18,6 +18,7 @@ namespace perlin {
         skinRequests.clear();
         skinQueue.clear();
         skinCache.clear();
+        skinRetries.clear();
     }
 
     void java::PlayState::ResetWorldExtras() {

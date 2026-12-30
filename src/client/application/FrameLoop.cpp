@@ -27,6 +27,7 @@
 #include "util/PerformancePolicy.hpp"
 #include "util/Strings.hpp"
 
+#include "network/java/JavaTextures.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <string>
@@ -243,9 +244,8 @@ namespace perlin {
         updateSleepingCamera(f);
         f.cameraDetached = cameraDetached;
         if (f.live && f.live->gameEdition() == SessionEdition::Java) {
-            const auto& source = options.javaCapeProvider;
-            f.live->Connection().capeProvider.store(source == "optifine" ? 1 : source == "labymod" ? 2 :
-                                                    source == "minecraftcapes" ? 3 : 0);
+            f.live->Connection().capeProvider.store(
+                static_cast<int>(java::ParseCapeProvider(options.javaCapeProvider)));
         }
         view.SampleEyeEnvironment(f, stage(), options.BedrockRendering());
 #if defined(_WIN32) || defined(PERLIN_UWP)
