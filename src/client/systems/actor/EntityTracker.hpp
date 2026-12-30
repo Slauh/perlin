@@ -252,6 +252,7 @@ namespace perlin::entity {
         bool flagsKnown = false;
         bool nameTagKnown = false;
         std::optional<bool> alwaysShowNameTag;
+        float nameTagDistance = 64.0f;
         bool crawling = false;
         float scale = 1.0f;
         int variant = 0, markVariant = 0, color = 0;
@@ -489,6 +490,7 @@ namespace perlin::entity {
         void SetBoundingBox(uint64_t rid, float width, float height);
         void SetNameTag(uint64_t rid, const std::string& nameTag);
         void SetAlwaysShowNameTag(uint64_t rid, bool alwaysShow);
+        void SetNameTagDistance(uint64_t rid, float blocks);
         void SetScoreTag(uint64_t rid, const std::string& scoreTag);
 
         void SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,

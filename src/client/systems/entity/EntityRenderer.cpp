@@ -450,7 +450,8 @@ namespace perlin::entity {
                 const uint8_t* pixels = s.capeRgba.data();
                 if (s.capeFrames && s.capeFrames->size() >= size) {
                     using namespace std::chrono;
-                    const auto time = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+                    const auto time =
+                        duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
                     const auto frame = static_cast<size_t>(time / 100) % (s.capeFrames->size() / size);
                     auto& last = (model ? capeModelFrame : capeFrame)[s.serial];
                     if (id && last == frame)
@@ -606,7 +607,7 @@ namespace perlin::entity {
             (!java && !renamed && !e.NameAllowedByMetadata()) ||
             (e.isSelf && (in.firstPerson || (!in.ownNametag && !(mod && mod->self)))))
             return;
-        double range = java ? (e.Has(flag::Sneaking) ? 32. : 64.) : (e.isPlayer || renamed ? 64. : 16.);
+        double range = java ? (e.Has(flag::Sneaking) ? 32. : 64.) : (renamed ? 64. : e.nameTagDistance);
         if (in.pluginCull && in.pluginCull->nameTagRange >= 0.0f)
             range = in.pluginCull->nameTagRange;
         if (distanceSquared >= range * range)
@@ -1285,7 +1286,8 @@ namespace perlin::entity {
                 for (int i = 0; i < 8; ++i) {
                     const double angle = phase + i * 0.7853981633974483;
                     const auto offset = right * std::cos(angle) + up * std::sin(angle);
-                    lines.push_back({from + offset * 0.12, to + offset * 0.65, 0x99cd67ffu, 1.2f, 0x66ffddffu});
+                    lines.push_back(
+                        {from + offset * 0.12, to + offset * 0.65, 0x99cd67ffu, 1.2f, 0x66ffddffu});
                 }
             }
             if (in.javaBorder) {

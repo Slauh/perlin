@@ -1497,6 +1497,15 @@ namespace perlin::test {
         EXPECT_TRUE(actor.HiddenByMetadata());
         EXPECT_TRUE(actor.NameAllowedByMetadata());
         EXPECT_EQ(actor.NameTagText(), "Hologram");
+        EXPECT_EQ(actor.nameTagDistance, 64.0f) << "nametag: every actor shows its tag for 64 blocks";
+        MetadataDictionaryEntry distance;
+        distance.key = static_cast<MetadataDictionaryEntryKey>(140);
+        distance.type = MetadataDictionaryEntryType::Float;
+        distance.value.emplace<4>().emplace<4>(24.0f);
+        update.metadata = {distance};
+        Inject(session, update);
+        EXPECT_TRUE(session.Entities().Find(92, actor));
+        EXPECT_EQ(actor.nameTagDistance, 24.0f) << "nametag: the server chooses another distance";
         always.value.emplace<4>().emplace<1>(-1);
         update.metadata = {always};
         Inject(session, update);

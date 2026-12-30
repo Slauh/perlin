@@ -6,6 +6,11 @@
 namespace perlin::handlers {
     using namespace proto;
 
+    namespace {
+        // The generated name of this number belongs to another value.
+        constexpr auto kNameTagDistance = static_cast<MetadataDictionaryEntryKey>(140);
+    }
+
     bool SaneWorldPos(float x, float y, float z) {
         // A finite simulation envelope for Perlin. These world-state packets
         // do not share MovePlayer's native packet validator.
@@ -199,7 +204,14 @@ namespace perlin::handlers {
                         tracker.SetAlwaysShowNameTag(rid, *show);
                 continue;
             }
-            if (m.key == MetadataDictionaryEntryKey::BlockTarget && m.type == MetadataDictionaryEntryType::Vec3I) {
+            if (m.key == kNameTagDistance && m.type == MetadataDictionaryEntryType::Float) {
+                double blocks = 0;
+                if (MetaNumber(m, blocks) && std::isfinite(blocks))
+                    tracker.SetNameTagDistance(rid, static_cast<float>(blocks));
+                continue;
+            }
+            if (m.key == MetadataDictionaryEntryKey::BlockTarget &&
+                m.type == MetadataDictionaryEntryType::Vec3I) {
                 const auto* value = std::get_if<4>(&m.value);
                 if (const auto* pos = value ? std::get_if<Vec3I>(value) : nullptr)
                     tracker.SetCrystalBeam(rid, glm::ivec3(pos->x, pos->y, pos->z));

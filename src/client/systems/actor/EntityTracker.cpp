@@ -442,6 +442,11 @@ namespace perlin::entity {
             entity->alwaysShowNameTag = alwaysShow;
     }
 
+    void EntityTracker::SetNameTagDistance(uint64_t rid, float blocks) {
+        if (auto* entity = FindActor(rid))
+            entity->nameTagDistance = blocks;
+    }
+
     void EntityTracker::SetScoreTag(uint64_t rid, const std::string& scoreTag) {
         if (auto* entity = FindActor(rid))
             entity->scoreTag = scoreTag;
