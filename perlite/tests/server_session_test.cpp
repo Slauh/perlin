@@ -1503,12 +1503,16 @@ int main(int argc, char** argv) {
             survival.dimensions.World(0).SetBlock(-12, -61, -12, farmland);
             survival.dimensions.World(0).SetBlock(-12, -60, -12, wheat);
             CHECK(survival.rules.Set("randomtickspeed", 4096));
-            carol.Settle(40);
-            const uint16_t now = survival.dimensions.World(0).GetBlock(-12, -60, -12);
+            uint16_t now = wheat;
             int growth = 0;
-            for (const auto& [k, v] : BlockRegistry::Instance().States(now))
-                if (k == "growth")
-                    growth = std::get<int32_t>(v);
+            // Growth is random: 40 ticks alone leave the wheat as it is in about one run of twenty.
+            for (int wait = 0; wait < 10 && growth == 0; ++wait) {
+                carol.Settle(40);
+                now = survival.dimensions.World(0).GetBlock(-12, -60, -12);
+                for (const auto& [k, v] : BlockRegistry::Instance().States(now))
+                    if (k == "growth")
+                        growth = std::get<int32_t>(v);
+            }
             CHECK(BlockRegistry::Instance().Name(now) == "minecraft:wheat" && growth > 0);
             CHECK(survival.rules.Set("randomtickspeed", 1));
         }
