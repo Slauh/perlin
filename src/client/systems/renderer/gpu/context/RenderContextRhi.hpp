@@ -202,7 +202,7 @@ namespace perlin {
         void UploadSkyTextures(const Texture& sun, const Texture& moon, const Texture& clouds) override;
         void UploadEndSkyTexture(const Texture& endSky) override;
         void UploadCustomSkyTextures(const std::vector<Texture>& textures) override;
-        void DrawCustomSky(const glm::mat4& view, const glm::mat4& celestial);
+        void DrawCustomSky(const glm::mat4& view, const glm::mat4& celestial, bool afterTerrain = false);
         void DrawEndSky(const glm::mat4& view);
         void UploadAtlas(const uint8_t* rgba, int tilePx, int tiles) override;
         void UploadAtlasPrefix(const uint8_t* rgba, int tilePx, int count, int total) override;
