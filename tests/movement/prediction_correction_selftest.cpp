@@ -70,6 +70,7 @@ namespace {
                     shape.isAir = false;
                     shape.fluid = 1;
                     shape.fluidDepth = 0;
+                    shape.fluidLevel = 8.0f / 9.0f;
                 }
                 return shape;
             }

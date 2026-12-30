@@ -19,6 +19,7 @@ namespace {
         shape.isAir = false;
         shape.fluid = 1;
         shape.fluidDepth = static_cast<uint8_t>(depth);
+        shape.fluidLevel = depth >= 8 ? 1.0f : static_cast<float>(8 - depth) / 9.0f;
         return shape;
     }
 

@@ -547,13 +547,13 @@ TEST(TokenStore, AccountsAreIndependent) {
     EXPECT_GE(fd, 0);
     EXPECT_EQ(flock(fd, LOCK_EX | LOCK_NB), 0);
     auth::TokenStore blockedA(fileA, Opts(nullptr, 200));
-    auth::TokenStore freeB(fileB, Opts(nullptr, 200));
+    auth::TokenStore freeB(fileB, Opts(nullptr, 5000));
     std::string error;
     std::atomic<int> produced{0};
     EXPECT_FALSE(Ensure(blockedA, Scope::Account, "other", "x", produced, 0, error));
     const auto start = Clock::now();
     EXPECT_TRUE(Ensure(freeB, Scope::Account, "other", "x", produced, 0, error));
-    EXPECT_LT(Ms(start), 150);
+    EXPECT_LT(Ms(start), 2500) << "the lock of the other account would hold it for five seconds";
     flock(fd, LOCK_UN);
     close(fd);
 #endif
