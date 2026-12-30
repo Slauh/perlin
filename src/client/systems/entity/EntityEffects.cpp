@@ -338,7 +338,8 @@ namespace perlin::entity {
                             const int frame = static_cast<int>(tick % frames);
                             flame.v0 = static_cast<float>(frame) / static_cast<float>(frames);
                             flame.v1 = static_cast<float>(frame + 1) / static_cast<float>(frames);
-                            flame.batch = &batchFor(flame.texture, 2);
+                            // Cut out and written to depth: water behind a blended flame would be drawn over it.
+                            flame.batch = &batchFor(flame.texture, 0);
                         }
                     }
                     return *known;
