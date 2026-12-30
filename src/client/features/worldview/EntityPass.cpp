@@ -663,6 +663,13 @@ namespace perlin::worldview {
         wx.light = std::clamp(env.skyLightFactor, 0.0f, 1.0f);
         wx.enabled = live != nullptr && dimension == Dimension::Overworld;
         {
+            int precipKind = 0;
+            float precipIntensity = 0.0f;
+            if (modHost.ModClientPrecipitation(precipKind, precipIntensity))
+                wx.precipitationOverride =
+                    precipKind == 1 ? 0 : (precipKind == 2 ? 1 : (precipKind == 3 ? 2 : -1));
+        }
+        {
             frame::ProfileScope weatherScope(frame::Profiler::Weather);
             weather.Draw(wx);
         }
