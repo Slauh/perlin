@@ -1772,6 +1772,28 @@ namespace perlin::test {
             << "AnimateEntity with a nonfinite blend does not replace playback";
     }
 
+    TEST(HandlerDispatch, LevelEventSounds) {
+        using namespace perlin;
+        using Event = proto::LevelEventPacketEvent;
+        bedrock::GameSession session;
+        session.BeginReplayMode("sounds", 7, kBedrockProtocol);
+        const auto played = [&](Event event, int32_t data = 0) {
+            proto::LevelEventPacket packet;
+            packet.event = event;
+            packet.data = data;
+            Inject(session, packet);
+            auto sounds = session.Events().TakeSounds();
+            return sounds.size() == 1 ? sounds[0] : session::SoundRequest{};
+        };
+        EXPECT_EQ(played(Event::SoundPortal).name, "entity.player.teleport") << "not the Nether portal";
+        EXPECT_EQ(played(Event::SoundIgnite).name, "random.fuse");
+        EXPECT_EQ(played(Event::SoundItemframeAddItem).name, "block.itemframe.add_item");
+        EXPECT_EQ(played(Event::CauldronFillPotion).name, "cauldron.fillpotion");
+        EXPECT_FLOAT_EQ(played(Event::SoundClick).pitch, 1.0f);
+        EXPECT_FLOAT_EQ(played(Event::SoundClickFail, 1200).pitch, 1.2f);
+        EXPECT_FLOAT_EQ(played(Event::SoundPop).volume, 0.2f);
+    }
+
     TEST(HandlerDispatch, PickupSound) {
         bedrock::GameSession session;
         session.Entities().AddItem(7, 70, {1, 2, 3}, "minecraft:stone", 1, 0, 0, false);

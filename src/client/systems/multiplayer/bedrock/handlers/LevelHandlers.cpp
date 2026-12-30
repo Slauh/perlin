@@ -4,6 +4,8 @@
 #include "util/Strings.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 
+#include <random>
+
 namespace perlin {
     using namespace proto;
     using namespace handlers;
@@ -139,51 +141,62 @@ namespace perlin {
                 r.pitch = pitch;
                 game.Events().PushSound(std::move(r));
             };
+            // Some events carry the pitch, as thousandths.
+            const float sentPitch = p.data > 0 ? static_cast<float>(p.data) / 1000.0f : 1.0f;
+            const auto vary = [](float spread) {
+                static thread_local std::minstd_rand rng{std::random_device{}()};
+                std::uniform_real_distribution<float> roll(0.0f, 1.0f);
+                return (roll(rng) - roll(rng)) * spread;
+            };
             switch (p.event) {
             case LevelEventPacketEvent::SoundClick:
-                named("random.click", 1.0f, 1.0f);
-                break;
             case LevelEventPacketEvent::SoundClickFail:
-                named("random.click", 1.0f, 0.8f);
+                named("random.click", 1.0f, sentPitch);
                 break;
             case LevelEventPacketEvent::SoundShoot:
-                named("random.bow");
+                named("random.bow", 1.0f, p.data > 0 ? static_cast<float>(p.data) / 65536.0f : 1.0f);
                 break;
             case LevelEventPacketEvent::SoundDoor:
-                named("random.door_open");
+                named(vary(1.0f) < 0.0f ? "random.door_open" : "random.door_close");
                 break;
             case LevelEventPacketEvent::SoundFizz:
                 named("random.fizz", 0.5f);
                 break;
             case LevelEventPacketEvent::SoundIgnite:
-                named("fire.ignite");
+                named("random.fuse");
                 break;
             case LevelEventPacketEvent::SoundGhast:
-                named("mob.ghast.moan");
+                named("mob.ghast.charge", 10.0f, 1.0f + vary(0.2f));
                 break;
             case LevelEventPacketEvent::SoundGhastShoot:
-                named("mob.ghast.fireball");
+                named("item.firecharge.use", 10.0f, 1.0f + vary(0.2f));
                 break;
             case LevelEventPacketEvent::SoundBlazeShoot:
-                named("mob.blaze.shoot");
+                named("mob.ghast.fireball", 2.0f, 1.0f + vary(0.2f));
+                break;
+            case LevelEventPacketEvent::SoundDoorBump:
+                named("mob.zombie.wood", 2.0f, 1.0f + vary(0.2f));
+                break;
+            case LevelEventPacketEvent::SoundDoorCrash:
+                named("mob.zombie.woodbreak", 2.0f, 1.0f + vary(0.2f));
                 break;
             case LevelEventPacketEvent::SoundEndermanTeleport:
                 named("mob.endermen.portal");
                 break;
             case LevelEventPacketEvent::SoundAnvilBreak:
-                named("random.anvil_break");
+                named("random.anvil_break", 1.0f, 0.95f + vary(0.05f));
                 break;
             case LevelEventPacketEvent::SoundAnvilUse:
-                named("random.anvil_use");
+                named("random.anvil_use", 1.0f, 0.95f + vary(0.05f));
                 break;
             case LevelEventPacketEvent::SoundAnvilFall:
-                named("random.anvil_land");
+                named("random.anvil_land", 0.3f, 0.95f + vary(0.05f));
                 break;
             case LevelEventPacketEvent::SoundPop:
-                named("random.pop");
+                named("random.pop", 0.2f, sentPitch);
                 break;
-            case LevelEventPacketEvent::SoundPortal:
-                named("portal.portal");
+            case LevelEventPacketEvent::SoundPortal: // A teleport, not the Nether portal.
+                named("entity.player.teleport");
                 break;
             case LevelEventPacketEvent::SoundOrb: {
                 const auto nowMs =
@@ -196,9 +209,81 @@ namespace perlin {
                 const float dz = p.position.z - orb.z;
                 if (nowMs - orb.timeMs < 200u && dx * dx + dy * dy + dz * dz < 9.0f)
                     break;
-                named("random.orb");
+                named("random.orb", 0.1f, 0.9f + vary(0.35f));
                 break;
             }
+            case LevelEventPacketEvent::SoundItemframeAddItem:
+                named("block.itemframe.add_item");
+                break;
+            case LevelEventPacketEvent::SoundItemframeRemove:
+                named("block.itemframe.break");
+                break;
+            case LevelEventPacketEvent::SoundItemframePlace:
+                named("block.itemframe.place");
+                break;
+            case LevelEventPacketEvent::SoundItemframeRemoveItem:
+                named("block.itemframe.remove_item");
+                break;
+            case LevelEventPacketEvent::SoundItemframeRotateItem:
+                named("block.itemframe.rotate_item");
+                break;
+            case LevelEventPacketEvent::SoundArmorStandBreak:
+                named("mob.armor_stand.break");
+                break;
+            case LevelEventPacketEvent::SoundArmorStandHit:
+                named("mob.armor_stand.hit");
+                break;
+            case LevelEventPacketEvent::SoundArmorStandFall:
+                named("mob.armor_stand.land");
+                break;
+            case LevelEventPacketEvent::SoundArmorStandPlace:
+                named("mob.armor_stand.place");
+                break;
+            case LevelEventPacketEvent::PointedDripstoneLand:
+                named("land.pointed_dripstone");
+                break;
+            case LevelEventPacketEvent::DyeUsed:
+                named("sign.dye.use");
+                break;
+            case LevelEventPacketEvent::InkSackUsed:
+                named("sign.ink_sac.use");
+                break;
+            case LevelEventPacketEvent::ParticleCropGrowth:
+                named("item.bone_meal.use");
+                break;
+            case LevelEventPacketEvent::ParticleGuardianCurse:
+                named("mob.elderguardian.curse");
+                break;
+            case LevelEventPacketEvent::CauldronExplode:
+                named("random.fizz");
+                break;
+            case LevelEventPacketEvent::CauldronDyeArmor:
+                named("cauldron.dyearmor");
+                break;
+            case LevelEventPacketEvent::CauldronCleanArmor:
+                named("cauldron.cleanarmor");
+                break;
+            case LevelEventPacketEvent::CauldronFillPotion:
+                named("cauldron.fillpotion");
+                break;
+            case LevelEventPacketEvent::CauldronTakePotion:
+                named("cauldron.takepotion");
+                break;
+            case LevelEventPacketEvent::CauldronFillWater:
+                named("cauldron.fillwater");
+                break;
+            case LevelEventPacketEvent::CauldronTakeWater:
+                named("cauldron.takewater");
+                break;
+            case LevelEventPacketEvent::CauldronAddDye:
+                named("cauldron.adddye");
+                break;
+            case LevelEventPacketEvent::CauldronCleanBanner:
+                named("cauldron.cleanbanner");
+                break;
+            case LevelEventPacketEvent::RedstoneTrigger:
+                named("random.click", 0.3f);
+                break;
             case LevelEventPacketEvent::SoundTotem:
                 named("random.totem");
                 break;

@@ -535,6 +535,13 @@ namespace perlin::interaction {
             audioDirector.NoteLocalPlace(dest[0], dest[1], dest[2], std::chrono::steady_clock::now());
     }
 
+    bool Player::LineIsOut(const GameSession& live) const {
+        const auto self = live.Movement().uniqueId;
+        return self != 0 && view.entities && std::ranges::any_of(*view.entities, [&](const entity::Entity& e) {
+                   return e.ownerUid == self && e.type == "minecraft:fishing_hook";
+               });
+    }
+
     void Player::UseHeldInAir(GameSession& live, const ui::HudItem& held) {
         if (dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0))
             return;
@@ -551,6 +558,11 @@ namespace perlin::interaction {
             return;
         if (!onCooldown && held.name == "minecraft:firework_rocket")
             player.UseFirework();
+        if (!onCooldown && live.gameEdition() == SessionEdition::Bedrock && !live.World().betaWorld &&
+            interaction::SoundsLikeThrow(held.name) &&
+            !(held.name == "minecraft:fishing_rod" && LineIsOut(live)))
+            audioDirector.PlayLocalThrow(glm::dvec3(camera.x, camera.y, camera.z),
+                                         std::chrono::steady_clock::now());
         if (ItemInUse())
             return;
         CustomItemDef custom;
