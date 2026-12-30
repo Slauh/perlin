@@ -122,6 +122,14 @@ protected:
     static void TakeLook(Input& in, float& dx, float& dy) {
         in.TakeLook(dx, dy, std::chrono::steady_clock::now() + std::chrono::milliseconds(50));
     }
+    void PlayWithCrosshair() {
+        state.interaction = 1;
+        state.dpad = false;
+        touch.SetViewport(1000, 1000);
+        touch.SetState(state);
+        input.SetCaptured(true);
+        touch.Update(input);
+    }
 
     TouchControls touch;
     Input input;
@@ -153,6 +161,60 @@ TEST(TouchLook, TurnsAsLongAsTheFrame) {
     turned += look.take(start + milliseconds(stopMs + 30)).x;
     EXPECT_NEAR(turned, static_cast<float>(stopMs), .05f) << "a stopped finger lost motion";
     EXPECT_EQ(look.take(start + milliseconds(stopMs + 60)).x, 0);
+}
+
+TEST_F(TouchInputTest, OneFingerTurnsTheCamera) {
+    PlayWithCrosshair();
+    float dx = 0, dy = 0;
+    touch.FingerDown(input, 1, 860, 830); // Jump
+    touch.FingerDown(input, 2, 700, 300);
+    touch.FingerMove(input, 2, 720, 300, 20, 0);
+    touch.FingerMove(input, 1, 870, 830, 10, 0);
+    TakeLook(input, dx, dy);
+    EXPECT_EQ(dx, 11) << "the finger on the button turned the camera too";
+    touch.FingerDown(input, 3, 600, 200);
+    touch.FingerMove(input, 3, 640, 200, 40, 0);
+    TakeLook(input, dx, dy);
+    EXPECT_EQ(dx, 0) << "a second finger turned the camera too";
+    touch.FingerUp(input, 2, 720, 300);
+    touch.FingerUp(input, 3, 640, 200);
+    touch.FingerMove(input, 1, 890, 830, 20, 0);
+    TakeLook(input, dx, dy);
+    EXPECT_EQ(dx, 11) << "jumping and looking with one finger stopped working";
+}
+
+TEST_F(TouchInputTest, SlidingPressesTheNextButton) {
+    PlayWithCrosshair();
+    touch.FingerDown(input, 1, 860, 830); // Jump
+    touch.FingerMove(input, 1, 860, 700, 0, -130);
+    EXPECT_TRUE(input.IsKeyDown(Key::Space)) << "the gap between buttons released jump";
+    touch.FingerMove(input, 1, 860, 590, 0, -110); // Use
+    EXPECT_FALSE(input.IsKeyDown(Key::Space));
+    EXPECT_TRUE(input.IsMouseDown(Mouse::Right));
+    touch.FingerMove(input, 1, 860, 830, 0, 240);
+    EXPECT_TRUE(input.IsKeyDown(Key::Space));
+    EXPECT_FALSE(input.IsMouseDown(Mouse::Right));
+    touch.FingerUp(input, 1, 860, 830);
+    EXPECT_FALSE(input.IsKeyDown(Key::Space));
+
+    touch.FingerDown(input, 2, 700, 300);
+    touch.FingerMove(input, 2, 860, 830, 160, 530);
+    EXPECT_FALSE(input.IsKeyDown(Key::Space)) << "looking around pressed a button";
+    touch.FingerUp(input, 2, 860, 830);
+}
+
+TEST_F(TouchInputTest, SlidingFromSneakUsesThePad) {
+    touch.SetViewport(1000, 1000);
+    touch.SetState(state);
+    input.SetCaptured(true);
+    touch.Update(input);
+    touch.FingerDown(input, 1, 216, 784);
+    EXPECT_TRUE(input.IsKeyDown(Key::Shift));
+    EXPECT_FALSE(input.IsKeyDown('W'));
+    touch.FingerMove(input, 1, 216, 663, 0, -121);
+    EXPECT_TRUE(input.IsKeyDown('W'));
+    touch.FingerUp(input, 1, 216, 663);
+    EXPECT_FALSE(input.IsKeyDown('W'));
 }
 
 TEST_F(TouchInputTest, MenuTapsAndCameraDrags) {

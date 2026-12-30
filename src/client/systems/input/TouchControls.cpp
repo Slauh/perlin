@@ -312,17 +312,20 @@ namespace perlin {
         return true;
     }
 
+    bool TouchControls::OnButton(int index, float x, float y) const {
+        const Layout& l = layout[index];
+        const float dx = x - l.cx, dy = y - l.cy;
+        const float r = l.r * 1.2f;
+        return l.visible && dx * dx + dy * dy <= r * r;
+    }
+
     int TouchControls::HitButton(float x, float y) const {
         int best = -1;
         float bestD = 1e30f;
         for (int i = 0; i < ButtonCount; i++) {
-            const Layout& l = layout[i];
-            if (!l.visible)
-                continue;
-            const float dx = x - l.cx, dy = y - l.cy;
-            const float r = l.r * 1.2f;
+            const float dx = x - layout[i].cx, dy = y - layout[i].cy;
             const float d = dx * dx + dy * dy;
-            if (d <= r * r && d < bestD) {
+            if (OnButton(i, x, y) && d < bestD) {
                 best = i;
                 bestD = d;
             }
@@ -335,6 +338,46 @@ namespace perlin {
             if (f.id == id)
                 return &f;
         return nullptr;
+    }
+
+    // One finger turns the camera. Those that look around come before those that hold a button.
+    const TouchControls::Finger* TouchControls::CameraFinger() const {
+        const auto rank = [](const Finger& f) {
+            if (f.role == Role::Look)
+                return f.holding ? 3 : f.moved ? 5 : 4;
+            if (f.role == Role::Button && (f.button == Attack || f.button == Use || f.button == Jump))
+                return f.moved ? 2 : 1;
+            return 0;
+        };
+        const auto best = std::ranges::max_element(fingers, {}, rank);
+        return best != fingers.end() && rank(*best) > 0 ? &*best : nullptr;
+    }
+
+    void TouchControls::SlideButton(Input& input, Finger& finger, float x, float y) {
+        if (layout[finger.button].system || OnButton(finger.button, x, y))
+            return;
+        if (state.dpad && finger.button == Sneak) {
+            const float middle = dpadPitch * 0.5f;
+            if (stickActive || !InPad(x, y) ||
+                (std::fabs(x - stickCX) <= middle && std::fabs(y - stickCY) <= middle))
+                return;
+            ReleaseButton(input, finger.button);
+            finger.role = Role::Stick;
+            stickActive = true;
+            UpdateDpad(input, x, y);
+            return;
+        }
+        const int next = HitButton(x, y);
+        if (next < 0 || layout[next].system || (state.dpad && next == Sneak) ||
+            std::ranges::any_of(
+                fingers,
+                [&](const Finger& other) {
+                    return other.role == Role::Button && other.button == next;
+                }))
+            return;
+        ReleaseButton(input, finger.button);
+        finger.button = next;
+        PressButton(input, next);
     }
 
     void TouchControls::Erase(int64_t id) {
@@ -468,6 +511,10 @@ namespace perlin {
         }
         dpadDir = direction;
         ApplyStick(input);
+    }
+
+    bool TouchControls::InPad(float x, float y) const {
+        return std::fabs(x - stickCX) <= stickR && std::fabs(y - stickCY) <= stickR;
     }
 
     bool TouchControls::InStickArea(float x, float y) const {
@@ -670,8 +717,7 @@ namespace perlin {
             f.role = Role::None;
         } else if (stickHidden) {
             f.role = Role::Look;
-        } else if (state.dpad && !stickActive && std::fabs(x - stickCX) <= stickR &&
-                   std::fabs(y - stickCY) <= stickR) {
+        } else if (state.dpad && !stickActive && InPad(x, y)) {
             f.role = Role::Stick;
             stickActive = true;
             UpdateDpad(input, x, y);
@@ -756,8 +802,9 @@ namespace perlin {
             break;
         }
         case Role::Button:
-            if (f->button == Attack || f->button == Use || f->button == Jump)
+            if (CameraFinger() == f)
                 ApplyLookDelta(input, state, dx, dy, at);
+            SlideButton(input, *f, x, y);
             break;
         case Role::Look:
             if (f->aim) {
@@ -769,7 +816,8 @@ namespace perlin {
                     dy = fromStartY;
                 }
             }
-            ApplyLookDelta(input, state, dx, dy, at);
+            if (CameraFinger() == f)
+                ApplyLookDelta(input, state, dx, dy, at);
             break;
         case Role::Drag: {
             if (editSelected < 0)

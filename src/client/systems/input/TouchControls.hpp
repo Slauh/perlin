@@ -107,12 +107,14 @@ namespace perlin {
         void EditorPress(touchlayout::EditorTool tool);
         const char* SelectedName() const;
         void FlushReleases(Input& input, bool all);
+        bool OnButton(int index, float x, float y) const;
         int HitButton(float x, float y) const;
         void PressButton(Input& input, int index);
         void ReleaseButton(Input& input, int index);
         Binding PressAction(Input& input, Action action);
         static void ReleaseBinding(Input& input, const Binding& binding);
         void Tap(Input& input, Action action);
+        bool InPad(float x, float y) const;
         bool InStickArea(float x, float y) const;
         void MoveStick(Input& input, float x, float y);
         void ApplyStick(Input& input);
@@ -120,6 +122,8 @@ namespace perlin {
         void ReleaseAll(Input& input);
         bool InHotbar(float x, float y, int& slot) const;
         Finger* Find(int64_t id);
+        const Finger* CameraFinger() const;
+        void SlideButton(Input& input, Finger& finger, float x, float y);
         void Erase(int64_t id);
         void Scroll(Input& input, float dy);
 
