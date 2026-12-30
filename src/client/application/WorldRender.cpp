@@ -108,15 +108,16 @@ namespace perlin {
                 !pause.optionsUi.touchEditing && !asset.IsOpen() && screens.TookFrame(screen::Id::Title);
             {
                 {
-                    bool keyboard = chat.IsOpen() || emoteScreen.WantsKeyboard() ||
-                                    (form.IsOpen() && form.WantsKeyboard());
+                    bool keyboard = chat.IsOpen() || emoteScreen.WantsKeyboard() || pause.WantsKeyboard() ||
+                                    replayStudio.WantsKeyboard() || (form.IsOpen() && form.WantsKeyboard());
                     if (titleUp) {
                         using Page = ui::TitlePage;
                         const bool server = title.page == Page::Edit || title.page == Page::Direct;
                         const bool serverText =
                             !perlin::platform::kMobile || (!title.protocolOpen && title.focus != 2);
                         keyboard = keyboard || (server && serverText) || title.page == Page::AddRealm ||
-                                   title.page == Page::AccountName || title.page == Page::ReplayRename;
+                                   title.page == Page::AccountName || title.page == Page::ReplayRename ||
+                                   (title.page == Page::Accounts && title.accountPanel.focused);
 #ifdef PERLIN_MOBILE
                         const bool creating = title.page == Page::CreateWorld &&
                                               (title.createTab == ui::world_creation::kGameTab ||
@@ -132,17 +133,8 @@ namespace perlin {
                         keyboard =
                             keyboard || form.model.elements[static_cast<size_t>(form.model.focus)].kind ==
                                             ui::FormElement::Kind::Input;
-                    keyboard =
-                        keyboard ||
-                        (pause.IsOpen() && (pause.WritesReport() ||
-                                            (pause.view == pause_view::kScreenshots && pause.gallery.focus)));
 #ifdef PERLIN_MOBILE
                     if (inventory.IsOpen() && inventory.wantsKeyboard)
-                        keyboard = true;
-                    if (pause.IsOpen() && pause.optionsUi.bindCapture < 0 &&
-                        (pause.optionsUi.typingRow >= 0 ||
-                         (pause.view == pause_view::kOptions && pause.optionsUi.page == options_page::kMain &&
-                          pause.panel.focused)))
                         keyboard = true;
 #else
                     if (inventory.IsOpen() && inventory.creative.tab == ui::kCreativeSearchTab)

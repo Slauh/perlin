@@ -875,6 +875,9 @@ namespace perlin::screen {
         const int viewport = l.list.h - 4;
         for (int i = 0; i < v.total; ++i) {
             const auto& row = v.rows[i];
+            // The screen keyboard makes the list shorter.
+            if (p.menu == Menu::Rename && row.key == p.editKey)
+                p.scroll = std::min(std::max(p.scroll, float(row.y + l.rowHeight - viewport)), float(row.y));
             if (row.selected && row.cape == p.capeTarget) {
                 v.position = i + 1;
                 if (row.local)

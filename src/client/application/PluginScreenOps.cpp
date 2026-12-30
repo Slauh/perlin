@@ -193,10 +193,7 @@ namespace perlin {
         if (inventory.IsOpen())
             return inventory.wantsKeyboard || inventory.creative.tab == ui::kCreativeSearchTab;
         if (pause.IsOpen())
-            return pause.WritesReport() || pause.optionsUi.typingRow >= 0 ||
-                   pause.optionsUi.bindCapture >= 0 || pause.panel.focused || pause.packUi.browser.focused ||
-                   pause.gallery.focus || pause.wardrobe.panel.focused || pause.wardrobe.panel.Editing() ||
-                   pause.wardrobe.panel.menu == screen::wardrobe_ui::Menu::Player;
+            return pause.WantsKeyboard() || pause.optionsUi.bindCapture >= 0;
         return titleScreen.active && title.page != Page::Main;
     }
 

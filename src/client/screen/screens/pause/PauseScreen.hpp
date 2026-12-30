@@ -315,6 +315,7 @@ namespace perlin::screen {
         bool WritesReport() const {
             return OnReport() && reportForm.Focused() != report_form::Field::None;
         }
+        bool WantsKeyboard() const;
 
         settings::State panel;
         std::unique_ptr<Options> panelSaved;

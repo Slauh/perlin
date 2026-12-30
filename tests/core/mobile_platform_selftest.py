@@ -58,7 +58,12 @@ screens = (root / "src/client/application/WorldRender.cpp").read_text()
 for page in ("Worlds", "CreateWorld", "EditWorld", "SuperflatWorld"):
     assert "Page::" + page in screens
 assert "title.createFocus == title.createTab" in screens and "title.worldSearchFocus" in screens
-assert "pause.optionsUi.typingRow >= 0" in screens and "inventory.wantsKeyboard" in screens
+assert "inventory.wantsKeyboard" in screens and "title.accountPanel.focused" in screens
+assert "pause.WantsKeyboard()" in screens and "replayStudio.WantsKeyboard()" in screens
+pause = (root / "src/client/screen/screens/pause/PauseScreenMenu.cpp").read_text()
+fields = pause.split("bool PauseScreen::WantsKeyboard()", 1)[1].split("void PauseScreen::Leave", 1)[0]
+for field in ("typingRow >= 0", "panel.focused", "browser.focused", "wardrobe.panel.Typing()", "gallery.focus"):
+    assert field in fields, field
 inventory = (root / "src/client/screen/screens/inventory/InventoryScreen.cpp").read_text()
 assert "wantsKeyboard = searching || windowTyping" in inventory
 gpu = (root / "src/client/systems/renderer/gpu/context/RenderContextRhi.cpp").read_text()

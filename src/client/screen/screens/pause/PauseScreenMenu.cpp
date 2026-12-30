@@ -32,6 +32,25 @@ namespace perlin::screen {
         return Claim::None;
     }
 
+    bool PauseScreen::WantsKeyboard() const {
+        if (!IsOpen() || optionsUi.bindCapture >= 0)
+            return false;
+        if (WritesReport() || optionsUi.typingRow >= 0)
+            return true;
+        switch (view) {
+        case pause_view::kOptions:
+            return optionsUi.page == options_page::kMain && panel.focused;
+        case pause_view::kMods:
+            return packUi.browser.focused;
+        case pause_view::kWardrobe:
+            return wardrobe.panel.Typing();
+        case pause_view::kScreenshots:
+            return gallery.focus;
+        default:
+            return false;
+        }
+    }
+
     void PauseScreen::Leave(GameSession* live) {
         OverlayScreen::Leave(live);
         if (view != pause_view::kMenu) {

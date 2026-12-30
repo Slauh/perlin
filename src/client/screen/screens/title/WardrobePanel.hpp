@@ -50,6 +50,9 @@ namespace perlin::screen::wardrobe_ui {
         bool Editing() const {
             return menu == Menu::Rename || menu == Menu::Edit;
         }
+        bool Typing() const {
+            return focused || Editing() || menu == Menu::Player;
+        }
         void Rename(const std::string& original) {
             const auto start = editName.find_first_not_of(" ");
             auto name = start == std::string::npos

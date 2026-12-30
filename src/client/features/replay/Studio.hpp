@@ -120,6 +120,9 @@ namespace perlin::replay {
         bool MenuOpen() const {
             return exportUi.open;
         }
+        bool WantsKeyboard() const {
+            return exportUi.open && !exportUi.focus.empty();
+        }
         bool EditorVisible() const {
             return editorUi.open && !editorUi.cleanPreview;
         }
