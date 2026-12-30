@@ -84,6 +84,7 @@ private:
     perlin::platform::SdlDevices devices;
     float padWheel = 0.0f; // what the last gamepad button added to the wheel
     void SetTouchMode(bool on);
+    void MouseTakesOver();
     void PumpGamepad();
     struct SDL_Gamepad* gamepad = nullptr;
     bool padState[perlin::Pad::kCount] = {};

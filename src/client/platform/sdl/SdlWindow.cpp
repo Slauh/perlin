@@ -233,9 +233,10 @@ void AppPlatform_SDL::ApplyNativeCursorRequest() {
         return;
     auto& input = game->GetInput();
     const bool focused = WindowFocused(), minimized = WindowMinimized();
+    const bool touchOnly = touchMode && !(perlin::platform::kMobile && cursorCaptured);
     const bool want =
         perlin::platform::WantsNativeCapture(cursorRequested.load(), focused, minimized, input.TextMode(),
-                                             touchMode, input.FreeCursor(), input.FocusPausePending());
+                                             touchOnly, input.FreeCursor(), input.FocusPausePending());
     nativeCaptureWanted = want;
     if (want != SDL_GetWindowRelativeMouseMode(window) && !(want && relativeUnavailable)) {
         std::optional<perlin::platform::CursorPosition> position;

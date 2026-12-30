@@ -305,6 +305,9 @@ namespace perlin {
         void AddTouchTap() {
             touchTaps.fetch_add(1, std::memory_order_relaxed);
         }
+        bool TouchTapped() const {
+            return touchTaps.load(std::memory_order_relaxed) > 0;
+        }
         int TakeTouchTaps() {
             return touchTaps.exchange(0, std::memory_order_relaxed);
         }

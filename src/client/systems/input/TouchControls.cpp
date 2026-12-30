@@ -48,6 +48,11 @@ namespace perlin {
                               (state.invertY ? -dy : dy) * kLookScale * state.sensitivity, at);
         }
 
+        void DropTap(Input& input) {
+            input.EndTouchAim(0);
+            input.TakeTouchTaps();
+        }
+
         constexpr const char* kButtonNames[] = {"jump", "sneak", "attack", "use", "sprint", "pause",
                                                 "chat", "f5",    "f3",     "tab", "f1",     "inventory"};
     }
@@ -605,6 +610,7 @@ namespace perlin {
         // Release the old controls before assigning that event to the new mode.
         const bool gameplay = Gameplay(input);
         if (cancelPending || wasGameplay != gameplay) {
+            DropTap(input);
             ReleaseAll(input);
             wasGameplay = gameplay;
             cancelPending = false;
@@ -614,8 +620,6 @@ namespace perlin {
     void TouchControls::ReleaseAll(Input& input) {
         aimFinger = -1;
         input.SetTouchHold(false);
-        input.EndTouchAim(0);
-        input.TakeTouchTaps();
         if (pendingPointerUp > 0) {
             pendingPointerUp = 0;
             input.OnMouseUp(Mouse::Left, false);
@@ -647,7 +651,20 @@ namespace perlin {
 
     void TouchControls::Cancel(Input& input) {
         std::lock_guard lock(mutex);
+        DropTap(input);
         ReleaseAll(input);
+    }
+
+    void TouchControls::HandOver(Input& input) {
+        std::lock_guard lock(mutex);
+        if (aimFinger >= 0 || !input.TouchTapped())
+            input.EndTouchAim(0);
+        ReleaseAll(input);
+    }
+
+    bool TouchControls::Touched() const {
+        std::lock_guard lock(mutex);
+        return !fingers.empty();
     }
 
     void TouchControls::FingerDown(Input& input, int64_t id, float x, float y) {

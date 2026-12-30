@@ -217,6 +217,22 @@ TEST_F(TouchInputTest, SlidingFromSneakUsesThePad) {
     EXPECT_FALSE(input.IsKeyDown('W'));
 }
 
+TEST_F(TouchInputTest, AnotherDeviceKeepsAFinishedTap) {
+    touch.SetViewport(1000, 1000);
+    touch.SetState(state);
+    input.SetCaptured(true);
+    touch.Update(input);
+    touch.FingerDown(input, 1, 500, 300);
+    touch.FingerUp(input, 1, 500, 300);
+    touch.FingerDown(input, 2, 222, 663);
+    EXPECT_TRUE(touch.Touched());
+    EXPECT_TRUE(input.IsKeyDown('W'));
+    touch.HandOver(input);
+    EXPECT_FALSE(touch.Touched());
+    EXPECT_FALSE(input.IsKeyDown('W'));
+    EXPECT_EQ(input.TakeTouchTaps(), 1) << "the tap was lost before a frame saw it";
+}
+
 TEST_F(TouchInputTest, MenuTapsAndCameraDrags) {
     TouchControls controls;
     Input in;

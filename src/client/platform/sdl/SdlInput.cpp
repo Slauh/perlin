@@ -172,7 +172,7 @@ void AppPlatform_SDL::SetTouchMode(bool on) {
     if (on == touchMode)
         return;
     if (game)
-        touch.Cancel(game->GetInput());
+        touch.HandOver(game->GetInput());
     touchMode = on;
 #ifdef PERLIN_UWP
     SyncUwpCursor();
@@ -184,21 +184,29 @@ void AppPlatform_SDL::SetTouchMode(bool on) {
 #else
     if (on) {
         cursorReturn.reset();
+#ifndef PERLIN_MOBILE
         nativeCaptureWanted = false;
         if (window && SDL_GetWindowRelativeMouseMode(window))
             SDL_SetWindowRelativeMouseMode(window, false);
         SyncNativeCursorCapture();
+#endif
         if (game)
             game->GetInput().SetCaptured(true);
     } else {
         if (game)
-            game->GetInput().SetCaptured(false);
+            game->GetInput().SetCaptured(cursorCaptured);
 #ifndef PERLIN_MOBILE
         keyboardShown = false;
         SDL_StopTextInput(window);
 #endif
     }
 #endif
+}
+
+void AppPlatform_SDL::MouseTakesOver() {
+    // A captured mouse and fingers on the screen play together.
+    if (!cursorCaptured || !touch.Touched())
+        SetTouchMode(false);
 }
 
 void AppPlatform_SDL::MovePointer(float dx, float dy) {
@@ -486,7 +494,7 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
     // SDL resets relative deltas for its generated cursor-warp events. Those
     // move the pointer, but do not change the physical device in use.
     if (m.xrel != 0 || m.yrel != 0) {
-        SetTouchMode(false);
+        MouseTakesOver();
         if (input)
             input->NoteDevice(perlin::InputDevice::Mouse);
     } else if (touchMode) {
@@ -522,7 +530,7 @@ void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::I
         touch.FingerDown(*input, kTouchEditorMouseId, windowMetrics.X(b.x), windowMetrics.Y(b.y));
         return;
     }
-    SetTouchMode(false);
+    MouseTakesOver();
     if (input)
         input->NoteDevice(perlin::InputDevice::Mouse);
     pointerShown = false;
@@ -833,7 +841,7 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
             if (e.wheel.x != 0 || e.wheel.y != 0) {
 #ifdef __ANDROID__
                 // A wheel event can be the first indication that an OTG mouse is connected.
-                SetTouchMode(false);
+                MouseTakesOver();
 #endif
                 input->NoteDevice(perlin::InputDevice::Mouse);
             }

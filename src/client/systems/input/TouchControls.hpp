@@ -47,6 +47,9 @@ namespace perlin {
                         std::chrono::steady_clock::time_point at = std::chrono::steady_clock::now());
         void FingerUp(Input& input, int64_t id, float x, float y);
         void Cancel(Input& input);
+        // Another device takes over. A tap that ended before still counts.
+        void HandOver(Input& input);
+        bool Touched() const;
         void Update(Input& input);
         void Draw(RenderContext& renderer, bool visible);
         bool Gameplay(const Input& input) const;

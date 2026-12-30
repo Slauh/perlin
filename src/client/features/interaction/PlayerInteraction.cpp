@@ -229,8 +229,7 @@ namespace perlin::interaction {
         const auto& interaction = player.Actor();
         const auto& clock = interaction.get<UseClock>();
         if (!clock.repeatDue())
-            out.useTicks =
-                static_cast<int>(std::ceil((UseClock::kRepeatSeconds - clock.sinceUse) * 20.0));
+            out.useTicks = static_cast<int>(std::ceil((UseClock::kRepeatSeconds - clock.sinceUse) * 20.0));
         if (const auto* delay = interaction.try_get<BreakDelay>())
             out.breakTicks = delay->ticks;
         return out;
@@ -265,7 +264,7 @@ namespace perlin::interaction {
                                   std::chrono::steady_clock::now().time_since_epoch())
                                   .count();
         const bool touchAim = input.TouchAim(nowMs, touchX, touchY);
-        if (input.TouchInteract() && !touchAim)
+        if (inputManager.Interaction() == InputInteraction::Touch && !touchAim)
             return;
         const bool java = live && live->gameEdition() == SessionEdition::Java;
         if ((live || previewLevel) && (!spectator || java) && (levelRenderer || tickAim)) {
@@ -413,8 +412,8 @@ namespace perlin::interaction {
         if (!loaded || id == 0)
             return false;
         const auto& name = blockPalette.Registry().Name(id);
-        if (name == "minecraft:water" || name == "minecraft:flowing_water" ||
-            name == "minecraft:lava" || name == "minecraft:flowing_lava")
+        if (name == "minecraft:water" || name == "minecraft:flowing_water" || name == "minecraft:lava" ||
+            name == "minecraft:flowing_lava")
             return false;
         if (dispatchModInteract(abi::InteractKind::StartBreak, x, y, z, face, 0))
             return false;
@@ -562,8 +561,8 @@ namespace perlin::interaction {
         const bool critical = charged && state.fallDistance > 0 && !state.onGround && !state.onClimbable &&
                               !state.inWater && !blind && !player.Riding() && !live.World().betaWorld &&
                               (sprintCrits || !player.Sprinting());
-        watch.Attacked({aimHit.entity, aimHit.point, static_cast<float>(aimHit.distance), critical,
-                        player.Sprinting()});
+        watch.Attacked(
+            {aimHit.entity, aimHit.point, static_cast<float>(aimHit.distance), critical, player.Sprinting()});
     }
 
     void Player::SwingAtBlock(GameSession& live) {
@@ -684,7 +683,8 @@ namespace perlin::interaction {
 
     void Player::BreakSurvival(GameSession& live, const ui::HudItem& held) {
         const auto actor = player.Actor();
-        const bool aims = !aimHit.fluidHit && aimHit.kind == AimHit::Kind::Block && !live.World().Adventure().immutableWorld;
+        const bool aims = !aimHit.fluidHit && aimHit.kind == AimHit::Kind::Block &&
+                          !live.World().Adventure().immutableWorld;
         if (aims)
             actor.emplace_or_replace<AimedBlock>(glm::ivec3{aimHit.bx, aimHit.by, aimHit.bz}, aimHit.face);
         else

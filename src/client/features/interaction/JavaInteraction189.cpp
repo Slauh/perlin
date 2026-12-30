@@ -41,7 +41,7 @@ namespace perlin::interaction {
             void aim(java::GameSession& live) {
                 live.Entities().Snapshot(entities);
                 sections.update(entities);
-                if (services.input.TouchInteract()) {
+                if (services.inputManager.Interaction() == InputInteraction::Touch) {
                     return;
                 }
                 auto& player = services.player;
