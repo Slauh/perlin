@@ -4,6 +4,7 @@
 
 #include "network/bedrock/BatchCodec.hpp"
 #include "server/Server.hpp"
+#include "util/LevelDat.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/storage/WorldStorage.hpp"
 
@@ -437,6 +438,30 @@ int main() {
         CHECK(reopened.config.levelName == "My: World");
         CHECK(reopened.config.difficulty == 3 && reopened.config.allowCheats);
         CHECK(!reopened.config.generateStructures && !reopened.config.bonusChest);
+        reopened.Stop();
+    }
+    {
+        // A world of the game that nobody has spawned in yet has no height for its spawn.
+        ServerConfig made = Config(dir);
+        made.worldFolder = "Imported";
+        std::string error;
+        Server first(made);
+        CHECK(first.Start(error));
+        first.Stop();
+        const fs::path levelDat = dir / "worlds" / "Imported" / "level.dat";
+        perlin::nbt::Value level;
+        uint32_t version = 0;
+        CHECK(perlin::ReadLevelDat(levelDat, level, version));
+        level.SetInt("SpawnY", 32767);
+        CHECK(perlin::WriteLevelDat(levelDat, level, version));
+        Server reopened(made);
+        CHECK(reopened.Start(error));
+        CHECK(reopened.spawn.y <= RangeOf(kOverworld).MaxY());
+        reopened.dimensions.World(kOverworld).Load(reopened.spawn.Chunk());
+        reopened.Tick();
+        CHECK(!reopened.spawn.unsettled);
+        CHECK(reopened.dimensions.World(kOverworld)
+                  .GetBlock(reopened.spawn.x, reopened.spawn.y - 1, reopened.spawn.z) != BlockRegistry::kAir);
         reopened.Stop();
     }
     fs::remove_all(dir, ec);

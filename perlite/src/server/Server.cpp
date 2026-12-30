@@ -29,6 +29,7 @@
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
 #include "world/level/storage/WorldStorage.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <random>
@@ -296,12 +297,15 @@ namespace perlin::server {
             return false;
         }
         Log("perlite", "Terrain generator: {}", terrain->Name());
+        // Bedrock writes a spawn far above the world until somebody has been there.
+        const int ceiling = RangeOf(kOverworld).MaxY();
+        const bool heightUnknown = saver.Known() && spawn.y > ceiling;
         {
             int x = 0, y = FlatSurfaceY(config), z = 0;
             const auto spawnStart = std::chrono::steady_clock::now();
             if (saver.Known()) {
                 x = spawn.x;
-                y = spawn.y;
+                y = std::min(spawn.y, ceiling);
                 z = spawn.z;
             } else if (!config.Flat() && terrain->FindSpawn(x, y, z))
                 Log("perlite", "World spawn at {}, {}, {} ({} ms)", x, y, z,
@@ -316,7 +320,7 @@ namespace perlin::server {
         if (!saver.Known())
             saver.SaveLevel();
         arrivals.bonusChest = !saver.Known() && config.bonusChest;
-        spawn.unsettled = !saver.Known();
+        spawn.unsettled = !saver.Known() || heightUnknown;
 
         AddCommands();
 
