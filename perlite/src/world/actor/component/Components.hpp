@@ -80,6 +80,7 @@
 #include "world/actor/component/PrimedTnt.hpp"
 #include "world/actor/component/Projectile.hpp"
 #include "world/actor/component/Punch.hpp"
+#include "world/actor/component/PushResistance.hpp"
 #include "world/actor/component/Pushed.hpp"
 #include "world/actor/component/Recoverable.hpp"
 #include "world/actor/component/ResistsPoison.hpp"

@@ -14,6 +14,7 @@ namespace perlin::server::mobs {
             "pufferfish_bucket,cod_bucket,salmon_bucket,tropical_fish_bucket,pufferfish,fish,salmon,clownfish";
         def.drops = "rotten_flesh:0:3:1";
         def.families = "aquatic,zombie_nautilus,undead,monster,mob";
+        def.pushResistance = 0.3f;
         registry.Add(def, MobCategory::Hostile);
     }
 }

@@ -86,10 +86,11 @@ namespace perlin::server::actor {
         }
     }
 
-    inline void burstWind(
-        Self<Read<Landed>, Read<Shooter>, Has<BurstsWind>, Maybe<Creature, Dragon, Dying, Position>, Shape>
-            self,
-        Reach<Velocity> velocities, Change<Pushed> pushed, Shared<Level> level, Everyone everyone) {
+    inline void burstWind(Self<Read<Landed>, Read<Shooter>, Has<BurstsWind>,
+                               Maybe<Creature, Dragon, Dying, Position, PushResistance>, Shape>
+                              self,
+                          Reach<Velocity> velocities, Change<Pushed> pushed, Shared<Level> level,
+                          Everyone everyone) {
         const auto [at, shooter] = *self;
         level->server.redstone.Blow(level->dimension, at.x, at.y, at.z);
         const Position origin{at.x, at.y - 0.25, at.z};
@@ -104,9 +105,10 @@ namespace perlin::server::actor {
                 return;
             }
             const double y = there.y + bodyOf(self, mob).height * 0.85;
+            const auto* sturdy = self.find<PushResistance>(mob);
             const auto impulse = projectile_rules::WindImpulse(
                 there.x - at.x, y - at.y, there.z - at.z,
-                level->sees(origin, height, there.x, y, there.z) ? 1.0 : 0.0, 0.0);
+                level->sees(origin, height, there.x, y, there.z) ? 1.0 : 0.0, sturdy ? sturdy->value : 0.0);
             if (impulse[0] || impulse[1] || impulse[2]) {
                 auto& velocity = *velocities.find<Velocity>(mob);
                 velocity.x += impulse[0];

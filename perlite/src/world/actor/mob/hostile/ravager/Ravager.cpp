@@ -13,6 +13,7 @@ namespace perlin::server::mobs {
         def.tempt = "";
         def.drops = "saddle:1:1:1";
         def.families = "monster,ravager,mob";
+        def.pushResistance = 0.75f;
         registry.Add(def, MobCategory::Hostile);
     }
 }

@@ -13,6 +13,7 @@ namespace perlin::server::mobs {
         def.tempt = "";
         def.drops = "rotten_flesh:1:3:1";
         def.families = "zoglin,zoglin_adult,undead,monster,mob";
+        def.pushResistance = 0.6f;
         registry.Add(def, MobCategory::Hostile);
     }
 }

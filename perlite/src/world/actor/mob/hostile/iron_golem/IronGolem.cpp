@@ -13,6 +13,7 @@ namespace perlin::server::mobs {
         def.tempt = "";
         def.drops = "poppy:0:2:1;iron_ingot:3:5:1";
         def.families = "irongolem,mob";
+        def.pushResistance = 1.0f;
         registry.Add(def, MobCategory::Neutral);
     }
 }

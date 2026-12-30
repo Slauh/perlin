@@ -42,7 +42,8 @@ namespace perlin::server::actor {
     }
 
     inline void moveThroughBlocks(
-        Self<ReadWrite<Position>, ReadWrite<Velocity>, Has<Creature>, Maybe<OnGround>, Shape> self,
+        Self<ReadWrite<Position>, ReadWrite<Velocity>, Has<Creature>, Maybe<OnGround, Flies, InWater>, Shape>
+            self,
         Change<OnGround> ground, Change<Bumped> bumps, Shared<Level> level) {
         const auto [position, velocity] = *self;
         const auto body = bodyOf(self, self);
@@ -76,6 +77,10 @@ namespace perlin::server::actor {
             bumped = true;
             velocity.z = 0;
         }
+        // What the mob stood on before the move slows it, so a push off the ground loses speed at once.
+        const double friction = wasOnGround ? 0.546 : self.has<Flies>() || self.has<InWater>() ? 1.0 : 0.91;
+        velocity.x *= friction;
+        velocity.z *= friction;
         ground.set(self, onGround);
         if (bumped) {
             bumps.put(self, {wasOnGround || onGround});
@@ -103,15 +108,6 @@ namespace perlin::server::actor {
     inline void climbWalls(Self<Read<Bumped>, ReadWrite<Velocity>, Read<Goal>, Has<ClimbsWalls>> self) {
         const auto [bump, velocity, goal] = *self;
         velocity.y = 0.2;
-    }
-
-    inline void slowDown(Self<ReadWrite<Velocity>, Has<Creature>, Maybe<OnGround, Flies, InWater>> self) {
-        const auto [velocity] = *self;
-        const double friction = self.has<OnGround>()                       ? 0.546
-                                : self.has<Flies>() || self.has<InWater>() ? 1.0
-                                                                           : 0.91;
-        velocity.x *= friction;
-        velocity.z *= friction;
     }
 
     inline void fallOutOfWorld(Self<Read<Position>, ReadWrite<Health>, Has<Creature>> self) {

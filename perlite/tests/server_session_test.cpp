@@ -866,9 +866,7 @@ int main(int argc, char** argv) {
                         const CatalogItem* leather = BlockCatalog::Instance().ItemByName("minecraft:leather");
                         const CatalogItem* beef = BlockCatalog::Instance().ItemByName("minecraft:beef");
                         CHECK(leather && beef);
-                        CHECK(server.actors.In(kOverworld)
-                                  .Combat()
-                                  .attack(*a, cows[0].runtimeId, 100.0f, 0.4f));
+                        CHECK(server.actors.In(kOverworld).Combat().attack(*a, cows[0].runtimeId, 100.0f));
                         int meat = 0;
                         for (const auto& it : droppedItems(server))
                             if (beef && it.stack.networkId == beef->networkId)

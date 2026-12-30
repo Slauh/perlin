@@ -136,12 +136,14 @@ namespace perlin::server {
         if (events.PlayerAttack(who, target, amount) || !std::isfinite(amount) || amount <= 0)
             return;
         const bool critical = who.Rules().criticalHits && who.Dropping();
-        const float knockback = beta ? 0.4f : (who.Sprinting() ? 0.9f : 0.4f) +
-                                0.5f * static_cast<float>(std::max(0, weapon.Enchant(enchant::Knockback)));
+        const int thrust = std::max(0, weapon.Enchant(enchant::Knockback));
+        const actor::Push extra = beta                     ? actor::Push{}
+                                  : who.Rules().javaCombat ? actor::javaExtraPush(who.Sprinting(), thrust)
+                                                           : actor::bedrockExtraPush(who.Sprinting(), thrust);
         const int fire = beta ? 0 : weapon.Enchant(enchant::FireAspect);
         Session* victim = players.Find(target);
-        if (victim ? !HitPlayer(who, *victim, amount, knockback, fire)
-                   : !HitMob(who, target, amount, knockback, fire))
+        if (victim ? !HitPlayer(who, *victim, amount, extra, fire)
+                   : !HitMob(who, target, amount, extra, fire))
             return;
         if (critical)
             for (Session* s : players.In(who.DimensionId()))
@@ -152,7 +154,8 @@ namespace perlin::server {
         who.SetSprinting(false);
     }
 
-    bool PlayerAttack::HitPlayer(Session& who, Session& victim, float amount, float knockback, int fire) {
+    bool PlayerAttack::HitPlayer(Session& who, Session& victim, float amount, const actor::Push& extra,
+                                 int fire) {
         if (&victim == &who || !victim.InGame() || victim.Dead() || victim.Creative() || victim.Spectator() ||
             victim.DimensionId() != who.DimensionId() || !rules.Value("pvp"))
             return false;
@@ -161,16 +164,17 @@ namespace perlin::server {
             return false;
         who.Exhaust(0.1f);
         if (!damage.Deal(victim, amount, DamageCause::Player, who.X(), who.Z(),
-                         {.source = who.Name(), .attacker = &who, .knockback = knockback}))
+                         {.source = who.Name(), .attacker = &who, .extra = extra}))
             return false;
         if (fire > 0 && !victim.Dead())
             victim.SetOnFire(4 * fire);
         return true;
     }
 
-    bool PlayerAttack::HitMob(Session& who, uint64_t target, float amount, float knockback, int fire) {
+    bool PlayerAttack::HitMob(Session& who, uint64_t target, float amount, const actor::Push& extra,
+                              int fire) {
         ActorManager& mobs = actors.In(who.DimensionId());
-        if (!mobs.Combat().attack(who, target, amount, knockback))
+        if (!mobs.Combat().attack(who, target, amount, extra))
             return false;
         if (const auto mob = mobs.Find(target); fire > 0 && mob && !mob.all_of<actor::Dying>())
             mobs.Combat().ignite(mob, 80 * fire);

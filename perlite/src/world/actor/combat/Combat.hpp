@@ -1,5 +1,6 @@
 #pragma once
 #include "network/session/Session.hpp"
+#include "world/actor/combat/Knockback.hpp"
 
 #include <cstdint>
 #include <entt/entity/registry.hpp>
@@ -13,6 +14,7 @@ namespace perlin::server::actor {
         float knockback = 0.4f;
         enum class Source { Direct, Projectile, Explosion, HealingCrystal };
         Source source = Source::Direct;
+        Push extra{};
     };
 
     class Combat {
@@ -31,7 +33,7 @@ namespace perlin::server::actor {
         void vanish(entt::entity actor) const;
         void ignite(entt::entity mob, int ticks) const;
         // A player strikes the actor with this id. False when there is nothing to strike within reach.
-        bool attack(Session& by, uint64_t id, float damage, float knockback) const;
+        bool attack(Session& by, uint64_t id, float damage, Push extra = {}) const;
 
     private:
         // The part of a blow that gets past the moment after the last one.

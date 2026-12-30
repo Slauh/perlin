@@ -13,6 +13,7 @@ namespace perlin::server::mobs {
         def.tempt = "";
         def.drops = "porkchop:2:4:1;leather:0:1:1";
         def.families = "hoglin,hoglin_baby,mob";
+        def.pushResistance = 0.6f;
         registry.Add(def, MobCategory::Neutral);
     }
 }

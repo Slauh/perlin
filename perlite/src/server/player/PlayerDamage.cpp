@@ -167,12 +167,13 @@ namespace perlin::server {
         who.Put<player::AttributesChanged>();
         for (Session* s : players.In(who.DimensionId()))
             s->MobEvent(who.Id(), 2, 0);
-        if (Struck(cause) && blow.knockback > 0) {
-            const float strength = blow.knockback * (1.0f - who.KnockbackResistance());
+        if (const double resistance = who.KnockbackResistance();
+            Struck(cause) && blow.knockback > 0 && resistance < 1) {
             const double dx = who.X() - fromX, dz = who.Z() - fromZ;
-            const double distance = std::max(0.01, std::hypot(dx, dz));
-            who.SetVelocity(dx / distance * strength, std::min(0.4f, 0.36f * strength / 0.4f + 0.04f),
-                            dz / distance * strength);
+            actor::Velocity velocity;
+            actor::knockBack(velocity, dx, dz, actor::pushOf(blow.knockback), resistance);
+            actor::knockBack(velocity, dx, dz, blow.extra, resistance);
+            who.SetVelocity(velocity.x, velocity.y, velocity.z);
         }
         if (health.value <= 0 && (config.Beta() || Unstoppable(cause) || !UseTotem(who)))
             death.Die(who, cause, blow.attacker ? blow.attacker->Name() : blow.source);

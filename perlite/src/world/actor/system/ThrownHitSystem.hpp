@@ -7,12 +7,12 @@
 
 namespace perlin::server::actor {
     // Whatever does not stick breaks where it hits; what follows from that is up to the Landed systems.
-    inline void
-    breakOnImpact(Self<Read<Impact>, Read<Projectile>, Read<Position>, Read<Velocity>, Read<Shooter>,
-                       Without<ImpactDamage>, Maybe<BurstsWind, EndCrystal, Dragon, HurtBySnow>>
-                      self,
-                  Reach<Velocity> velocities, Change<Impact> impacts, Change<Landed> landed,
-                  Shared<Level> level, Shooters shooters, Combat combat) {
+    inline void breakOnImpact(
+        Self<Read<Impact>, Read<Projectile>, Read<Position>, Read<Velocity>, Read<Shooter>,
+             Without<ImpactDamage>, Maybe<BurstsWind, EndCrystal, Dragon, HurtBySnow, PushResistance>>
+            self,
+        Reach<Velocity> velocities, Change<Impact> impacts, Change<Landed> landed, Shared<Level> level,
+        Shooters shooters, Combat combat) {
         const auto [impact, projectile, position, velocity, shot] = *self;
         const Impact target = impact;
         const Velocity way = velocity;
@@ -50,10 +50,12 @@ namespace perlin::server::actor {
             if (flight.snowDamage > 0 && self.has<HurtBySnow>(target.body)) {
                 combat.hurt(target.body, {flight.snowDamage, hit.fromX, hit.fromZ, shooter.player});
             }
+            const auto* sturdy = self.find<PushResistance>(target.body);
+            const double kept = sturdy ? std::max(0.0f, 1.0f - sturdy->value) : 1.0;
             auto& pushed = *velocities.find<Velocity>(target.body);
-            pushed.x += way.x / hit.flat * flight.push;
-            pushed.z += way.z / hit.flat * flight.push;
-            pushed.y = std::max(pushed.y, 0.3);
+            pushed.x += way.x / hit.flat * flight.push * kept;
+            pushed.z += way.z / hit.flat * flight.push * kept;
+            pushed.y = std::max(pushed.y, 0.3 * kept);
         }
     }
 }

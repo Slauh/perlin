@@ -177,12 +177,11 @@ namespace perlin::server::actor {
             turn<enterWater>,
             turn<slowInWater>,
             turn<slowInAir>,
-            turn<fall>,
             turn<leapAtPlayer>,
             turn<moveThroughBlocks>,
             turn<jumpOverBlock>,
             turn<climbWalls>,
-            turn<slowDown>,
+            turn<fall>,
             turn<fallOutOfWorld>,
         };
 

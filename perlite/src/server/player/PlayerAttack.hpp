@@ -2,6 +2,9 @@
 #include <cstdint>
 
 namespace perlin::server {
+    namespace actor {
+        struct Push;
+    }
     class ActorWorlds;
     class Equipment;
     class GameRules;
@@ -25,8 +28,8 @@ namespace perlin::server {
     private:
         float DamageOf(const Session& who, const ItemStack& weapon) const;
         bool TargetIsWet(const Session& who, uint64_t target) const;
-        bool HitPlayer(Session& who, Session& victim, float amount, float knockback, int fire);
-        bool HitMob(Session& who, uint64_t target, float amount, float knockback, int fire);
+        bool HitPlayer(Session& who, Session& victim, float amount, const actor::Push& extra, int fire);
+        bool HitMob(Session& who, uint64_t target, float amount, const actor::Push& extra, int fire);
         // A mace blow from a fall ends the fall, and may throw the player up again.
         void EndSmash(Session& who, const ItemStack& weapon);
 

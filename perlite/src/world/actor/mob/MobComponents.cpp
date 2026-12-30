@@ -39,6 +39,9 @@ namespace perlin::server::actor {
             }
         };
         mob.emplace<Creature>();
+        if (def.pushResistance > 0) {
+            mob.emplace<PushResistance>(def.pushResistance);
+        }
         give(mobflag::FireImmune, FireImmune{});
         if (is(mobflag::Dragon)) {
             mob.emplace<Dragon>();

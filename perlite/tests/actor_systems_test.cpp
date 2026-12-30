@@ -2,6 +2,7 @@
 #include "test_util.hpp"
 
 #include "world/actor/Turn.hpp"
+#include "world/actor/combat/Knockback.hpp"
 #include "world/actor/component/Components.hpp"
 #include "world/actor/mob/MobComponents.hpp"
 #include "world/actor/mob/AnimalRules.hpp"
@@ -10,7 +11,9 @@
 #include "world/actor/system/EffectSystem.hpp"
 #include "world/actor/system/GrowthSystem.hpp"
 #include "world/actor/system/MobMotionSystem.hpp"
+#include "world/actor/system/SteeringSystem.hpp"
 
+#include <cmath>
 #include <cstdio>
 
 using namespace perlin::server;
@@ -34,8 +37,8 @@ namespace {
         const auto creeper = make(world, "minecraft:creeper"), sheep = make(world, "minecraft:sheep"),
                    enderman = make(world, "minecraft:enderman"),
                    dragon = make(world, "minecraft:ender_dragon");
-        for (const auto* id : {"minecraft:axolotl", "minecraft:iron_golem", "minecraft:snow_golem",
-                               "minecraft:zombie_pigman"})
+        for (const auto* id :
+             {"minecraft:axolotl", "minecraft:iron_golem", "minecraft:snow_golem", "minecraft:zombie_pigman"})
             CHECK(!make(world, id).all_of<Hunts>());
         for (const auto* id : {"minecraft:armadillo", "minecraft:axolotl", "minecraft:bee", "minecraft:camel",
                                "minecraft:fox", "minecraft:hoglin", "minecraft:ocelot", "minecraft:strider"})
@@ -69,6 +72,37 @@ namespace {
         const double before = cow.get<Velocity>().y;
         falls(cow);
         CHECK(cow.get<Velocity>().y == before);
+    }
+
+    void pushesFollowTheMob() {
+        const auto close = [](double value, double expected) {
+            return std::abs(value - expected) < 1e-6;
+        };
+        entt::registry world;
+        const auto golem = make(world, "minecraft:iron_golem"), hoglin = make(world, "minecraft:hoglin");
+        CHECK(golem.get<PushResistance>().value == 1.0f && hoglin.get<PushResistance>().value == 0.6f);
+        CHECK(!make(world, "minecraft:zombie").all_of<PushResistance>());
+
+        Velocity walked{0.1, 0, 0};
+        knockBack(walked, 0, 2, pushOf(0.4), 0);
+        CHECK(close(walked.x, 0.05) && close(walked.y, 0.4) && close(walked.z, 0.4));
+        knockBack(walked, 0, 2, bedrockExtraPush(true, 0), 0);
+        CHECK(close(walked.y, 0.32) && close(walked.z, 0.6));
+        Velocity firm{0.1, 0, 0};
+        knockBack(firm, 0, 2, pushOf(0.4), 1);
+        CHECK(firm.x == 0.1 && firm.y == 0 && firm.z == 0);
+    }
+
+    void walkingKeepsAPush() {
+        entt::registry world;
+        const auto zombie = make(world, "minecraft:zombie");
+        zombie.emplace_or_replace<Rotation>();
+        zombie.emplace_or_replace<Goal>(Goal{0, 0, 10, 0, 0, 10});
+        zombie.get<Pace>().speed = 0.23;
+        zombie.emplace<OnGround>();
+        zombie.get<Velocity>() = {0, 0.4, -0.4};
+        turn<steer>(world)(zombie);
+        CHECK(zombie.get<Velocity>().z < -0.3 && zombie.get<Velocity>().y == 0.4);
     }
 
     void statesEndWithTheirTime() {
@@ -106,6 +140,8 @@ namespace {
 int main() {
     definitions();
     turnsOnlyReachMatchingActors();
+    pushesFollowTheMob();
+    walkingKeepsAPush();
     statesEndWithTheirTime();
     std::printf("actor_systems_test: %d failures\n", g_failed);
     return g_failed ? 1 : 0;

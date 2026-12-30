@@ -1,5 +1,6 @@
 #pragma once
 #include "server/player/DamageCause.hpp"
+#include "world/actor/combat/Knockback.hpp"
 
 #include <string>
 
@@ -22,6 +23,7 @@ namespace perlin::server {
             Session* attacker = nullptr;
             float knockback = 0.4f;
             bool piercesShield = false;
+            actor::Push extra{};
         };
 
         PlayerDamage(const ServerConfig& config, const GameRules& rules, const PlayerList& players,

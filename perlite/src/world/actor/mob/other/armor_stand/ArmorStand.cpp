@@ -13,6 +13,7 @@ namespace perlin::server::mobs {
         def.tempt = "";
         def.drops = "";
         def.families = "armor_stand,inanimate,mob";
+        def.pushResistance = 1.0f;
         registry.Add(def, MobCategory::Other);
     }
 }

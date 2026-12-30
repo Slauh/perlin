@@ -30,6 +30,7 @@ namespace perlin::server {
         int heldOdds = 1;
         float explosionPower = 3.0f;
         int forgetTicks = 0; // how long it looks for a player it has lost, 0 for as long as most mobs
+        float pushResistance = 0.0f;
     };
 
     const MobDef* FindMob(const char* identifier);

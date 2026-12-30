@@ -27,12 +27,14 @@ namespace perlin::server::actor {
         }
         const bool onGround = self.has<OnGround>();
         const double step = pace.speed * (onGround || flies || inWater ? 0.45 : 0.08);
+        const double before = std::hypot(velocity.x, velocity.z);
         velocity.x += dx / std::max(distance, 0.01) * step * 0.35;
         velocity.z += dz / std::max(distance, 0.01) * step * 0.35;
-        const double speed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-        if (speed > step && speed > 0) {
-            velocity.x *= step / speed;
-            velocity.z *= step / speed;
+        const double speed = std::hypot(velocity.x, velocity.z);
+        // Walking never adds to a push, nor takes it away.
+        if (const double most = std::max(step, before); speed > most) {
+            velocity.x *= most / speed;
+            velocity.z *= most / speed;
         }
         if (!flies && !swims && onGround && goal.nextY > position.y + 0.4) {
             velocity.y = 0.42;
@@ -54,7 +56,8 @@ namespace perlin::server::actor {
                               self,
                           Change<Goal> goals, Shared<Level> level) {
         const auto [goal, position, velocity] = *self;
-        if (self.has<Swims>() && !self.has<MoveOrder>()) {
+        const bool leavesGround = velocity.y > 0;
+        if (leavesGround || (self.has<Swims>() && !self.has<MoveOrder>())) {
             return;
         }
         const double dx = goal.nextX - position.x, dz = goal.nextZ - position.z;

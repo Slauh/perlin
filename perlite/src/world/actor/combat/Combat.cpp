@@ -23,7 +23,7 @@
 namespace perlin::server::actor {
     bool Combat::hurt(entt::entity actor, float damage) const {
         const auto& position = world->get<Position>(actor);
-        return hurt(actor, {.damage = damage, .fromX = position.x, .fromZ = position.z});
+        return hurt(actor, {.damage = damage, .fromX = position.x, .fromZ = position.z, .knockback = 0});
     }
 
     float Combat::dealt(entt::entity actor, float damage) const {
@@ -74,12 +74,10 @@ namespace perlin::server::actor {
             const auto& position = world->get<Position>(actor);
             auto& velocity = world->get<Velocity>(actor);
             const double dx = position.x - blow.fromX, dz = position.z - blow.fromZ;
-            const double length = std::max(0.01, std::sqrt(dx * dx + dz * dz));
-            velocity.x = velocity.x * 0.5 + dx / length * blow.knockback;
-            velocity.z = velocity.z * 0.5 + dz / length * blow.knockback;
-            if (world->all_of<OnGround>(actor)) {
-                velocity.y = std::min(0.4, 0.36 * blow.knockback / 0.4 + 0.04);
-            }
+            const auto* sturdy = world->try_get<PushResistance>(actor);
+            const double resistance = sturdy ? sturdy->value : 0.0;
+            knockBack(velocity, dx, dz, pushOf(blow.knockback), resistance);
+            knockBack(velocity, dx, dz, blow.extra, resistance);
         }
         if (world->all_of<Timid>(actor)) {
             world->emplace_or_replace<Panicking>(actor, 60 + world->ctx().get<Random>().below(40));
@@ -117,7 +115,7 @@ namespace perlin::server::actor {
         const auto& position = world->get<Position>(actor);
         const auto head = dragonHead(position, world->get<Rotation>(actor));
         if (!crystal && std::hypot(blow.fromX - head.x, blow.fromZ - head.z) >
-            std::hypot(blow.fromX - position.x, blow.fromZ - position.z)) {
+                            std::hypot(blow.fromX - position.x, blow.fromZ - position.z)) {
             damage = damage / 4.0f + std::min(damage, 1.0f);
         }
         const auto* shield = world->try_get<Invulnerable>(actor);
@@ -160,7 +158,7 @@ namespace perlin::server::actor {
         }
     }
 
-    bool Combat::attack(Session& by, uint64_t id, float damage, float knockback) const {
+    bool Combat::attack(Session& by, uint64_t id, float damage, Push extra) const {
         const auto actor = world->ctx().get<Roster>().find(id);
         if (actor == entt::null || !world->any_of<Creature, EndCrystal, Boat>(actor)) {
             return false;
@@ -180,7 +178,7 @@ namespace perlin::server::actor {
             Spawner(*world).remove(actor);
             return true;
         }
-        return hurt(actor, {damage, by.X(), by.Z(), &by, knockback});
+        return hurt(actor, {.damage = damage, .fromX = by.X(), .fromZ = by.Z(), .by = &by, .extra = extra});
     }
 
     int Combat::killAll(const std::string& type) const {
@@ -219,9 +217,13 @@ namespace perlin::server::actor {
         eachOf(*world, world->ctx().get<Roster>().actors, [&](entt::entity actor) {
             if (!world->all_of<Dragon>(actor) || world->any_of<Dying, DragonDeath>(actor))
                 return;
-            if (const auto* healing = world->try_get<CrystalHealing>(actor); healing && healing->crystal == id) {
+            if (const auto* healing = world->try_get<CrystalHealing>(actor);
+                healing && healing->crystal == id) {
                 world->remove<CrystalHealing>(actor);
-                hurtDragon(actor, {.damage = 10.0f, .fromX = site.x, .fromZ = site.z, .by = by,
+                hurtDragon(actor, {.damage = 10.0f,
+                                   .fromX = site.x,
+                                   .fromZ = site.z,
+                                   .by = by,
                                    .source = Blow::Source::HealingCrystal});
             }
             if (!world->valid(actor) || !by || by->Creative() || by->Spectator() ||
