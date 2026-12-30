@@ -862,8 +862,7 @@ namespace perlin {
             std::copy_n(glint.matrix, 4, animatedGlint->glintMatrix);
             std::copy_n(glint.offset, 2, animatedGlint->glintOffset);
             animatedGlint->glintStrength *= frame.glintStrength;
-            if (frame.glintColor[3] > 0.0f)
-                std::copy_n(frame.glintColor, 4, animatedGlint->overlay);
+            uni.Set("u_uiGlintB", frame.glintColor, 4);
         }
         const UiDraw& draw = animatedGlint ? *animatedGlint : input;
         UiMeshGpu* found = LookupUiMesh(draw.mesh);
