@@ -140,7 +140,9 @@ namespace perlin::packs {
                       !serverPacks.Mounting() && !serverPacks.HasServerPacks();
 #endif
         const bool keptHud = hud && hud->UnloadLevelUi(keepVanilla);
+        decltype(levelRenderer->ReleaseAssetJob()) assetJob;
         if (levelRenderer) {
+            assetJob = levelRenderer->ReleaseAssetJob();
             levelRenderer->Stop();
             levelRenderer.reset();
         }
@@ -152,6 +154,7 @@ namespace perlin::packs {
         if (renderer) {
             renderer->UnloadLevelResources();
             levelRenderer = std::make_unique<LevelRenderer>(*renderer, options, *worldWorkers);
+            levelRenderer->FollowAssetJob(std::move(assetJob));
             if (keptHud)
                 levelRenderer->DeferVanillaAssets();
             levelRenderer->OnLibrarySwap([&assets = uiAssets](const BlockLibrary* library) {

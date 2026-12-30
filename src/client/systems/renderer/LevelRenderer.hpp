@@ -32,6 +32,8 @@
 
 namespace perlin {
     class LevelRenderer {
+        struct AssetLoad;
+
     public:
         // Meshes chunks on `workers`, which it shares with the terrain of a local world.
         LevelRenderer(RenderContext& context, const Options& options, ThreadPool& workers);
@@ -54,9 +56,14 @@ namespace perlin {
         }
 
         void WaitAssetJob() {
+            if (previousAssetJob.valid())
+                previousAssetJob.wait();
             if (assetJob.valid())
                 assetJob.wait();
         }
+        // A new renderer loads its assets after the job that the old one left running.
+        std::future<AssetLoad> ReleaseAssetJob();
+        void FollowAssetJob(std::future<AssetLoad> job);
         void ReloadResources(bool packsOpened = false);
         void RemeshAll() {
             InvalidateMeshes();
@@ -268,7 +275,7 @@ namespace perlin {
             bool blocksOk = false, tintsOk = false;
             long long blocksMs = 0, tintsMs = 0;
         };
-        std::future<AssetLoad> assetJob;
+        std::future<AssetLoad> assetJob, previousAssetJob;
         std::shared_ptr<BlockLibrary> stagedBlocks;
 
         std::shared_ptr<BlockLibrary> retiredBlocks;

@@ -91,6 +91,14 @@ namespace perlin {
         meshJobsOutstanding->Wait();
     }
 
+    std::future<LevelRenderer::AssetLoad> LevelRenderer::ReleaseAssetJob() {
+        return std::move(assetJob.valid() ? assetJob : previousAssetJob);
+    }
+
+    void LevelRenderer::FollowAssetJob(std::future<AssetLoad> job) {
+        previousAssetJob = std::move(job);
+    }
+
     LevelRenderer::LightingAssets LevelRenderer::ReadLighting(const std::string& packDir,
                                                               const std::string& blocksDir) {
         const std::string path = packDir + "/light.json";
@@ -357,6 +365,11 @@ namespace perlin {
             blocksOk = true;
             tintsOk = biomeTints->EnsureLoaded(vanillaDir, serverPacks.HasServerPacks());
         } else {
+            if (previousAssetJob.valid()) {
+                if (previousAssetJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                    return;
+                previousAssetJob = std::future<AssetLoad>();
+            }
             const auto now = std::chrono::steady_clock::now();
             if (now - lastAssetAttempt < kAssetRetry)
                 return;
