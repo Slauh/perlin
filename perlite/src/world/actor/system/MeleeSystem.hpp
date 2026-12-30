@@ -49,7 +49,7 @@ namespace perlin::server::actor {
     }
 
     inline void watchTarget(Self<Read<Target>, Read<Melee>, Read<Position>, Read<Definition>,
-                                 ReadWrite<Rotation>, ReadWrite<Pace>, Without<Decided>, Thinking>
+                                 ReadWrite<Rotation>, ReadWrite<Pace>, Without<Decided>, Shape, Thinking>
                                 self,
                             Shared<Level> level) {
         const auto [target, melee, position, definition, rotation, pace] = *self;
@@ -57,14 +57,12 @@ namespace perlin::server::actor {
         if (!player) {
             return; // the blow of this tick threw the player out
         }
-        const double dx = player->X() - position.x, dz = player->Z() - position.z,
-                     dy = (player->Y() - kEyeHeight) - position.y;
+        const double dx = player->X() - position.x, dz = player->Z() - position.z;
+        const double dy = player->Y() - position.y - bodyOf(self, self).height * 0.85;
         const double distance = std::sqrt(dx * dx + dz * dz);
         pace.speed *= melee.chaseSpeed;
         rotation.headYaw = static_cast<float>(std::atan2(-dx, dz) * 180.0 / std::numbers::pi);
-        rotation.pitch = static_cast<float>(
-            -std::atan2(dy + kEyeHeight - body.height * 0.85, std::max(0.01, distance)) * 180.0 /
-            std::numbers::pi);
+        rotation.pitch = static_cast<float>(-std::atan2(dy, std::max(0.01, distance)) * 180.0 / std::numbers::pi);
     }
 
     inline void coolDownAttack(Self<ReadWrite<AttackCooldown>, Thinking> self,
