@@ -282,7 +282,7 @@ namespace perlin {
         place.gutter = place.open && log.MaxScroll() > 0 ? ui::kChatGutter : 0.0f;
         place.scroll = log.ScrollPosition();
         place.atTop = !host.deps.options.chat.bottom && !place.open;
-        place.belowDoll = host.deps.options.paperDoll;
+        place.belowDoll = hud.chatBelowDoll;
         place.topRows = 0;
         for (const auto& line : chat.lines)
             if (line.rows > 0 && now - std::min(now, line.added) < kShownTicks)

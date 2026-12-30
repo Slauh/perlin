@@ -72,6 +72,16 @@ TEST(UiCanvas, PaperDollTravel) {
     }
 }
 
+TEST(UiCanvas, TopChatOnlyMakesRoomForADollInItsCorner) {
+    const auto meets = [](float x, float y) {
+        return PaperDollMeetsTopChat(640, 360, 1, x, y, 328, 90);
+    };
+    EXPECT_TRUE(meets(0, 0));
+    EXPECT_TRUE(meets(.2f, .1f));
+    EXPECT_FALSE(meets(1, 0));
+    EXPECT_FALSE(meets(0, 1));
+}
+
 TEST(UiCanvas, ScrollbarsDrag) {
     for (bool horizontal : {false, true}) {
         JsonScrollDrag drag;

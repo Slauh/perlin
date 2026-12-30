@@ -29,6 +29,14 @@ namespace perlin::ui {
                 top + std::max(0.f, height - pad - top) * std::clamp(y, 0.f, 1.f), block};
     }
 
+    // Whether the doll stands where a chat of this size in the top left corner is drawn.
+    inline bool PaperDollMeetsTopChat(int guiW, int guiH, float option, float x, float y, float chatW,
+                                      float chatH) {
+        const auto doll = PlacePaperDoll(guiW, guiH, 1, option, x, y);
+        return doll.centerX - .6f * doll.pixelsPerBlock < chatW &&
+               doll.feetY - 2.05f * doll.pixelsPerBlock < chatH;
+    }
+
     inline int JavaGuiScale(int framebufferW, int framebufferH, int option) {
         int scale = 1;
         while ((option <= 0 || scale != option) && framebufferW / (scale + 1) >= 320 &&

@@ -179,7 +179,11 @@ namespace perlin::screen {
         // chat is only for the messages shown during play.
         // Room for the paper doll whenever its option is on, not only while it shows (sprinting,
         // sneaking...), so the chat does not jump up and down; with the doll off, the very top.
-        s.chatBelowDoll = options.paperDoll;
+        s.chatBelowDoll = options.paperDoll &&
+                          ui::PaperDollMeetsTopChat(
+                              lastGuiW, lastGuiH, options.paperDollScale, options.paperDollX,
+                              options.paperDollY, static_cast<float>(layout.width) + 8 * layout.scale,
+                              static_cast<float>(layout.unfocusedLines * layout.lineHeight) * layout.scale);
     }
 
     void HudScreen::FillPreviewHud(ui::HudState& s) {
@@ -1005,7 +1009,9 @@ namespace perlin::screen {
 
     void HudScreen::Present(FrameContext& f, int fbW, int fbH) {
         auto& live = f.live;
-        lastGuiW = ui::OverlayViewport(*hud, fbW, fbH).w;
+        const auto viewport = ui::OverlayViewport(*hud, fbW, fbH);
+        lastGuiW = viewport.w;
+        lastGuiH = viewport.h;
         drawModTint(fbW, fbH);
         // This model belongs to the HUD player-renderer control. Render its
         // 3-D part first, then compose the normal 2-D HUD controls and debug
