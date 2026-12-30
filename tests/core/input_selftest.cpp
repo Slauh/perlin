@@ -71,6 +71,24 @@ namespace {
         EXPECT_TRUE(options.BetaLighting() && !options.BedrockLighting() && options.BetaRendering());
     }
 
+    TEST(Input, ChosenAnimationsReplaceThoseOfBetaRendering) {
+        using Style = Options::AnimationStyle;
+        Options options;
+        options.renderingStyle = "beta-1.7.3";
+        EXPECT_EQ(options.ShownAnimations(), Style::Beta);
+        for (const Style style : {Style::Java, Style::Bedrock, Style::Beta, Style::Java}) {
+            options.ChooseAnimations(style);
+            EXPECT_EQ(options.ShownAnimations(), style);
+        }
+        EXPECT_FALSE(options.BetaAnimations());
+
+        Options modern;
+        modern.ChooseAnimations(Style::Bedrock);
+        EXPECT_TRUE(modern.BedrockAnimations());
+        modern.renderingStyle = "beta-1.7.3";
+        EXPECT_TRUE(modern.BetaAnimations()) << "Beta rendering still brings its animations";
+    }
+
     TEST(Input, BetaLightmap) {
         uint8_t map[kLightmapBytes];
         BuildBetaLightmap(1.0f, false, 0.0f, map);

@@ -146,7 +146,7 @@ namespace perlin::screen {
         void AddVideoCamera(OptionsModel& m, Options& options) {
             m.Group(settings::Page::Animations, "Camera");
             m.Header("Camera");
-            m.AnimationStyle(options.bedrockAnimations, options.betaAnimations);
+            m.AnimationStyle(options);
             m.Toggle(i18n::TrOr("options.viewBobbing", "View Bobbing"), options.hand.viewBobbing);
             m.Toggle(i18n::TrOr("perlin.options.bobCamera", "Camera Bobbing"), options.hand.bobCamera);
             m.Toggle("Jump Tilt", options.jumpTilt);
@@ -255,7 +255,8 @@ namespace perlin::screen {
                         m.rows.back().stops = 4;
                     m.Slider("Thermal FPS Target", std::to_string(options.androidThermalFps) + " fps",
                              (options.androidThermalFps - 15) / 105.f, [&options](float t) {
-                                 options.androidThermalFps = 15 + 5 * int(std::lround(21 * std::clamp(t, 0.f, 1.f)));
+                                 options.androidThermalFps =
+                                     15 + 5 * int(std::lround(21 * std::clamp(t, 0.f, 1.f)));
                              });
                     m.rows.back().stops = 22;
                     m.rows.back().description =

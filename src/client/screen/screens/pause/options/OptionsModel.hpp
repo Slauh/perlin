@@ -1,5 +1,6 @@
 #pragma once
 
+#include "client/systems/config/Options.hpp"
 #include "client/systems/i18n/Lang.hpp"
 #include "SettingsPanel.hpp"
 #ifdef __ANDROID__
@@ -12,7 +13,9 @@
 #include <utility>
 #include <vector>
 
-namespace perlin::ui { class SceneBuilder; }
+namespace perlin::ui {
+    class SceneBuilder;
+}
 
 namespace perlin::screen {
     namespace options_detail {
@@ -212,23 +215,20 @@ namespace perlin::screen {
                            applied = distance;
                    });
         }
-        void AnimationStyle(bool& bedrock, bool& beta) {
-            const int current = bedrock ? 1 : beta ? 2 : 0;
-            const auto select = [&bedrock, &beta](int index) {
-                bedrock = index == 1;
-                beta = index == 2;
+        void AnimationStyle(Options& options) {
+            const std::vector<std::string> names{"Java", "Bedrock", "Beta 1.7.3"};
+            const int current = static_cast<int>(options.ShownAnimations());
+            const auto select = [&options](int index) {
+                options.ChooseAnimations(static_cast<Options::AnimationStyle>(index));
             };
-            rows.push_back({"Animation Style",
-                            bedrock ? "Bedrock"
-                            : beta  ? "Beta 1.7.3"
-                                    : "Java",
-                            -1.0f, [select, current](float, bool click) {
+            rows.push_back({"Animation Style", names[static_cast<size_t>(current)], -1.0f,
+                            [select, current](float, bool click) {
                                 if (click)
                                     select((current + 1) % 3);
                             }});
             rows.back().choice = true;
             if (panel) {
-                rows.back().items = {"Java", "Bedrock", "Beta 1.7.3"};
+                rows.back().items = names;
                 rows.back().select = select;
             }
         }

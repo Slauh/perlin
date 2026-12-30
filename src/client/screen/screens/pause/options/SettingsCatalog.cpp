@@ -624,7 +624,7 @@ namespace perlin::screen {
                 row.keywords += " aa msaa antialiasing";
             if (row.label == "Jump Tilt")
                 row.description = "Tilt the camera when jumping and landing.";
-            if (opts.AutoBeta() && (row.label == "Rendering Style" || row.label == "Animation Style"))
+            if (opts.AutoBeta() && row.label == "Rendering Style")
                 row.note = "Beta visuals are active for this world. Change this in Network settings.";
             if (row.label == "Internal Render Scale")
                 row.keywords = "resolution";
@@ -730,6 +730,7 @@ namespace perlin::screen {
             o.glintStrength = saved.glintStrength;
             o.bedrockAnimations = saved.bedrockAnimations;
             o.betaAnimations = saved.betaAnimations;
+            o.betaStyleAnimations = saved.betaStyleAnimations;
             o.hand.viewBobbing = saved.hand.viewBobbing;
             o.hand.bobCamera = saved.hand.bobCamera;
             o.zoom = saved.zoom;

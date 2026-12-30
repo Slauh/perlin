@@ -201,6 +201,19 @@ namespace perlin {
         bool BedrockAnimations() const {
             return !BetaAnimations() && bedrockAnimations;
         }
+        enum class AnimationStyle { Java, Bedrock, Beta };
+        AnimationStyle ShownAnimations() const {
+            return BetaAnimations()    ? AnimationStyle::Beta
+                   : bedrockAnimations ? AnimationStyle::Bedrock
+                                       : AnimationStyle::Java;
+        }
+        void ChooseAnimations(AnimationStyle style) {
+            bedrockAnimations = style == AnimationStyle::Bedrock;
+            betaAnimations = style == AnimationStyle::Beta;
+            // Beta rendering brings its own animations until the player picks others.
+            if (BetaRendering())
+                betaStyleAnimations = betaAnimations;
+        }
         bool BedrockRendering() const {
             return !AutoBeta() && renderingStyle == "bedrock";
         }
