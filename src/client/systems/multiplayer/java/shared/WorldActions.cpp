@@ -686,7 +686,7 @@ namespace perlin {
         const auto provider = game.Connection().capeProvider.load();
         if (provider == 1) {
             const auto& players = game.ServerUi().tabPlayers;
-            const auto found = std::ranges::find(players, uuid, &session::TabPlayer::uuid);
+            const auto found = std::ranges::find(players, uuid, &perlin::session::TabPlayer::uuid);
             const auto name = found != players.end() ? found->name :
                               uuid == game.Connection().playerUuid ? game.Connection().playerName : "";
             if (!name.empty() && name.size() <= 16 &&
