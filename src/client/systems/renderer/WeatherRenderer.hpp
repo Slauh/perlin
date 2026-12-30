@@ -26,6 +26,7 @@ namespace perlin {
             float light = 1.0f;
             bool enabled = true;
             int radius = 10;
+            int precipitationOverride = -1; // -1 = biome default, 0 = dry, 1 = rain, 2 = snow
             const Frustum* frustum = nullptr;
         };
         void Draw(const In& in);
@@ -46,6 +47,7 @@ namespace perlin {
         bool clientAssetsReady = false;
         uint64_t packGeneration = 0, levelGeneration = 0, climateRevision = 0;
         bool climateReady = false;
+        int cachedPrecipOverride = -1;
         RenderContext* textureRenderer = nullptr;
         Level* cachedLevel = nullptr;
         std::unordered_map<uint16_t, bool> blocking;

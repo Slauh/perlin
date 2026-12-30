@@ -138,7 +138,9 @@ namespace perlin {
         }
         column.top = top;
         const auto climate = ResolveWeatherClimate(serverClimate, in.tints, biome, java);
-        const auto kind = static_cast<int8_t>(BiomeWeatherKind(climate, std::max(top, cameraY), java));
+        const auto kind = in.precipitationOverride >= 0
+                              ? static_cast<int8_t>(in.precipitationOverride)
+                              : static_cast<int8_t>(BiomeWeatherKind(climate, std::max(top, cameraY), java));
         if (kind && kind != column.kind)
             column.motion = weather_visuals::SampleMotion(x, z, kind == Column::Snow);
         column.kind = kind;
@@ -175,6 +177,12 @@ namespace perlin {
             Reset();
             cachedLevel = &level;
             levelGeneration = level.IngestGeneration();
+        }
+        if (cachedPrecipOverride != in.precipitationOverride) {
+            cachedPrecipOverride = in.precipitationOverride;
+            columns.clear();
+            geometry.Invalidate();
+            nextRefresh = 0;
         }
         const int radius = std::clamp(in.radius, 3, weather_visuals::MaxRadius);
         const int cx = static_cast<int>(std::floor(in.camera.x)),
