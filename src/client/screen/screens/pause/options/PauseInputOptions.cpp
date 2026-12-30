@@ -364,7 +364,7 @@ namespace perlin::screen {
         m.Toggle(i18n::TrOr("options.modelPart.cape", "Cape"), services.options.skinParts.cape);
         m.Choice("Java Cape Priority", services.options.javaCapeProvider,
                  {{"vanilla", "Vanilla"}, {"optifine", "OptiFine"}, {"labymod", "LabyMod"},
-                  {"minecraftcapes", "MinecraftCapes"}});
+                  {"minecraftcapes", "MinecraftCapes"}, {"all", "All"}});
         m.Toggle("Provider Cape on Elytra", services.options.providerElytra);
         m.Choice("Cape Physics", services.options.capePhysics,
                  {{"noshoulder", "No Shoulder"}, {"shoulder", "Shoulder"}, {"off", "Off"}});

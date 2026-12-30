@@ -21,6 +21,7 @@
 #include "client/systems/actor/EntityTracker.hpp"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <deque>
 #include <map>
@@ -122,15 +123,24 @@ namespace perlin::java {
         struct SkinRequest {
             std::string uuid;
             java::Textures textures;
+            bool again = false; // what is in the cache is not complete
         };
         struct SkinJob {
             Textures textures;
             std::future<std::shared_ptr<const entity::SkinData>> skinReady;
             std::shared_ptr<const entity::SkinData> preview;
             std::future<std::shared_ptr<const entity::SkinData>> result;
+            std::shared_ptr<std::atomic<bool>> incomplete;
+        };
+        // Appearances that did not arrive in full, by cache key.
+        struct SkinRetry {
+            std::chrono::steady_clock::time_point at;
+            int tries = 0;
+            bool waiting = true;
         };
         std::deque<SkinRequest> skinQueue;
         std::vector<SkinJob> skinJobs;
+        std::map<std::string, SkinRetry> skinRetries;
         int capeProvider = 0;
         std::map<std::string, java::Textures> skinRequests;
         std::map<std::string, std::shared_ptr<const entity::SkinData>> skinCache;

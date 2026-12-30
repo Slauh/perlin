@@ -1,6 +1,7 @@
 #include "client/systems/entity/ArmSkin.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
+#include "client/systems/multiplayer/java/shared/JavaSkins.hpp"
 #include "network/Stream.hpp"
 #include "ItemFixtures.hpp"
 #include "MovementProtocolFixtures.hpp"
@@ -8,6 +9,7 @@
 #include "util/Json.hpp"
 
 #include <gtest/gtest.h>
+#include <stb_image_write.h>
 #include <algorithm>
 #include <cstdlib>
 #include <future>
@@ -142,6 +144,90 @@ namespace perlin::test::handler {
             EXPECT_TRUE(actor.skin->skinRgba.empty());
             EXPECT_EQ(session.ServerUi().OwnSkin(), actor.skin);
             EXPECT_TRUE(session.Connection().skin.skinRgba.empty());
+        }
+
+        TEST(PlayerDispatch, JavaSkinsAreLoadedAgainAfterAFailure) {
+            java::GameSession session(java::Version::Release189);
+            auto& play = MovementProtocolTestAccess::JavaPlay(session);
+            const java::Textures textures{.skin = "/texture/not_there"};
+            std::promise<std::shared_ptr<const entity::SkinData>> skin, result;
+            play.skinJobs.push_back({textures, skin.get_future(), {}, result.get_future(),
+                                     std::make_shared<std::atomic<bool>>(true)});
+            session.javaWorld.QueueSkin("first", textures);
+            skin.set_value(nullptr);
+            result.set_value(nullptr);
+            session.javaWorld.PumpSkins();
+            ASSERT_EQ(play.skinRetries.size(), 1u);
+            auto& retry = play.skinRetries.begin()->second;
+            EXPECT_TRUE(retry.waiting);
+            session.javaWorld.QueueSkin("first", textures);
+            EXPECT_TRUE(play.skinQueue.empty()) << "not before its time";
+
+            // This path is refused before any request, so the job ends without a network.
+            retry.at = {};
+            session.javaWorld.PumpSkins();
+            EXPECT_EQ(play.skinJobs.size(), 1u);
+            play.skinJobs.front().result.wait();
+            session.javaWorld.PumpSkins();
+            EXPECT_TRUE(play.skinJobs.empty());
+        }
+
+        TEST(PlayerDispatch, JavaSkinsReturnAfterTheCacheDroppedThem) {
+            java::GameSession session(java::Version::Release189);
+            auto& play = MovementProtocolTestAccess::JavaPlay(session);
+            const java::Textures textures{.skin = "/texture/dropped"};
+            session.javaWorld.QueueSkin("first", textures);
+            ASSERT_EQ(play.skinQueue.size(), 1u);
+            session.javaWorld.QueueSkin("first", textures);
+            EXPECT_EQ(play.skinQueue.size(), 1u);
+            play.skinQueue.clear(); // it was loaded, and other players took its place in the cache
+            session.javaWorld.QueueSkin("first", textures);
+            EXPECT_EQ(play.skinQueue.size(), 1u);
+        }
+
+        TEST(PlayerDispatch, JavaCapeServicesAreAskedInOrder) {
+            const std::string uuid = "069a79f4-44e9-4726-a5be-fca90e38aaf5";
+            const std::string plain = "069a79f444e94726a5befca90e38aaf5";
+            java::GameSession session(java::Version::Release189);
+            auto& play = MovementProtocolTestAccess::JavaPlay(session);
+            session.ServerUi().tabPlayers.push_back({uuid, "Notch", {}});
+            const auto asked = [&](const char* provider) {
+                session.Connection().capeProvider = static_cast<int>(java::ParseCapeProvider(provider));
+                session.javaWorld.QueueSkin(uuid, {});
+                return play.skinRequests.at(uuid).capeOverride;
+            };
+            EXPECT_EQ(asked("vanilla"), "");
+            EXPECT_EQ(asked("optifine"), "optifine:Notch");
+            EXPECT_EQ(asked("labymod"), "labymod:" + uuid);
+            EXPECT_EQ(asked("minecraftcapes"), "minecraftcapes:" + plain);
+            EXPECT_EQ(asked("all"), "minecraftcapes:" + plain + "|optifine:Notch|labymod:" + uuid);
+        }
+
+        TEST(PlayerDispatch, JavaCapesOfEveryShapeFitTheLayout) {
+            const auto read = [](int w, int h, Texture& image) {
+                std::vector<unsigned char> pixels(static_cast<size_t>(w) * h * 4, 255);
+                std::string png;
+                stbi_write_png_to_func(
+                    [](void* out, void* data, int size) {
+                        static_cast<std::string*>(out)->append(static_cast<const char*>(data), size);
+                    },
+                    &png, w, h, 4, pixels.data(), w * 4);
+                std::shared_ptr<const std::vector<uint8_t>> frames;
+                EXPECT_TRUE(java::ReadProviderCape(png, image, frames)) << w << "x" << h;
+                return frames ? frames->size() / (image.pixels.size()) : 0;
+            };
+            struct Case {
+                int w, h, width;
+                size_t frames;
+            };
+            for (const Case& c : {Case{64, 32, 64, 0}, Case{46, 22, 64, 0}, Case{92, 44, 128, 0},
+                                  Case{22, 17, 64, 0}, Case{352, 272, 1024, 0}, Case{66, 51, 192, 0},
+                                  Case{64, 320, 64, 10}, Case{512, 2560, 512, 10}}) {
+                Texture image;
+                EXPECT_EQ(read(c.w, c.h, image), c.frames) << c.w << "x" << c.h;
+                EXPECT_EQ(image.width, c.width) << c.w << "x" << c.h;
+                EXPECT_EQ(image.height, c.width / 2) << c.w << "x" << c.h;
+            }
         }
 
         TEST(PlayerDispatch, CustomSkinKeepsItsGeometry) {

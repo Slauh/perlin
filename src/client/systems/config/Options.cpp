@@ -619,7 +619,7 @@ namespace perlin {
         o.backgroundMusic = extra.backgroundMusic;
         o.providerElytra = extra.providerElytra;
         if (extra.javaCapeProvider == "optifine" || extra.javaCapeProvider == "labymod" ||
-            extra.javaCapeProvider == "minecraftcapes")
+            extra.javaCapeProvider == "minecraftcapes" || extra.javaCapeProvider == "all")
             o.javaCapeProvider = extra.javaCapeProvider;
         o.fullscreen = stored.fullscreen;
         o.fullscreenMode = display::Normalize(stored.fullscreenMode);
