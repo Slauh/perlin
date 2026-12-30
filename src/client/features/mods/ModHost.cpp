@@ -22,6 +22,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -55,6 +56,13 @@ namespace perlin {
         if (s.disconnect || s.form)
             return abi::Screen::Other;
         return abi::Screen::None;
+    }
+
+    void ModHost::ReturnKeyboard() {
+        const ScreenFlags s = deps.screenFlags();
+        const std::string_view route = s.route;
+        if (!s.editor && (route.empty() || route == "replay"))
+            deps.input.SetTextMode(false);
     }
 
     void ModHost::SetupMods() {

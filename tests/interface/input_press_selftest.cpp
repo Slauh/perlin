@@ -506,6 +506,26 @@ namespace {
         EXPECT_EQ(manager.TakePluginInput().size(), 1);
     }
 
+    TEST(InputPress, ThreeEscapesEndAPluginGrab) {
+        for (const auto [mouse, keyboard] :
+             {std::pair{true, true}, std::pair{false, true}, std::pair{true, false}}) {
+            Input input;
+            Options options;
+            InputManager manager(input, options);
+            input.SetCaptured(true);
+            manager.SetPluginGrab(mouse, keyboard);
+            for (int press = 1; press <= 3; ++press) {
+                EXPECT_FALSE(manager.TakeGrabFailsafe());
+                input.OnKeyDown(Key::Escape);
+                input.OnKeyUp(Key::Escape);
+                manager.Poll();
+                EXPECT_EQ(!manager.TakePluginInput().empty(), keyboard)
+                    << "the plugin sees every Escape, also the last one";
+            }
+            EXPECT_TRUE(manager.TakeGrabFailsafe());
+        }
+    }
+
     TEST(InputPress, InjectedSprint) {
         Input input;
         Options options;

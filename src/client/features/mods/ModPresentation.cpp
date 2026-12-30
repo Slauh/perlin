@@ -594,9 +594,8 @@ namespace perlin {
                 modHooks.customOpen = false;
                 customOpen = false;
             }
-            if (!customOpen && !deps.chat.IsOpen() && !deps.screenFlags().pause &&
-                !deps.screenFlags().inventory)
-                deps.input.SetTextMode(false);
+            if (!customOpen)
+                ReturnKeyboard();
         }
 
         const abi::Screen screen = CurrentScreen();

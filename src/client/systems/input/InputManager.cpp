@@ -304,6 +304,8 @@ namespace perlin {
                     polledButtons.set(event.key);
             }
             if (grabMouse || grabKeyboard) {
+                if (event.type == InputEvent::KeyDown && event.key == Key::Escape)
+                    RecordGrabEscape();
                 PluginInput pluginEvent;
                 pluginEvent.ctrl = input.IsKeyDown(Key::Control);
                 pluginEvent.shift = input.IsKeyDown(Key::Shift);
@@ -334,8 +336,6 @@ namespace perlin {
                     pluginEvent.down = event.type != InputEvent::KeyUp;
                     pluginEvent.repeat = event.type == InputEvent::KeyRepeat;
                     pluginEvents.push_back(pluginEvent);
-                    if (event.type == InputEvent::KeyDown && event.key == Key::Escape)
-                        RecordGrabEscape();
                     continue;
                 }
                 if (grabKeyboard && event.type == InputEvent::Char) {

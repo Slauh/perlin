@@ -616,8 +616,7 @@ namespace perlin {
             modHooks.customOpen = false;
             modHooks.customOwner.clear();
             scope.PostMain([this] {
-                if (!deps.chat.IsOpen() && !deps.screenFlags().pause && !deps.screenFlags().inventory)
-                    deps.input.SetTextMode(false);
+                ReturnKeyboard();
             });
             return Status::Ok;
         });

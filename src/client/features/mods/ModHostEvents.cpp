@@ -821,7 +821,9 @@ namespace perlin {
 
 namespace perlin {
     void ModHost::PumpModInput(mods::ModManager& mm) {
-        if (deps.inputManager.TakeGrabFailsafe() && (mm.GrabsMouse() || mm.GrabsKeyboard())) {
+        // The third Escape can be the one that closes the menu, so the plugin gets it first.
+        const bool escaped = std::exchange(modGrabEscaped, deps.inputManager.TakeGrabFailsafe());
+        if (escaped && (mm.GrabsMouse() || mm.GrabsKeyboard())) {
             mm.ReleaseGrabs();
             deps.inputManager.SetPluginGrab(false, false);
             deps.chat.AddMessage("\xC2\xA7"
@@ -857,8 +859,8 @@ namespace perlin {
             modGrabKeyboardWas = gk;
             if (gk)
                 deps.input.SetTextMode(true);
-            else if (!deps.screenFlags().pause && !deps.chat.IsOpen() && !deps.screenFlags().editor)
-                deps.input.SetTextMode(false);
+            else
+                ReturnKeyboard();
         }
         std::vector<InputManager::PluginInput> events = deps.inputManager.TakePluginInput();
         if (events.empty() || (!gm && !gk))

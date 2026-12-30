@@ -343,6 +343,8 @@ namespace perlin {
         bool DispatchModSlotClick(int slot, bool right, bool shift);
         bool DispatchModToast(const std::string& title, const std::string& body);
         void PumpModInput(mods::ModManager& mm);
+        // The keys go back to the game unless a screen is open that needs them.
+        void ReturnKeyboard();
         uint64_t SubmittedGfxRanges() const {
             return submittedGfxRanges;
         }
@@ -551,7 +553,7 @@ namespace perlin {
         TimePoint nextLocalActorSweep{};
         std::optional<TimePoint> saveOptionsAt;
         bool modWasConnected = false, modWasDead = false;
-        bool modGrabMouseWas = false, modGrabKeyboardWas = false;
+        bool modGrabMouseWas = false, modGrabKeyboardWas = false, modGrabEscaped = false;
         std::atomic<int> modFbW{0}, modFbH{0};
         std::mutex modNativeMutex;
         abi::NativeHandles modNative;
