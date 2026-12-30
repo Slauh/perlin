@@ -1474,11 +1474,16 @@ namespace perlin::ui {
                                 HotbarScale(hudState->guiW, hudState->hotbarScale)};
         }
         const auto* outer = parent;
-        const bool vitals = emitLayout == EmitLayout::Hud && hudState && hudState->hotbarScale > 1.f &&
-                            savedSpace.scale == 1.f && n.type == "custom" && n.ay > hudState->guiH * .5f &&
-                            (n.id == "heart_rend" || n.id == "armor_rend" || n.id == "hunger_rend" ||
-                             n.id.starts_with("bubbles_rend") || n.id.starts_with("horse_heart_rend"));
-        float lift = vitals ? 31.f * (HotbarScale(hudState->guiW, hudState->hotbarScale) - 1.f) : 0.f;
+        const auto standsOnHotbar = [&] {
+            if (n.id == "hud_actionbar_text")
+                return true;
+            return n.type == "custom" &&
+                   (n.id == "heart_rend" || n.id == "armor_rend" || n.id == "hunger_rend" ||
+                    n.id.starts_with("bubbles_rend") || n.id.starts_with("horse_heart_rend"));
+        };
+        const bool raised = emitLayout == EmitLayout::Hud && hudState && hudState->hotbarScale > 1.f &&
+                            savedSpace.scale == 1.f && n.ay > hudState->guiH * .5f && standsOnHotbar();
+        float lift = raised ? 31.f * (HotbarScale(hudState->guiW, hudState->hotbarScale) - 1.f) : 0.f;
         // Translate the text subtree once, including pack backgrounds and clipping.
         const bool wasSliding = slidingText;
         if (!slidingText && emitLayout == EmitLayout::Hud && hudState &&

@@ -113,3 +113,30 @@ TEST(HudElementRects, CoverWhatAnElementDraws) {
     ClearHudElementRects();
     EXPECT_FALSE(HudElementRect("heart_renderer").valid) << "a hidden element does not keep its place";
 }
+
+TEST(HotbarSize, LiftsWhatStandsAboveTheHotbar) {
+    const auto top = [](const char* id, float hotbarScale) {
+        HudState state;
+        state.guiW = 640;
+        state.guiH = 240;
+        state.hotbarScale = hotbarScale;
+        state.health = state.displayHealth = state.maxHealth = 20;
+        UiServices services;
+        SceneEmitter emitter;
+        RegisterHudRenderers(emitter, state, services);
+        LNode node;
+        node.type = "custom";
+        node.id = id;
+        node.ax = node.x = 229;
+        node.ay = node.y = 190;
+        node.w = node.h = 1;
+        node.p.Set("renderer", perlin::json::Value(std::string("heart_renderer")));
+        const SceneDoc doc = emitter.Emit(node, state.guiW, state.guiH);
+        return doc.scene.nodes.empty() ? 0.f : doc.scene.nodes.front().y;
+    };
+    for (const char* id : {"heart_rend", "hud_actionbar_text"}) {
+        EXPECT_FLOAT_EQ(top(id, 1.5f), top(id, 1) - 15.5f) << id;
+        EXPECT_FLOAT_EQ(top(id, .5f), top(id, 1)) << id;
+    }
+    EXPECT_FLOAT_EQ(top("boss_bar", 1.5f), top("boss_bar", 1));
+}
