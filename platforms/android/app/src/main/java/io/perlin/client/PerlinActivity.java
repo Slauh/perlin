@@ -85,7 +85,9 @@ public class PerlinActivity extends SDLActivity {
                 }
 
                 @Override
-                public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {}
+                public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                    requestGameFrameRate(holder.getSurface());
+                }
 
                 @Override
                 public void surfaceDestroyed(SurfaceHolder holder) {}
@@ -116,7 +118,12 @@ public class PerlinActivity extends SDLActivity {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !surface.isValid())
             return;
         float rate = preferredMode(getWindowManager().getDefaultDisplay()).getRefreshRate();
-        surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    Surface.CHANGE_FRAME_RATE_ALWAYS);
+        } else {
+            surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        }
         Log.i("Perlin", "requested frame rate " + rate + " Hz");
     }
 
@@ -125,12 +132,14 @@ public class PerlinActivity extends SDLActivity {
         Display display = getWindowManager().getDefaultDisplay();
         Display.Mode current = display.getMode();
         Display.Mode best = preferredMode(display);
-        if (getWindow().getAttributes().preferredDisplayModeId == best.getModeId()) {
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        if (params.preferredDisplayModeId == best.getModeId()
+                && params.preferredRefreshRate == best.getRefreshRate()) {
             Log.i("Perlin", "display refresh: " + best.getRefreshRate() + " Hz (already preferred)");
             return;
         }
-        WindowManager.LayoutParams params = getWindow().getAttributes();
         params.preferredDisplayModeId = best.getModeId();
+        params.preferredRefreshRate = best.getRefreshRate();
         getWindow().setAttributes(params);
         Log.i("Perlin", "requested display refresh " + best.getRefreshRate() +
                 " Hz instead of " + current.getRefreshRate() + " Hz");
@@ -214,6 +223,9 @@ public class PerlinActivity extends SDLActivity {
         if (!hasFocus && mSurface != null)
             capturedMouse.releaseSideButtons();
         if (hasFocus) {
+            if (mSurface != null)
+                requestGameFrameRate(mSurface.getHolder().getSurface());
+            applyDisplayMode();
             getWindow().getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                             | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
