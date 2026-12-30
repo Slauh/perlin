@@ -3,16 +3,20 @@
 #include "client/platform/AppPlatform.hpp"
 #include "client/platform/crash/CrashHandler.hpp"
 #include "client/services/update/Updater.hpp"
+#include "client/systems/i18n/Lang.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
 #include "client/systems/renderer/FrameLoop.hpp"
 #include "util/Env.hpp"
 #include "util/FileIo.hpp"
+#include "util/JsonValue.hpp"
 #include "util/Log.hpp"
 #include "util/Paths.hpp"
 #include "util/Platform.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -23,6 +27,35 @@
 #include <utility>
 
 namespace perlin {
+    namespace {
+        // Plugins count the numbers of their forms up from the first one.
+        constexpr uint32_t kResultsForm = session::ServerUiState::kFirstLocalForm + 0x0FFFFFFFu;
+
+        std::string ResultsForm(const bench::Stats& stats) {
+            std::string text;
+            const auto line = [&](const std::string& label, double value) {
+                text += (text.empty() ? "" : "\n") + label + ": " + std::to_string(std::lround(value));
+            };
+            line(i18n::TrOr("perlin.benchmark.average", "Average FPS"), stats.averageFps);
+            line(i18n::TrOr("perlin.benchmark.low1", "1% Low FPS"), stats.low1Fps);
+            line(i18n::TrOr("perlin.benchmark.low01", "0.1% Low FPS"), stats.low01Fps);
+            if (stats.generatedFrames > 0)
+                line(i18n::TrOr("perlin.benchmark.shown", "FPS with Frame Generation"), stats.shownFps);
+
+            json::Value done = json::Value::MakeObject();
+            done.Set("text", json::Value(i18n::TrOr("gui.done", "Done")));
+            json::Value buttons = json::Value::MakeArray();
+            buttons.Push(std::move(done));
+            json::Value form = json::Value::MakeObject();
+            form.Set("type", json::Value("form"));
+            form.Set("title", json::Value(i18n::TrOr("perlin.benchmark.results", "Benchmark Results")));
+            form.Set("content", json::Value(text));
+            form.Set("packLayout", json::Value(false));
+            form.Set("buttons", std::move(buttons));
+            return form.Dump();
+        }
+    }
+
     void ClientApplication::startBenchmark(bench::Settings settings) {
 #ifdef PERLIN_SINGLEPLAYER
         if (benchmark && benchmark->Active())
@@ -218,6 +251,8 @@ namespace perlin {
         std::fflush(stdout);
         setStatusHint("Benchmark: " + summary);
         const bool exit = report.settings.exitWhenDone;
+        if (!exit && session)
+            session->ServerUi().OpenLocalForm(kResultsForm, ResultsForm(report.stats));
         benchmark.reset();
         fgPacer.TrackPacing(false);
         if (exit && platform)
