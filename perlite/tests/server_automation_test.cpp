@@ -61,6 +61,9 @@ namespace {
         a.Inventory().container[static_cast<size_t>(slot)] = stack;
         s.windows.Sync(a);
     }
+    // Redstone is sampled every other tick, so a change arrives up to three ticks later.
+    constexpr int kSignalTicks = 4;
+
     void ticks(Server& s, int n) {
         while (n-- > 0)
             s.Tick();
@@ -152,14 +155,17 @@ int main() {
         CHECK(bit(s, 5, 80, 5, "toggle_bit"));
         CHECK(count(a.Inventory().container, diamond) == 1);
         s.windows.Close(a);
+        // One more item left the chest before the signal locked the hopper, and none after.
         open(s, a, 5, 81, 5, 27);
-        CHECK(count(a.Inventory().container, diamond) == 7);
+        CHECK(count(a.Inventory().container, diamond) == 6);
+        ticks(s, 24);
+        CHECK(count(a.Inventory().container, diamond) == 6);
         s.windows.Close(a);
         set(6, 80, 5, 0);
         ticks(s, 24);
         CHECK(!bit(s, 5, 80, 5, "toggle_bit"));
         open(s, a, 5, 79, 5, 27);
-        CHECK(count(a.Inventory().container, diamond) == 5);
+        CHECK(count(a.Inventory().container, diamond) == 6);
         s.windows.Close(a);
         // Lock again, then verify a real stack request to the hopper's five slots.
         set(6, 80, 5, block("redstone_block"));
@@ -234,7 +240,7 @@ int main() {
         put(s, a, 0, a.Inventory().MakeStack(arrow->networkId, 2));
         s.windows.Close(a);
         set(15, 83, 5, block("redstone_block"));
-        ticks(s, 6);
+        ticks(s, kSignalTicks + 4);
         open(s, a, 15, 82, 5, 9);
         CHECK(count(a.Inventory().container, arrow->networkId) == 1);
         s.windows.Close(a);
@@ -321,15 +327,15 @@ int main() {
         set(10, 94, 12, block("stone"));
         set(10, 95, 12, block("trapdoor"));
         set(11, 95, 12, block("redstone_block"));
-        ticks(s, 2);
+        ticks(s, kSignalTicks);
         CHECK(bit(s, 10, 95, 12, "open_bit"));
         set(11, 95, 12, 0);
-        ticks(s, 2);
+        ticks(s, kSignalTicks);
         CHECK(!bit(s, 10, 95, 12, "open_bit"));
         set(12, 94, 12, block("stone"));
         set(12, 95, 12, block("tnt"));
         set(13, 95, 12, block("redstone_block"));
-        ticks(s, 2);
+        ticks(s, kSignalTicks);
         CHECK(s.dimensions.BlockAt({0, 12, 95, 12}) == 0);
         CHECK(anyActor<actor::PrimedTnt>(s.actors.In(0)));
         a.Teleport(15.5, 81.62, 5.5);
