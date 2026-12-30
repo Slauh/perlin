@@ -422,7 +422,13 @@ namespace perlin::test {
             }
             EXPECT_EQ(r.attempts, 1)
                 << "bow draw stays slow through repeated flag snapshots that omit UsingItem";
-            EXPECT_TRUE(r.interactionPlayer.ItemInUse());
+            for (const bool usingItem : {true, false}) {
+                update.metadata[0].value.emplace<1>(usingItem ? int64_t{1} << 4 : 0);
+                r.session.InjectIncoming(update.kId, net::Encode(update));
+                r.Frame();
+            }
+            EXPECT_TRUE(r.interactionPlayer.ItemInUse())
+                << "the late start and stop of the shot before do not lower the bow";
             EXPECT_TRUE(MovementProtocolTestAccess::ItemSlow(r.player));
             r.input.OnMouseUp(Mouse::Right);
             r.Frame();
