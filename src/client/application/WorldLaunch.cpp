@@ -59,23 +59,22 @@ namespace perlin {
             mode = world.gameMode;
         }
         worldIconPath = dir + "/worlds/" + world.folder + "/world_icon.jpeg";
-        worldIcon.Start(options.showHud);
+        worldIcon.Start();
         joinSingleplayer(dir, seed, mode, true, extra);
     }
 
-    void ClientApplication::updateWorldIcon() {
+    bool ClientApplication::updateWorldIcon() {
         if (!worldIcon.Active())
-            return;
+            return false;
         const bool ready = OwnedSession() && !worldCovered();
         const bool obstructed =
             !ready || !inSingleplayer || !renderer || screens.AnyCoveringOpen() || chat.IsOpen();
-        if (worldIcon.Advance(Clock::now(), ready, obstructed, options.showHud))
-            requestWorldIcon();
+        return worldIcon.Advance(Clock::now(), ready, obstructed || holdsPicture());
     }
 
     // a frame without the HUD and hand, cropped to 16:9 and kept as the world's JPEG preview
     void ClientApplication::requestWorldIcon() {
-        renderer->RequestFrameCapture(
+        renderer->RequestWorldCapture(
             [this, path = worldIconPath](uint32_t w, uint32_t h, uint32_t pitch, const uint8_t* bgra, bool) {
                 if (!w || !h || !bgra)
                     return;

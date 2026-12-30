@@ -16,7 +16,13 @@ int main() {
     if (rules.Size() < 35)
         return 1;
     if (!can("minecraft:rabbit", 2, "minecraft:sand", 15) ||
-        can("minecraft:rabbit", 2, "minecraft:grass_block", 15))
+        !can("minecraft:rabbit", 2, "minecraft:grass_block", 7) ||
+        can("minecraft:rabbit", 2, "minecraft:sandstone", 15) ||
+        can("minecraft:rabbit", 2, "minecraft:sand", 6) ||
+        can("minecraft:rabbit", 1, "minecraft:grass_block", 15) ||
+        !can("minecraft:rabbit", 185, "minecraft:snow_layer", 7) ||
+        !can("minecraft:rabbit", 5, "minecraft:grass_block", 7) ||
+        !can("minecraft:rabbit", 192, "minecraft:grass_block", 7))
         return 2;
     if (!can("minecraft:mooshroom", 14, "minecraft:mycelium", 15) ||
         can("minecraft:cow", 14, "minecraft:grass_block", 15))
@@ -39,6 +45,12 @@ int main() {
     if (!can("minecraft:drowned", 7, "minecraft:water", 0, true, true, 50) ||
         can("minecraft:drowned", 7, "minecraft:water", 0, true, true, 50, 0))
         return 9;
+    if (can("minecraft:cow", 186, "minecraft:grass_block", 15) ||
+        can("minecraft:sheep", 1, "minecraft:podzol", 15) ||
+        !can("minecraft:sheep", 186, "minecraft:grass_block", 7) ||
+        !can("minecraft:pig", 192, "minecraft:grass_block", 7) ||
+        can("minecraft:chicken", 192, "minecraft:grass_block", 15))
+        return 12;
     const auto mobs = NativeMobRules();
     if (mobs.at("minecraft:slime").sizes.size() != 3 || mobs.at("minecraft:slime").sizes[0].health != 1 ||
         mobs.at("minecraft:magma_cube").sizes[2].variant != 4 ||

@@ -77,6 +77,16 @@ namespace perlin::server {
         const PlannedView view(blocks, at.dimension, planned);
         const IVec3 pos{at.x, at.y, at.z};
         const bedrock::BlockId below = view.Get(pos.Down());
+        if (table[block].growth == BlockRules::Growth::Pitcher) {
+            const int age = b.Int(block, "growth").value_or(0);
+            if (entry.upper == 1)
+                return age >= 3 && b.SameKind(below, block) && !b.Flag(below, "upper_block_bit") &&
+                       b.Int(below, "growth").value_or(0) == age;
+            const auto above = view.Get(pos.Up());
+            return b.NameIs(below, "minecraft:farmland") &&
+                   (age < 3 || (b.SameKind(above, block) && b.Flag(above, "upper_block_bit") &&
+                                b.Int(above, "growth").value_or(0) == age));
+        }
         if (entry.upper == 1)
             return b.SameKind(below, block);
         if (entry.support != bedrock::Support::Anywhere && !bedrock::CanSurvive(view, view.Get(pos), pos))

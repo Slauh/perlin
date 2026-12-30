@@ -299,6 +299,7 @@ TEST(TerrainCullCpu, ShaderMatchesTheReference) {
                 depth[y * 256 + x] = x < 128 ? 0.95f : 0.0f;
         uint32_t total = d.hizOffsets[d.hizLevels - 1] + 1;
         b.hiz.assign(total + 16, 0.0f);
+        const bool packed = d.hizOffsets[1] == 9;
         uint32_t sw = 256, sh = 256;
         for (uint32_t level = 0; level < d.hizLevels; level++) {
             const uint32_t dw = std::max(1u, (sw + 1) / 2), dh = std::max(1u, (sh + 1) / 2);
@@ -308,10 +309,17 @@ TEST(TerrainCullCpu, ShaderMatchesTheReference) {
                     for (uint32_t k = 0; k < 4; k++) {
                         const uint32_t sx = std::min(x * 2 + (k & 1), sw - 1),
                                        sy = std::min(y * 2 + (k >> 1), sh - 1);
-                        m = std::min(m, level == 0 ? depth[sy * 256 + sx]
-                                                   : b.hiz[d.hizOffsets[level - 1] + sy * sw + sx]);
+                        m = std::min(m, depth[sy * sw + sx]);
                     }
-                    b.hiz[d.hizOffsets[level] + y * dw + x] = m;
+                    // Build the full next level in place. Keep only the addressable
+                    // corner values in the shader buffer for a packed first mip.
+                    depth[y * dw + x] = m;
+                    if (!level && packed) {
+                        if ((x == 0 || x + 2 >= dw) && (y == 0 || y + 2 >= dh))
+                            b.hiz[(y ? y + 3 - dh : 0) * 3 + (x ? x + 3 - dw : 0)] = m;
+                    } else {
+                        b.hiz[d.hizOffsets[level] + y * dw + x] = m;
+                    }
                 }
             sw = dw;
             sh = dh;

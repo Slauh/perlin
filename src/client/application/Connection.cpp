@@ -121,10 +121,8 @@ namespace perlin {
 
     ClientApplication::SessionSignIn ClientApplication::prepareJavaSignIn(java::Version version) {
         const auto* account = Accounts().ForEdition(services::AccountEdition::Java);
-        auto skin = loadAccountSkin(account);
-        if (account && !account->linkedId.empty() && (skin.hasSkin() || skin.hasCape()))
-            java::Of(*session).javaPlayer.SetLocalAppearance(true);
-        session->Connection().skin = std::move(skin);
+        session->Connection().skin = {};
+        session->Connection().skin.perlinBadge = options.showPerlinBadge;
         useAccountName(account);
 
         onlineThisRun = account && account->microsoft && !args.offline;

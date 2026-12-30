@@ -1,4 +1,6 @@
+#include "server/level/WorldLight.hpp"
 #include "server/Server.hpp"
+#include "server/level/Daylight.hpp"
 
 #include "network/auth/LoginVerifier.hpp"
 #include "plugin/api/Ops.hpp"
@@ -136,6 +138,18 @@ namespace perlin::server {
                 [this](const BlockPos& at) {
                     const BlockContainer* c = containers.Find(at);
                     return c ? std::min(windows.Viewers(Containers::WindowOf(*c)), 15) : 0;
+                },
+            .daylight =
+                [this](const BlockPos& at, bool inverted) {
+                    if (at.dimension != kOverworld)
+                        return inverted ? 15 : 0;
+                    const auto* world = dimensions.Loaded(at.dimension);
+                    if (!world)
+                        return 0;
+                    const int sky = lighting::measure<1>(*world, blockRules, at, 15, true);
+                    const auto sun = Daylight::at(clock.TimeOfDay(), rules.Value("dodaylightcycle") != 0,
+                                                  weather.Raining(), weather.Thundering());
+                    return sun.power(sky, inverted);
                 },
         };
     }

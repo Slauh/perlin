@@ -1,4 +1,8 @@
+#include "server/level/WorldLight.hpp"
 #include "server/blocks/RandomTicks.hpp"
+#include "server/blocks/FarmRules.hpp"
+#include "server/level/WorldClock.hpp"
+#include "server/level/Daylight.hpp"
 #include "world/level/BetaLeaves.hpp"
 
 #include "network/session/Session.hpp"
@@ -10,6 +14,8 @@
 #include "server/player/PlayerList.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
+
+#include "world/level/levelgen/feature/TreeShape.hpp"
 
 #include <algorithm>
 #include <array>
@@ -44,9 +50,9 @@ namespace perlin::server {
 
     RandomTicks::RandomTicks(const ServerConfig& config, const Dimensions& dimensions,
                              const PlayerList& players, LevelBlocks& blocks, const BlockRuleTable& table,
-                             const GameRules& rules, const Weather& weather, BlockDrops& drops)
+                             const GameRules& rules, const Weather& weather, const WorldClock& clock, BlockDrops& drops)
         : config(config), dimensions(dimensions), players(players), blocks(blocks), table(table),
-          rules(rules), weather(weather), drops(drops), betaState(static_cast<uint32_t>(config.seed)) {}
+          rules(rules), weather(weather), clock(clock), drops(drops), betaState(static_cast<uint32_t>(config.seed)) {}
 
     bool RandomTicks::Chance(int oneIn) {
         return oneIn <= 1 || rng() % static_cast<uint32_t>(oneIn) == 0;
@@ -117,6 +123,12 @@ namespace perlin::server {
             return;
         case Growth::Crop:
             return GrowCrop(at, block);
+        case Growth::Pitcher:
+            if (!config.Beta() && config.generator != "java" && State(block, "growth") < 4 &&
+                !bedrock::Blocks::Get().Flag(block, "upper_block_bit") &&
+                Chance(GrowthInterval(at, block)) && GrowthLight(at))
+                GrowPitcher(at, block);
+            return;
         case Growth::Stem:
             return GrowStem(at, block);
         case Growth::Farmland:
@@ -152,23 +164,93 @@ namespace perlin::server {
             blocks.Write(at, With(block, state, static_cast<int32_t>(value + 1)));
     }
 
+    bool RandomTicks::GrowthLight(const BlockPos& at) const {
+        if (config.Beta() || config.generator == "java")
+            return true;
+        const auto* world = dimensions.Loaded(at.dimension);
+        if (!world)
+            return false;
+        const auto sun = Daylight::at(clock.TimeOfDay(), rules.Value("dodaylightcycle") != 0,
+                                      weather.Raining(), weather.Thundering());
+        const int sky = at.dimension == kOverworld ? 15 - sun.darkening : 0;
+        return lighting::measure<9>(*world, table, at, sky) >= 9;
+    }
+
+    int RandomTicks::GrowthInterval(const BlockPos& at, uint16_t block) const {
+        const auto& states = bedrock::Blocks::Get();
+        return farm::growthInterval([&](int x, int z) {
+            const auto pos = at.Offset(x, 0, z);
+            const auto soil = blocks.Read(pos.Down());
+            const bool field = soil && table[*soil].growth == Growth::Farmland;
+            const auto plant = blocks.Read(pos);
+            return farm::Plot{field, field && State(*soil, "moisturized_amount") > 0,
+                              plant && states.SameKind(*plant, block)};
+        });
+    }
+
+    bool RandomTicks::SetGrowth(const BlockPos& at, uint16_t block, int age) {
+        const bool flower = age == 7 && bedrock::Blocks::Get().NameIs(block, "minecraft:torchflower_crop");
+        const auto next = flower ? Named("minecraft:torchflower") : With(block, "growth", int32_t(age));
+        if (next == BlockRegistry::kAir || next == block)
+            return false;
+        blocks.Write(at, next);
+        return true;
+    }
+
+    bool RandomTicks::GrowPitcher(const BlockPos& at, uint16_t block) {
+        const auto& all = bedrock::Blocks::Get();
+        const int age = State(block, "growth");
+        const auto above = blocks.Read(at.Up());
+        const bool hasTop = above && all.SameKind(*above, block) && all.Flag(*above, "upper_block_bit");
+        if (RulesAt(at.Down()).growth != Growth::Farmland ||
+            !farm::canGrowPitcher(age, all.Flag(block, "upper_block_bit"), above == BlockRegistry::kAir, hasTop))
+            return false;
+        const auto lower = With(block, "growth", int32_t(age + 1));
+        if (lower == block || lower == BlockRegistry::kAir)
+            return false;
+        if (age >= 2) {
+            const auto upper = With(lower, "upper_block_bit", true);
+            if (upper == BlockRegistry::kAir || !all.Flag(upper, "upper_block_bit"))
+                return false;
+            blocks.Write(at.Up(), upper);
+        }
+        blocks.Write(at, lower);
+        return true;
+    }
+
     void RandomTicks::GrowCrop(const BlockPos& at, uint16_t block) {
-        const uint16_t ground = blocks.Read(at.Down()).value_or(BlockRegistry::kAir);
-        if (table[ground].growth == Growth::Farmland)
-            Raise(at, block, "growth", 7, State(ground, "moisturized_amount") > 0 ? 3 : 6);
+        const int age = State(block, "growth");
+        if (age >= 7 || RulesAt(at.Down()).growth != Growth::Farmland)
+            return;
+        if (config.Beta() || config.generator == "java") {
+            Raise(at, block, "growth", 7, State(*blocks.Read(at.Down()), "moisturized_amount") > 0 ? 3 : 6);
+            return;
+        }
+        if (Chance(GrowthInterval(at, block)) && GrowthLight(at))
+            SetGrowth(at, block, age + 1);
     }
 
     void RandomTicks::GrowStem(const BlockPos& at, uint16_t block) {
-        if (State(block, "growth") < 7)
-            return Raise(at, block, "growth", 7, 3);
-        if (!Chance(3))
+        const bool native = !config.Beta() && config.generator != "java";
+        if (native && (State(block, "facing_direction") != 0 ||
+                       RulesAt(at.Down()).growth != Growth::Farmland))
             return;
+        const int age = State(block, "growth");
+        if (!Chance(native ? GrowthInterval(at, block) : 3) || !GrowthLight(at))
+            return;
+        if (age < 7) {
+            SetGrowth(at, block, age + 1);
+            return;
+        }
         const bool pumpkin = bedrock::Blocks::Get().NameIs(block, "minecraft:pumpkin_stem");
         const uint16_t fruit = Named(pumpkin ? "minecraft:pumpkin" : "minecraft:melon_block");
-        for (int face = 2; face < 6; face++)
-            if (const auto beside = blocks.Read(at.Beside(face));
-                beside && bedrock::Blocks::Get().SameKind(*beside, fruit))
-                return;
+        if (fruit == BlockRegistry::kAir)
+            return;
+        if (!native)
+            for (int face = 2; face < 6; face++)
+                if (const auto beside = blocks.Read(at.Beside(face));
+                    beside && bedrock::Blocks::Get().SameKind(*beside, fruit))
+                    return;
         const int face = 2 + static_cast<int>(rng() % 4);
         const BlockPos spot = at.Beside(face);
         if (!IsAir(spot) || !RulesAt(spot.Down()).Is(BlockRules::StemGround))
@@ -178,11 +260,16 @@ namespace perlin::server {
     }
 
     void RandomTicks::DryFarmland(const BlockPos& at, uint16_t block) {
-        bool wet = weather.Raining() && at.dimension == kOverworld;
+        const bool native = !config.Beta() && config.generator != "java";
+        bool wet = native ? weather.RainAt(at.dimension, at.x, at.y + 1, at.z)
+                          : weather.Raining() && at.dimension == kOverworld;
         for (int dx = -4; dx <= 4 && !wet; dx++)
             for (int dz = -4; dz <= 4 && !wet; dz++)
-                for (int dy = 0; dy <= 1 && !wet; dy++)
-                    wet = RulesAt(at.Offset(dx, dy, dz)).fluid == BlockRules::Fluid::Water;
+                for (int dy = 0; dy <= 1 && !wet; dy++) {
+                    const auto pos = at.Offset(dx, dy, dz);
+                    wet = RulesAt(pos).fluid == BlockRules::Fluid::Water ||
+                          (native && table[blocks.ReadLiquid(pos)].fluid == BlockRules::Fluid::Water);
+                }
         const int moisture = State(block, "moisturized_amount");
         if (wet) {
             if (moisture < 7)
@@ -190,15 +277,131 @@ namespace perlin::server {
         } else if (moisture > 0) {
             blocks.Write(at, With(block, "moisturized_amount", static_cast<int32_t>(moisture - 1)));
         } else if (const Growth above = RulesAt(at.Up()).growth;
-                   above != Growth::Crop && above != Growth::Stem) {
+                   above != Growth::Crop && above != Growth::Pitcher && above != Growth::Stem) {
             blocks.Write(at, Named("minecraft:dirt"));
         }
     }
 
+    bool RandomTicks::Till(const BlockPos& at, bool& wear) {
+        const auto block = blocks.Read(at);
+        if (!block || config.Beta() || config.generator == "java")
+            return false;
+        const auto& name = bedrock::Blocks::Get().NameOf(*block);
+        const bool rooted = name == "minecraft:dirt_with_roots" || name == "minecraft:rooted_dirt";
+        const bool clear = rooted || name == "minecraft:coarse_dirt";
+        if (!clear && name != "minecraft:dirt" && name != "minecraft:grass_block" &&
+            name != "minecraft:grass_path" && name != "minecraft:dirt_path")
+            return false;
+        const auto result = Named(clear ? "minecraft:dirt" : "minecraft:farmland");
+        if (result == BlockRegistry::kAir)
+            return false;
+        blocks.Write(at, result);
+        wear = !rooted;
+        if (rooted)
+            drops.Harvest(at.Up(), "minecraft:hanging_roots", 1);
+        return true;
+    }
+
+    bool RandomTicks::Fertilize(const BlockPos& at, bool creative) {
+        const auto block = blocks.Read(at);
+        if (!block || config.Beta())
+            return false;
+        const auto& all = bedrock::Blocks::Get();
+        const auto kind = table[*block].growth;
+        if (kind != Growth::Sapling) {
+            if (config.generator == "java")
+                return false;
+            if (kind == Growth::Pitcher)
+                return GrowPitcher(at, *block);
+            if (kind == Growth::Reeds) {
+                auto top = at;
+                int height = 1;
+                while (height < 3 && RulesAt(top.Up()).growth == Growth::Reeds) {
+                    top = top.Up();
+                    ++height;
+                }
+                for (int i = 1; height < 3 && RulesAt(at.Down(i)).growth == Growth::Reeds; ++i)
+                    ++height;
+                const auto cane = Named("minecraft:reeds");
+                if (height >= 3 || !IsAir(top.Up()) || cane == BlockRegistry::kAir)
+                    return false;
+                for (; height < 3 && IsAir(top.Up()); ++height) {
+                    top = top.Up();
+                    blocks.Write(top, cane);
+                }
+                return true;
+            }
+            if (kind == Growth::Crop || kind == Growth::Stem) {
+                const int age = State(*block, "growth");
+                if (age >= 7)
+                    return false;
+                const bool flower = all.NameIs(*block, "minecraft:torchflower_crop");
+                return SetGrowth(at, *block, farm::fertilizedAge(age, int(rng() % 3),
+                                 creative && kind == Growth::Crop, flower));
+            }
+            if (kind != Growth::Berry && kind != Growth::Cocoa)
+                return false;
+            const bool berry = kind == Growth::Berry;
+            const char* key = berry ? "growth" : "age";
+            const int age = State(*block, key);
+            if (age >= (berry ? 3 : 2))
+                return false;
+            const auto next = With(*block, key, int32_t(berry && creative ? 3 : age + 1));
+            if (next == *block || next == BlockRegistry::kAir)
+                return false;
+            blocks.Write(at, next);
+            return true;
+        }
+        if (all.NameIs(*block, "minecraft:mangrove_propagule")) {
+            if (all.Flag(*block, "hanging"))
+                return RipenPropagule(at, *block);
+            if (creative || rng() % 100 < 45)
+                GrowTree(at, "mangrove");
+            return true;
+        }
+        const auto& name = all.NameOf(*block);
+        const size_t start = name.find(':') + 1;
+        const auto wood = name.substr(start, name.rfind("_sapling") - start);
+        if (bedrock::TreeShape::needsSquare(wood)) {
+            int x, z;
+            if (!bedrock::TreeShape::square([&](int dx, int dz) {
+                    const auto other = blocks.Read(at.Offset(dx, 0, dz));
+                    return other && all.SameKind(*block, *other);
+                }, x, z))
+                return false;
+        }
+        if (creative)
+            GrowTree(at, wood);
+        else if (rng() % 100 < 45) {
+            if (all.Flag(*block, "age_bit"))
+                GrowTree(at, wood);
+            else
+                blocks.Write(at, With(*block, "age_bit", true));
+        }
+        return true;
+    }
+
+    bool RandomTicks::RipenPropagule(const BlockPos& at, uint16_t block) {
+        const int stage = State(block, "propagule_stage");
+        if (stage >= 4)
+            return false;
+        blocks.Write(at, With(block, "propagule_stage", static_cast<int32_t>(stage + 1)));
+        return true;
+    }
+
     void RandomTicks::GrowSapling(const BlockPos& at, uint16_t block) {
         const auto& all = bedrock::Blocks::Get();
-        if (!Chance(7))
+        const bool propagule = all.NameIs(block, "minecraft:mangrove_propagule");
+        if (propagule && all.Flag(block, "hanging")) {
+            RipenPropagule(at, block);
             return;
+        }
+        if (!Chance(7) || !GrowthLight(at.Up()))
+            return;
+        if (propagule) {
+            GrowTree(at, "mangrove");
+            return;
+        }
         if (!all.Flag(block, "age_bit")) {
             blocks.Write(at, With(block, "age_bit", true));
             return;
@@ -245,20 +448,47 @@ namespace perlin::server {
         blocks.Write(at, With(block, "age", static_cast<int32_t>(0)));
     }
 
+    bool RandomTicks::LeafAreaReady(const BlockPos& at, int radius) const {
+        const auto* world = dimensions.Loaded(at.dimension);
+        if (!world)
+            return false;
+        for (int x = (at.x - radius) >> 4; x <= (at.x + radius) >> 4; ++x)
+            for (int z = (at.z - radius) >> 4; z <= (at.z + radius) >> 4; ++z)
+                if (!world->Column(x, z))
+                    return false;
+        return true;
+    }
+
     void RandomTicks::OnBlockChanged(const BlockChange& change) {
-        if (!config.Beta())
+        if (config.generator == "java")
             return;
         const auto& old = table[change.before];
         const auto& now = table[change.after];
+        const auto& names = bedrock::Blocks::Get();
+        if (!config.Beta() && !names.SameKind(change.before, change.after) &&
+            (names.NameIs(change.before, "minecraft:pumpkin") ||
+             names.NameIs(change.before, "minecraft:melon_block"))) {
+            for (int face = 2; face <= 5; ++face) {
+                const auto at = change.at.Beside(face);
+                const auto stem = blocks.Read(at);
+                if (stem && table[*stem].growth == Growth::Stem &&
+                    State(*stem, "facing_direction") == (face ^ 1))
+                    blocks.Write(at, With(*stem, "facing_direction", int32_t(0)));
+            }
+        }
         if (change.placed && now.growth == Growth::Leaves) {
             const auto persistent = With(change.after, "persistent_bit", true);
             blocks.Write(change.at, With(persistent, "update_bit", false), BlockWrite::Clients);
         }
-        const int radius = old.Is(BlockRules::Log) && !now.Is(BlockRules::Log) ? 4
-                           : old.growth == Growth::Leaves && now.growth != Growth::Leaves ? 1 : 0;
+        const bool beta = config.Beta();
+        const bool mark = beta ? old.Is(BlockRules::Log) && !now.Is(BlockRules::Log)
+                               : old.Is(BlockRules::MarksLeaves);
+        const int radius = mark ? 4 : old.growth == Growth::Leaves && (!beta || now.growth != Growth::Leaves) ? 1 : 0;
         if (!radius)
             return;
         const auto& states = bedrock::Blocks::Get();
+        if (!beta && (states.SameKind(change.before, change.after) || !LeafAreaReady(change.at, radius + 1)))
+            return;
         for (int x = -radius; x <= radius; ++x)
             for (int z = -radius; z <= radius; ++z)
                 for (int y = -radius; y <= radius; ++y) {
@@ -274,18 +504,24 @@ namespace perlin::server {
     void RandomTicks::DecayLeaves(const BlockPos& at, uint16_t block) {
         if (bedrock::Blocks::Get().Flag(block, "persistent_bit"))
             return;
-        if (config.Beta()) {
+        if (config.generator != "java") {
             if (!bedrock::Blocks::Get().Flag(block, "update_bit"))
                 return;
+            const bool legacy = config.Beta();
+            if (!legacy && !LeafAreaReady(at, 5)) {
+                blocks.Write(at, With(block, "update_bit", false), BlockWrite::Silent);
+                return;
+            }
             const auto result = beta::CheckLeaf([&](int x, int y, int z) {
                 const auto pos = at.Offset(x, y, z);
-                if (!config.Rules().CanBuild(pos.y))
+                if (legacy ? !config.Rules().CanBuild(pos.y)
+                           : pos.y < RangeOf(at.dimension).minY || pos.y > RangeOf(at.dimension).MaxY())
                     return beta::SupportCell::Empty;
                 const auto id = blocks.Read(pos);
                 if (!id)
                     return beta::SupportCell::Unloaded;
                 const auto& cell = table[*id];
-                if (cell.Is(BlockRules::Log))
+                if (cell.Is(legacy ? BlockRules::Log : BlockRules::SupportsLeaves))
                     return beta::SupportCell::Wood;
                 return cell.growth == Growth::Leaves ? beta::SupportCell::Leaf : beta::SupportCell::Empty;
             });
@@ -361,8 +597,66 @@ namespace perlin::server {
     bool RandomTicks::GrowTree(const BlockPos& at, std::string wood) {
         const auto& catalog = BlockCatalog::Instance();
         const DimensionRange range = RangeOf(at.dimension);
-        if (!catalog.Knows("minecraft:" + wood + "_log") || !catalog.Knows("minecraft:" + wood + "_leaves"))
+        if (!catalog.Knows("minecraft:" + wood + "_log") || !catalog.Knows("minecraft:" + wood + "_leaves")) {
+            if (!config.Beta() && config.generator != "java")
+                return false;
             wood = "oak";
+        }
+        if (!config.Beta() && config.generator != "java") {
+            const auto& all = bedrock::Blocks::Get();
+            const auto sapling = blocks.Read(at);
+            if (!sapling)
+                return false;
+            int ox = 0, oz = 0;
+            const bool requiresFour = bedrock::TreeShape::needsSquare(wood);
+            const bool mega = (requiresFour || wood == "jungle" || wood == "spruce") &&
+                              bedrock::TreeShape::square([&](int dx, int dz) {
+                                  const auto other = blocks.Read(at.Offset(dx, 0, dz));
+                                  return other && all.SameKind(*sapling, *other);
+                              }, ox, oz);
+            if (requiresFour && !mega)
+                return false;
+            const auto base = at.Offset(ox, 0, oz);
+            const auto draw = [&](int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
+            int height = 4 + draw(3);
+            if (requiresFour)
+                height = 6 + draw(3);
+            else if (mega)
+                height = 13 + draw(12);
+            else if (wood == "spruce" || wood == "jungle")
+                height = 6 + draw(6);
+            else if (wood != "oak")
+                ++height;
+            const auto shape = bedrock::TreeShape::make(wood, height, mega, draw);
+            const auto log = all.Id("minecraft:" + wood + "_log");
+            const auto leaves = all.Id("minecraft:" + wood + "_leaves");
+            if (!log || !leaves || base.y + height + 1 > range.MaxY())
+                return false;
+            const auto clear = [&](int x, int y, int z) {
+                const auto cell = blocks.Read(base.Offset(x, y, z));
+                return cell && (y == 0 ? all.SameKind(*sapling, *cell) :
+                    table[*cell].Is(BlockRules::TreeRoom) && table[*cell].growth != Growth::Sapling);
+            };
+            if (!shape.fits([&](int x, int z) {
+                    return RulesAt(base.Offset(x, -1, z)).Is(BlockRules::TreeGround);
+                }, clear))
+                return false;
+            for (const auto [x, y, z] : shape.leaves)
+                if (!blocks.Read(base.Offset(x, y, z)))
+                    return false;
+            for (int x = 0; x < shape.width; ++x)
+                for (int z = 0; z < shape.width; ++z) {
+                    const auto soil = base.Offset(x, -1, z);
+                    if (RulesAt(soil).Is(BlockRules::TurnsToDirt))
+                        blocks.Write(soil, Named("minecraft:dirt"));
+                }
+            for (auto [x, y, z] : shape.logs)
+                blocks.Write(base.Offset(x, y, z), log);
+            for (auto [x, y, z] : shape.leaves)
+                if (clear(x, y, z))
+                    blocks.Write(base.Offset(x, y, z), leaves);
+            return true;
+        }
         const bool spruce = wood == "spruce";
         const bool tall = spruce || wood == "jungle" || wood == "dark_oak" || wood == "pale_oak";
         const int height = (tall ? 6 : wood == "birch" ? 5 : 4) + static_cast<int>(rng() % 3);

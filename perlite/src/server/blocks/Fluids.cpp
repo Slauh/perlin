@@ -1,5 +1,6 @@
 #include "server/blocks/Fluids.hpp"
 #include "server/Config.hpp"
+#include "server/blocks/FlowDepth.hpp"
 
 #include "network/session/Session.hpp"
 #include "server/blocks/BlockDrops.hpp"
@@ -33,7 +34,14 @@ namespace perlin::server {
             const auto block = fluids.blocks.Read(at);
             return block ? fluids.table[*block] : kWalled;
         }
-        bool Enters(const BlockRules& there) const {
+        bool Enters(const BlockPos& from, const BlockPos& to, int face) const {
+            const auto& there = RulesAt(to);
+            if (!fluids.Beta()) {
+                if ((RulesAt(from).closedFaces & (1u << face)) || (there.closedFaces & (1u << (face ^ 1))))
+                    return false;
+                if (kind == Kind::Water && there.holdsWater)
+                    return fluids.blocks.ReadLiquid(to) == BlockRegistry::kAir;
+            }
             return there.fluid == Kind::None ? there.Is(BlockRules::Washable)
                                              : there.fluid == kind && there.fluidDepth != 0;
         }
@@ -44,9 +52,9 @@ namespace perlin::server {
                 if (side == from)
                     continue;
                 const BlockPos next = at.Offset(kSides[side]);
-                if (!Enters(RulesAt(next)))
+                if (!Enters(at, next, side + 2))
                     continue;
-                if (Enters(RulesAt(next.Down())))
+                if (Enters(next, next.Down(), 0))
                     return distance;
                 if (distance < reach)
                     best = std::min(best, Slope(next, distance + 1, side ^ 1));
@@ -91,8 +99,12 @@ namespace perlin::server {
             return {};
         if (const BlockRules& r = table[*block]; r.fluid != Kind::None)
             return {r.fluid, r.fluidDepth};
-        const bool wet = !Beta() && waterlog::Holds(*block) && blocks.ReadLiquid(at) != BlockRegistry::kAir;
-        return {wet ? Kind::Water : Kind::None, 0};
+        if (!Beta() && table[*block].holdsWater) {
+            const auto& layer = table[blocks.ReadLiquid(at)];
+            if (layer.fluid == Kind::Water)
+                return {Kind::Water, layer.fluidDepth};
+        }
+        return {};
     }
 
     void Fluids::Wake(const BlockPos& at) {
@@ -134,6 +146,11 @@ namespace perlin::server {
 
     void Fluids::Flood(const BlockPos& at, Kind kind, int depth) {
         const uint16_t there = blocks.Read(at).value_or(BlockRegistry::kAir);
+        if (!Beta() && kind == Kind::Water && table[there].holdsWater) {
+            blocks.WriteLiquid(at, Block(kind, depth));
+            Wake(at);
+            return;
+        }
         if (there != BlockRegistry::kAir && table[there].fluid == Kind::None && !(Beta() && kind == Kind::Lava))
             drops.Drop(at, there, {.explosionRadius = 1.0f});
         blocks.Write(at, Block(kind, depth));
@@ -154,15 +171,27 @@ namespace perlin::server {
         if (kind == Kind::Lava && Harden(at, self.depth))
             return;
         const bool slow = kind == Kind::Lava && at.dimension != kNether;
-        const Flow flow{*this, kind, slow ? 2 : 1, slow && !beta ? 2 : 4};
+        const Flow flow{*this, kind, slow ? 2 : 1, kind == Kind::Lava && !beta ? 2 : 4};
         int depth = self.depth;
         bool settle = beta && rule.flowing;
 
         // A flowing block takes its level from its neighbours.
-        if (rule.fluid != Kind::None && depth != 0) {
+        if (depth != 0) {
+            const auto writeDepth = [&](uint16_t value) {
+                if (rule.fluid != Kind::None) {
+                    blocks.Write(at, value);
+                } else {
+                    blocks.WriteLiquid(at, value);
+                    Wake(at);
+                }
+            };
             int nearest = 99, sources = 0;
-            for (const auto& side : kSides) {
-                const Level beside = LevelAt(at.Offset(side));
+            for (int face = 2; face <= 5; ++face) {
+                const auto neighbour = at.Beside(face);
+                if (!beta && ((rule.closedFaces & (1u << face)) ||
+                              (flow.RulesAt(neighbour).closedFaces & (1u << (face ^ 1)))))
+                    continue;
+                const Level beside = LevelAt(neighbour);
                 if (beside.kind != kind)
                     continue;
                 sources += beside.depth == 0;
@@ -174,12 +203,20 @@ namespace perlin::server {
             const bool rests =
                 !floor || BlockSolid(*floor) || (below.kind == Kind::Water && below.depth == 0);
             int next = nearest + flow.loss;
-            if (kind == Kind::Water && sources >= 2 && rests) {
+            const bool blocked = !beta && ((rule.closedFaces & 2) || (flow.RulesAt(at.Up()).closedFaces & 1));
+            const Level above = blocked ? Level{} : LevelAt(at.Up());
+            if (!beta) {
+                next = flowDepth::settled(nearest, flow.loss, above.kind == kind ? above.depth : -1,
+                                          sources, kind == Kind::Water && floor && rests);
+            } else if (kind == Kind::Water && sources >= 2 && rests) {
                 next = 0;
-            } else if (const auto above = LevelAt(at.Up()); above.kind == kind) {
-                next = beta ? (above.depth | kFalling) : kFalling;
-            } else if (next > 7) {
-                blocks.Write(at, BlockRegistry::kAir);
+            } else if (above.kind == kind) {
+                next = flowDepth::falling(above.depth);
+            } else if (next >= kFalling) {
+                next = -1;
+            }
+            if (next < 0 || next > 15) {
+                writeDepth(BlockRegistry::kAir);
                 return;
             }
             // Beta defers three in four lava thinning updates. A deferred
@@ -192,17 +229,20 @@ namespace perlin::server {
             }
             if (next != depth) {
                 settle = false;
-                blocks.Write(at, Block(kind, next));
+                // Reserve the longer deadline before the write wakes the neighbours.
+                if (!beta && kind == Kind::Lava && next > depth && next < 8 && lavaRandom.NextInt(4) != 0)
+                    blocks.Schedule(BlockTick::Flow, at, slow ? 120 : 40);
+                writeDepth(Block(kind, next));
             }
             depth = next;
         }
         if (settle)
             blocks.Write(at, LiquidBlock(kind, depth, false), BlockWrite::Clients);
-        if (Fall(at, kind, depth) && (beta || depth != 0))
+        if ((beta || !(rule.closedFaces & 1)) && Fall(at, kind, depth))
             return;
         if (beta && depth && !BlockSolid(blocks.Read(at.Down()).value_or(BlockRegistry::kAir)))
             return;
-        const int sideways = depth >= kFalling ? (beta ? 1 : flow.loss) : depth + flow.loss;
+        const int sideways = flowDepth::horizontal(depth, flow.loss);
         if (sideways <= 7)
             Spread(at, flow, sideways);
     }
@@ -217,6 +257,14 @@ namespace perlin::server {
         if (!block)
             return false;
         const BlockRules& below = table[*block];
+        if (!beta && (below.closedFaces & 2))
+            return false;
+        if (!beta && kind == Kind::Water && below.holdsWater) {
+            if (blocks.ReadLiquid(down) != BlockRegistry::kAir)
+                return depth != 0;
+            Flood(down, kind, flowDepth::falling(depth));
+            return true;
+        }
         if (kind == Kind::Lava && below.fluid == Kind::Water) {
             if (beta) {
                 Flood(down, kind, depth | kFalling);
@@ -228,26 +276,26 @@ namespace perlin::server {
         if (below.fluid == kind) {
             if (beta)
                 return false;
-            if (below.fluidDepth != 0 && below.fluidDepth < kFalling)
-                blocks.Write(down, Block(kind, kFalling));
-            return below.fluidDepth != 0;
+            // The lower cell settles on its own tick. Only a source can fan out above it.
+            return depth != 0;
         }
         if (below.fluid != Kind::None || !below.Is(BlockRules::Washable))
             return false;
-        Flood(down, kind, beta ? (depth | kFalling) : kFalling);
+        Flood(down, kind, flowDepth::falling(depth));
         return true;
     }
 
     void Fluids::Spread(const BlockPos& at, Flow flow, int depth) {
+        const int start = Beta() ? 1 : flowDepth::slopeStart(LevelAt(at).depth);
         std::array<int, 4> cost{};
         int cheapest = kNoDrop;
         for (int side = 0; side < 4; side++) {
             const BlockPos next = at.Offset(kSides[side]);
-            if (!flow.Enters(flow.RulesAt(next))) {
+            if (!flow.Enters(at, next, side + 2)) {
                 cost[side] = kClosed;
                 continue;
             }
-            cost[side] = flow.Enters(flow.RulesAt(next.Down())) ? 0 : flow.Slope(next, 1, side ^ 1);
+            cost[side] = flow.Enters(next, next.Down(), 0) ? 0 : flow.Slope(next, start, side ^ 1);
             cheapest = std::min(cheapest, cost[side]);
         }
         for (int side = 0; side < 4; side++) {
@@ -255,7 +303,7 @@ namespace perlin::server {
                 continue;
             const BlockPos next = at.Offset(kSides[side]);
             const BlockRules& there = flow.RulesAt(next);
-            if (there.fluid == flow.kind && (Beta() || there.fluidDepth >= kFalling || there.fluidDepth <= depth))
+            if (there.fluid == flow.kind)
                 continue;
             Flood(next, flow.kind, depth);
         }

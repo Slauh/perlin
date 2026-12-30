@@ -19,6 +19,18 @@ namespace perlin::gpu {
             }
         }
 
+        // The paired shader reduces the entire first mip in registers. Only the
+        // first and last two coordinates on each axis can be sampled later.
+        bool PackCorners() {
+            if (levels < 2 || offsets[1] <= 9)
+                return false;
+            const uint32_t saved = offsets[1] - 9;
+            for (uint32_t i = 1; i < levels; ++i)
+                offsets[i] -= saved;
+            floats -= saved;
+            return true;
+        }
+
         static bool Build(uint32_t width, uint32_t height, uint64_t maxBytes, DepthPyramidPlan& out) {
             if (!width || !height)
                 return false;

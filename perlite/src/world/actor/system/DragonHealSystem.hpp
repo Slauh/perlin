@@ -19,8 +19,9 @@ namespace perlin::server::actor {
         const auto crystal = roster->find(source.crystal);
         if (crystal == entt::null || self.has<Dying>(crystal)) {
             healing.remove(self);
-        } else if (age.ticks % 10 == 0) {
-            health.current = std::min(health.max, health.current + 1.0f);
+        } else {
+            if (age.ticks % 10 == 0)
+                health.current = std::min(health.max, health.current + 1.0f);
             const auto at = blockAt(position);
             beams.put(crystal, {at.x, at.y, at.z});
         }

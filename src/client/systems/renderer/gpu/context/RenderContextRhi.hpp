@@ -193,6 +193,7 @@ namespace perlin {
             forcedH = h;
         }
         void RequestFrameCapture(CaptureSink sink) override;
+        void RequestWorldCapture(CaptureSink sink) override;
         bool QueryNativeHandles(NativeHandleInfo& out) const override;
 
         void UploadCrosshair(const Texture& image) override;
@@ -898,7 +899,7 @@ namespace perlin {
         void InvalidatePresentedHistory();
         void Replay(conduit::command_list& list, std::span<const DrawCall> draws);
         void FinishReadbacks();
-        void ResolveCapture(conduit::command_list& list, const Target& target);
+        void ResolveCapture(conduit::command_list& list, const Target& target, bool worldOnly = false);
         static void SaveBmp(const std::string& path, uint32_t w, uint32_t h, uint32_t pitch,
                             const uint8_t* bgra);
 
@@ -1192,7 +1193,8 @@ namespace perlin {
             std::vector<std::string> paths;
         };
         std::mutex captureMutex;
-        std::deque<CaptureSink> pendingSinks;
+        std::deque<CaptureSink> pendingSinks, worldSinks;
+        std::atomic<bool> worldCapturePending{false};
         std::vector<std::string> pendingShots;
         std::vector<Readback> readbacks;
         struct CaptureBuffer {

@@ -28,6 +28,7 @@ namespace perlin::server {
         enum class Growth : uint8_t {
             None,
             Crop,
+            Pitcher,
             Stem,
             Farmland,
             Sapling,
@@ -74,7 +75,9 @@ namespace perlin::server {
             LightPasses = 1 << 11, // grass lives under it
             Tnt = 1 << 12,
             Bedrock = 1 << 13,
-            TurnsToDirt = 1 << 14 // under a tree
+            TurnsToDirt = 1 << 14, // under a tree
+            SupportsLeaves = 1 << 15,
+            MarksLeaves = 1 << 16
         };
 
         bool Is(Trait trait) const {
@@ -85,10 +88,13 @@ namespace perlin::server {
         int8_t fluidDepth = 0; // 0 source, 1..7 flowing, 8 and up falling
         Joint joint = Joint::None;
         Growth growth = Growth::None;
+        uint8_t emission = 0;
         Footing footing = Footing::Anywhere;
         int8_t fireSpread = 0; // how readily fire reaches the air next to it
         int8_t burnChance = 0; // how readily it burns away
         int8_t container = -1; // container::Kind of the block
+        uint8_t closedFaces = 0;
+        bool holdsWater = false;
         bool flowing = false;
         bool known = false;
         uint32_t traits = 0;

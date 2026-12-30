@@ -659,9 +659,10 @@ namespace perlin {
             if (p.uuid == uuid)
                 p.skin = data;
         game.Entities().SetSkin(uuid, data);
-        if (uuid == game.Connection().playerUuid && !game.javaPlay.localAppearance &&
-            !data->skinRgba.empty()) {
+        if (uuid == game.Connection().playerUuid) {
+            game.ServerUi().ownSkin = data;
             LoadedSkin loaded;
+            loaded.perlinBadge = game.Connection().skin.perlinBadge;
             loaded.skinWidth = data->skinWidth;
             loaded.skinHeight = data->skinHeight;
             loaded.skinRgba = data->skinRgba;

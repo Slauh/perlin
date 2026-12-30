@@ -34,6 +34,7 @@ namespace perlin::server {
             std::function<void(const BlockPos&)> rang;
             // How many players look into a trapped chest.
             std::function<int(const BlockPos&)> chestViewers;
+            std::function<int(const BlockPos&, bool)> daylight;
         };
 
         Redstone(BlockWorld& blocks, const WorldClock& clock, Outside outside);
@@ -95,6 +96,7 @@ namespace perlin::server {
             bool door = false, upper = false;
             bool iron = false; // opens by power only
             bool candle = false, bell = false;
+            bool detector = false, inverted = false;
             bool pushable = false; // a piston moves it
             bool fragile = false;  // a piston breaks it
             std::array<int, 3> support{};
@@ -135,6 +137,8 @@ namespace perlin::server {
         std::set<BlockPos> poweredOpenables;
         std::map<BlockPos, int> plateContacts;
         std::map<BlockPos, uint64_t> activePlates;
+        std::set<BlockPos> detectors;
+        void ReadDaylight(const BlockPos& p, uint16_t id, bool inverted);
         const Info& Describe(uint16_t id);
         bool Relevant(uint16_t id);
         void Enqueue(const BlockPos& p);

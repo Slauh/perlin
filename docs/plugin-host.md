@@ -48,24 +48,24 @@ The sandbox is the WebAssembly one: a module can only reach the host through the
 
 ## Revision 16 packet handling
 
-The included [packet guide](../vendor/perlin-api/docs/PACKETS.md) covers permissions, body formats, queue limits and examples. The host checks permissions before dispatch and queues packet data per session. Plugins run on the plugin pump. A filter never calls into WebAssembly while a transport lock is held.
+The [packet guide](https://github.com/theperlinproject/perlin-api/blob/main/docs/PACKETS.md) covers permissions, body formats, queue limits and examples. The host checks permissions before dispatch and queues packet data per session. Plugins run on the plugin pump. A filter never calls into WebAssembly while a transport lock is held.
 
-CMake uses the included SDK unless PERLIN_API_SOURCE_DIR points to a separate checkout. Packet capture requires revision 16 or newer.
+CMake fetches the pinned SDK for Perlin and standalone Perlite. Set `PERLIN_API_SOURCE_DIR` to use a local checkout.
 
 ## Revision 17 client access
 
-The bundled SDK includes [the new operations and option keys](../vendor/perlin-api/docs/REVISION17.md) and [the client coverage report](../vendor/perlin-api/docs/CLIENT-COVERAGE.md). Build from the paired SDK when targeting this release.
+The SDK includes [the new operations and option keys](https://github.com/theperlinproject/perlin-api/blob/main/docs/REVISION17.md) and [the client coverage report](https://github.com/theperlinproject/perlin-api/blob/main/docs/CLIENT-COVERAGE.md). Build from the paired SDK when targeting this release.
 
 ## Revision 18 client access
 
-The paired SDK adds [29 operations](../vendor/perlin-api/docs/REVISION18.md). The configure-time contract checks revision 18 and the operation IDs.
+The SDK adds [29 operations](https://github.com/theperlinproject/perlin-api/blob/main/docs/REVISION18.md). The configure-time contract requires revision 26 or later and checks the operation IDs.
 
 ## Revision 19 client access
 
-Use the bundled [revision 19 SDK](../vendor/perlin-api/docs/REVISION19.md) with the Perlin 99 client. See [Android game mode](android-game-mode.md) for integration and device checks.
+Use the [revision 19 SDK](https://github.com/theperlinproject/perlin-api/blob/main/docs/REVISION19.md) with the Perlin 99 client. See [Android game mode](android-game-mode.md) for integration and device checks.
 
 ## Revision 20 client access
 
-The bundled [revision 20 SDK](../vendor/perlin-api/docs/REVISION20.md) adds shared binding controls and client operations. Review the [coverage report](../vendor/perlin-api/docs/CLIENT-COVERAGE.md) for limitations.
+The [revision 20 SDK](https://github.com/theperlinproject/perlin-api/blob/main/docs/REVISION20.md) adds shared binding controls and client operations. Review the [coverage report](https://github.com/theperlinproject/perlin-api/blob/main/docs/CLIENT-COVERAGE.md) for limitations.
 
-[Revision 21 client operations](../vendor/perlin-api/docs/REVISION21.md)
+[Revision 21 client operations](https://github.com/theperlinproject/perlin-api/blob/main/docs/REVISION21.md)

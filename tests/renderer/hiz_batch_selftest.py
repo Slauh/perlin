@@ -119,3 +119,52 @@ print(f'{len(sizes)} depth pyramids: all reachable samples match the full refere
 for w,h in [(1920,1080),(2560,1440),(3840,2160)]:
     levels = (max(w,h)-1).bit_length()
     print(f'{w}x{h}: {levels} -> {(levels+3)//4} dispatches and inter-dispatch/final barriers')
+
+# Model the paired gather variant including out-of-image samples, sparse
+# base writes, and reductions between lanes after the first two mips.
+def paired(src, count):
+    h, w = len(src), len(src[0])
+    bw, bh = (w+1)//2, (h+1)//2
+    dw, dh = (bw+1)//2, (bh+1)//2
+    base = [[None]*bw for _ in range(bh)]
+    second = [[None]*dw for _ in range(dh)]
+    for y in range(dh):
+        for x in range(dw):
+            taps = []
+            for i in range(4):
+                px, py = 2*x+(i&1), 2*y+(i>>1)
+                d = min(src[min(2*py+j, h-1)][min(2*px+k, w-1)]
+                        for j in range(2) for k in range(2))
+                if px < bw and py < bh and stored(px,bw) and stored(py,bh):
+                    assert base[py][px] is None
+                    base[py][px] = d
+                taps.append(d)
+            second[y][x] = min(taps)
+    return [base,second] + (batch(second,count-2,True) if count > 2 else [])
+
+for w,h in [(x,y) for x in range(1,42) for y in range(1,42)] + [(73,129),(321,181),(257,63)]:
+    src = [[rng.randrange(65536) for _ in range(w)] for _ in range(h)]
+    count = min(4,len(reference(src)))
+    if count >= 2:
+        assert paired(src,count) == batch(src,count,True,True), (w,h)
+print('Paired gather matches sparse and dense mip values, including partial tiles')
+for w,h in [(1920,1080),(2560,1440),(3840,2160)]:
+    groups = lambda span: ((w+span-1)//span)*((h+span-1)//span)
+    print(f'{w}x{h}: first dispatch {groups(16)} -> {groups(32)} workgroups')
+
+# The expanded footprint can only reach the leftmost and final two base
+# texels on each axis. Check remapping for all such intervals, including
+# projections that round to the final pixel plus one.
+for pixels in range(8, 8193):
+    size = (pixels+1)//2
+    packed = {0: 0, size-2: 1, size-1: 2}
+    for lo in (0, 1, pixels-2, pixels-1, pixels):
+        for hi in (lo, min(lo+1, pixels), pixels):
+            p0, p1 = max(lo-1, 0), min(hi+1, pixels-1)
+            if p1-p0 > 1:
+                continue
+            cells = range(p0//2, p1//2+1)
+            indices = [0 if i == 0 else i-(size-3) for i in cells]
+            assert indices == [packed[i] for i in cells]
+            assert indices[-1]-indices[0] == len(indices)-1
+print('Packed base corner addressing passed for dimensions 8 through 8192')

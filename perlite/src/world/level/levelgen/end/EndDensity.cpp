@@ -91,6 +91,15 @@ namespace perlin::server::theend {
 
     void Density::Fill(int cx, int cz, const IslandField& field,
                        std::span<float, 16 * 16 * kTerrainHeight> out) const {
+        Sample<false>(cx, cz, field, out.data());
+    }
+
+    bool Density::HasLand(int cx, int cz) const {
+        return Sample<true>(cx, cz, Islands(cx, cz, cx + 1, cz + 1), nullptr);
+    }
+
+    template<bool Probe>
+    bool Density::Sample(int cx, int cz, const IslandField& field, float* out) const {
         const Grid grid = Corners(cx, cz, field);
         const auto at = [&](int x, int z, int y) {
             return grid[static_cast<size_t>((x * kGridWidth + z) * kGridHeight + y)];
@@ -107,12 +116,18 @@ namespace perlin::server::theend {
                 for (int cell = 0; cell < kGridHeight - 1; ++cell) {
                     const float above = plane(cell + 1);
                     for (int y = 0; y < 4; ++y) {
-                        out[static_cast<size_t>((x * 16 + z) * kTerrainHeight + cell * 4 + y)] =
-                            bedrock::Lerp(y / 4.0f, below, above);
+                        const float value = bedrock::Lerp(y / 4.0f, below, above);
+                        if constexpr (Probe) {
+                            if (value > 0.0f)
+                                return true;
+                        } else {
+                            out[(x * 16 + z) * kTerrainHeight + cell * 4 + y] = value;
+                        }
                     }
                     below = above;
                 }
             }
         }
+        return false;
     }
 }

@@ -26,6 +26,7 @@ namespace perlin::server {
         BlockDrops(const ServerConfig& config, const LevelBlocks& blocks, DroppedItems& items,
                    ActorWorlds& actors, Containers& containers);
 
+        void Harvest(const BlockPos& at, const char* name, int minimum, int extra = 0);
         void Drop(const BlockPos& at, uint16_t block, const BreakTool& tool = {});
 
     private:

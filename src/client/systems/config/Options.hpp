@@ -113,7 +113,7 @@ namespace perlin {
         bool fullscreen = false;
         bool borderlessFullscreen = false;
         bool backgroundMusic = false;
-        bool providerElytra = false;
+        bool providerElytra = true;
         std::string javaCapeProvider = "vanilla";
         display::FullscreenMode fullscreenMode;
         bool centerCursor = false;

@@ -1,7 +1,7 @@
 #include "server/blocks/Redstone.hpp"
 #include "server/level/WorldClock.hpp"
 #include "world/container/ContainerKind.hpp"
-#include "world/actor/ActorManager.hpp"
+#include "world/actor/BlockShape.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/block/Blocks.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
@@ -269,6 +269,8 @@ namespace perlin::server {
             r.kind = Kind::TrappedChest;
         } else if (name == "minecraft:daylight_detector" || name == "minecraft:daylight_detector_inverted") {
             r.kind = Kind::OtherSource;
+            r.detector = true;
+            r.inverted = name.ends_with("_inverted");
             r.power = std::clamp(Number(reg.States(id), "redstone_signal"), 0, 15);
         }
         r.iron = name == "minecraft:iron_door" || name == "minecraft:iron_trapdoor";
@@ -298,6 +300,8 @@ namespace perlin::server {
                         if (!Relevant(id))
                             continue;
                         const BlockPos at{dimension, pos.x * 16 + x, kMinY + s * 16 + y, pos.z * 16 + z};
+                        if (Describe(id).detector)
+                            detectors.insert(at);
                         Notify(at);
                         if (Describe(id).kind == Kind::Automation)
                             machines.push_back(at);
@@ -326,6 +330,10 @@ namespace perlin::server {
         if (!old && !next)
             return;
         const Info &before = Describe(old), &after = Describe(next);
+        if (after.detector)
+            detectors.insert(p);
+        else if (before.detector)
+            detectors.erase(p);
         if (before.kind == Kind::Openable &&
             (after.kind != Kind::Openable || before.upper != after.upper || !SameName(old, next))) {
             poweredOpenables.erase(before.upper ? p.Offset(0, -1, 0) : p);
@@ -497,7 +505,7 @@ namespace perlin::server {
                 sidePower = std::max(sidePower, n.power);
             // BDS 1.26.65.1 ignores a directly adjacent redstone block on the
             // comparator side, while a side wire powered by that block counts.
-            else if (n.kind == Kind::Repeater || n.kind == Kind::Comparator || n.kind == Kind::Observer)
+            else if (n.kind == Kind::Repeater || n.kind == Kind::Comparator)
                 sidePower = std::max(sidePower, DirectPower(q, p, false));
         }
         rear = std::clamp(rear, 0, 15);
@@ -604,7 +612,10 @@ namespace perlin::server {
         for (int sign : {-1, 1}) {
             const BlockPos q = p.Offset(sign * i.support[2], 0, sign * i.support[0]);
             const auto id = blocks.Read(q);
-            if (id && Describe(*id).kind == Kind::Repeater && DirectPower(q, p, false) > 0)
+            if (!id)
+                continue;
+            const auto kind = Describe(*id).kind;
+            if ((kind == Kind::Repeater || kind == Kind::Comparator) && DirectPower(q, p, false) > 0)
                 return true;
         }
         return false;
@@ -901,12 +912,22 @@ namespace perlin::server {
             timers.erase(p);
         }
     }
+    void Redstone::ReadDaylight(const BlockPos& p, uint16_t id, bool inverted) {
+        const int signal = outside.daylight ? outside.daylight(p, inverted) : 0;
+        const auto name = inverted ? "minecraft:daylight_detector_inverted" : "minecraft:daylight_detector";
+        Change(p, id, With(id, name, {{"redstone_signal", int32_t(signal)}}));
+    }
+
     bool Redstone::Use(const BlockPos& p) {
         const uint64_t tick = clock.tick;
         const auto id = blocks.Read(p);
         if (!id)
             return false;
         const Info i = Describe(*id);
+        if (i.detector) {
+            ReadDaylight(p, *id, !i.inverted);
+            return true;
+        }
         if (i.kind == Kind::Lever) {
             Change(p, *id, SetState(*id, "open_bit", !i.on));
             return true;
@@ -1018,6 +1039,17 @@ namespace perlin::server {
     }
     void Redstone::Tick() {
         const uint64_t tick = clock.tick;
+        if (tick % 20 == 0 && outside.daylight) {
+            for (auto it = detectors.begin(); it != detectors.end();) {
+                const BlockPos pos = *it++;
+                const auto id = blocks.Read(pos);
+                if (!id || !Describe(*id).detector) {
+                    detectors.erase(pos);
+                    continue;
+                }
+                ReadDaylight(pos, *id, Describe(*id).inverted);
+            }
+        }
         // Update touched plates before the wire queue. Recheck released plates at
         // the end of their hold interval, without retaining every loaded plate.
         for (const auto& [p, count] : plateContacts) {

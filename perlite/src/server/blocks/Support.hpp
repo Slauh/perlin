@@ -2,6 +2,7 @@
 #include "server/blocks/BlockRules.hpp"
 #include "server/blocks/LevelBlocks.hpp"
 
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -14,7 +15,7 @@ namespace perlin::server {
     struct PlannedBlock {
         BlockPos at;
         uint16_t block = 0;
-        bool water = false;
+        std::optional<uint16_t> water;
     };
 
     // Plants, torches, rails and the like break when the block they stand on or hang from goes.

@@ -63,7 +63,7 @@ namespace perlin::server::actor {
         pace.speed *= melee.chaseSpeed;
         rotation.headYaw = static_cast<float>(std::atan2(-dx, dz) * 180.0 / std::numbers::pi);
         rotation.pitch = static_cast<float>(
-            -std::atan2(dy + kEyeHeight - definition.def->height * 0.85, std::max(0.01, distance)) * 180.0 /
+            -std::atan2(dy + kEyeHeight - body.height * 0.85, std::max(0.01, distance)) * 180.0 /
             std::numbers::pi);
     }
 

@@ -44,7 +44,7 @@ namespace perlin::ui {
         void SetChatPresentation(const std::vector<std::string>& expressions,
                                  std::shared_ptr<const Node> rows = {});
 
-        void AddMessage(const std::string& text, uint64_t tick);
+        void AddMessage(const std::string& text, uint64_t tick, std::string senderUuid = {});
         void AddRichMessage(java::RichChat message, uint64_t tick);
         void Clear() {
             lines.clear();
@@ -140,7 +140,7 @@ namespace perlin::ui {
             return std::max(1, layout.focusedLines);
         }
         void AppendWrapped(const std::string& text, uint64_t tick,
-                           const std::vector<java::ChatAction>& actions = {}, bool centered = false);
+                           const std::vector<java::ChatAction>& actions, const std::string& senderUuid, bool centered = false);
         void Rewrap();
         void FillRawHistory(HudState& hud, uint64_t tick) const;
         void FillSuggestions(HudState& hud) const;
@@ -170,6 +170,7 @@ namespace perlin::ui {
             uint64_t added, id;
             std::vector<java::ChatAction> actions;
             std::vector<uint8_t> signature;
+            std::string senderUuid;
         };
         void OnMessageAdded();
         void AppendMessage(const Message& message);

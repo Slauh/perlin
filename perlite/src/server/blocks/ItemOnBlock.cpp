@@ -3,6 +3,7 @@
 #include "network/session/Session.hpp"
 #include "server/blocks/Buckets.hpp"
 #include "server/blocks/Fire.hpp"
+#include "server/blocks/RandomTicks.hpp"
 #include "server/level/ActorWorlds.hpp"
 #include "server/level/Portals.hpp"
 #include "server/player/PlayerList.hpp"
@@ -28,12 +29,33 @@ namespace perlin::server {
     }
 
     ItemOnBlock::ItemOnBlock(LevelBlocks& blocks, Buckets& buckets, Fire& fire, Portals& portals,
-                             DragonFight& fight, ActorWorlds& actors, const PlayerList& players)
+                             DragonFight& fight, ActorWorlds& actors, const PlayerList& players, RandomTicks& growth)
         : blocks(blocks), buckets(buckets), fire(fire), portals(portals), fight(fight), actors(actors),
-          players(players) {}
+          players(players), growth(growth) {}
 
     bool ItemOnBlock::Use(Session& by, const BlockPos& at, int face, const CatalogItem& item) {
         const std::string& n = item.name;
+        if (n.ends_with("_hoe")) {
+            bool wear = false;
+            if (!growth.Till(at, wear))
+                return false;
+            if (wear) {
+                by.DamageHeld(1);
+                const auto soil = blocks.Read(at).value_or(BlockRegistry::kAir);
+                for (auto* player : players.In(at.dimension))
+                    player->PlaySound("ItemUseOn", at.x + 0.5, at.y + 0.5, at.z + 0.5,
+                                      BlockRegistry::Instance().Hash(soil));
+            }
+            return true;
+        }
+        if (n == "minecraft:bone_meal" && growth.Fertilize(at, by.Creative())) {
+            TakeOne(by);
+            for (Session* player : players.In(at.dimension)) {
+                player->PlaySound("BoneMealUse", at.x + 0.5, at.y + 0.5, at.z + 0.5);
+                player->SpawnParticle("minecraft:crop_growth_emitter", at.x + 0.5, at.y + 0.5, at.z + 0.5);
+            }
+            return true;
+        }
         if (actor::boatVariant(n) >= 0) {
             const auto base = blocks.Read(at);
             if (!base)

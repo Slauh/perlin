@@ -31,7 +31,7 @@ namespace perlin::gpu {
     namespace {
         constexpr uint32_t kFlagLod = 1u;
         constexpr uint32_t kOptFaces = 1u, kOptCave = 2u, kOptHiz = 4u, kOptReuseCoarse = 32u;
-        constexpr uint32_t kOptFineDepth = 128u;
+        constexpr uint32_t kOptFineDepth = 128u, kOptPackedCorners = 256u;
         constexpr float kFaceMargin = 0.5f;
         bool BucketFrustumEnabled() {
             static const bool enabled = !PERLIN_ENV("PERLIN_NO_BUCKET_FRUSTUM");
@@ -358,6 +358,7 @@ namespace perlin::gpu {
         p.options = (in.faceCull ? kOptFaces : 0u) | (in.caveCulling ? kOptCave : 0u) |
                     (occluding ? kOptHiz : 0u) | (localIndices ? kOptLocalIndices : 0u) |
                     (nearFirst ? kOptNearFirst : 0u) | (reuseCoarse ? kOptReuseCoarse : 0u) |
+                    (occluding && hizPaired ? kOptPackedCorners : 0u) |
                     (tilesValid ? 64u : 0u) | (occluding && api == conduit::api::d3d12 ? kOptFineDepth : 0u);
         std::memcpy(p.hizOffsets, hizOffsets.data(), sizeof(p.hizOffsets));
         static_assert(sizeof(p) == sizeof(currentCull.params));
@@ -494,11 +495,15 @@ namespace perlin::gpu {
         for (uint32_t level = 0; level < levels;) {
             const uint32_t dw = std::max(1u, (sw + 1) / 2), dh = std::max(1u, (sh + 1) / 2);
             const uint32_t batch = std::min(4u, levels - level);
-            HizPush push{sw,    sh, dw, dh, level ? hizOffsets[level - 1] : 0u, level == 0 ? 1u : 0u,
-                         batch, 0,  {}};
+            // A depth gather covers 2x2 pixels. Fuse four gathers in registers before
+            // exchanging data across lanes. Later batches read the regular buffer.
+            const bool paired = level == 0 && hizPaired;
+            HizPush push{sw, sh, dw, dh, level ? hizOffsets[level - 1] : 0u, level == 0 ? 1u : 0u,
+                         batch, paired ? 1u : 0u, {}};
             std::copy_n(hizOffsets.data() + level, batch, push.dstOffsets);
             list.push_constants(&push, sizeof push);
-            list.dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
+            const uint32_t span = paired ? 16u : 8u;
+            list.dispatch((dw + span - 1) / span, (dh + span - 1) / span, 1);
             ++stats.hizDispatches;
             if (level + batch < levels)
                 list.uav_barrier(hiz);

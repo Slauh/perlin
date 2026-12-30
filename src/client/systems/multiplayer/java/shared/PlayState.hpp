@@ -78,7 +78,6 @@ namespace perlin::java {
         std::array<std::vector<java::Slot>, 12> creativeTabs;
         uint32_t completionId = 0;
 
-        bool localAppearance = false;
         java::Connection::Authorize authorize;
         std::array<uint16_t, 4096> blocks{};
         std::array<bool, 4096> blocksKnown{};

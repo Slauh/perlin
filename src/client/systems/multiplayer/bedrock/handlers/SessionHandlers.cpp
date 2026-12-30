@@ -287,7 +287,10 @@ namespace perlin {
             if (line.empty())
                 return;
             Log("chat", "{}", str::ReplaceAll(line, "\n", " "));
-            game.Events().PushChat(line);
+            java::RichChat chat{line};
+            chat.senderXuid = t.xuid;
+            chat.senderName = t.sourceName;
+            game.Events().PushRichChat(std::move(chat));
         });
         game.OnPartial<CommandOutputPacket>([this](const CommandOutputPacket& c) {
             for (const auto& e : c.output) {
@@ -321,7 +324,9 @@ namespace perlin {
             if (line.empty())
                 return;
             Log("chat", "{}", str::ReplaceAll(line, "\n", " "));
-            game.Events().PushChat(line);
+            java::RichChat chat{line};
+            chat.senderName = signedChat.authorName;
+            game.Events().PushRichChat(std::move(chat));
         });
 
         game.On<PacketViolationWarningPacket>([this](const PacketViolationWarningPacket& p) {

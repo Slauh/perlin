@@ -194,8 +194,8 @@ namespace perlin {
         void openUrl(const std::string& url);
         bool pickFile(const char* kind);
         void takeScreenshot();
-        void captureScreenshotPng();
-        bool pendingPauseScreenshot = false;
+        void captureScreenshotPng(bool worldOnly);
+        bool pendingWorldScreenshot = false;
         void vibrateBlockBroken();
         LocalBreakState localBreak() const;
 
@@ -274,7 +274,7 @@ namespace perlin {
         void joinWorld(const screen::WorldLaunch& world, const std::string& root = {});
         void rejoinConnection();
         // A few seconds into a singleplayer world, one frame without the HUD becomes its preview icon.
-        void updateWorldIcon();
+        bool updateWorldIcon();
         void requestWorldIcon();
         // Whether the token is of the form on screen and it still waits for an answer.
         bool FormTaken(uint64_t token) const;

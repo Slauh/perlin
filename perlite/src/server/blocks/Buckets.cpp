@@ -63,7 +63,10 @@ namespace perlin::server {
         const bool lava = there.fluid == Kind::Lava;
         if (there.fluid != Kind::None && there.fluidDepth == 0) {
             blocks.Write(at, BlockRegistry::kAir);
-        } else if (waterlog::Holds(block) && blocks.ReadLiquid(at) != BlockRegistry::kAir) {
+        } else if (waterlog::Holds(block)) {
+            const auto& liquid = table[blocks.ReadLiquid(at)];
+            if (liquid.fluid != Kind::Water || liquid.fluidDepth != 0)
+                return false;
             blocks.WriteLiquid(at, BlockRegistry::kAir);
             fluids.Wake(at);
         } else {

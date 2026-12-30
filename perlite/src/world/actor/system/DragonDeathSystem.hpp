@@ -2,25 +2,51 @@
 #include "world/actor/system/System.hpp"
 #include "world/level/end/DragonFight.hpp"
 
+#include "world/level/end/EndFightRules.hpp"
+
 #include <cmath>
+#include <numbers>
 
 namespace perlin::server::actor {
     // Ten seconds of rising and bursting, the experience in the last two and a half.
     inline void dieAsDragon(Self<ReadWrite<DragonDeath>, ReadWrite<Position>, ReadWrite<Rotation>,
-                                 Read<ActorId>, Read<Definition>>
+                                 Read<ActorId>, Read<Definition>, ReadWrite<Health>>
                                 self,
-                            Shared<Level> level, SharedWrite<Random> random, Spawner spawner, Combat combat,
+                            Shared<Level> level, SharedWrite<Random> random, SharedWrite<Outbox> outbox, Spawner spawner, Combat combat,
                             EndTurn endTurn) {
         constexpr int kEndTicks = 200;
-        const auto [death, position, rotation, id, definition] = *self;
+        const auto [death, position, rotation, id, definition, health] = *self;
         endTurn();
         auto& fight = level->server.fight;
-        ++death.ticks;
+        if (!death.atPodium && level->dimension == kEnd && fight.Dragon() == id.value) {
+            const double dx = -position.x, dy = fight.PortalY() + 4.0 - position.y, dz = -position.z;
+            const double distance = std::hypot(dx, dy, dz);
+            if (distance >= 10 && distance <= 150 && fight.PortalY() >= 0) {
+                const double step = 3.0 / distance;
+                position.x += dx * step;
+                position.y += dy * step;
+                position.z += dz * step;
+                rotation.yaw = rotation.headYaw =
+                    static_cast<float>(std::atan2(-dx, dz) * 180.0 / std::numbers::pi);
+                if (++death.flightTicks % 10 == 0) {
+                    const double x = position.x + random->between(-4, 4);
+                    const double y = position.y + random->between(0, 4);
+                    const double z = position.z + random->between(-4, 4);
+                    for (Session* player : level->players())
+                        player->SpawnParticle("minecraft:dragon_death_explosion_emitter", x, y, z);
+                }
+                return;
+            }
+        }
+        death.atPodium = true;
+        if (++death.ticks == 1) {
+            health.current = 0;
+            outbox->events.push_back({id.value, 37});
+        }
         position.y += 0.1;
         rotation.yaw += 20.0f;
         rotation.headYaw = rotation.yaw;
-        const int experience = fight.PreviouslyKilled() ? 500 : 12000;
-        if (death.ticks == 1) {
+        if (death.ticks == 2) {
             for (Session* player : level->players()) {
                 player->PlaySoundTo("mob.enderdragon.death", position.x, position.y, position.z, 4.0f, 1.0f);
             }
@@ -33,15 +59,12 @@ namespace perlin::server::actor {
                                       position.y + 2.0 + y, position.z + z);
             }
         }
-        if (death.ticks > 150 && death.ticks % 5 == 0) {
-            spawner.experience(position.x, position.y, position.z,
-                               static_cast<int>(std::floor(experience * 0.08)));
-        }
-        if (death.ticks < kEndTicks) {
+        const bool repeat = fight.Dragon() == id.value && fight.PreviouslyKilled();
+        const int xp = theend::dragonXp(death.ticks, repeat);
+        if (xp && level->rule("domobloot"))
+            spawner.experience(position.x, position.y, position.z, xp);
+        if (death.ticks < kEndTicks)
             return;
-        }
-        spawner.experience(position.x, position.y, position.z,
-                           static_cast<int>(std::floor(experience * 0.2)));
         level->server.events.EntityDeath(id.value, definition.def->id, position.x, position.y, position.z,
                                          nullptr);
         combat.vanish(self);

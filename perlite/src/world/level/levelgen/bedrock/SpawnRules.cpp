@@ -11,7 +11,9 @@ namespace perlin::server::bedrock {
 
         constexpr std::string_view kPasture[] = {"minecraft:grass_block", "minecraft:podzol",
                                                  "minecraft:snow", "minecraft:snow_layer"};
-        constexpr std::string_view kDesert[] = {"minecraft:sand", "minecraft:sandstone"};
+        constexpr std::string_view kGrass[] = {"minecraft:grass_block"};
+        constexpr std::string_view kRabbit[] = {"minecraft:grass_block", "minecraft:snow",
+                                                "minecraft:sand", "minecraft:snow_layer"};
         constexpr std::string_view kMycelium[] = {"minecraft:mycelium"};
         constexpr std::string_view kMountain[] = {"minecraft:grass_block", "minecraft:stone",
                                                   "minecraft:snow", "minecraft:snow_layer"};
@@ -41,9 +43,9 @@ namespace perlin::server::bedrock {
             {"armadillo", Category::Creature, "badlands", 4, 1, 3, {9, 15}, {-64, 319}, kOpen, kBadlands},
             {"bat", Category::Ambient, "hostile_overworld", 10, 1, 2, {0, 7}, {-64, 63}, kCaves, {}},
             {"bogged", Category::Monster, "swamp", 40, 1, 3, {0, 7}, {-64, 319}, kAnywhere, {}},
-            {"chicken", Category::Creature, "temperate_land", 10, 2, 4, {9, 15}, {-64, 319}, kOpen, kPasture},
+            {"chicken", Category::Creature, "temperate_land", 10, 2, 4, {7, 15}, {-64, 319}, kOpen, kGrass},
             {"cod", Category::Water, "cod_water", 12, 3, 6, {0, 15}, {30, 63}, kWater, {}},
-            {"cow", Category::Creature, "temperate_land", 8, 2, 4, {9, 15}, {-64, 319}, kOpen, kPasture},
+            {"cow", Category::Creature, "temperate_land", 8, 2, 3, {7, 15}, {-64, 319}, kOpen, kGrass},
             {"creeper", Category::Monster, "hostile_overworld", 80, 1, 3, {0, 7}, {-64, 319}, kAnywhere, {}},
             {"dolphin", Category::Water, "tropical_water", 4, 1, 2, {0, 15}, {45, 63}, kWater, {}},
             {"donkey", Category::Creature, "horse_land", 2, 1, 3, {9, 15}, {-64, 319}, kOpen, kPasture},
@@ -70,14 +72,17 @@ namespace perlin::server::bedrock {
              kMycelium},
             {"ocelot", Category::Creature, "jungle", 3, 1, 2, {9, 15}, {-64, 319}, kOpen, kPasture},
             {"parrot", Category::Creature, "jungle", 4, 1, 2, {9, 15}, {-64, 319}, kOpen, kPasture},
-            {"pig", Category::Creature, "temperate_land", 10, 2, 4, {9, 15}, {-64, 319}, kOpen, kPasture},
+            {"pig", Category::Creature, "temperate_land", 10, 1, 3, {7, 15}, {-64, 319}, kOpen, kGrass},
+            {"pig", Category::Creature, "cherry_grove", 10, 1, 3, {7, 15}, {-64, 319}, kOpen, kGrass},
             {"polar_bear", Category::Creature, "snowy_plains", 2, 1, 2, {9, 15}, {-64, 319}, kOpen, kIce},
             {"pufferfish", Category::Water, "tropical_water", 8, 1, 3, {0, 15}, {30, 63}, kWater, {}},
-            {"rabbit", Category::Creature, "desert", 4, 2, 3, {9, 15}, {-64, 319}, kOpen, kDesert},
-            {"rabbit", Category::Creature, "cold", 8, 2, 3, {9, 15}, {-64, 319}, kOpen, kPasture},
-            {"rabbit", Category::Creature, "flowers", 4, 2, 3, {9, 15}, {-64, 319}, kOpen, kPasture},
+            {"rabbit", Category::Creature, "rabbit_land", 4, 2, 3, {7, 15}, {-64, 319}, kOpen, kRabbit},
+            {"rabbit", Category::Creature, "grove", 8, 2, 3, {7, 15}, {-64, 319}, kOpen, kRabbit},
+            {"rabbit", Category::Creature, "flower_meadow", 2, 2, 6, {7, 15}, {-64, 319}, kOpen, kRabbit},
+            {"rabbit", Category::Creature, "dappled_forest", 4, 2, 4, {7, 15}, {-64, 319}, kOpen, kGrass},
             {"salmon", Category::Water, "salmon_water", 12, 2, 5, {0, 15}, {30, 63}, kWater, {}},
-            {"sheep", Category::Creature, "temperate_land", 12, 2, 4, {9, 15}, {-64, 319}, kOpen, kPasture},
+            {"sheep", Category::Creature, "temperate_land", 12, 2, 3, {7, 15}, {-64, 319}, kOpen, kGrass},
+            {"sheep", Category::Creature, "flower_meadow", 2, 2, 4, {7, 15}, {-64, 319}, kOpen, kGrass},
             {"skeleton", Category::Monster, "hostile_overworld", 80, 1, 4, {0, 7}, {-64, 319}, kAnywhere, {}},
             {"spider", Category::Monster, "hostile_overworld", 80, 1, 3, {0, 7}, {-64, 319}, kAnywhere, {}},
             {"squid", Category::Water, "ocean", 10, 1, 4, {0, 15}, {30, 63}, kWater, {}},

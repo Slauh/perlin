@@ -190,6 +190,7 @@ namespace perlin::session {
         int javaGameMode = -1;
         int javaLatency = -1;
         std::optional<std::string> javaDisplayName{};
+        std::string xuid;
     };
 
     struct BlockCrack {

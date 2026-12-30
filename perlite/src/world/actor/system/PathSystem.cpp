@@ -1,6 +1,7 @@
 #include "world/actor/system/PathSystem.hpp"
 
 #include "world/actor/ai/BedrockNavigation.hpp"
+#include "world/level/block/Waterlog.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,8 @@ namespace perlin::server::actor {
                 : level(level), body(body), mode(mode) {}
 
             bool stands(Node n) const {
-                if (n.y < kMinY || n.y >= kMinY + kHeight - 1) {
+                const auto range = RangeOf(level.dimension);
+                if (n.y < range.minY || n.y > range.MaxY()) {
                     return false;
                 }
                 const ChunkColumn* column = level.blocks().Column(n.x >> 4, n.z >> 4);
@@ -26,11 +28,16 @@ namespace perlin::server::actor {
                     const auto id = column->Get(n.x & 15, n.y, n.z & 15);
                     if (BlockHarmful(id) || level.collides(body, n.x + 0.5, n.y, n.z + 0.5))
                         return false;
-                    return mode == navigation::Travel::Air || BlockLiquid(id);
+                    if (mode == navigation::Travel::Air)
+                        return !BlockLiquid(id);
+                    return waterlog::IsWater(id) ||
+                           waterlog::IsWater(column->GetLiquid(n.x & 15, n.y, n.z & 15));
                 }
+                if (n.y == range.minY)
+                    return false;
                 const uint16_t below = column->Get(n.x & 15, n.y - 1, n.z & 15);
                 return !BlockHarmful(below) && !BlockHarmful(column->Get(n.x & 15, n.y, n.z & 15)) &&
-                       (n.y == kMinY || BlockSolid(below)) &&
+                       BlockSolid(below) &&
                        !level.collides(body, n.x + 0.5, n.y, n.z + 0.5);
             }
             bool reaches(Node from, Node to) const {
@@ -39,7 +46,12 @@ namespace perlin::server::actor {
                 if (to.y > from.y) {
                     return !level.collides(body, from.x + 0.5, to.y, from.z + 0.5);
                 }
-                return to.y == from.y || !level.collides(body, to.x + 0.5, from.y, to.z + 0.5);
+                // A valid landing alone does not guarantee an unobstructed descent.
+                for (int y = from.y; y > to.y; --y)
+                    if (level.collides(body, to.x + 0.5, y, to.z + 0.5) ||
+                        BlockHarmful(level.block(to.x, y, to.z)))
+                        return false;
+                return true;
             }
 
         private:

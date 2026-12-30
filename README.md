@@ -46,6 +46,8 @@ Perlin is part of a family of independently developed, open-source projects.
 | [Perlite](perlite/README.md) | Bedrock-compatible server software. Lives in this repository, in `perlite/`. |
 | [Perlin API](https://github.com/theperlinproject/perlin-api) | WebAssembly plugin SDK and host runtime. |
 
+Perlin and standalone Perlite fetch the [pinned API revision](cmake/PerlinApiPackage.cmake) into the build tree through CMake FetchContent. To use a separate SDK checkout, configure from the Perlin root with `cmake -S . -B build -DPERLIN_API_SOURCE_DIR=../perlin-api-main`. For a different remote commit, set `PERLIN_API_TAG` and leave `PERLIN_API_SOURCE_DIR` empty.
+
 See the [source layout](docs/source-layout.md) for a guide to the repository, platform projects and test targets. Read [Contributing](CONTRIBUTING.md) before making changes.
 
 Contributions are welcome. If you encounter a bug or have an idea for Perlin, feel free to [open an issue](https://github.com/theperlinproject/perlin/issues) or submit a pull request.

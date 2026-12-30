@@ -12,7 +12,8 @@ namespace perlin::server {
             return dimension;
         }
 
-        void SendText(uint8_t type, const std::string& source, const std::string& message);
+        void SendText(uint8_t type, const std::string& source, const std::string& message,
+                      const std::string& senderXuid = {});
         void SendRaw(const std::string& message);
         void SendTitle(int type, const std::string& text, int fadeIn = 10, int stay = 70, int fadeOut = 20);
         void SendActionBar(const std::string& text);

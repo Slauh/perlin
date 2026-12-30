@@ -33,7 +33,6 @@ namespace perlin::java {
         std::array<double, 3> Position() const;
         bool SendAbilities(bool flying);
         bool UseOnBlock(int x, int y, int z, int face, const float click[3]);
-        void SetLocalAppearance(bool enabled);
         // Java 1.8.9 PlayerControllerMP packet operations. Each interaction first calls
         // SyncHeldItem (syncCurrentPlayItem), as the reference controller does.
         void BeginTick();

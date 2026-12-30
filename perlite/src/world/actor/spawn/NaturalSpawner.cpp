@@ -1,3 +1,7 @@
+#include "server/level/Daylight.hpp"
+#include "server/level/WorldLight.hpp"
+#include "world/actor/spawn/AnimalAppearance.hpp"
+#include "world/actor/spawn/SpawnDistance.hpp"
 #include "world/actor/spawn/NaturalSpawner.hpp"
 
 #include "network/session/Session.hpp"
@@ -37,7 +41,6 @@ namespace perlin::server::actor {
             int y = 0;
         };
 
-        constexpr int kBabyChance = 20;
 
         bool growsUp(const MobDef& def) {
             const auto* vanilla = VanillaEntities::Instance().Get(def.id);
@@ -52,10 +55,12 @@ namespace perlin::server::actor {
         }
 
         double nearestPlayerSquared(const Level& level, int x, int y, int z) {
+            const auto& config = level.server.config;
+            const double eye = config.Beta() || config.generator == "java" ? 0.0 : kEyeHeight;
             double nearest = std::numeric_limits<double>::infinity();
             level.eachPlayer([&](const Session* player) {
                 if (!player->Spectator()) {
-                    const double dx = player->X() - x - 0.5, dy = player->Y() - y, dz = player->Z() - z - 0.5;
+                    const double dx = player->X() - x - 0.5, dy = player->Y() - eye - y, dz = player->Z() - z - 0.5;
                     nearest = std::min(nearest, dx * dx + dy * dy + dz * dz);
                 }
             });
@@ -63,6 +68,18 @@ namespace perlin::server::actor {
         }
 
         // What the spawn rules ask about a place; nothing when no mob of this kind fits there.
+        int spawnLight(const Level& level, int x, int y, int z, bool testDarkness = false) {
+            const auto& server = level.server;
+            if (server.config.Beta() || server.config.generator == "java")
+                return level.dark(x, y, z) ? 0 : (level.day() ? 15 : 7);
+            const auto sun = Daylight::at(server.clock.TimeOfDay(), level.rule("dodaylightcycle"),
+                                          server.weather.Raining(), server.weather.Thundering());
+            const int sky = level.dimension == kOverworld ? 15 - sun.darkening : 0;
+            if (!testDarkness)
+                return lighting::measure<7>(level.blocks(), server.blockRules, {level.dimension, x, y, z}, sky);
+            return lighting::measure<1>(level.blocks(), server.blockRules, {level.dimension, x, y, z}, sky);
+        }
+
         std::optional<Candidate> candidateAt(const Level& level, int x, int y, int z, bool aquatic,
                                              bool newLand) {
             const auto* column = level.blocks().Column(x >> 4, z >> 4);
@@ -78,11 +95,15 @@ namespace perlin::server::actor {
                 (!water && (BlockSolid(here) || BlockLiquid(here) || !BlockSolid(below)))) {
                 return std::nullopt;
             }
-            if (!newLand && nearestPlayerSquared(level, x, y, z) < 24 * 24) {
-                return std::nullopt;
+            if (!newLand) {
+                const double distance = nearestPlayerSquared(level, x, y, z);
+                const auto& config = level.server.config;
+                const bool bedrock = !config.Beta() && config.generator != "java";
+                if (bedrock ? !spawnDistance::allowed(distance, config.tickDistance) : distance < 24 * 24)
+                    return std::nullopt;
             }
             const bool onSurface = water ? y >= surface - 12 : y >= surface;
-            const int light = level.dark(x, y, z) ? 0 : (level.day() ? 15 : 7);
+            const int light = spawnLight(level, x, y, z, water && y <= 30);
             const int biome = column->BlockNetBiome(x & 15, y, z & 15);
             return Candidate{
                 {biome, y, light, level.difficulty(), onSurface, water, {}}, blocks.Name(below), y};
@@ -140,7 +161,7 @@ namespace perlin::server::actor {
                 const double x = at.x + random.between(-2, 2) + random.between(-2, 2);
                 const int y = at.y + random.pick(-1, 1);
                 const double z = at.z + random.between(-2, 2) + random.between(-2, 2);
-                if (!level.loaded(x, z) || !level.dark(int(std::floor(x)), y, int(std::floor(z))) ||
+                if (!level.loaded(x, z) || spawnLight(level, int(std::floor(x)), y, int(std::floor(z))) > 7 ||
                     !fits(*def, x, y, z))
                     continue;
                 if (Spawner(*world).mob(room.mob, x, y, z, false)) {
@@ -287,7 +308,9 @@ namespace perlin::server::actor {
             taken.emplace_back(x, z);
             const bool animal = group == Rules::Category::Creature;
             const auto mob = Spawner(*world).mob(chosen.type, x + 0.5, place->y, z + 0.5, animal);
-            if (mob && animal && growsUp(*def) && random.oneIn(kBabyChance)) {
+            const int interval = level.server.config.generator == "java" || level.server.config.Beta()
+                                     ? 20 : appearance::babyInterval(def->id);
+            if (mob && animal && growsUp(*def) && random.oneIn(interval)) {
                 mob.emplace<Baby>();
             }
         }
@@ -392,7 +415,9 @@ namespace perlin::server::actor {
         const auto& level = world->ctx().get<Level>();
         auto& random = world->ctx().get<Random>();
         const double angle = random.between(0, 2 * std::numbers::pi);
-        const double distance = 24 + random.below(80);
+        const auto& config = level.server.config;
+        const int limit = config.Beta() || config.generator == "java" ? 104 : spawnDistance::outer(config.tickDistance);
+        const double distance = 24 + random.below(limit - 24);
         const auto at =
             blockAt(player.X() + std::cos(angle) * distance, 0, player.Z() + std::sin(angle) * distance);
         const int surface = level.surfaceY(at.x, at.z);

@@ -194,11 +194,12 @@ namespace perlin::entity {
             }
         }
 
-        void feelFluids(Query<Read<Transform>, Read<CollisionBox>, ReadWrite<Immersion>> actors,
+        void feelFluids(Query<Read<Actor>, Read<Transform>, Read<CollisionBox>, ReadWrite<Immersion>> actors,
                         Shared<BlockCollision> blocks) {
-            for (const auto [actor, transform, box, immersion] : actors.each()) {
+            for (const auto [actor, info, transform, box, immersion] : actors.each()) {
+                const float scale = info.scale > 0 ? info.scale : 1.0f;
                 const auto fluids =
-                    blocks->terrain.FluidsAt(transform.pos, box.boxWidth * 0.5, box.boxHeight);
+                    blocks->terrain.FluidsAt(transform.pos, box.boxWidth * scale * 0.5, box.boxHeight * scale);
                 immersion = {fluids.water, fluids.lava};
             }
         }

@@ -251,6 +251,16 @@ namespace perlin::server::bedrock {
           rules(java ? UndergroundRules() : BedrockUndergroundRules()) {
         passEnds[0] = rules.size();
         std::ranges::move(SurfaceRules(), std::back_inserter(rules));
+        if (java) {
+            for (auto& rule : rules)
+                if (auto* tree = std::get_if<Tree>(&rule.feature))
+                    tree->bedrockShape = false;
+        } else {
+            rules.push_back(OnSurface("perlite:pale_oak", "pale_garden", 7, Tree("pale_oak", 6, 9)));
+            rules.push_back(OnSurface("perlite:forest_birch", "forest", 1, Tree("birch", 5, 8)));
+            rules.push_back(OnSurface("perlite:swamp_oak", "swampland", 3, Tree("oak", 5, 9)));
+            rules.push_back(OnSurface("perlite:badlands_oak", "wooded_badlands", 2, Tree("oak", 4, 7)));
+        }
         passEnds[1] = rules.size();
         std::ranges::move(FlowerRules(), std::back_inserter(rules));
         passEnds[2] = rules.size();

@@ -13,7 +13,7 @@ struct PushData
     uint srcOffset;
     uint fromDepth;
     uint outputLevels;
-    uint pad;
+    uint paired;
     uint4 dstOffsets;
 };
 [[vk::push_constant]] ConstantBuffer<PushData> push : register(b0, space15);
@@ -57,11 +57,36 @@ bool storeBase(uint2 p)
             (p.y == 0u || p.y + 2u >= push.dstHeight));
 }
 
+#ifdef PERLIN_DEPTH_GATHER
+// Clamp repeats the edge depth for incomplete quads. Only write real base
+// coordinates, so no two lanes can race on a replicated boundary sample.
+float depthPair(uint2 origin)
+{
+    float4 d;
+    [unroll] for (uint i = 0u; i < 4u; ++i)
+    {
+        uint2 p = origin + uint2(i & 1u, i >> 1u);
+        d[i] = reduceSource(p.x * 2u, p.y * 2u);
+        if (storeBase(p) && p.x < push.dstWidth && p.y < push.dstHeight)
+        {
+            uint x = p.x == 0u ? 0u : p.x + 3u - push.dstWidth;
+            uint y = p.y == 0u ? 0u : p.y + 3u - push.dstHeight;
+            hiz[y * 3u + x] = d[i];
+        }
+    }
+    return min(min(d.x, d.y), min(d.z, d.w));
+}
+#endif
+
 [numthreads(8, 8, 1)]
 void csMain(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 {
-    bool valid = id.x < push.dstWidth && id.y < push.dstHeight;
-    if (push.outputLevels <= 1u && !valid)
+    uint first = push.paired;
+    uint width = ((push.dstWidth - 1u) >> first) + 1u;
+    uint height = ((push.dstHeight - 1u) >> first) + 1u;
+    uint levels = push.outputLevels - first;
+    bool valid = id.x < width && id.y < height;
+    if (levels <= 1u && !valid)
         return;
     // For normalized depth the identity for minimum is 1. Padding with
     // it instead of reloading the last texel gives the same valid mip values.
@@ -69,17 +94,27 @@ void csMain(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane 
     float d = 1.0f;
     if (valid)
     {
-        d = reduceSource(id.x * 2u, id.y * 2u);
-        if (storeBase(id.xy))
-            hiz[push.dstOffsets.x + id.y * push.dstWidth + id.x] = d;
+#ifdef PERLIN_DEPTH_GATHER
+        if (first != 0u)
+        {
+            d = depthPair(id.xy * 2u);
+            hiz[push.dstOffsets.y + id.y * width + id.x] = d;
+        }
+        else
+#endif
+        {
+            d = reduceSource(id.x * 2u, id.y * 2u);
+            if (storeBase(id.xy))
+                hiz[push.dstOffsets.x + id.y * push.dstWidth + id.x] = d;
+        }
     }
-    if (push.outputLevels <= 1u)
+    if (levels <= 1u)
         return;
     tile[lane] = d;
     GroupMemoryBarrierWithGroupSync();
     // Keep the 16, 4 and 1 active lanes contiguous, including on wave32.
     // Each owns a disjoint region and overwrites just its top-left slot.
-    for (uint level = 1u; level < push.outputLevels; ++level)
+    for (uint level = 1u; level < levels; ++level)
     {
         uint side = 8u >> level;
         if (lane < side * side)
@@ -88,16 +123,16 @@ void csMain(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane 
             uint at = (cell.y * 8u + cell.x) << level;
             uint stride = 1u << (level - 1u);
             d = min(min(tile[at], tile[at + stride]), min(tile[at + 8u * stride], tile[at + 9u * stride]));
-            if (level + 1u < push.outputLevels)
+            if (level + 1u < levels)
                 tile[at] = d;
             uint2 pos = group.xy * side + cell;
-            uint w = ((push.dstWidth - 1u) >> level) + 1u;
-            uint h = ((push.dstHeight - 1u) >> level) + 1u;
+            uint w = ((width - 1u) >> level) + 1u;
+            uint h = ((height - 1u) >> level) + 1u;
             if (pos.x < w && pos.y < h)
-                hiz[push.dstOffsets[level] + pos.y * w + pos.x] = d;
+                hiz[push.dstOffsets[first + level] + pos.y * w + pos.x] = d;
         }
         // No subsequent shared-memory reader after the final output.
-        if (level + 1u < push.outputLevels)
+        if (level + 1u < levels)
             GroupMemoryBarrierWithGroupSync();
     }
 }

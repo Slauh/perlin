@@ -34,7 +34,7 @@ namespace perlin::gpu::terrain {
     };
     static_assert(sizeof(ChunkRow) == 48, "ChunkRow must match terrain_cull_graph.hlsl");
     struct HizPush {
-        uint32_t srcWidth, srcHeight, dstWidth, dstHeight, srcOffset, fromDepth, outputLevels, pad;
+        uint32_t srcWidth, srcHeight, dstWidth, dstHeight, srcOffset, fromDepth, outputLevels, paired;
         uint32_t dstOffsets[4];
     };
     static_assert(sizeof(HizPush) == 48);

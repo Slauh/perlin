@@ -58,6 +58,7 @@ namespace perlin {
                     for (session::TabPlayer& t : uiState.tabPlayers)
                         if (t.uuid == key) {
                             t.uid = r.entityUniqueId;
+                            t.xuid = r.xboxUserId;
                             if (const auto pm = uiState.permByUid.find(t.uid); pm != uiState.permByUid.end())
                                 t.perm = pm->second;
                         }

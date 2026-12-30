@@ -266,7 +266,7 @@ namespace perlin::entity {
         ServerAnimations serverAnimations;
         bool isItem = false;
         bool sleeping = false, sleepExt = false, sleepPlayer = false;
-        std::optional<glm::ivec3> bedPosition;
+        std::optional<glm::ivec3> bedPosition, beamTarget;
         int bedDirection = -1;
         std::string itemName, itemHeadTexture;
         int itemCount = 0, itemAux = 0;
@@ -381,6 +381,7 @@ namespace perlin::entity {
         const glm::dvec3& pos;
         const CollisionBox& box;
         bool java, living, stackable, dying;
+        float scale = 1.0f;
     };
     inline bool CopyCollisionActor(const CollisionSource& e, CollisionActor& out) {
         const bool mob = e.living && !e.java;
@@ -392,8 +393,9 @@ namespace perlin::entity {
         out.runtimeId = e.runtimeId;
         out.uniqueId = e.uniqueId;
         out.pos = e.pos;
-        out.boxWidth = std::max(e.box.boxWidth, 0.0f);
-        out.boxHeight = std::max(e.box.boxHeight, 0.0f);
+        const float scale = !e.java && e.scale > 0 ? e.scale : 1.0f;
+        out.boxWidth = e.box.boxWidth > 0 ? std::max(e.box.boxWidth * scale, 0.005f) : 0.0f;
+        out.boxHeight = e.box.boxHeight > 0 ? std::max(e.box.boxHeight * scale, 0.005f) : 0.0f;
         out.mob = mob;
         out.stackable = stackable;
         out.fallingBlock = falling;
@@ -407,7 +409,7 @@ namespace perlin::entity {
     inline bool CopyCollisionActor(const Entity& e, CollisionActor& out, bool includeMobs = true) {
         const bool living = includeMobs && (e.isPlayer || e.attributes.contains("minecraft:health"));
         return CopyCollisionActor({e.runtimeId, e.uniqueId, e.type, e.pos, e, e.javaEdition, living,
-                                   e.Has(flag::Stackable), e.dying},
+                                   e.Has(flag::Stackable), e.dying, e.scale},
                                   out);
     }
 
@@ -478,6 +480,7 @@ namespace perlin::entity {
         void SetFlags(uint64_t rid, uint64_t flags);
         void SetFlagsExtended(uint64_t rid, uint64_t flags);
         void SetCrawling(uint64_t rid, bool crawling);
+        void SetCrystalBeam(uint64_t rid, const glm::ivec3& target);
         void SetScale(uint64_t rid, float scale);
         // The local player's own attack moves an empty boat before the server answers.
         void PushBoat(uint64_t rid, glm::dvec3 velocity);

@@ -12,6 +12,7 @@ namespace perlin::server {
     class GameRules;
     class PlayerList;
     class Weather;
+    struct WorldClock;
     struct ServerConfig;
 
     // Each tick a few random blocks in every section around the players change by themselves: crops
@@ -20,16 +21,24 @@ namespace perlin::server {
     public:
         RandomTicks(const ServerConfig& config, const Dimensions& dimensions, const PlayerList& players,
                     LevelBlocks& blocks, const BlockRuleTable& table, const GameRules& rules,
-                    const Weather& weather, BlockDrops& drops);
+                    const Weather& weather, const WorldClock& clock, BlockDrops& drops);
 
         void Tick();
+        bool Till(const BlockPos& at, bool& wear);
+        bool Fertilize(const BlockPos& at, bool creative);
         void OnBlockChanged(const BlockChange& change);
 
     private:
         void TickBlock(const BlockPos& at, uint16_t block);
+        bool GrowthLight(const BlockPos& at) const;
+        int GrowthInterval(const BlockPos& at, uint16_t block) const;
+        bool SetGrowth(const BlockPos& at, uint16_t block, int age);
+        bool GrowPitcher(const BlockPos& at, uint16_t block);
         void GrowCrop(const BlockPos& at, uint16_t block);
         void GrowStem(const BlockPos& at, uint16_t block);
         void DryFarmland(const BlockPos& at, uint16_t block);
+        bool RipenPropagule(const BlockPos& at, uint16_t block);
+        bool LeafAreaReady(const BlockPos& at, int radius) const;
         void GrowSapling(const BlockPos& at, uint16_t block);
         void SpreadGrass(const BlockPos& at, uint16_t block);
         void GrowColumn(const BlockPos& at, uint16_t block);
@@ -55,6 +64,7 @@ namespace perlin::server {
         const BlockRuleTable& table;
         const GameRules& rules;
         const Weather& weather;
+        const WorldClock& clock;
         BlockDrops& drops;
         uint32_t betaState;
         std::mt19937 rng{std::random_device{}()};

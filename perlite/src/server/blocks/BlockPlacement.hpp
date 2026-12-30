@@ -33,7 +33,7 @@ namespace perlin::server {
         bool PlaceNew(Session& by, const BlockPos& at, uint16_t block, const PlacementAim& aim,
                       const CatalogItem& item);
         bool Occupied(const BlockPos& at, uint16_t block) const;
-        bool KeepsWater(const BlockPos& at, uint16_t block) const;
+        std::optional<uint16_t> RetainedWater(const BlockPos& at, uint16_t block) const;
 
         LevelBlocks& blocks;
         const BlockRuleTable& table;

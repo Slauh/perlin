@@ -237,7 +237,7 @@ namespace perlin {
             }
         }
         updateBenchmark(f);
-        updateWorldIcon();
+        const bool captureIcon = f.live && updateWorldIcon();
 
         updateCameraEffects(f);
         updateSleepingCamera(f);
@@ -274,13 +274,15 @@ namespace perlin {
         const bool frameGenSafe = (f.live || loop->previewLevel) && frameGenScreenSafe() && !holdPicture;
         if (!frameGenSafe)
             fgActive = 1;
-        const bool cleanShot = pendingPauseScreenshot && f.live;
-        pendingPauseScreenshot = false;
+        const bool screenshot = pendingWorldScreenshot && f.live && !holdPicture && !worldCovered();
+        if (screenshot)
+            pendingWorldScreenshot = false;
+        f.worldCapture = screenshot || captureIcon;
         frameParams.BuildFrameParams(
             f, stage(),
             {.frameGen = fgActive,
              .thermal = gameSignals.thermal,
-             .menuScale = !cleanShot && pause.IsOpen() && hud ? std::max(1, hud->OverlayScale()) : 0});
+             .menuScale = !f.worldCapture && pause.IsOpen() && hud ? std::max(1, hud->OverlayScale()) : 0});
         f.params.holdPicture = holdPicture;
         const bool recording = benchmark && benchmark->Current().Current() == bench::Phase::Recording;
         f.params.measureFrameStages = recording;
@@ -334,15 +336,15 @@ namespace perlin {
         const auto hudStart = f.params.measureFrameStages ? Clock::now() : Clock::time_point{};
         benchmarkModGfxMs = 0;
         const auto gfxBefore = modHost.SubmittedGfxRanges();
-        if (cleanShot)
-            captureScreenshotPng();
-        else
-            updateHudAndScreens(f);
+        if (captureIcon)
+            requestWorldIcon();
+        if (screenshot)
+            captureScreenshotPng(true);
+        updateHudAndScreens(f);
         // Screens are routed late in the frame; publish their new state now,
         // not a frame later (or after the next movement packet).
         syncEmbeddedPause();
-        if (!cleanShot)
-            updateTouch(f);
+        updateTouch(f);
         using Millis = std::chrono::duration<double, std::milli>;
         const double hudMs = f.params.measureFrameStages ? Millis(Clock::now() - hudStart).count() : 0;
 #if defined(_WIN32) || defined(PERLIN_UWP)
@@ -350,6 +352,7 @@ namespace perlin {
             Log("render", "first game frame: submit and present");
 #endif
         const bool submitted = endFrame(f);
+        const double frameToPresentMs = recording && submitted ? Millis(Clock::now() - f.frameStart).count() : 0;
         loop->previousFrameSubmitted = submitted;
 #ifdef __ANDROID__
         static thread_local diagnostics::AndroidFrameTimes timings;
@@ -378,11 +381,12 @@ namespace perlin {
         replayStudio.PublishAutomation();
         const bool measure = submitted && recording && levelRenderer;
         if (measure) {
-            benchmarkTelemetry.hudVisibleFrames += !cleanShot && hudState.visible;
+            benchmarkTelemetry.hudVisibleFrames += hudState.visible;
             benchmarkTelemetry.hudScreensMs += hudMs;
             const auto ranges = modHost.SubmittedGfxRanges() - gfxBefore;
             benchmarkTelemetry.modGfxFrames += ranges != 0;
             benchmarkTelemetry.modGfxRanges += ranges;
+            benchmarkTelemetry.ObserveCamera(f.params.cameraPosition);
             benchmarkTelemetry.Observe(
                 f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),
                 f.live && f.live == session.get() ? f.live->Loading().GrantedRadius() : 0,
@@ -413,13 +417,20 @@ namespace perlin {
             benchmarkTelemetry.gpuCullFrames += work.gpuCull;
             benchmarkTelemetry.occlusionFrames += work.occlusion;
             benchmarkTelemetry.reusedCullFrames += work.reusedCull;
-            benchmarkTelemetry.replayedTerrainFrames += work.replayedTerrain;
+            if (work.replayedTerrain) {
+                ++benchmarkTelemetry.replayedTerrainFrames;
+                benchmarkTelemetry.replayFrameMs += frameToPresentMs;
+            } else {
+                ++benchmarkTelemetry.nonReplayFrames;
+                benchmarkTelemetry.nonReplayFrameMs += frameToPresentMs;
+            }
             benchmarkTelemetry.asyncCullFrames += work.asyncCull;
             benchmarkTelemetry.safeModeFrames += work.safeMode;
             benchmarkTelemetry.localIndexFrames += work.localIndices;
             benchmarkTelemetry.lateSkyFrames += work.lateSky;
             benchmarkTelemetry.bloomMaskedFrames += work.bloomMasked;
             benchmarkTelemetry.hizDispatches += work.hizDispatches;
+            benchmarkTelemetry.pairedHizFrames += work.pairedHiz;
             benchmarkTelemetry.nearFirstFrames += work.nearFirst;
             benchmarkTelemetry.terrainVertexBytes = work.terrainVertexBytes;
             benchmarkTelemetry.terrainIndexBytes = work.terrainIndexBytes;

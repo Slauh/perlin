@@ -213,9 +213,8 @@ namespace perlin::screen {
         const bool appliedSlim = loaded.slimArms;
         const bool javaCompatible =
             options.skin.empty() || wardrobe_ui::JavaSize(loaded.skinWidth, loaded.skinHeight);
-        if (deps.live && (deps.live->gameEdition() == SessionEdition::Bedrock || javaCompatible)) {
-            if (deps.live->gameEdition() == SessionEdition::Bedrock)
-                ApplyDefaultSkin(loaded, deps.uiAssets.VanillaRoot());
+        if (deps.live && deps.live->gameEdition() == SessionEdition::Bedrock) {
+            ApplyDefaultSkin(loaded, deps.uiAssets.VanillaRoot());
             loaded.perlinBadge = deps.live->Connection().skin.perlinBadge;
             deps.live->Connection().skin = std::move(loaded);
             deps.live->SendSkinUpdate();

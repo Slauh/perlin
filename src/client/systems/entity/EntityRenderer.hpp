@@ -232,7 +232,7 @@ namespace perlin::entity {
             bool ownSpyglassScope = false;
             bool selfShadow = false;
             int capePhysics = 1;
-            bool providerElytra = false;
+            bool providerElytra = true;
             std::string ownUsedItem;
         };
         struct SceneCounts {

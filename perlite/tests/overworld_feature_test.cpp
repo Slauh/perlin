@@ -108,6 +108,21 @@ namespace {
         CHECK(ground.Is(8, 63, 8, "dirt") && ground.Is(8, 68, 8, "oak_leaves"));
         ground.Place(Tree("oak", 4, 5), {4, 64, 4});
         CHECK(ground.Count("oak_log") == 0);
+        ground.Fill(9, 9, 66, 66, 8, 8, Block("stone"));
+        ground.Place(Tree("oak", 4, 5), {8, 64, 8});
+        CHECK(ground.Count("oak_log") == 0 && ground.Count("oak_leaves") == 0);
+        CHECK(ground.Is(8, 63, 8, "grass_block"));
+        ground.Fill(15, 15, 63, 63, 8, 8, Block("grass_block"));
+        RawSurface surface({0, 0}, ground.region.data());
+        RegionView view({0, 0}, {0, 0}, ground.region.data(), surface);
+        MersenneTwister random(5);
+        Tree("oak", 4, 5).Place(view, {15, 64, 8}, random);
+        const auto writes = view.TakeBlocks();
+        auto& east = ground.raw[DecorationSlot(1, 0)];
+        east.Set(0, 66, 8, Block("birch_log"));
+        writes.PlaceIn(east, 1, 0);
+        CHECK(Blocks::Get().SameKind(east.Get(0, 66, 8), Block("birch_log")));
+        CHECK(Blocks::Get().SameKind(east.Get(0, 67, 8), Block("oak_leaves")));
     }
 
     void TestSediment() {
@@ -142,7 +157,7 @@ namespace {
 
     void TestRules() {
         const OverworldFeatures features(42);
-        CHECK(features.Rules().size() == 70);
+        CHECK(features.Rules().size() == 74);
         CHECK(OverworldFeatures(42, true).Rules().size() == 49);
         Ground ground;
         for (ChunkColumn& column : ground.raw) {

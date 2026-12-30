@@ -26,22 +26,30 @@ namespace perlin::server::nether {
 
     enum class Biome : uint8_t { Wastes, SoulSandValley, CrimsonForest, WarpedForest, BasaltDeltas };
 
-    // The biome of each 4x4 column group of a chunk, the same at every height.
+    // The biome of each block column of a chunk, the same at every height.
     class BiomeGrid {
     public:
         Biome At(int x, int z) const {
-            return quarts[static_cast<size_t>(((x & 15) >> 2) * 4 + ((z & 15) >> 2))];
+            return columns[static_cast<size_t>((x & 15) * 16 + (z & 15))];
         }
-        std::array<Biome, 16> quarts{};
+        std::array<Biome, 256> columns{};
     };
 
     class Climate {
     public:
         explicit Climate(int64_t seed);
+        Biome AtBlock(int x, int z) const;
         BiomeGrid Biomes(int chunkX, int chunkZ) const;
 
     private:
-        std::array<float, 2> At(int x, int z) const;
+        struct Corner {
+            float x, z;
+            Biome biome;
+        };
+        Biome Pick(int x, int z) const;
+        Corner Point(int qx, int qz) const;
+        static Biome Nearest(int x, int z, const Corner* first, int stride);
+        uint64_t zoomSeed;
         std::array<std::vector<LegacyOctave>, 2> fields;
     };
 

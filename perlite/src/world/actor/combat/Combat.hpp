@@ -11,6 +11,8 @@ namespace perlin::server::actor {
         double fromX = 0, fromZ = 0;
         Session* by = nullptr;
         float knockback = 0.4f;
+        enum class Source { Direct, Projectile, Explosion, HealingCrystal };
+        Source source = Source::Direct;
     };
 
     class Combat {
@@ -34,7 +36,8 @@ namespace perlin::server::actor {
     private:
         // The part of a blow that gets past the moment after the last one.
         float dealt(entt::entity actor, float damage) const;
-        void hurtDragon(entt::entity dragon, const Blow& blow) const;
+        void beginDragonDeath(entt::entity actor, bool onSpot) const;
+        bool hurtDragon(entt::entity dragon, const Blow& blow) const;
         void split(entt::entity slime) const;
 
         entt::registry* world;

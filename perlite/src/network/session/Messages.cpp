@@ -38,7 +38,8 @@ namespace perlin::server {
         }
     }
 
-    void ClientView::SendText(uint8_t type, const std::string& source, const std::string& message) {
+    void ClientView::SendText(uint8_t type, const std::string& source, const std::string& message,
+                              const std::string& senderXuid) {
         proto::TextPacket t;
         t.needsTranslation = false;
         // The body variant must agree with the message type (MessageOnly / AuthorAndMessage / MessageAndParams).
@@ -47,6 +48,7 @@ namespace perlin::server {
         case proto::TextPacketType::Whisper:
         case proto::TextPacketType::Announcement:
             t.category = proto::TextPacketCategory::Authored;
+            t.xuid = senderXuid;
             break;
         case proto::TextPacketType::Translation:
         case proto::TextPacketType::Popup:

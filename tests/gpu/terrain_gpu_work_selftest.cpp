@@ -157,6 +157,8 @@ TEST(TerrainGpuWork, CompactPagesDrawEveryQuad) {
     g.BeginFrame();
     meshes.Update(false, 0, 0, 16, a, 2);
     EXPECT_TRUE(record(false));
+    EXPECT_EQ(terrain.GetStats().uploadedRecords, 0u);
+    EXPECT_EQ(terrain.GetStats().rebuiltChunks, 0u);
     g.EndFrame();
     g.BeginFrame();
     EXPECT_TRUE(record(true));

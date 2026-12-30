@@ -136,6 +136,9 @@ namespace perlin::gpu {
         conduit::buffer_handle Counts() const {
             return counts;
         }
+        bool BuiltPairedHiz() const {
+            return hizPaired && stats.hizDispatches != 0;
+        }
         const Stats& GetStats() const {
             return stats;
         }
@@ -216,7 +219,7 @@ namespace perlin::gpu {
         uint32_t AllocBlock(uint32_t size);
         void FreeBlock(const RecordBlock& block);
         void Release(const Key& key);
-        void Place(const Key& key, const ChunkMeshStore::Chunk& g);
+        void Place(const Key& key, const ChunkMeshStore::Chunk& g, bool replace = false);
         void UploadRange(uint32_t first, uint32_t count);
         void Layout();
         void UploadCave();
@@ -248,7 +251,7 @@ namespace perlin::gpu {
 
         uint32_t recordCapacity = 0, bucketCapacity = 0, caveCapacity = 0, commandCapacity = 0;
         conduit::bind_group_handle hizGroup;
-        bool hizGather = false;
+        bool hizGather = false, hizPaired = false;
         conduit::texture_handle hizGroupDepth;
         uint64_t hizGroupTextureEpoch = 0;
         uint32_t hizW = 0, hizH = 0, hizLevels = 0;

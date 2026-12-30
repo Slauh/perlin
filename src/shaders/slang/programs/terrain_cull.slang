@@ -75,6 +75,7 @@ static const uint kOptLocalIndices = 8u;
 static const uint kOptNearFirst = 16u;
 static const uint kOptReuseCoarse = 32u;
 static const uint kOptFineDepth = 128u;
+static const uint kOptPackedCorners = 256u;
 // Ordinary early compute visits every previously visible section, so its
 // existing one bit already certifies acceptance. Only rejects need a marker.
 static const uint kEarlyAccepted = 1u;
@@ -176,6 +177,18 @@ bool occluded(SectionRecord r)
     int y0 = p0.y >> shift;
     int x1 = p1.x >> shift;
     int y1 = p1.y >> shift;
+    // With one-pixel expansion, level zero is only selected at the
+    // viewport corners. Mirror the producer's 3x3 layout, including odd edges.
+    if (level == 0u && (params.options & kOptPackedCorners) != 0u)
+    {
+        int dx = int(w) - 3;
+        int dy = int((params.depthHeight + 1u) >> 1u) - 3;
+        x0 = x0 == 0 ? 0 : x0 - dx;
+        x1 = x1 == 0 ? 0 : x1 - dx;
+        y0 = y0 == 0 ? 0 : y0 - dy;
+        y1 = y1 == 0 ? 0 : y1 - dy;
+        w = 3u;
+    }
     // The old min reduction read every sample, even if the first already
     // proved the box potentially visible. Preserve the strict reversed-Z
     // comparison and err on the visible side for non-finite depth values.
@@ -316,6 +329,23 @@ void emit(SectionRecord r, bool late)
     uint at;
     if (needed == 0u || !reserveCommands(r, late, needed, at))
         return;
+
+    // A partially visible section with one run only needs a prefix and a length.
+    // Fixed face indices avoid a dynamically indexed array and the split loop.
+    if (needed == 1u && total != 0u && (!local || total <= kLocalIndexCount))
+    {
+        uint before = (visible & (0u - visible)) - 1u;
+        uint skip = 0u;
+        uint length = 0u;
+        [unroll] for (uint face = 0u; face < 7u; ++face)
+        {
+            uint bit = 1u << face;
+            skip += (before & bit) != 0u ? r.faces[face] : 0u;
+            length += (visible & bit) != 0u ? r.faces[face] : 0u;
+        }
+        writeCommand(at, r.first + skip, length, local, late);
+        return;
+    }
 
     // Stream each run directly. A sentinel closes the last one without
     // per-thread arrays of start offsets and lengths.

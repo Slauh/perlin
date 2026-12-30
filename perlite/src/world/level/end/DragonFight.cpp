@@ -7,6 +7,7 @@
 #include "network/session/Session.hpp"
 #include "server/level/ActorSurroundings.hpp"
 #include "world/actor/ActorManager.hpp"
+#include "world/actor/BlockShape.hpp"
 #include "world/actor/access/Level.hpp"
 #include "world/actor/combat/Blasts.hpp"
 #include "world/actor/component/Components.hpp"
@@ -14,6 +15,8 @@
 #include "world/level/block/Blocks.hpp"
 #include "world/level/chunk/ChunkManager.hpp"
 #include "world/level/end/EndGen.hpp"
+#include "world/level/end/EndFightRules.hpp"
+#include "world/level/end/EndIsland.hpp"
 #include "world/level/levelgen/bedrock/Random.hpp"
 
 #include <algorithm>
@@ -32,7 +35,42 @@ namespace perlin::server {
         std::string NameOf(uint16_t id) {
             return BlockRegistry::Instance().Name(id);
         }
+        constexpr int rim[4][2] = {{3, 0}, {-3, 0}, {0, 3}, {0, -3}};
         constexpr double kEye = 1.62;
+
+        bool outerGateway(const theend::GatewayPoint& gate) {
+            return std::abs(gate[0]) > 512 || std::abs(gate[2]) > 512;
+        }
+
+        auto landingSpot(ChunkManager& world, theend::GatewayPoint center, int radius, bool stone, bool elevated = false) {
+            const ChunkColumn* column = nullptr;
+            int cx = 0, cz = 0;
+            return theend::GatewaySpot(center, radius, stone, [&](int x, int y, int z) {
+                using enum theend::Ground;
+                if (!column || cx != (x >> 4) || cz != (z >> 4)) {
+                    cx = x >> 4;
+                    cz = z >> 4;
+                    column = world.Column(cx, cz);
+                }
+                if (!column)
+                    return Air;
+                const auto id = column->Get(x & 15, y, z & 15);
+                if (id == BlockRegistry::kAir)
+                    return Air;
+                if (BlockLiquid(id))
+                    return Liquid;
+                if (BlockHarmful(id))
+                    return Hazard;
+                const auto& name = BlockRegistry::Instance().Name(id);
+                if (name == "minecraft:end_stone")
+                    return Stone;
+                if (name == "minecraft:bedrock")
+                    return Bedrock;
+                if (name == "minecraft:end_gateway")
+                    return Gateway;
+                return BlockSolid(id) ? Solid : Plant;
+            }, elevated);
+        }
 
         entt::handle placeCrystal(ActorManager& actors, const theend::Spike& pillar) {
             return actors.Spawn().crystal(pillar.x + 0.5, pillar.height + 1, pillar.z + 0.5, true);
@@ -41,6 +79,9 @@ namespace perlin::server {
 
     void DragonFight::Load(const std::string& dir) {
         directory = dir;
+        gatewayTerrain.reset();
+        trips.clear();
+        gatewayExits.clear();
         crystalGone.assign(10, false);
         loaded = true;
         if (dir.empty())
@@ -59,7 +100,11 @@ namespace perlin::server {
                 words >> portalY;
             else if (key == "portal_active")
                 words >> podiumActive;
-            else if (key == "gateways")
+            else if (key == "rim") {
+                words >> rimMask;
+                rimMask &= 15;
+                restoreRim = rimMask != 0;
+            } else if (key == "gateways")
                 words >> gatewaysOpened;
             else if (key == "crystal_gone") {
                 int i;
@@ -89,6 +134,7 @@ namespace perlin::server {
             << "previously_killed " << previouslyKilled << '\n'
             << "portal_y " << portalY << '\n'
             << "portal_active " << podiumActive << '\n'
+            << "rim " << rimMask << '\n'
             << "gateways " << gatewaysOpened << '\n'
             << "crystal_gone";
         for (size_t i = 0; i < crystalGone.size(); i++)
@@ -171,16 +217,8 @@ namespace perlin::server {
     std::vector<std::array<int, 3>> DragonFight::Anchors() const {
         std::vector<std::array<int, 3>> out{{0, 0, 9}};
         for (const Trip& t : trips) {
-            const double len = std::max(1e-6, std::hypot(t.gateway[0], t.gateway[2]));
-            const double dx = t.gateway[0] / len, dz = t.gateway[2] / len;
-            if (t.stage == 0) {
-                for (int k = -16; k <= 16; k += 2)
-                    out.push_back({static_cast<int>(std::floor(dx * (1024.0 + 16.0 * k))) >> 4,
-                                   static_cast<int>(std::floor(dz * (1024.0 + 16.0 * k))) >> 4, 1});
-            } else {
-                out.push_back(
-                    {static_cast<int>(std::floor(t.ex)) >> 4, static_cast<int>(std::floor(t.ez)) >> 4, 2});
-            }
+            if (t.stage != 0)
+                out.push_back({t.ex >> 4, t.ez >> 4, t.stage == 2 ? 4 : 3});
         }
         return out;
     }
@@ -232,11 +270,49 @@ namespace perlin::server {
                 Save();
                 break;
             }
-        if (respawnStage >= 0 && std::ranges::find(respawnCrystals, id) != respawnCrystals.end() &&
-            respawnStage < 3) {
-            // Breaking one of the four stops the respawn; the portal comes back.
-            respawnStage = -1;
-            respawnCrystals.clear();
+        for (size_t i = 0; i < rimIds.size(); ++i) {
+            if (rimIds[i] != id)
+                continue;
+            rimIds[i] = 0;
+            rimMask &= ~(1u << i);
+            if (respawnTicks >= 0) {
+                ClearRitual();
+                PlacePodium(true);
+            }
+            Save();
+            break;
+        }
+    }
+
+    void DragonFight::ClearRitual() {
+        auto& mobs = server.actors.In(kEnd);
+        for (const auto& [index, id] : pillarCrystal)
+            if (const auto crystal = mobs.Find(id)) {
+                crystal.remove<actor::Beam>();
+                crystal.get<actor::EndCrystal>().protectedByRitual = false;
+            }
+        for (const auto id : respawnCrystals)
+            if (const auto crystal = mobs.Find(id))
+                crystal.remove<actor::Beam>();
+        respawnCrystals.clear();
+        respawnTicks = -1;
+    }
+
+    // End crystals are outside the creature save stream. Restore by rim position, never by runtime ID.
+    void DragonFight::RestoreRim() {
+        auto& mobs = server.actors.In(kEnd);
+        restoreRim = false;
+        for (size_t i = 0; i < rimIds.size(); ++i) {
+            if (!(rimMask & (1u << i)))
+                continue;
+            const auto crystal = mobs.Spawn().crystal(rim[i][0] + 0.5, portalY + 1, rim[i][1] + 0.5, false);
+            rimIds[i] = crystal.get<actor::ActorId>().value;
+        }
+        if (rimMask == 15) {
+            respawnCrystals.assign(rimIds.begin(), rimIds.end());
+            respawnTicks = 0;
+            PlacePodium(false);
+        } else if (!podiumActive) {
             PlacePodium(true);
         }
     }
@@ -249,7 +325,7 @@ namespace perlin::server {
         const int oy = portalY;
         for (int dx = -4; dx <= 4; dx++)
             for (int dz = -4; dz <= 4; dz++)
-                for (int dy = -1; dy <= 32; dy++) {
+                for (int dy = -1; dy <= 4; dy++) {
                     const int d2 = dx * dx + dy * dy + dz * dz;
                     const bool inside = d2 < 6.25, ring = d2 < 12.25;
                     if (!inside && !ring)
@@ -299,11 +375,17 @@ namespace perlin::server {
 
     void DragonFight::SpawnGateway() {
         const auto& slots = theend::Gateways(server.config.seed);
-        if (gatewaysOpened >= static_cast<int>(slots.size()))
-            return;
+        if (gatewaysOpened < 0 || gatewaysOpened >= static_cast<int>(slots.size()))
+            gatewaysOpened = 0;
         const theend::GatewaySlot& g = slots[static_cast<size_t>(gatewaysOpened++)];
         server.dimensions.World(kEnd).Load({g.x >> 4, g.z >> 4});
         PlaceGateway(g.x, g.y, g.z);
+        const theend::GatewayPoint gate{g.x, g.y, g.z};
+        if (!gatewayExits.contains(gate)) {
+            auto& trip = trips.emplace_back();
+            trip.gateway = gate;
+            trip.linkOnly = true;
+        }
         for (Session* s : server.players.In(kEnd))
             s->PlaySoundTo("random.explode", g.x + 0.5, g.y + 0.5, g.z + 0.5, 4.0f, 1.0f);
     }
@@ -311,10 +393,10 @@ namespace perlin::server {
     void DragonFight::DragonKilled(uint64_t id) {
         if (id != dragon)
             return;
-        dragon = 0;
         for (Session* s : server.players.In(kEnd))
             HideBossBar(*s);
         barShown.clear();
+        dragon = 0;
         SpawnGateway();
         PlacePodium(true);
         if (!previouslyKilled)
@@ -384,7 +466,7 @@ namespace perlin::server {
             int y = Top(0, 0) - 1;
             while (y > 0 && NameOf(server.dimensions.BlockAt({kEnd, 0, y, 0})) == "minecraft:bedrock")
                 y--;
-            portalY = std::max(1, y);
+            portalY = std::max(1, y + 1);
             nodes.clear();
             PlacePodium(killed);
             Save();
@@ -392,18 +474,26 @@ namespace perlin::server {
         if (tickCount % 100 == 1)
             ChunksReady(-9 * 16, -9 * 16, 9 * 16 + 15, 9 * 16 + 15);
         ActorManager& mobs = server.actors.In(kEnd);
-        if (!mobs.Find(dragon))
+        if (restoreRim && killed) {
+            if (!ChunksReady(-4, -4, 4, 4))
+                return;
+            RestoreRim();
+        }
+        if (dragon && !mobs.Find(dragon)) {
+            for (Session* s : server.players.In(kEnd))
+                HideBossBar(*s);
             dragon = 0;
-        if (!killed && !dragon && respawnStage < 0) {
+        }
+        if (!killed && !dragon && respawnTicks < 0) {
             if (!ChunksReady(-16, -16, 15, 15))
                 return;
-            if (const auto spawned = mobs.Spawn().dragon(0.5, 128.0, 0.5)) {
+            if (const auto spawned = mobs.Spawn().dragon(0.0, 128.0, 0.0)) {
                 dragon = spawned.get<actor::ActorId>().value;
                 barShown.clear();
                 barHealth = -1;
             }
         }
-        if (respawnStage >= 0)
+        if (respawnTicks >= 0)
             TickRespawn();
         if (tickCount % 5 == 0)
             UpdateBossBar();
@@ -423,30 +513,28 @@ namespace perlin::server {
                 at.y < y + 3)
                 return false;
         }
-        mobs.Spawn().crystal(x + 0.5, y + 1, z + 0.5, false);
+        const auto placed = mobs.Spawn().crystal(x + 0.5, y + 1, z + 0.5, false);
         if (!by.Creative()) {
             by.Inventory().TakeHeld(1);
             by.SendHeldSlot();
         }
         // Four crystals on the exit portal's rim bring the dragon back.
-        if (by.DimensionId() != kEnd || !killed || respawnStage >= 0 || portalY < 0)
+        if (by.DimensionId() != kEnd || !killed || respawnTicks >= 0 || portalY < 0)
             return true;
-        static const int kRim[4][2] = {{3, 0}, {-3, 0}, {0, 3}, {0, -3}};
-        std::vector<uint64_t> found;
-        for (const auto& r : kRim) {
-            uint64_t at = 0;
-            for (const auto crystal : mobs.All())
-                if (crystal.all_of<actor::EndCrystal>() && !crystal.all_of<actor::Dying>() &&
-                    actor::blockAt(crystal.get<actor::Position>()) == actor::Block{r[0], portalY + 1, r[1]})
-                    at = crystal.get<actor::ActorId>().value;
-            if (!at)
-                return true;
-            found.push_back(at);
+        if (y != portalY)
+            return true;
+        for (size_t i = 0; i < rimIds.size(); ++i) {
+            if (x != rim[i][0] || z != rim[i][1])
+                continue;
+            rimIds[i] = placed.get<actor::ActorId>().value;
+            rimMask |= 1u << i;
+            if (rimMask == 15) {
+                respawnCrystals.assign(rimIds.begin(), rimIds.end());
+                respawnTicks = 0;
+                PlacePodium(false);
+            }
+            break;
         }
-        respawnCrystals = found;
-        respawnStage = 0;
-        respawnTicks = 0;
-        PlacePodium(false);
         Save();
         return true;
     }
@@ -463,37 +551,27 @@ namespace perlin::server {
             for (Session* s : server.players.In(kEnd))
                 s->PlaySoundTo("mob.enderdragon.growl", 0.5, 128.0, 0.5, 4.0f, 1.0f);
         };
+        using enum theend::RitualAction;
         const int t = respawnTicks++;
-        const auto& spikes = theend::Spikes(server.config.seed);
-        switch (respawnStage) {
-        case 0: // the crystals point at the sky above the portal
+        const auto action = theend::ritualAction(t);
+        switch (action) {
+        case AimSky:
             beamAll(0, 128, 0);
-            respawnStage = 1;
-            respawnTicks = 0;
+            if (t == 0)
+                growl();
             break;
-        case 1: // a hundred ticks of growling
-            if (t < 100) {
-                if (t == 0 || t == 50 || t == 51 || t == 52 || t >= 95)
-                    growl();
-            } else {
-                respawnStage = 2;
-                respawnTicks = 0;
-            }
+        case Growl:
+            growl();
             break;
-        case 2: { // each pillar in turn: the beam moves to it, then it is blown out and rebuilt
-            const bool first = t % 40 == 0, last = t % 40 == 39;
-            if (!first && !last)
-                break;
-            const size_t index = static_cast<size_t>(t / 40);
-            if (index >= spikes.size()) {
-                if (first) {
-                    respawnStage = 3;
-                    respawnTicks = 0;
-                }
-                break;
-            }
-            const theend::Spike& s = spikes[index];
-            if (first) {
+        case Wait:
+            break;
+        case AimPillar:
+        case Blast:
+        case Build: {
+            const auto index = static_cast<size_t>((t - theend::pillarStart) / 40);
+            const auto& spikes = theend::Spikes(server.config.seed);
+            const auto& s = spikes[index];
+            if (action == AimPillar) {
                 beamAll(s.x, s.height + 1, s.z);
                 break;
             }
@@ -501,58 +579,53 @@ namespace perlin::server {
                 respawnTicks--; // try again next tick
                 break;
             }
-            // The pillar's old crystal goes quietly; the new one comes with the rebuilt pillar.
-            if (const auto it = pillarCrystal.find(static_cast<int>(index)); it != pillarCrystal.end()) {
-                mobs.Remove(it->second);
-                pillarCrystal.erase(it);
+            if (action == Blast) {
+                // The pillar's old crystal goes quietly; the new one comes with the rebuilt pillar.
+                if (const auto it = pillarCrystal.find(static_cast<int>(index)); it != pillarCrystal.end()) {
+                    mobs.Remove(it->second);
+                    pillarCrystal.erase(it);
+                }
+                for (int x = s.x - 10; x <= s.x + 10; x++)
+                    for (int z = s.z - 10; z <= s.z + 10; z++)
+                        for (int y = s.height - 10; y <= s.height + 10; y++)
+                            if (y >= 0 && server.dimensions.BlockAt({kEnd, x, y, z}) != BlockRegistry::kAir)
+                                server.blocks.Write({kEnd, x, y, z}, BlockRegistry::kAir);
+                blasts.explode(s.x + 0.5, s.height, s.z + 0.5, 5.0f, 0, true);
+                crystalGone[index] = true;
+                break;
             }
-            for (int x = s.x - 10; x <= s.x + 10; x++)
-                for (int z = s.z - 10; z <= s.z + 10; z++)
-                    for (int y = s.height - 10; y <= s.height + 10; y++)
-                        if (y >= 0 && server.dimensions.BlockAt({kEnd, x, y, z}) != BlockRegistry::kAir)
-                            server.blocks.Write({kEnd, x, y, z}, BlockRegistry::kAir);
-            blasts.explode(s.x + 0.5, s.height, s.z + 0.5, 5.0f, 0, true);
             theend::PlaceSpike(s, [&](int x, int y, int z, uint16_t block) {
                 if (server.dimensions.BlockAt({kEnd, x, y, z}) != block)
                     server.blocks.Write({kEnd, x, y, z}, block);
             });
             const auto crystal = placeCrystal(mobs, s);
             crystal.emplace<actor::Beam>(0, 128, 0);
+            crystal.get<actor::EndCrystal>().protectedByRitual = true;
             pillarCrystal[static_cast<int>(index)] = crystal.get<actor::ActorId>().value;
             server.blocks.Write({kEnd, s.x, s.height + 1, s.z}, B("minecraft:fire"));
             crystalGone[index] = false;
             break;
         }
-        case 3: // the dragon
-            if (t >= 100) {
-                for (const auto& [pillar, id] : pillarCrystal)
-                    if (const auto crystal = mobs.Find(id))
-                        crystal.remove<actor::Beam>();
-                for (uint64_t id : respawnCrystals)
-                    if (const auto crystal = mobs.Find(id)) {
-                        const auto& at = crystal.get<actor::Position>();
-                        mobs.Combat().vanish(crystal);
-                        blasts.queue(at.x, at.y, at.z, 6.0f, id, false);
-                    }
-                respawnCrystals.clear();
-                respawnStage = -1;
-                killed = false;
-                if (const auto spawned = mobs.Spawn().dragon(0.5, 128.0, 0.5)) {
-                    dragon = spawned.get<actor::ActorId>().value;
-                    barShown.clear();
-                    barHealth = -1;
+        case Finish: {
+            const auto crystals = respawnCrystals;
+            ClearRitual();
+            rimMask = 0;
+            rimIds.fill(0);
+            for (const auto id : crystals)
+                if (const auto crystal = mobs.Find(id)) {
+                    const auto at = crystal.get<actor::Position>();
+                    mobs.Combat().vanish(crystal);
+                    blasts.queue(at.x, at.y, at.z, 6.0f, id, false);
                 }
-                Save();
-            } else if (t >= 80) {
-                growl();
-            } else if (t == 0) {
-                beamAll(0, 128, 0);
-            } else if (t < 5) {
-                growl();
+            killed = false;
+            if (const auto spawned = mobs.Spawn().dragon(0.0, 128.0, 0.0)) {
+                dragon = spawned.get<actor::ActorId>().value;
+                barShown.clear();
+                barHealth = -1;
             }
+            Save();
             break;
-        default:
-            respawnStage = -1;
+        }
         }
     }
 
@@ -593,24 +666,12 @@ namespace perlin::server {
 
     void DragonFight::SendThrough(Session& who, const std::array<int, 3>& gate,
                                   const std::array<int, 3>& to) {
-        // Onto the tallest block near the exit (not bedrock), or on top of the exit's frame.
-        int bx = to[0], by = to[1] + 2, bz = to[2], best = -1;
-        for (int dx = -5; dx <= 5; dx++)
-            for (int dz = -5; dz <= 5; dz++) {
-                if (dx == 0 && dz == 0)
-                    continue;
-                for (int yy = 255; yy > std::max(best, 0); yy--) {
-                    const uint16_t b = server.dimensions.BlockAt({kEnd, to[0] + dx, yy, to[2] + dz});
-                    if (BlockSolid(b) && NameOf(b) != "minecraft:bedrock") {
-                        best = yy;
-                        bx = to[0] + dx;
-                        by = yy;
-                        bz = to[2] + dz;
-                        break;
-                    }
-                }
-            }
-        who.Teleport(bx + 0.5, by + 1 + kEye, bz + 0.5);
+        // Saved links refer to frames. Resolve the landing against the current
+        // terrain so an edited or obstructed arrival cannot bury the player.
+        const bool outer = outerGateway(to);
+        const auto spot = landingSpot(server.dimensions.World(kEnd), to, outer ? 16 : 48, false, outer);
+        const auto [x, y, z] = spot.value_or(theend::GatewayPoint{to[0], to[1] + 2, to[2]});
+        who.Teleport(x + 0.5, y + 1 + int(outer && spot.has_value()) + kEye, z + 0.5);
         for (Session* s : server.players.In(kEnd))
             s->PlaySoundTo("mob.endermen.portal", gate[0] + 0.5, gate[1] + 0.5, gate[2] + 0.5, 1.0f, 1.0f);
     }
@@ -618,31 +679,27 @@ namespace perlin::server {
     void DragonFight::TickGatewayTrips() {
         for (auto it = trips.begin(); it != trips.end();) {
             Trip& t = *it;
-            Session* who = server.players.Find(t.player);
-            if (!who || who->DimensionId() != kEnd ||
-                std::hypot(who->X() - (t.gateway[0] + .5), who->Z() - (t.gateway[2] + .5)) > 2.0 ||
-                std::abs(who->Y() - 1.62 - t.gateway[1]) > 3.0 ||
-                std::chrono::steady_clock::now() - t.started > std::chrono::seconds(60)) {
+            Session* who = t.linkOnly ? nullptr : server.players.Find(t.player);
+            const bool expired = std::chrono::steady_clock::now() - t.started > std::chrono::seconds(60);
+            if (expired || (!t.linkOnly && (!who || who->DimensionId() != kEnd ||
+                    std::hypot(who->X() - (t.gateway[0] + .5), who->Z() - (t.gateway[2] + .5)) > 2.0 ||
+                    std::abs(who->Y() - kEye - t.gateway[1]) > 3.0))) {
                 if (who && who->DimensionId() == kEnd)
                     who->portalCooldown = 0;
                 it = trips.erase(it);
                 continue;
             }
-            const double len = std::max(1e-6, std::hypot(t.gateway[0], t.gateway[2]));
-            const double dx = t.gateway[0] / len, dz = t.gateway[2] / len;
             ChunkManager& end = server.dimensions.World(kEnd);
-            const auto empty = [&](double px, double pz) {
-                const ChunkColumn* c =
-                    end.Column(static_cast<int>(std::floor(px)) >> 4, static_cast<int>(std::floor(pz)) >> 4);
-                if (!c)
-                    return true;
-                for (int s = 0; s < kSections; s++) {
-                    const ChunkSection& sec = c->SectionAt(s);
-                    if (!sec.Uniform() || sec.uniform != BlockRegistry::kAir)
-                        return false;
+            // Another visitor or the dragon-death job may already have linked this frame.
+            if (auto known = gatewayExits.find(t.gateway); known != gatewayExits.end()) {
+                if (t.linkOnly) {
+                    it = trips.erase(it);
+                    continue;
                 }
-                return true;
-            };
+                t.stage = 2;
+                t.ex = known->second[0];
+                t.ez = known->second[2];
+            }
             if (t.stage == 2) {
                 const auto exit = gatewayExits.find(t.gateway);
                 if (exit == gatewayExits.end()) {
@@ -650,7 +707,8 @@ namespace perlin::server {
                     continue;
                 }
                 const auto to = exit->second;
-                if (!ChunksReady(to[0] - 16, to[2] - 16, to[0] + 16, to[2] + 16, true)) {
+                const int reach = outerGateway(to) ? 17 : 49;
+                if (!ChunksReady(to[0] - reach, to[2] - reach, to[0] + reach, to[2] + reach, true)) {
                     ++it;
                     continue;
                 }
@@ -660,78 +718,34 @@ namespace perlin::server {
                 continue;
             }
             if (t.stage == 0) {
-                // The columns 1024 blocks out, and 16 steps of 16 either way of it.
-                bool ready = true;
-                for (int k = -16; k <= 16; k++) {
-                    const double px = dx * (1024.0 + 16.0 * k), pz = dz * (1024.0 + 16.0 * k);
-                    const ChunkPos p{static_cast<int>(std::floor(px)) >> 4,
-                                     static_cast<int>(std::floor(pz)) >> 4};
-                    if (!end.Peek(p)) {
-                        end.Request(p, true);
-                        ready = false;
-                    }
-                }
-                if (!ready) {
+                if (!gatewayTerrain)
+                    gatewayTerrain.emplace(server.config.seed);
+                if (!t.route)
+                    t.route.emplace(t.gateway[0], t.gateway[2]);
+                // Inspect unmodified density instead of requesting up to 33
+                // decorated chunks. Bound the work even when crossing the void.
+                if (!t.route->Advance([&](int cx, int cz) { return gatewayTerrain->HasLand(cx, cz); })) {
                     ++it;
                     continue;
                 }
-                double px = dx * 1024.0, pz = dz * 1024.0;
-                for (int i = 16; !empty(px, pz) && i-- > 0;)
-                    px -= dx * 16.0, pz -= dz * 16.0;
-                for (int i = 16; empty(px, pz) && i-- > 0;)
-                    px += dx * 16.0, pz += dz * 16.0;
-                t.ex = px;
-                t.ez = pz;
+                t.ex = t.route->X();
+                t.ez = t.route->Z();
                 t.stage = 1;
             }
-            const int cx = static_cast<int>(std::floor(t.ex)) >> 4,
-                      cz = static_cast<int>(std::floor(t.ez)) >> 4;
-            if (!ChunksReady(cx * 16 - 16, cz * 16 - 16, cx * 16 + 31, cz * 16 + 31, true)) {
+            // Allow 16 blocks for the stone search, 16 for the high point and
+            // one more for the gateway frame across the chunk boundary.
+            if (!ChunksReady(t.ex - 33, t.ez - 33, t.ex + 33, t.ez + 33, true)) {
                 ++it;
                 continue;
             }
-            // A spot on end stone with two blocks of air above, nearest the chunk's centre.
-            const uint16_t endStone = B("minecraft:end_stone");
-            bool island = false;
-            int ix = 0, iy = 0, iz = 0;
-            double bestD = 1e300;
-            for (int lx = 0; lx < 16; lx++)
-                for (int lz = 0; lz < 16; lz++)
-                    for (int y = 254; y >= 1; y--) {
-                        const int wx = cx * 16 + lx, wz = cz * 16 + lz;
-                        if (end.GetBlock(wx, y, wz) != endStone ||
-                            end.GetBlock(wx, y + 1, wz) != BlockRegistry::kAir ||
-                            end.GetBlock(wx, y + 2, wz) != BlockRegistry::kAir)
-                            continue;
-                        const double d =
-                            (lx - 8.0) * (lx - 8.0) + (lz - 8.0) * (lz - 8.0) + (y - 8.0) * (y - 8.0) * 0.0;
-                        if (d < bestD) {
-                            bestD = d;
-                            ix = wx;
-                            iy = y;
-                            iz = wz;
-                            island = true;
-                        }
-                        break;
-                    }
-            if (!island) {
-                // Nothing out there: a small island of end stone at y 75, as the game's end island
-                // feature makes it.
-                ix = static_cast<int>(std::floor(t.ex + 0.5));
-                iy = 75;
-                iz = static_cast<int>(std::floor(t.ez + 0.5));
-                bedrock::LegacyRandom r(
-                    static_cast<int64_t>(server.config.seed ^ (static_cast<int64_t>(ix) * 31 + iz)));
-                float size = static_cast<float>(r.NextInt(3)) + 4.0f;
-                for (int i = 0; size > 0.5f; i--) {
-                    for (int j = static_cast<int>(std::floor(-size)); j <= static_cast<int>(std::ceil(size));
-                         j++)
-                        for (int k = static_cast<int>(std::floor(-size));
-                             k <= static_cast<int>(std::ceil(size)); k++)
-                            if (static_cast<float>(j * j + k * k) <= (size + 1.0f) * (size + 1.0f))
-                                server.blocks.Write({kEnd, ix + j, iy + i, iz + k}, endStone);
-                    size -= static_cast<float>(r.NextInt(2)) + 0.5f;
-                }
+            const auto spot = landingSpot(end, {t.ex, 0, t.ez}, 16, true);
+            const auto [ix, iy, iz] = spot.value_or(theend::GatewayPoint{t.ex, 75, t.ez});
+            if (!spot) {
+                const uint16_t endStone = B("minecraft:end_stone");
+                bedrock::MersenneTwister random(theend::gatewayIslandSeed(ix, iy, iz));
+                theend::islandLayers(random, ix, iy, iz, [&](int x, int y, int z) {
+                    server.blocks.Write({kEnd, x, y, z}, endStone);
+                });
             }
             // The exit gateway: ten blocks above the tallest block within 16 of that spot.
             int tx = ix, ty = iy, tz = iz;
@@ -749,6 +763,10 @@ namespace perlin::server {
             gatewayExits[t.gateway] = exit;
             gatewayExits[exit] = t.gateway;
             Save();
+            if (t.linkOnly) {
+                it = trips.erase(it);
+                continue;
+            }
             t.stage = 2;
             ++it;
         }

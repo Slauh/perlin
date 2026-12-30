@@ -1,4 +1,6 @@
 #include "server/blocks/BlockUse.hpp"
+#include "server/blocks/BlockDrops.hpp"
+#include "world/level/block/BlockCatalog.hpp"
 
 #include "network/session/Session.hpp"
 #include "world/level/block/PlacementState.hpp"
@@ -16,9 +18,9 @@
 namespace perlin::server {
     BlockUse::BlockUse(LevelBlocks& blocks, const BlockRuleTable& table, Redstone& redstone,
                        ContainerWindows& windows, Containers& containers, const PlayerList& players,
-                       SleepCycle& sleep)
+                       SleepCycle& sleep, BlockDrops& drops)
         : blocks(blocks), table(table), redstone(redstone), windows(windows), containers(containers),
-          players(players), sleep(sleep) {}
+          players(players), sleep(sleep), drops(drops) {}
 
     bool BlockUse::Use(Session& by, const BlockPos& at) {
         const auto block = blocks.Read(at);
@@ -29,6 +31,22 @@ namespace perlin::server {
             return c && CampfireBehaviour::PutOn(*c, by);
         }
         const std::string& name = bedrock::Blocks::Get().NameOf(*block);
+        if (name == "minecraft:sweet_berry_bush" && by.GameMode() != 2) {
+            const auto& states = bedrock::Blocks::Get();
+            const int age = states.Int(*block, "growth").value_or(0);
+            const auto& held = by.Inventory().Held();
+            const auto* item = held.Empty() ? nullptr : BlockCatalog::Instance().ItemById(held.networkId);
+            if (age < 2 || (age < 3 && item && item->name == "minecraft:bone_meal"))
+                return false;
+            const auto picked = states.With(*block, "growth", int32_t(1));
+            if (picked == *block || picked == BlockRegistry::kAir)
+                return false;
+            blocks.Write(at, picked);
+            drops.Harvest(at, "minecraft:sweet_berries", age - 1, 1);
+            for (auto* player : players.In(at.dimension))
+                player->PlaySoundTo("block.sweet_berry_bush.pick", at.x + 0.5, at.y + 0.5, at.z + 0.5, 1, 1);
+            return true;
+        }
         if (name == "minecraft:bed" || name.ends_with("_bed")) {
             sleep.LieDown(by, at.x, at.y, at.z);
             return true;

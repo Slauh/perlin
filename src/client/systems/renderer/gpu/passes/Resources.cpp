@@ -409,15 +409,26 @@ namespace perlin {
         pendingSinks.push_back(std::move(sink));
     }
 
-    void RenderContext_rhi::ResolveCapture(conduit::command_list& list, const Target& target) {
+    void RenderContext_rhi::RequestWorldCapture(CaptureSink sink) {
+        if (!initialized || !sink)
+            return;
+        std::lock_guard lock(captureMutex);
+        worldSinks.push_back(std::move(sink));
+        worldCapturePending.store(true, std::memory_order_release);
+    }
+
+    void RenderContext_rhi::ResolveCapture(conduit::command_list& list, const Target& target, bool worldOnly) {
         std::vector<CaptureSink> sinks;
         std::vector<std::string> shots;
         {
             std::lock_guard lock(captureMutex);
-            sinks.assign(std::make_move_iterator(pendingSinks.begin()),
-                         std::make_move_iterator(pendingSinks.end()));
-            pendingSinks.clear();
-            shots.swap(pendingShots);
+            auto& queue = worldOnly ? worldSinks : pendingSinks;
+            sinks.assign(std::make_move_iterator(queue.begin()), std::make_move_iterator(queue.end()));
+            queue.clear();
+            if (worldOnly)
+                worldCapturePending.store(false, std::memory_order_release);
+            else
+                shots.swap(pendingShots);
         }
         if (sinks.empty() && shots.empty())
             return;

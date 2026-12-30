@@ -1,6 +1,7 @@
 #pragma once
 #include "client/systems/diagnostics/SceneTest.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -52,6 +53,17 @@ namespace perlin::bench {
     Pose ScenePose(Scene id, double elapsedSeconds);
 
     struct Telemetry {
+        std::array<float, 3> previousCamera{};
+        size_t cameraMovedFrames = 0, pairedHizFrames = 0;
+        bool hasCamera = false;
+
+        void ObserveCamera(const float (&position)[3]) {
+            const std::array next{position[0], position[1], position[2]};
+            cameraMovedFrames += hasCamera && previousCamera != next;
+            previousCamera = next;
+            hasCamera = true;
+        }
+
         size_t hudVisibleFrames = 0, modGfxFrames = 0;
         uint64_t modGfxRanges = 0;
         double hudScreensMs = 0, modGfxMs = 0;
@@ -66,6 +78,8 @@ namespace perlin::bench {
         size_t meshedAtStart = 0, meshedAtEnd = 0, peakPending = 0;
         size_t gpuCullFrames = 0, occlusionFrames = 0, reusedCullFrames = 0, asyncCullFrames = 0,
                safeModeFrames = 0, replayedTerrainFrames = 0;
+        size_t nonReplayFrames = 0;
+        double replayFrameMs = 0, nonReplayFrameMs = 0;
         size_t localIndexFrames = 0, lateSkyFrames = 0, bloomMaskedFrames = 0, hizDispatches = 0,
                nearFirstFrames = 0;
         uint64_t terrainVertexBytes = 0, terrainIndexBytes = 0, packedVertexBytes = 0;

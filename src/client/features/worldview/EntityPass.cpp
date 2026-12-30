@@ -151,7 +151,7 @@ namespace perlin::worldview {
         }
         ein.ownNametag = options.thirdPersonNametag;
         ein.ownLeftHanded = options.hand.leftHanded;
-        ein.nametags = options.showHud || replayCtl.Playing();
+        ein.nametags = !f.worldCapture && (options.showHud || replayCtl.Playing());
         ein.nametagBackground = options.nametagBackground;
         ein.nametagShadow = options.nametagShadow;
         ein.perlinBadges = options.perlinBadges;
@@ -202,11 +202,12 @@ namespace perlin::worldview {
             ein.pixelScale =
                 fh > 0 ? 2.0f * std::tan(glm::radians(camera.fov) * 0.5f) / static_cast<float>(fh) : 0.0f;
             ein.lineWidthPx = std::max(2.5f, static_cast<float>(fw) / 1920.0f * 2.5f);
-            ein.chunkBorders = debugOverlay.state.chunkBorders;
-            ein.hitboxes = debugOverlay.state.hitboxes;
+            ein.chunkBorders = !f.worldCapture && debugOverlay.state.chunkBorders;
+            ein.hitboxes = !f.worldCapture && debugOverlay.state.hitboxes;
             ein.playerPos = glm::dvec3(camera.x, camera.y - 1.62, camera.z);
         }
-        if (!interaction.aimHit.fluidHit && interaction.aimHit.kind == AimHit::Kind::Block && (options.showHud || f.preview.showOutline)) {
+        if (!f.worldCapture && !interaction.aimHit.fluidHit && interaction.aimHit.kind == AimHit::Kind::Block &&
+            (options.showHud || f.preview.showOutline)) {
             ein.bedrockOutline = options.BedrockRendering();
             if (ein.bedrockOutline) {
                 if (!f.live && !previewLevel)

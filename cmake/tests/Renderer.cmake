@@ -106,6 +106,7 @@ add_test(NAME cloud_transport_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_
 add_test(NAME graphics_backends COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer/graphics_backends.cmake")
 add_test(NAME framegen_reprojection_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer/framegen_reprojection_selftest.py")
 add_test(NAME terrain_history_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer/terrain_history_selftest.py")
+add_test(NAME terrain_single_run_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer/terrain_single_run_selftest.py")
 add_test(NAME terrain_coarse_reuse_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer/terrain_coarse_reuse_selftest.py")
 add_test(NAME taa_history_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer/taa_history_selftest.py")
 add_test(NAME webgpu_skin_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer/webgpu_skin_selftest.py")

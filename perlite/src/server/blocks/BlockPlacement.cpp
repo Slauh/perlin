@@ -142,10 +142,16 @@ namespace perlin::server {
                });
     }
 
-    bool BlockPlacement::KeepsWater(const BlockPos& at, uint16_t block) const {
-        const uint16_t there = blocks.Read(at).value_or(BlockRegistry::kAir);
-        const bool source = waterlog::IsWater(there) && table[there].fluidDepth == 0;
-        return waterlog::Holds(block) && (source || waterlog::IsWater(blocks.ReadLiquid(at)));
+    std::optional<uint16_t> BlockPlacement::RetainedWater(const BlockPos& at, uint16_t block) const {
+        if (!waterlog::Holds(block))
+            return std::nullopt;
+        const auto main = blocks.Read(at).value_or(BlockRegistry::kAir);
+        if (waterlog::IsWater(main))
+            return main;
+        const auto layer = blocks.ReadLiquid(at);
+        if (waterlog::IsWater(layer))
+            return layer;
+        return std::nullopt;
     }
 
     bool BlockPlacement::PlaceNew(Session& by, const BlockPos& at, uint16_t base, const PlacementAim& aim,
@@ -155,10 +161,11 @@ namespace perlin::server {
         if (!Known(block))
             return false;
         // All of it is checked before anything is written. Each half counts as there for the other.
-        std::vector<PlannedBlock> planned{{at, block, KeepsWater(at, block)}};
-        if (const auto other = OtherHalfOf(registry, block)) {
+        std::vector<PlannedBlock> planned{{at, block, RetainedWater(at, block)}};
+        if (const auto other = OtherHalfOf(registry, block);
+            other && table[block].growth != BlockRules::Growth::Pitcher) {
             const BlockPos beside = at.Offset(other->offset);
-            planned.push_back({beside, other->block, KeepsWater(beside, other->block)});
+            planned.push_back({beside, other->block, RetainedWater(beside, other->block)});
         }
         const bool fits = std::ranges::all_of(planned, [&](const PlannedBlock& plan) {
             const auto there = blocks.Read(plan.at);
@@ -174,8 +181,10 @@ namespace perlin::server {
         const ItemStack held = by.Inventory().Held();
         for (const PlannedBlock& plan : planned) {
             blocks.Write(plan.at, plan.block, plan.at == at ? BlockWrite::Placed : BlockWrite::Neighbours);
-            if (plan.water)
-                blocks.WriteLiquid(plan.at, waterlog::Water());
+            if (plan.water) {
+                blocks.WriteLiquid(plan.at, *plan.water);
+                blocks.Schedule(BlockTick::Flow, plan.at, 5);
+            }
         }
         PlacedSound(players, by, at, block);
         containers.Unpack(at, held, aim.face);

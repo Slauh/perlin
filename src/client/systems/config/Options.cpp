@@ -80,7 +80,7 @@ namespace perlin {
         struct StoredExtra {
             bool borderlessFullscreen = false;
             bool backgroundMusic = false;
-            bool providerElytra = false;
+            bool providerElytra = true;
             std::string javaCapeProvider = "vanilla";
             int androidThermalThreshold = 0;
             int androidThermalFps = 45;

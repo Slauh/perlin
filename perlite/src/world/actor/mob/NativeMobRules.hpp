@@ -19,7 +19,11 @@ namespace perlin::server {
             v.animal.goldenDandelion = true;
             v.babyScale = .5f;
         }
-        add("rabbit").variants = {0, 1, 2, 3, 4, 5};
+        auto& rabbit = add("rabbit");
+        rabbit.width = rabbit.height = 0.67f;
+        rabbit.scale = 0.6f;
+        rabbit.babyScale = 0.4f;
+        rabbit.variants = {0, 1, 2, 3, 4, 5};
         add("horse").variants = {0, 1, 2, 3, 4, 5, 6};
         add("llama").variants = {0, 1, 2, 3};
         add("parrot").variants = {0, 1, 2, 3, 4};

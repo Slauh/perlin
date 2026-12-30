@@ -408,6 +408,11 @@ namespace perlin::entity {
             entity->crawling = crawling;
     }
 
+    void EntityTracker::SetCrystalBeam(uint64_t rid, const glm::ivec3& target) {
+        if (auto* e = FindActor(rid); e && e->type == "minecraft:ender_crystal")
+            e->beamTarget = target;
+    }
+
     void EntityTracker::SetScale(uint64_t rid, float scale) {
         if (auto* entity = FindActor(rid))
             entity->scale = scale;
@@ -886,7 +891,7 @@ namespace perlin::entity {
             const bool living = includeMobs && (e.isPlayer || e.attributes.contains("minecraft:health"));
             if (CopyCollisionActor({e.runtimeId, e.uniqueId, e.type, core.get<const Transform>(actor).pos,
                                     boxes.contains(actor) ? boxes.get(actor) : noBox, java.contains(actor),
-                                    living, e.Has(flag::Stackable), deaths.contains(actor)},
+                                    living, e.Has(flag::Stackable), deaths.contains(actor), e.scale},
                                    out[i]))
                 ++i;
         }

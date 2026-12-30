@@ -1,4 +1,5 @@
 #pragma once
+#include "world/actor/access/BodySize.hpp"
 #include "world/actor/Turn.hpp"
 #include "world/actor/component/Baby.hpp"
 #include "world/actor/component/Definition.hpp"
@@ -8,11 +9,6 @@
 #include <entt/entity/registry.hpp>
 
 namespace perlin::server::actor {
-    // An actor's hitbox and the scale of its model.
-    struct Body {
-        float width = 0.6f, height = 1.8f, scale = 1.0f;
-    };
-
     Body bodyOf(const MobDef& def, const SizeClass* size, bool baby);
 
     using Shape = Maybe<Definition, SizeClass, Baby>;

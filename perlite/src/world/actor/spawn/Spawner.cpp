@@ -1,3 +1,4 @@
+#include "world/actor/spawn/AnimalAppearance.hpp"
 #include "world/level/BetaContent.hpp"
 #include "world/actor/spawn/Spawner.hpp"
 
@@ -45,10 +46,14 @@ namespace perlin::server::actor {
             }
         };
 
-        int sheepColor(Random& random) {
-            // Approximate native temperate distribution; climate-specific palettes are not yet applied.
-            const int n = random.below(100000);
-            return n < 81836 ? 0 : n < 86836 ? 15 : n < 91836 ? 8 : n < 96836 ? 7 : n < 99836 ? 12 : 6;
+        int localBiome(const Level& level, const Position& position) {
+            const auto at = blockAt(position);
+            const auto* column = level.blocks().Column(at.x >> 4, at.z >> 4);
+            if (!column)
+                return 1;
+            if (!column->HasBlockBiomes())
+                return column->NetBiome(at.x & 15, at.z & 15);
+            return column->BlockNetBiome(at.x & 15, at.y, at.z & 15);
         }
 
         int16_t itemInHand(const MobDef& def, Random& random) {
@@ -123,8 +128,12 @@ namespace perlin::server::actor {
             if (kind == "minecraft:zombie")
                 mob.emplace_or_replace<AttackDamage>(5.0f);
         }
+        const auto& level = world->ctx().get<Level>();
+        const bool native = !level.server.config.Beta() && level.server.config.generator != "java";
         if (!type->sizes.empty()) {
             resize(mob, random.below(static_cast<int>(type->sizes.size())));
+        } else if (native && std::string_view(def.id) == "minecraft:rabbit") {
+            mob.emplace<Variant>(appearance::rabbitCoat(localBiome(level, {x, y, z}), random.below(100)));
         } else if (!type->variants.empty()) {
             mob.emplace<Variant>(
                 type->variants[static_cast<size_t>(random.below(static_cast<int>(type->variants.size())))]);
@@ -138,7 +147,9 @@ namespace perlin::server::actor {
             }
         }
         if (mob.all_of<Woolly>()) {
-            mob.emplace<Color>(sheepColor(random));
+            const auto climate = native ? appearance::farmClimate(localBiome(level, {x, y, z}))
+                                        : appearance::Climate::Temperate;
+            mob.emplace<Color>(appearance::wool(climate, random.below(100000)));
         }
         auto& rotation = mob.get<Rotation>();
         rotation.yaw = rotation.headYaw = static_cast<float>(random.below(360));

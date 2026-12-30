@@ -10,6 +10,17 @@ using namespace perlin::bench;
 
 namespace {
 
+    TEST(Benchmark, CountsPositionChangesAfterFirstSample) {
+        Telemetry telemetry;
+        float position[]{1, 2, 3};
+        telemetry.ObserveCamera(position);
+        telemetry.ObserveCamera(position);
+        EXPECT_EQ(telemetry.cameraMovedFrames, 0u);
+        position[2] += 0.25f;
+        telemetry.ObserveCamera(position);
+        EXPECT_EQ(telemetry.cameraMovedFrames, 1u);
+    }
+
     TEST(Benchmark, TailAndVariance) {
         const Stats s = Compute({1, 2, 3, 4, 5});
         EXPECT_NEAR(s.p999Ms, 4.996, 1e-9);
@@ -149,6 +160,9 @@ namespace {
     TEST(Benchmark, ReportFields) {
         Report report;
         report.telemetry.replayedTerrainFrames = 42;
+        report.telemetry.replayFrameMs = 84;
+        report.telemetry.nonReplayFrames = 4;
+        report.telemetry.nonReplayFrameMs = 14;
         report.telemetry.samples = 2;
         report.telemetry.hudVisibleFrames = 2;
         report.telemetry.modGfxFrames = 1;
@@ -160,6 +174,8 @@ namespace {
         EXPECT_THAT(json, testing::HasSubstr("\"mod_gfx_ranges\": 96"));
         EXPECT_THAT(json, testing::HasSubstr("\"mean_hud_screens_ms\": 1.5"));
         EXPECT_THAT(json, testing::HasSubstr("\"replayed_terrain_frames\": 42"));
+        EXPECT_THAT(json, testing::HasSubstr("\"mean_replay_frame_to_present_ms\": 2.0000"));
+        EXPECT_THAT(json, testing::HasSubstr("\"mean_non_replay_frame_to_present_ms\": 3.5000"));
         EXPECT_THAT(json, testing::HasSubstr("\"frame_generation\"")) << "json frame generation fields";
         EXPECT_THAT(json, testing::HasSubstr("\"shown_fps\""));
         EXPECT_THAT(json, testing::HasSubstr("\"low_1_percent_fps\"")) << "json fields";

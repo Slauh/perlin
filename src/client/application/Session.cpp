@@ -1,3 +1,5 @@
+#include "client/ui/ChatSender.hpp"
+#include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/HoverItems.hpp"
 #include "util/Log.hpp"
 #include "util/SystemInfo.hpp"
@@ -395,8 +397,11 @@ namespace perlin {
         if (live)
             for (auto& line : live->Events().TakeChat())
                 if (line.deleted || !modHost.FilterIncomingChat(line.text)) {
+                    if (options.chat.heads || !line.senderXuid.empty())
+                        line.senderUuid = ui::chat_sender::resolve(live->ServerUi().tabPlayers, line,
+                                                                   ui::StripFormatCodes);
                     if (line.actions.empty() && line.signature.empty())
-                        chat.AddMessage(line.text, hudAnim.ticks);
+                        chat.AddMessage(line.text, hudAnim.ticks, std::move(line.senderUuid));
                     else {
                         ui::DescribeHoveredItems(line, debugOverlay.state.advancedTooltips);
                         chat.AddRichMessage(std::move(line), hudAnim.ticks);

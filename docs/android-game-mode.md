@@ -14,6 +14,6 @@ Install with the same signing identity to preserve app data. Open Perlin, join a
 adb logcat -s Perlin:I
 ```
 
-Look for Android game mode on resume and Android game phase on changes. Phase values and plugin calls are in [the SDK guide](../vendor/perlin-api/docs/REVISION19.md). Test Battery mode and return to Standard via the device game dashboard if available. Verify the configured limit is unchanged. On Samsung, check Game Booster separately. If recognition is missing and Good Lock is available, use Game Booster+ and Change Game Category for Perlin.
+Look for Android game mode on resume and Android game phase on changes. Phase values and plugin calls are in [the SDK guide](https://github.com/theperlinproject/perlin-api/blob/main/docs/REVISION19.md). Test Battery mode and return to Standard via the device game dashboard if available. Verify the configured limit is unchanged. On Samsung, check Game Booster separately. If recognition is missing and Good Lock is available, use Game Booster+ and Change Game Category for Perlin.
 
 [Android GameManager](https://developer.android.com/reference/android/app/GameManager) · [GameState](https://developer.android.com/reference/android/app/GameState)

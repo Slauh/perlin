@@ -56,7 +56,42 @@ namespace perlin {
     // while scanning columns, and test the depth planes only for survivors.
     class FrustumMaskBatch {
         const float (&planes)[6][4];
-#if (defined(__clang__) || defined(__GNUC__)) && (defined(__SSE2__) || defined(__ARM_NEON))
+#if defined(__SSE2__) || defined(_M_X64)
+        __m128 x, y, z, w, positiveX, positiveY, positiveZ;
+
+    public:
+        explicit FrustumMaskBatch(const float (&p)[6][4]) : planes(p) {
+            x = _mm_loadu_ps(p[0]);
+            y = _mm_loadu_ps(p[1]);
+            z = _mm_loadu_ps(p[2]);
+            w = _mm_loadu_ps(p[3]);
+            _MM_TRANSPOSE4_PS(x, y, z, w);
+            positiveX = _mm_cmple_ps(_mm_setzero_ps(), x);
+            positiveY = _mm_cmple_ps(_mm_setzero_ps(), y);
+            positiveZ = _mm_cmple_ps(_mm_setzero_ps(), z);
+        }
+
+        uint8_t Mask(float x0, float y0, float z0, float x1, float y1, float z1) const {
+            // Exchange endpoints by bit mask so the support vertices keep exact float bits.
+            const auto ax = _mm_set1_ps(x0), ay = _mm_set1_ps(y0), az = _mm_set1_ps(z0);
+            const auto bx = _mm_set1_ps(x1), by = _mm_set1_ps(y1), bz = _mm_set1_ps(z1);
+            const auto dx = _mm_and_ps(positiveX, _mm_xor_ps(ax, bx));
+            const auto dy = _mm_and_ps(positiveY, _mm_xor_ps(ay, by));
+            const auto dz = _mm_and_ps(positiveZ, _mm_xor_ps(az, bz));
+            const auto distance = [&](__m128 a, __m128 b, __m128 c) {
+                const auto xy = _mm_add_ps(_mm_mul_ps(x, _mm_xor_ps(a, dx)),
+                                           _mm_mul_ps(y, _mm_xor_ps(b, dy)));
+                return _mm_add_ps(_mm_add_ps(xy, _mm_mul_ps(z, _mm_xor_ps(c, dz))), w);
+            };
+            const auto zero = _mm_setzero_ps();
+            if (_mm_movemask_ps(_mm_cmplt_ps(distance(ax, ay, az), zero)))
+                return kFrustumOutside;
+            const auto inner = distance(bx, by, bz);
+            return FrustumMaskFrom<4>(planes, x0, y0, z0, x1, y1, z1,
+                                      _mm_movemask_ps(_mm_cmplt_ps(inner, zero)),
+                                      _mm_movemask_ps(_mm_cmpunord_ps(inner, inner)));
+        }
+#elif (defined(__clang__) || defined(__GNUC__)) && defined(__ARM_NEON)
         using Floats = float __attribute__((vector_size(16)));
         using Ints = int __attribute__((vector_size(16)));
         Floats x, y, z, w;

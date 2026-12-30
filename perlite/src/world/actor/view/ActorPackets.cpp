@@ -150,8 +150,8 @@ namespace perlin::server::actor {
         out.flags = flags(actor);
         const auto body = bodyOf(*world, actor);
         out.scale = body.scale;
-        out.width = body.width;
-        out.height = body.height;
+        out.width = body.definitionWidth;
+        out.height = body.definitionHeight;
         if (const auto* target = world->try_get<Target>(actor)) {
             out.target = static_cast<int64_t>(target->player);
         } else if (const auto* hook = world->try_get<FishingHook>(actor)) {

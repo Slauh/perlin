@@ -14,6 +14,7 @@
 
 namespace perlin::server {
     class DragonFight;
+    class BlockRuleTable;
 
     // The parts of the server that actors read and change.
     struct ActorSurroundings {
@@ -31,5 +32,6 @@ namespace perlin::server {
         Redstone& redstone;
         PluginEvents& events;
         ThreadPool& workers;
+        const BlockRuleTable& blockRules;
     };
 }

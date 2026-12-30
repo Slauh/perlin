@@ -100,6 +100,8 @@ namespace perlin::test::handler {
             session.Entities().AddPlayer(1, 1, "first", "First", {}, 0, 0, 0, 0, {}, true);
             session.Entities().AddPlayer(2, 2, "second", "Second", {}, 0, 0, 0, 0, {}, true);
 
+            session.Connection().playerUuid = "first";
+            session.ServerUi().tabPlayers.push_back({"first", "First", {}});
             session.javaWorld.QueueSkin("first", textures);
             EXPECT_TRUE(play.skinQueue.empty());
             auto preview = std::make_shared<entity::SkinData>();
@@ -112,6 +114,9 @@ namespace perlin::test::handler {
             entity::Entity actor;
             ASSERT_TRUE(session.Entities().Find(1, actor));
             EXPECT_EQ(actor.skin, preview);
+            EXPECT_EQ(session.ServerUi().OwnSkin(), preview);
+            EXPECT_EQ(session.ServerUi().tabPlayers.front().skin, preview);
+            EXPECT_EQ(session.Connection().skin.skinRgba, preview->skinRgba);
 
             play.ClearSkinRequests();
             session.javaWorld.QueueSkin("first", {});
@@ -135,6 +140,8 @@ namespace perlin::test::handler {
             ASSERT_TRUE(session.Entities().Find(1, actor));
             ASSERT_TRUE(actor.skin);
             EXPECT_TRUE(actor.skin->skinRgba.empty());
+            EXPECT_EQ(session.ServerUi().OwnSkin(), actor.skin);
+            EXPECT_TRUE(session.Connection().skin.skinRgba.empty());
         }
 
         TEST(PlayerDispatch, CustomSkinKeepsItsGeometry) {

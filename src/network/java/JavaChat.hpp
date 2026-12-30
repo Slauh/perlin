@@ -83,6 +83,7 @@ namespace perlin::java {
         std::vector<ChatAction> actions;
         std::vector<uint8_t> signature;
         bool deleted = false;
+        std::string senderUuid, senderXuid, senderName;
     };
     inline std::string ClickAction(const json::Value& v, std::string inherited) {
         const auto* click = v.Find("clickEvent");

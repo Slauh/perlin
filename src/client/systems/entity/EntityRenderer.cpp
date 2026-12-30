@@ -1018,7 +1018,7 @@ namespace perlin::entity {
             return {};
         ++frameSerial;
         ChooseAnimations(in);
-        std::vector<const Entity*> hooks, bolts;
+        std::vector<const Entity*> hooks, bolts, crystals;
         const auto draw = [&](std::span<const Entity> actors, bool world) {
             if (actors.empty())
                 return;
@@ -1029,6 +1029,8 @@ namespace perlin::entity {
                 if (world) {
                     if (look.fishingLine && e.ownerUid != 0)
                         hooks.push_back(&e);
+                    if (e.beamTarget)
+                        crystals.push_back(&e);
                     if (look.lightning)
                         bolts.push_back(&e);
                 }
@@ -1146,6 +1148,29 @@ namespace perlin::entity {
                 QueueChunkBorders(in);
             QueueFishingLines(hooks, entities, in);
             QueueLightning(bolts, in);
+            for (const auto* crystal : crystals) {
+                const auto feet = crystal->InterpolatedPosition(in.partialTick);
+                const glm::dvec3 target(*crystal->beamTarget);
+                if (glm::all(glm::equal(glm::floor(feet), target)))
+                    continue;
+                const double phase = in.time * 2.0 + double(crystal->runtimeId % 31);
+                const auto from = feet + glm::dvec3(0.0, 1.0 + 0.15 * std::sin(phase), 0.0);
+                const auto to = target + glm::dvec3(0.5);
+                const auto ray = to - from;
+                const double length = glm::length(ray);
+                if (!(length > 0.1 && length < 512.0))
+                    continue;
+                const auto dir = ray / length;
+                const auto axis = std::abs(dir.y) < 0.95 ? glm::dvec3(0, 1, 0) : glm::dvec3(1, 0, 0);
+                const auto right = glm::normalize(glm::cross(dir, axis));
+                const auto up = glm::cross(dir, right);
+                lines.push_back({from, to, 0xd0faadffu, 2.5f, 0xd0ffffffu});
+                for (int i = 0; i < 8; ++i) {
+                    const double angle = phase + i * 0.7853981633974483;
+                    const auto offset = right * std::cos(angle) + up * std::sin(angle);
+                    lines.push_back({from + offset * 0.12, to + offset * 0.65, 0x99cd67ffu, 1.2f, 0x66ffddffu});
+                }
+            }
             if (in.javaBorder) {
                 const auto b = *in.javaBorder;
                 const double radius = std::clamp<double>(in.maxDistance, 16, 128);

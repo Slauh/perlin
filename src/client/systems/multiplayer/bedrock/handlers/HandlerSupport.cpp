@@ -199,6 +199,12 @@ namespace perlin::handlers {
                         tracker.SetAlwaysShowNameTag(rid, *show);
                 continue;
             }
+            if (m.key == MetadataDictionaryEntryKey::BlockTarget && m.type == MetadataDictionaryEntryType::Vec3I) {
+                const auto* value = std::get_if<4>(&m.value);
+                if (const auto* pos = value ? std::get_if<Vec3I>(value) : nullptr)
+                    tracker.SetCrystalBeam(rid, glm::ivec3(pos->x, pos->y, pos->z));
+                continue;
+            }
             if (const auto bed = MetaBedPosition(m)) {
                 bedPosition = bed;
                 continue;

@@ -56,6 +56,19 @@ int main() {
         if (path.size() != 6 || path.back() != Node{0, 70, 0})
             return 8;
     }
+    for (auto travel : {Travel::Air, Travel::Water}) {
+        const auto open = [](Node) { return true; };
+        for (int dy : {-1, 1}) {
+            const Node target{1, 64 + dy, 0};
+            path = FindBedrock({0, 64, 0}, target, travel, open, move);
+            if (path.size() != 1 || path.back() != target)
+                return 9;
+            path = FindBedrock({0, 64, 0}, target, travel,
+                               [dy](Node n) { return n != Node{0, 64 + dy, 0}; }, move);
+            if (path.size() != 2 || path.back() != target)
+                return 10;
+        }
+    }
     std::cout << "Ground navigation: wall, gap, stairs, unreachable target passed\n";
     return 0;
 }

@@ -366,7 +366,7 @@ namespace perlin {
             uint64_t parallelDrawCommands = 0;
             double deviceBeginMs = 0, imageAcquireMs = 0;
             double beginAcquireMs = 0, selectionMs = 0, submitMs = 0, presentMs = 0;
-            bool replayedTerrain = false;
+            bool replayedTerrain = false, pairedHiz = false;
         };
         virtual GpuWork LastGpuWork() const {
             return {};
@@ -395,6 +395,8 @@ namespace perlin {
             return false;
         }
         virtual void RequestFrameCapture(CaptureSink) {}
+        // Capture the resolved world before the hand, GUI and mod overlays.
+        virtual void RequestWorldCapture(CaptureSink) {}
 
         virtual void UploadCrosshair(const Texture& image) = 0;
         virtual void DrawHudCursor(const ui::CursorLayers& layers) = 0;

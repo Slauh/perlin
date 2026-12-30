@@ -49,7 +49,7 @@ namespace perlin::server::actor {
         } else {
             victim = self.find<ActorId>(target.body)->value;
             dealt = !(self.has<Dragon, Sitting>(target.body)) &&
-                    combat.hurt(target.body, {damage, hit.fromX, hit.fromZ, shooter.player, knockback});
+                    combat.hurt(target.body, {damage, hit.fromX, hit.fromZ, shooter.player, knockback, Blow::Source::Projectile});
             if (dealt && self.has<Flame>() && !self.has<Dying>(target.body)) {
                 combat.ignite(target.body, kFlameTicks);
             }

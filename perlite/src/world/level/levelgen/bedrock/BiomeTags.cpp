@@ -74,10 +74,17 @@ namespace perlin::server::bedrock {
              [](const BiomeTraits& b) {
                  return b.badlands;
              }},
+            {"rabbit_land", [](const BiomeTraits& b) {
+                 return OneOf(b, {"desert", "taiga", "flower_forest"}) ||
+                        (b.snow && !OneOf(b, {"grove", "deep_frozen_ocean"}));
+             }},
+            {"flower_meadow", [](const BiomeTraits& b) {
+                 return OneOf(b, {"meadow", "cherry_grove"});
+             }},
             {"temperate_land",
              [](const BiomeTraits& b) {
                  return b.generated && !b.snow && !b.sand && !b.badlands && !b.ocean && !b.river && !b.cave &&
-                        !b.stone && !OneOf(b, {"mushroom_fields", "pale_garden"});
+                        !b.stone && !OneOf(b, {"mushroom_fields", "pale_garden", "meadow", "cherry_grove"});
              }},
             {"hostile_overworld",
              [](const BiomeTraits& b) {

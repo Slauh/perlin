@@ -4,6 +4,7 @@
 
 namespace perlin::server {
     class Containers;
+    class BlockDrops;
     class ContainerWindows;
     class PlayerList;
     class Redstone;
@@ -15,7 +16,7 @@ namespace perlin::server {
     public:
         BlockUse(LevelBlocks& blocks, const BlockRuleTable& table, Redstone& redstone,
                  ContainerWindows& windows, Containers& containers, const PlayerList& players,
-                 SleepCycle& sleep);
+                 SleepCycle& sleep, BlockDrops& drops);
 
         bool Use(Session& by, const BlockPos& at);
         // Wooden doors, trapdoors and gates open by hand, iron ones only by power.
@@ -31,5 +32,6 @@ namespace perlin::server {
         Containers& containers;
         const PlayerList& players;
         SleepCycle& sleep;
+        BlockDrops& drops;
     };
 }

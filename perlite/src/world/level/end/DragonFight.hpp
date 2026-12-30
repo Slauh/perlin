@@ -1,4 +1,6 @@
 #pragma once
+#include "world/level/end/GatewaySearch.hpp"
+#include "world/level/levelgen/end/EndDensity.hpp"
 #include <array>
 #include <cstdint>
 #include <chrono>
@@ -87,9 +89,12 @@ namespace perlin::server {
         int tickCount = 0;
         std::vector<std::array<double, 3>> nodes;
 
-        // The respawn: -1 when not running, otherwise the stage (0 start, 1 preparing, 2 pillars,
-        // 3 dragon) and ticks in it, with the four crystals that started it.
-        int respawnStage = -1, respawnTicks = 0;
+        int respawnTicks = -1;
+        unsigned rimMask = 0;
+        bool restoreRim = false;
+        std::array<uint64_t, 4> rimIds{};
+        void ClearRitual();
+        void RestoreRim();
         std::vector<uint64_t> respawnCrystals;
 
         // Gateway trips waiting for the chunks around the outer exit to generate.
@@ -98,9 +103,11 @@ namespace perlin::server {
             std::array<int, 3> gateway{};
             int stage = 0;
             std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
-            double ex = 0, ez = 0;       // the chosen exit column
-            std::array<int, 3> island{}; // where the player lands
+            int ex = 0, ez = 0;
+            bool linkOnly = false;
+            std::optional<theend::GatewayRoute> route;
         };
         std::vector<Trip> trips;
+        std::optional<theend::Density> gatewayTerrain;
     };
 }

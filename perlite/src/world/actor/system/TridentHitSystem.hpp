@@ -35,7 +35,7 @@ namespace perlin::server::actor {
         } else {
             const auto& feet = *self.find<Position>(target.body);
             const float dealt = damage(feet.x, feet.y, feet.y + bodyOf(self, target.body).height, feet.z);
-            combat.hurt(target.body, {dealt, hit.fromX, hit.fromZ, shooter.player});
+            combat.hurt(target.body, {dealt, hit.fromX, hit.fromZ, shooter.player, 0.4f, Blow::Source::Projectile});
         }
         position = {hit.x, hit.y, hit.z};
         velocity = {-way.x * 0.01, 0.1, -way.z * 0.01};

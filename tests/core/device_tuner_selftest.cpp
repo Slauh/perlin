@@ -301,3 +301,21 @@ TEST(DeviceTuner, HudDirectChoiceStaysOnItsOwnDevice) {
     fresh.SetDevice("different");
     EXPECT_TRUE(fresh.Choose(Tunable::HudIndirect, true, true));
 }
+
+TEST(DeviceTuner, PackedDepthPreservesEveryHigherLevel) {
+    using perlin::gpu::DepthPyramidPlan;
+    for (unsigned w : {8u, 9u, 1920u, 2560u, 3840u}) {
+        for (unsigned h : {8u, 17u, 1080u, 2160u}) {
+            DepthPyramidPlan plan;
+            ASSERT_TRUE(DepthPyramidPlan::Build(w, h, 128ull << 20, plan));
+            plan.LimitToTwoBatches();
+            const auto before = plan;
+            ASSERT_TRUE(plan.PackCorners());
+            EXPECT_EQ(plan.offsets[1], 9u);
+            EXPECT_EQ(plan.levels, before.levels);
+            EXPECT_EQ(plan.floats, before.floats - before.offsets[1] + 9);
+            for (unsigned level = 1; level < plan.levels; ++level)
+                EXPECT_EQ(plan.floats - plan.offsets[level], before.floats - before.offsets[level]);
+        }
+    }
+}

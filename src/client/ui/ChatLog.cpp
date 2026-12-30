@@ -89,7 +89,7 @@ namespace perlin::ui {
         }
     }
 
-    void ChatLog::AddMessage(const std::string& original, uint64_t tick) {
+    void ChatLog::AddMessage(const std::string& original, uint64_t tick, std::string senderUuid) {
         std::string text = StripJunk(original);
         if (text.contains(" is at ") && !text.starts_with('<') &&
             !text.contains("\xC2\xA7"
@@ -104,7 +104,7 @@ namespace perlin::ui {
                                  "r");
         }
         text = ColorMentions(text, localPlayer);
-        messages.push_back({text, original, tick, ++messageId, {}, {}});
+        messages.push_back({text, original, tick, ++messageId, {}, {}, std::move(senderUuid)});
         OnMessageAdded();
     }
 
@@ -121,7 +121,7 @@ namespace perlin::ui {
         }
 
         messages.push_back({message.text, message.text, tick, ++messageId, std::move(message.actions),
-                            std::move(message.signature)});
+                            std::move(message.signature), std::move(message.senderUuid)});
         OnMessageAdded();
     }
 
@@ -179,7 +179,7 @@ namespace perlin::ui {
                 if (!row.tooltip.empty() || !row.command.empty())
                     actions.push_back({row.begin, row.end, std::move(row.command),
                                        std::make_shared<java::ChatHover>(std::move(row.tooltip))});
-                AppendWrapped(row.text, message.added, actions, row.centered);
+                AppendWrapped(row.text, message.added, actions, message.senderUuid, row.centered);
                 return;
             }
             if (!row.image.texture.empty()) {
@@ -194,7 +194,7 @@ namespace perlin::ui {
             }
         }
         if (ChatMessageVisible(visibilityExpressions, message.raw))
-            AppendWrapped(message.text, message.added, message.actions);
+            AppendWrapped(message.text, message.added, message.actions, message.senderUuid);
     }
 
     namespace {
@@ -273,21 +273,16 @@ namespace perlin::ui {
     }
 
     void ChatLog::AppendWrapped(const std::string& text, uint64_t tick,
-                                const std::vector<java::ChatAction>& explicitActions, bool centered) {
+                                const std::vector<java::ChatAction>& explicitActions, const std::string& senderUuid,
+                                bool centered) {
         const auto examples =
             explicitActions.empty() ? CommandExamples(text) : std::vector<java::ChatAction>{};
         const auto& actions = explicitActions.empty() ? examples : explicitActions;
         const std::vector<std::string> urls = FindUrls(text);
         WrappedUrlCursor cursor;
         std::vector<WrappedSourceRange> ranges;
-        std::string sender;
-        if (layout.heads && !centered) {
-            const auto clean = StripFormatCodes(text);
-            const auto end = clean.find("> ");
-            if (clean.starts_with("<") && end > 1 && end <= 65)
-                sender = clean.substr(1, end - 1);
-        }
-        const int width = std::max(1, WrapWidth() - (sender.empty() ? 0 : 10));
+        const bool showHead = layout.heads && !centered && !senderUuid.empty();
+        const int width = std::max(1, WrapWidth() - (showHead ? 10 : 0));
         const auto pieces = WrapFormattedText(font, text, width, actions.empty() ? nullptr : &ranges);
         for (size_t row = 0; row < pieces.size(); ++row) {
             const auto& piece = pieces[row];
@@ -295,8 +290,8 @@ namespace perlin::ui {
                 scroll++;
             Line line{};
             line.text = piece;
-            if (row == 0)
-                line.sender = sender;
+            if (row == 0 && showHead)
+                line.sender = senderUuid;
             line.added = tick;
             line.message = wrappingMessage;
             line.centered = centered;

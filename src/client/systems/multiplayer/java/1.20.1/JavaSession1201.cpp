@@ -127,8 +127,10 @@ namespace perlin {
             game.javaPlay.chatHistory.CommitOffset();
         }
 
-        if (visible)
+        if (visible) {
+            line.senderUuid = java_session_detail::HexUuid(message.sender);
             game.Events().PushRichChat(std::move(line));
+        }
 
         return true;
     }

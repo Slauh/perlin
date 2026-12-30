@@ -34,6 +34,7 @@ namespace perlin::server::theend {
         IslandField Islands(int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ) const {
             return IslandField(*islands, minChunkX, minChunkZ, maxChunkX, maxChunkZ);
         }
+        bool HasLand(int chunkX, int chunkZ) const;
         // Columns x then z, each bottom up. `field` covers the chunk and its east and south neighbours.
         void Fill(int chunkX, int chunkZ, const IslandField& field,
                   std::span<float, 16 * 16 * kTerrainHeight> out) const;
@@ -41,6 +42,8 @@ namespace perlin::server::theend {
     private:
         static constexpr int kGridWidth = 3, kGridHeight = 33;
         using Grid = std::array<float, kGridWidth * kGridWidth * kGridHeight>;
+        template<bool Probe>
+        bool Sample(int cx, int cz, const IslandField& field, float* out) const;
         Grid Corners(int chunkX, int chunkZ, const IslandField& field) const;
         std::vector<LegacyOctave> minimum, maximum, blend;
         std::optional<bedrock::SurfaceSimplex> islands;

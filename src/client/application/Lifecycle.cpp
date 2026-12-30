@@ -49,7 +49,8 @@ namespace perlin {
         titleScreen.active = true;
         titleScreen.returnToServers = !inSingleplayer;
         titleScreen.returnToWorlds = inSingleplayer;
-        worldIcon.Cancel(options.showHud);
+        worldIcon.Cancel();
+        pendingWorldScreenshot = false;
 #ifdef PERLIN_SINGLEPLAYER
         if (inSingleplayer)
             singleplayerServer.Stop();

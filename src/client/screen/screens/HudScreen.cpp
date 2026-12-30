@@ -333,7 +333,7 @@ namespace perlin::screen {
             for (auto& line : s.chatLines) {
                 if (line.sender.empty())
                     continue;
-                const auto p = std::ranges::find(players, line.sender, &session::TabPlayer::name);
+                const auto p = std::ranges::find(players, line.sender, &session::TabPlayer::uuid);
                 line.headKey = p == players.end() ? std::string{} : head(*p);
                 line.textOffset = line.headKey.empty() ? 0.f : 10.f;
             }

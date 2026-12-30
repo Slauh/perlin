@@ -133,7 +133,8 @@ namespace perlin::server::actor {
             }
             const double impact = 1.0 - distance / reach;
             if (world->any_of<Creature, EndCrystal>(actor)) {
-                combat.hurt(actor, {damageAt(impact, reach), blast.x, blast.z});
+                combat.hurt(actor, {damageAt(impact, reach), blast.x, blast.z, nullptr, 0.4f,
+                                    Blow::Source::Explosion});
                 return;
             }
             const double length = std::max(0.01, distance);

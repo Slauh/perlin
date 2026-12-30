@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <numbers>
+#include <limits>
 
 namespace perlin::server::nether {
     // One random stream initializes both 16-octave limit stacks and the 8-octave blend stack.
@@ -85,66 +86,105 @@ namespace perlin::server::nether {
         }
     }
 
-    Climate::Climate(int64_t seed) {
+    namespace {
+        constexpr uint64_t mixLayer(uint64_t state, uint64_t value) {
+            return state * (state * 0x5851f42d4c957f2dULL + 0x14057b7ef767814fULL) + value;
+        }
+    }
+
+    Climate::Climate(int64_t seed) : zoomSeed(static_cast<uint64_t>(seed)) {
+        for (int pass = 0; pass < 3; ++pass)
+            zoomSeed = mixLayer(zoomSeed, 0x86bab6d7626f4bd8ULL);
         for (size_t i = 0; i < fields.size(); ++i) {
             bedrock::MersenneTwister random(static_cast<uint32_t>(seed) + static_cast<uint32_t>(i));
-            for (int octave = 0; octave < 4; ++octave) {
+            for (int octave = 0; octave < 4; ++octave)
                 fields[i].emplace_back(random);
-            }
         }
     }
 
-    // Temperature and humidity.
-    std::array<float, 2> Climate::At(int x, int z) const {
-        std::array<float, 2> result{};
-        for (size_t i = 0; i < fields.size(); ++i) {
-            for (size_t j = 0; j < fields[i].size(); ++j) {
-                const bool low = (j & 1) != 0;
-                const float frequency = (low ? 1.0f : 2.0f) * (j >= 2 ? 1.0181268f : 1.0f) / 512.0f;
-                result[i] += fields[i][j].Sample(static_cast<float>(x) * frequency, 0.0f,
-                                                 static_cast<float>(z) * frequency) *
-                             (low ? 2.0f / 3.0f : 1.0f / 3.0f);
-            }
-            result[i] *= 1.1111111f;
-        }
-        return result;
-    }
-
-    BiomeGrid Climate::Biomes(int chunkX, int chunkZ) const {
+    Biome Climate::Pick(int x, int z) const {
+        const auto sample = [&](const auto& octaves) {
+            auto pair = [&](int offset, float scale) {
+                const float u = x * scale / 64.f, v = z * scale / 64.f;
+                const float high = octaves[offset].Sample(u, 0, v);
+                const float low = octaves[offset + 1].Sample(u * .5f, 0, v * .5f);
+                return (high + 2.f * low) * (1.f / 3.f);
+            };
+            return (pair(0, 1.f) + pair(2, 1.0181268f)) * 1.25f;
+        };
+        const float temperature = sample(fields[0]), humidity = sample(fields[1]);
+        // Altitude and weirdness have identical targets for all five vanilla biomes.
         struct Site {
-            int32_t temperature, humidity, offset;
+            float temperature, humidity, offset;
             Biome biome;
         };
         static constexpr Site sites[] = {{0, 0, 0, Biome::Wastes},
-                                         {4000, 0, 0, Biome::CrimsonForest},
-                                         {0, -5000, 0, Biome::SoulSandValley},
-                                         {-5000, 0, 1750, Biome::BasaltDeltas},
-                                         {0, 5000, 3750, Biome::WarpedForest}};
-        const auto quantize = [](float v) {
-            return static_cast<int64_t>(static_cast<int32_t>(std::clamp(v * 10000.0f, -2.0e9f, 2.0e9f)));
-        };
-        BiomeGrid grid;
-        // Equal distances keep the previous site, so the search starts from it.
-        const Site* nearest = nullptr;
-        for (int qx = 0; qx < 4; ++qx) {
-            for (int qz = 0; qz < 4; ++qz) {
-                const auto climate = At(chunkX * 16 + qx * 4, chunkZ * 16 + qz * 4);
-                const int64_t temperature = quantize(climate[0]), humidity = quantize(climate[1]);
-                const auto distance = [&](const Site& s) {
-                    const int64_t dt = temperature - s.temperature, dh = humidity - s.humidity;
-                    return dt * dt + dh * dh + static_cast<int64_t>(s.offset) * s.offset;
-                };
-                int64_t best = nearest ? distance(*nearest) : INT64_MAX;
-                for (const Site& s : sites) {
-                    if (const int64_t d = distance(s); d < best) {
-                        best = d;
-                        nearest = &s;
-                    }
-                }
-                grid.quarts[static_cast<size_t>(qx * 4 + qz)] = nearest->biome;
+                                         {.4f, 0, 0, Biome::CrimsonForest},
+                                         {0, -.5f, 0, Biome::SoulSandValley},
+                                         {-.5f, 0, .175f, Biome::BasaltDeltas},
+                                         {0, .5f, .375f, Biome::WarpedForest}};
+        float best = std::numeric_limits<float>::max();
+        Biome chosen = Biome::Wastes;
+        for (const auto& site : sites) {
+            const float dt = temperature - site.temperature, dh = humidity - site.humidity;
+            const float distance = dt * dt + dh * dh + site.offset * site.offset;
+            if (distance < best) {
+                best = distance;
+                chosen = site.biome;
             }
         }
+        return chosen;
+    }
+
+    Climate::Corner Climate::Point(int qx, int qz) const {
+        uint64_t state = zoomSeed;
+        for (int i = 0; i < 2; ++i) {
+            state = mixLayer(state, int64_t(qx) * 4);
+            state = mixLayer(state, int64_t(qz) * 4);
+        }
+        auto jitter = [](uint64_t word) {
+            return (float((word >> 24) & 1023) / 1024.f - .5f) * 3.6f;
+        };
+        return {jitter(state), jitter(mixLayer(state, zoomSeed)), Pick(qx, qz)};
+    }
+
+    Biome Climate::Nearest(int x, int z, const Corner* first, int stride) {
+        float best = 1000.f;
+        const Corner* winner = nullptr;
+        for (int i = 0; i < 4; ++i) {
+            const int dx = i & 1, dz = i >> 1;
+            const auto& point = first[dx * stride + dz];
+            const float a = point.x + 4 * dx - x, b = point.z + 4 * dz - z;
+            const float d = a * a + b * b;
+            if (d < best) {
+                winner = &point;
+                best = d;
+            } else if (d == best) {
+                winner = nullptr;
+            }
+        }
+        return winner ? winner->biome : first[stride + 1].biome;
+    }
+
+    BiomeGrid Climate::Biomes(int chunkX, int chunkZ) const {
+        // The two-block offset requires one extra climate point on each edge.
+        std::array<Corner, 36> sites;
+        for (int i = 0; i < 36; ++i)
+            sites[i] = Point(chunkX * 4 + i / 6 - 1, chunkZ * 4 + i % 6 - 1);
+        BiomeGrid grid;
+        for (int x = 0; x < 16; ++x)
+            for (int z = 0; z < 16; ++z) {
+                const int i = (x + 2) / 4 * 6 + (z + 2) / 4;
+                grid.columns[x * 16 + z] = Nearest((x + 2) % 4, (z + 2) % 4, sites.data() + i, 6);
+            }
         return grid;
+    }
+
+    Biome Climate::AtBlock(int x, int z) const {
+        const int qx = (x - 2) >> 2, qz = (z - 2) >> 2;
+        const std::array<Corner, 4> sites{Point(qx, qz), Point(qx, qz + 1),
+                                          Point(qx + 1, qz), Point(qx + 1, qz + 1)};
+        return Nearest((x - 2) & 3, (z - 2) & 3, sites.data(), 2);
     }
 
     int TableIndex(Biome biome) {

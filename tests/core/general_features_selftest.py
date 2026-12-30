@@ -6,7 +6,7 @@ import copy
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/mods'))
 from validate_mod_catalog import validate
-from renderer_benchmark import rank, backend_matches
+from renderer_benchmark import rank, backend_matches, moving_run_error
 
 
 class Features(unittest.TestCase):
@@ -23,6 +23,18 @@ class Features(unittest.TestCase):
             bad = copy.deepcopy(doc); bad['mods'][0][key] = value
             with self.assertRaises(ValueError): validate(bad)
         with self.assertRaises(ValueError): validate({'schema':1,'mods':[entry,entry]})
+
+    def test_moving_terrain(self):
+        t = dict(samples=500, non_replay_frames=500, replayed_terrain_frames=0, camera_moved_frames=499,
+                 min_granted_distance=32, min_effective_distance=32, resolution_changes=0, unfocused_frames=0,
+                 shader_not_ready_frames=0, min_scale=1, max_scale=1)
+        report = dict(telemetry=t, resolution=[1920, 1080], render_scale=1, vsync=False, max_fps=0,
+                      frame_generation=1, generated_frames=0)
+        self.assertIsNone(moving_run_error(report, 32, None))
+        self.assertTrue(moving_run_error(report, 32, [1280, 720]))
+        for key, value in [('replayed_terrain_frames', 1), ('non_replay_frames', 490), ('min_scale', .75),
+                           ('camera_moved_frames', 2), ('min_granted_distance', 12), ('unfocused_frames', 1)]:
+            self.assertTrue(moving_run_error(dict(report, telemetry={**t, key: value}), 32, None))
 
     def test_ranking(self):
         def report(backend, low, p99, avg):

@@ -124,4 +124,7 @@ namespace perlin::server::bedrock {
         Spline offsetSpline, factorSpline, jaggednessSpline;
         DimensionDefinition definition;
     };
+
+    // Single-position queries use the exact height, without the chunk volume's spatial blending.
+    int ClimateBiomeAt(const BedrockTerrain& terrain, int x, int y, int z);
 }

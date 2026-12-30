@@ -32,7 +32,7 @@ namespace perlin::server::nether {
 
     private:
         int BiomeAt(int x, int z) const {
-            return TableIndex(climate.Biomes(x >> 4, z >> 4).At(x, z));
+            return TableIndex(climate.AtBlock(x, z));
         }
         int64_t seed;
         Density density;

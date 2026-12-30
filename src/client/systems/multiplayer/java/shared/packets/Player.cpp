@@ -222,6 +222,7 @@ namespace perlin {
         game.Connection().playerName = play.Transport()->Username();
         game.Connection().playerUuid = java::CanonicalUuid(play.Transport()->UUID());
         game.Entities().SetSelf(game.Movement().runtimeId, game.Connection().playerUuid);
+        game.ServerUi().ownSkin.reset();
         auto textures = play.ownTextures.value_or(java::Textures{});
         if (!play.ownTextures)
             textures.slim = java::DefaultSlim(game.Connection().playerUuid);

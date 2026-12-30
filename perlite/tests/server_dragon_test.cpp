@@ -138,8 +138,10 @@ int main() {
     }
 
     // The kill: ten seconds of dying, then the portal, the egg and the first gateway.
-    if (dragon)
-        mobs.Combat().hurt(dragon, 100000.0f);
+    if (dragon && a) {
+        CHECK(!mobs.Combat().hurt(dragon, 1.0f));
+        CHECK(mobs.Combat().hurt(dragon, {100000.0f, a->X(), a->Z(), a}));
+    }
     alice.Settle(1);
     dragon = mobs.Find(fight.Dragon());
     CHECK(dragon && dragon.all_of<actor::DragonDeath>());
@@ -160,6 +162,17 @@ int main() {
         for (const auto& r : rim)
             CHECK(fight.UseEndCrystal(*a, r[0], py, r[1]));
         CHECK(name(1, py, 0) == "minecraft:air"); // the portal goes out
+        alice.Settle(150);
+        CHECK(fight.Killed());
+        const auto rebuilt = fight.PillarCrystals();
+        bool protectedCrystal = false;
+        for (auto id : rebuilt)
+            if (const auto crystal = mobs.Find(id); crystal && crystal.get<actor::EndCrystal>().protectedByRitual) {
+                protectedCrystal = true;
+                CHECK(!mobs.Combat().hurt(crystal, 1.0f));
+                break;
+            }
+        CHECK(protectedCrystal);
         for (int i = 0; i < 2000 && fight.Killed(); i++)
             alice.Settle(1);
         CHECK(!fight.Killed());

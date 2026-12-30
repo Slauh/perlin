@@ -77,7 +77,7 @@ namespace perlin::server::navigation {
                         it->second = {candidate, from};
                         queue.push({candidate + 1.5f * distance(goal, dest), candidate, dest, order++});
                     }
-                    return dest.y <= from.y;
+                    return !walking || dest.y <= from.y;
                 }
                 return false;
             };

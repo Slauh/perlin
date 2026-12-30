@@ -35,6 +35,7 @@ namespace perlin {
         int width = 0, height = 0;
         GameSession* live = nullptr;
         bool localPaused = false;
+        bool worldCapture = false;
         ThreadPool* frameWorkers = nullptr;
         bool sceneStorm = false;
         std::span<const entity::Entity> sceneActors;

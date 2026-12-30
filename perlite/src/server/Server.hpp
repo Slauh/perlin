@@ -132,7 +132,7 @@ namespace perlin::server {
         PluginRecipes pluginRecipes;
         PluginEvents events{plugins, players, dimensions, actors};
         ActorSurroundings surroundings{config, players, dimensions, blocks, rules,    clock,  weather,
-                                       actors, fight,   items,      drops,  redstone, events, workers};
+                                       actors, fight,   items,      drops,  redstone, events, workers, blockRules};
         ActorWorlds actors{surroundings};
         DragonFight fight{surroundings};
         DroppedItems items{actors, events};
@@ -148,17 +148,17 @@ namespace perlin::server {
         Rails rails{blocks};
         Fluids fluids{blocks, blockRules, drops, players, &config};
         Fire fire{blocks, blockRules, rules, weather, actors};
-        RandomTicks randomTicks{config, dimensions, players, blocks, blockRules, rules, weather, drops};
+        RandomTicks randomTicks{config, dimensions, players, blocks, blockRules, rules, weather, clock, drops};
 
         Presence presence{players, dimensions, actors, windows, rules, weather, events};
         Portals portals{blocks, dimensions, players, rules, spawn, fight, presence};
         Buckets buckets{blocks, blockRules, fluids, players, actors, items};
-        ItemOnBlock itemOnBlock{blocks, buckets, fire, portals, fight, actors, players};
+        ItemOnBlock itemOnBlock{blocks, buckets, fire, portals, fight, actors, players, randomTicks};
         BlockPlacement placement{blocks,      blockRules, support, rails,
                                  itemOnBlock, containers, players, events};
         BlockBreaking breaking{blocks,  blockRules, drops,   containers, support,
                                portals, rules,      players, events,     equipment};
-        BlockUse blockUse{blocks, blockRules, redstone, windows, containers, players, sleep};
+        BlockUse blockUse{blocks, blockRules, redstone, windows, containers, players, sleep, drops};
 
         // What players do and what happens to them.
         BlockTouches touches;

@@ -9,7 +9,7 @@ namespace perlin::server {
     class PlayerList;
 
     // Water and lava settle their level from their neighbours, fall, and spread sideways towards the
-    // nearest drop. Water held by a waterlogged block spreads like a source.
+    // nearest drop. Waterlogged blocks retain the depth of their separate liquid layer.
     class Fluids {
     public:
         using Kind = BlockRules::Fluid;

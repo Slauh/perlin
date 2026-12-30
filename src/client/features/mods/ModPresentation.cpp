@@ -193,7 +193,7 @@ namespace perlin {
             }
         }
         for (entity::Entity& e : entities) {
-            if (!e.isPlayer)
+            if (!e.isPlayer || (e.isSelf && e.javaEdition))
                 continue;
             const auto it = modSkinCache.find(e.isSelf ? std::string() : e.name);
             if (it == modSkinCache.end())

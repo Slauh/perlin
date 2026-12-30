@@ -4,15 +4,16 @@ namespace perlin::server::mobs {
     void RegisterRabbit(MobRegistry& registry) {
         MobDef def{};
         def.id = "minecraft:rabbit";
-        def.width = 0.6f;
-        def.height = 1.0f;
+        def.width = def.height = 0.67f;
+        def.scale = 0.6f;
+        def.babyScale = 0.4f;
         def.health = 3.0f;
         def.speed = 0.3f;
         def.damage = 0.0f;
         def.flags = mobflag::Panic | mobflag::Breeds;
         def.tempt = "golden_carrot,carrot,dandelion";
         def.drops = "rabbit_hide:0:1:1;rabbit:0:1:1;rabbit_foot:1:1:0.1";
-        def.families = "rabbit,mob";
+        def.families = "rabbit,lightweight,mob";
         registry.Add(def, MobCategory::Passive);
     }
 }

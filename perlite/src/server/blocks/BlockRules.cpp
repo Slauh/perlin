@@ -1,6 +1,7 @@
 #include "server/blocks/BlockRules.hpp"
 
-#include "world/actor/ActorManager.hpp"
+#include "server/blocks/FlowDepth.hpp"
+#include "world/actor/BlockShape.hpp"
 #include "world/container/ContainerKind.hpp"
 #include "world/level/block/BlockDefinition.hpp"
 #include "world/level/block/Blocks.hpp"
@@ -130,9 +131,11 @@ namespace perlin::server {
         Growth GrowthOf(std::string_view n) {
             if (OneOf(n, {"wheat", "carrots", "potatoes", "beetroot", "torchflower_crop"}))
                 return Growth::Crop;
+            if (n == "pitcher_crop")
+                return Growth::Pitcher;
             if (OneOf(n, {"pumpkin_stem", "melon_stem"}))
                 return Growth::Stem;
-            if (n.ends_with("_sapling") && n != "bamboo_sapling")
+            if ((n.ends_with("_sapling") && n != "bamboo_sapling") || n == "mangrove_propagule")
                 return Growth::Sapling;
             if (n.ends_with("leaves"))
                 return Growth::Leaves;
@@ -233,6 +236,70 @@ namespace perlin::server {
             return blocks::find(n).replaceable || n.starts_with("light_block");
         }
 
+        uint8_t Emission(uint16_t id, std::string_view name) {
+            if (OneOf(name, {"lava", "flowing_lava", "glowstone", "sea_lantern", "beacon", "shroomlight",
+                             "conduit", "fire", "lit_pumpkin", "end_portal", "end_gateway",
+                             "lit_redstone_lamp", "lantern"}) || name.ends_with("_froglight"))
+                return 15;
+            if (OneOf(name, {"torch", "underwater_torch", "end_rod", "cave_vines_head_with_berries",
+                             "cave_vines_body_with_berries"}))
+                return 14;
+            if (OneOf(name, {"lit_furnace", "lit_blast_furnace", "lit_smoker"}))
+                return 13;
+            if (name == "portal" || name == "nether_portal")
+                return 11;
+            if (OneOf(name, {"soul_fire", "soul_lantern", "soul_torch", "crying_obsidian"}))
+                return 10;
+            if (OneOf(name, {"lit_redstone_ore", "lit_deepslate_redstone_ore", "powered_comparator"}))
+                return 9;
+            const auto& states = bedrock::Blocks::Get();
+            if (name.ends_with("copper_bulb") && states.Flag(id, "lit")) {
+                if (name.contains("oxidized_"))
+                    return 4;
+                if (name.contains("weathered_"))
+                    return 8;
+                return name.contains("exposed_") ? 12 : 15;
+            }
+            if ((name == "candle" || name.ends_with("_candle")) && states.Flag(id, "lit"))
+                return uint8_t(3 * (1 + std::clamp<int>(states.Int(id, "candles").value_or(0), 0, 3)));
+            if (name == "copper_torch" || name.starts_with("colored_torch_"))
+                return 14;
+            if (name == "glowingobsidian")
+                return 13;
+            if (OneOf(name, {"glow_lichen", "enchanting_table", "ender_chest", "redstone_torch"}))
+                return 7;
+            if (name == "sculk_catalyst" || name == "vault")
+                return 6;
+            if (name == "amethyst_cluster")
+                return 5;
+            if (name == "large_amethyst_bud")
+                return 4;
+            if (name == "magma")
+                return 3;
+            if (name == "medium_amethyst_bud" || name == "firefly_bush")
+                return 2;
+            if (name == "small_amethyst_bud" || name == "brewing_stand")
+                return 1;
+            if (name == "campfire" || name == "soul_campfire")
+                return states.Flag(id, "extinguished") ? 0 : name == "campfire" ? 15 : 10;
+            if (name == "respawn_anchor") {
+                constexpr uint8_t levels[]{0, 3, 7, 11, 15};
+                return levels[std::clamp<int>(states.Int(id, "respawn_anchor_charge").value_or(0), 0, 4)];
+            }
+            if (name == "light_block")
+                return static_cast<uint8_t>(states.Int(id, "block_light_level").value_or(0));
+            if (name.starts_with("light_block_")) {
+                int level = 0;
+                for (char digit : name.substr(12)) {
+                    if (digit < '0' || digit > '9' || level > 1)
+                        return 0;
+                    level = level * 10 + digit - '0';
+                }
+                return static_cast<uint8_t>(std::min(level, 15));
+            }
+            return 0;
+        }
+
         bool LetsLightThrough(std::string_view n) {
             static constexpr std::string_view kParts[] = {
                 "glass",      "leaves", "flower",   "sapling", "torch",      "short_grass",
@@ -266,6 +333,10 @@ namespace perlin::server {
                                  n.contains("fern"));
             set(R::Log, n.ends_with("_log") || n.ends_with("_wood") || n == "mangrove_roots" ||
                             (n.ends_with("_stem") && !n.contains("pumpkin") && !n.contains("melon")));
+            const bool wood = n.ends_with("_log") || n.ends_with("_wood");
+            set(R::SupportsLeaves, wood);
+            set(R::MarksLeaves, !n.starts_with("stripped_") &&
+                (wood || OneOf(n, {"warped_stem", "crimson_stem", "warped_hyphae", "crimson_hyphae"})));
             set(R::LightPasses, LetsLightThrough(n));
             set(R::Tnt, n == "tnt");
             set(R::Bedrock, n == "bedrock");
@@ -293,8 +364,18 @@ namespace perlin::server {
         r.flowing = n == "flowing_water" || n == "flowing_lava";
         if (r.fluid != BlockRules::Fluid::None)
             r.fluidDepth = static_cast<int8_t>(bedrock::Blocks::Get().Int(id, "liquid_depth").value_or(0));
+        r.holdsWater = waterlog::Holds(id);
+        if (r.holdsWater && n.ends_with("_stairs")) {
+            const auto* upper = BlockRegistry::Instance().State(id, "upside_down_bit");
+            const int facing = bedrock::Blocks::Get().Int(id, "weirdo_direction").value_or(0);
+            r.closedFaces = static_cast<uint8_t>(flowDepth::closedFaces(upper && StateNumber(*upper).value_or(0), facing));
+        } else if (r.holdsWater && n.ends_with("_slab")) {
+            const auto* half = bedrock::Blocks::Get().Text(id, "minecraft:vertical_half");
+            r.closedFaces = static_cast<uint8_t>(flowDepth::closedFaces(half && *half == "top"));
+        }
         r.joint = JointOf(id, n);
         r.growth = GrowthOf(n);
+        r.emission = Emission(id, n);
         r.footing = FootingOf(id, n);
         std::tie(r.fireSpread, r.burnChance) = FlammabilityOf(n);
         r.container = static_cast<int8_t>(container::KindOf(full));

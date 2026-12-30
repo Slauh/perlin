@@ -472,6 +472,8 @@ namespace perlin::gpu {
             return false;
         if (gpu->Api() == conduit::api::d3d12)
             plan.LimitToTwoBatches();
+        static const bool allowPairs = !PERLIN_ENV("PERLIN_NO_HIZ_PAIRS");
+        const bool paired = hizGather && allowPairs && w >= 8 && h >= 8 && plan.PackCorners();
         const uint32_t total = plan.floats;
         if (!hiz || total > hizFloats) {
             ReleaseHizGroup();
@@ -484,6 +486,7 @@ namespace perlin::gpu {
             hizFloats = total;
             groupsDirty = true;
         }
+        hizPaired = paired;
         hizW = w;
         hizH = h;
         hizLevels = plan.levels;
@@ -655,8 +658,35 @@ namespace perlin::gpu {
         chunkTableDirty = true;
     }
 
-    void GpuTerrain::Place(const Key& key, const ChunkMeshStore::Chunk& g) {
+    void GpuTerrain::Place(const Key& key, const ChunkMeshStore::Chunk& g, bool replace) {
         static thread_local std::vector<Record> built;
+        bool builtAlready = false;
+        uint32_t previousSlot = ~0u;
+        if (replace) {
+            if (const auto it = entries.find(key); it != entries.end()) {
+                Entry& entry = it->second;
+                previousSlot = entry.caveSlot;
+                BuildRecords(g, key.lod, previousSlot, built);
+                builtAlready = true;
+                // Relighting and material edits can change vertex data without
+                // changing a single cull input. Retain the GPU span and bucket
+                // layout, but refresh live pointers and the independent cave mask.
+                if (entry.size == built.size() && (built.empty() ||
+                        std::memcmp(mirror.data() + entry.start, built.data(), built.size() * sizeof(Record)) == 0)) {
+                    entry.chunk = &g;
+                    if (previousSlot != ~0u) {
+                        caveColumns[previousSlot] = &g;
+                        if (caveBits[previousSlot] != g.secVis) {
+                            caveBits[previousSlot] = g.secVis;
+                            cavePending = true;
+                        }
+                    }
+                    // SyncChunks still clears history for the replaced mesh.
+                    return;
+                }
+                Release(key);
+            }
+        }
         uint32_t caveSlot = ~0u;
         if (!key.lod) {
             if (!caveFree.empty()) {
@@ -673,7 +703,8 @@ namespace perlin::gpu {
             caveColumns[caveSlot] = &g;
             cavePending = true;
         }
-        BuildRecords(g, key.lod, caveSlot, built);
+        if (!builtAlready || caveSlot != previousSlot)
+            BuildRecords(g, key.lod, caveSlot, built);
         Entry e;
         e.caveSlot = caveSlot;
         e.chunk = &g;
@@ -816,12 +847,13 @@ namespace perlin::gpu {
             const Key key{c.key, c.lod};
             if (!seen.Insert(key.key, key.lod))
                 continue;
-            Release(key);
             const auto& map = c.lod ? meshes->LodMap() : meshes->ChunkMap();
             const auto it = map.find(c.key);
-            if (it == map.end() || it->second.page < 0)
+            if (it == map.end() || it->second.page < 0) {
+                Release(key);
                 continue;
-            Place(key, it->second);
+            }
+            Place(key, it->second, true);
             const auto placed = entries.find(key);
             if (!ready) {
                 changes.clear();

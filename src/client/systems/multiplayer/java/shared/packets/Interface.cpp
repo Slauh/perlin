@@ -194,8 +194,6 @@ namespace perlin {
                         found->javaDisplayName = display;
                     }
                     entities.SetJavaPlayerInfo(uuid, name, mode);
-                    if (uuid == game.Connection().playerUuid && textures.Empty() && play.ownTextures)
-                        textures = *play.ownTextures;
                     game.javaWorld.QueueSkin(uuid, textures);
                 } else if (action == 1) {
                     int mode = static_cast<int>(in.Var());

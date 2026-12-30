@@ -17,6 +17,16 @@ namespace perlin::server {
                            ActorWorlds& actors, Containers& containers)
         : config(config), blocks(blocks), items(items), actors(actors), containers(containers) {}
 
+    void BlockDrops::Harvest(const BlockPos& at, const char* name, int minimum, int extra) {
+        const auto* item = BlockCatalog::Instance().ItemByName(name);
+        if (!item)
+            return;
+        ItemStack stack;
+        stack.networkId = item->networkId;
+        stack.count = static_cast<uint16_t>(minimum + (extra ? std::uniform_int_distribution<int>(0, extra)(rng) : 0));
+        items.Spawn(stack, {at.dimension, at.x + 0.5, at.y + 0.7, at.z + 0.5, 0, 0.2, 0});
+    }
+
     void BlockDrops::Drop(const BlockPos& at, uint16_t block, const BreakTool& tool) {
         if (containers.DropPacked(at, block))
             return;

@@ -408,15 +408,15 @@ namespace perlin {
     }
 
     void ClientApplication::takeScreenshot() {
-        // The pause button is handled after the world pass was planned.
-        if (pause.IsOpen() && OwnedSession()) {
-            pendingPauseScreenshot = true;
+        // A key press or menu click can arrive after this frame's scene was built.
+        if (OwnedSession()) {
+            pendingWorldScreenshot = true;
             return;
         }
-        captureScreenshotPng();
+        captureScreenshotPng(false);
     }
 
-    void ClientApplication::captureScreenshotPng() {
+    void ClientApplication::captureScreenshotPng(bool worldOnly) {
         const std::string dir = paths::DataDir() + "/screenshots";
         paths::EnsureDir(dir);
         const std::time_t now = std::time(nullptr);
@@ -439,7 +439,9 @@ namespace perlin {
                 ++sequence;
             } while (std::filesystem::exists(paths::PackPath(path + ".png"), ec) && !ec);
         }
-        renderer->RequestFrameCapture(
+        const auto capture = worldOnly ? &RenderContext::RequestWorldCapture
+                                       : &RenderContext::RequestFrameCapture;
+        ((*renderer).*capture)(
             [this, path = paths::PackPath(path + ".png")](uint32_t width, uint32_t height, uint32_t pitch,
                                                           const uint8_t* bgra, bool flipY) {
                 if (!bgra || !width || !height || uint64_t(width) * 4 > pitch ||

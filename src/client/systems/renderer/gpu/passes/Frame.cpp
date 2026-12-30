@@ -944,7 +944,8 @@ namespace perlin {
                 }
             }
         }
-        const bool passFusion = AllowPassFusion();
+        bool captureWorld = worldCapturePending.load(std::memory_order_acquire);
+        const bool passFusion = !captureWorld && AllowPassFusion();
         if (passFusion) {
             if ((gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
                 stages.size() >= 2 && !editorFit && !generate && !shaderHold.requested &&
@@ -1053,6 +1054,13 @@ namespace perlin {
                 }
             }
             const Stage& stage = stages[stageIndex];
+            if (captureWorld && stage.kind == Stage::Kind::Pass &&
+                std::ranges::any_of(stage.views, [](View v) {
+                    return v == View::Hand || v == View::Gui || gpu::OverlayTailView(v);
+                })) {
+                ResolveCapture(*list, screen, true);
+                captureWorld = false;
+            }
             if (fuseOverlay && !underHudDone && stage.toScreen) {
                 if (const size_t overlays = TryFuseScreenOverlay(*list, modScreen, stageIndex)) {
                     holdDone = underHudDone = true;
@@ -1063,7 +1071,7 @@ namespace perlin {
             }
             // Parallelize contiguous ordinary passes only. Stop at every
             // resource-copy/occlusion/HUD hook boundary; GPU order stays exact.
-            if (gpu.Api() == conduit::api::vulkan && gpu.Settings().parallelSceneRecording &&
+            if (!captureWorld && gpu.Api() == conduit::api::vulkan && gpu.Settings().parallelSceneRecording &&
                 stage.kind == Stage::Kind::Pass) {
                 size_t end = stageIndex;
                 while (end < stages.size() && end - stageIndex < 16 &&
@@ -1118,6 +1126,9 @@ namespace perlin {
             if (!RecordParallelDraws(stage, list, orderedGraphics))
                 RunStage(*list, stage);
         }
+        // When every overlay was culled there was no pass to intercept.
+        if (captureWorld)
+            ResolveCapture(*list, screen, true);
         if (!holdDone)
             HoldAtOverlay(*list, screen);
         features.Mark(*list, "mods_overlay");
@@ -1189,6 +1200,7 @@ namespace perlin {
                        parallelDrawPasses,
                        parallelDrawCommands};
         lastGpuWork.replayedTerrain = replayedTerrain;
+        lastGpuWork.pairedHiz = gpuCullFrame && terrain.BuiltPairedHiz();
         gpuCullFrame = fixedCullFrame = false;
 #ifdef PERLIN_UWP
         static bool firstGamePresent = true;

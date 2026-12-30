@@ -211,6 +211,23 @@ void emit(SectionRecord r)
     if (needed == 0u || !reserveCommands(r, needed, at))
         return;
 
+    // A partially visible section with one run only needs a prefix and a length.
+    // Fixed face indices avoid a dynamically indexed array and the split loop.
+    if (needed == 1u && total != 0u && (!local || total <= kLocalIndexCount))
+    {
+        uint before = (visible & (0u - visible)) - 1u;
+        uint skip = 0u;
+        uint length = 0u;
+        [unroll] for (uint face = 0u; face < 7u; ++face)
+        {
+            uint bit = 1u << face;
+            skip += (before & bit) != 0u ? r.faces[face] : 0u;
+            length += (visible & bit) != 0u ? r.faces[face] : 0u;
+        }
+        writeCommand(at, r.first + skip, length, local);
+        return;
+    }
+
     // Stream each run directly. A sentinel closes the last one without
     // per-thread arrays of start offsets and lengths.
     uint offset = r.first;

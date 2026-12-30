@@ -131,6 +131,11 @@ namespace {
         entity::CollisionActor solid;
         EXPECT_TRUE(entity::CopyCollisionActor(actor, solid));
         EXPECT_TRUE(solid.mob);
+        actor.boxWidth = actor.boxHeight = 0.67f;
+        actor.scale = 0.4f;
+        EXPECT_TRUE(entity::CopyCollisionActor(actor, solid));
+        EXPECT_NEAR(solid.boxWidth, 0.268f, 0.00001f);
+        EXPECT_NEAR(solid.boxHeight, 0.268f, 0.00001f);
         EXPECT_FALSE(entity::CopyCollisionActor(actor, solid, false));
         actor.flags = entity::flag::Stackable;
         EXPECT_TRUE(entity::CopyCollisionActor(actor, solid, false));

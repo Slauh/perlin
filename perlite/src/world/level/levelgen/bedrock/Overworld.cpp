@@ -1,6 +1,7 @@
 #include "world/level/levelgen/bedrock/Overworld.hpp"
 
 #include "world/level/levelgen/GeneratorBiomes.hpp"
+#include "world/level/levelgen/bedrock/BiomeSearch.hpp"
 #include "world/level/levelgen/bedrock/Spawn.hpp"
 
 #include <algorithm>
@@ -165,6 +166,8 @@ namespace perlin::server::bedrock {
 
     int OverworldBackend::BiomeAt(int x, int y, int z) const {
         const DimensionDefinition def = terrain.Definition();
+        if (!java)
+            return ClimateBiomeAt(terrain, x, std::clamp(y, def.minY, def.Top() - 1), z);
         return BiomeVolume::ResolvePoint(
             LevelSeed32(seed), x, std::clamp(y, def.minY, def.Top() - 1), z, [&](int sx, int sy, int sz) {
                 const auto samples = SamplesAt(sx >> 3, sz >> 3);
@@ -221,6 +224,21 @@ namespace perlin::server::bedrock {
             return false;
         }
         const int id = kBiomeTable[index].id;
+        if (!java) {
+            const auto result = LocateClimate(terrain, id, fromX, fromZ, radius, cancel, [&](int px, int pz) {
+                const auto chunk = Build(px >> 4, pz >> 4).blocks;
+                int top = chunk.minY + chunk.height - 1;
+                while (top > chunk.minY && chunk.Get(px & 15, top, pz & 15) == BlockRegistry::kAir)
+                    --top;
+                return top + 1;
+            });
+            if (!result || cancel.load())
+                return false;
+            x = (*result)[0];
+            y = (*result)[1];
+            z = (*result)[2];
+            return true;
+        }
         const std::string_view name = kBiomeTable[index].name;
         const bool cave = name == "lush_caves" || name == "dripstone_caves" || name == "deep_dark";
         const auto check = [&](int px, int pz) {

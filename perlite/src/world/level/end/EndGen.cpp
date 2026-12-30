@@ -1,4 +1,6 @@
 #include "world/level/end/EndGen.hpp"
+#include "world/level/end/EndFightRules.hpp"
+#include "world/level/end/EndIsland.hpp"
 
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/block/Blocks.hpp"
@@ -17,9 +19,6 @@ namespace perlin::server::theend {
             return BlockCatalog::Instance().DefaultBlock(name);
         }
 
-        int Floor(double v) {
-            return static_cast<int>(std::floor(v));
-        }
 
         struct ChorusBlocks {
             uint16_t plant = Block("minecraft:chorus_plant");
@@ -238,16 +237,11 @@ namespace perlin::server::theend {
     }
 
     std::array<GatewaySlot, 20> Gateways(int64_t seed) {
-        bedrock::LegacyRandom random(seed);
-        std::array<int, 20> order;
-        for (int i = 0; i < 20; i++)
-            order[static_cast<size_t>(i)] = i;
-        for (int i = 20; i > 1; i--)
-            std::swap(order[static_cast<size_t>(i - 1)], order[static_cast<size_t>(random.NextInt(i))]);
-        std::array<GatewaySlot, 20> slots;
-        for (size_t i = 0; i < slots.size(); i++) {
-            const double angle = 2.0 * (-std::numbers::pi + 0.15707963267948966 * order[i]);
-            slots[i] = {Floor(96.0 * std::cos(angle)), 75, Floor(96.0 * std::sin(angle))};
+        const auto order = gatewayOrder(seed);
+        std::array<GatewaySlot, 20> slots{};
+        for (size_t i = 0; i < slots.size(); ++i) {
+            const auto [x, z] = gatewayPosition(order[order.size() - 1 - i]);
+            slots[i] = {x, 75, z};
         }
         return slots;
     }
@@ -274,23 +268,9 @@ namespace perlin::server::theend {
                 bedrock::MersenneTwister r(bedrock::DecorationSeed(levelSeed, multipliers, cx, cz));
                 r.Skip(1);
                 const int minX = cx * 16, minZ = cz * 16;
-                if (h < -20.0f && r.NextInt(14) == 0) {
-                    const int x = minX + 8 + r.NextInt(16), y = 55 + r.NextInt(16),
-                              z = minZ + 8 + r.NextInt(16);
-                    const auto island = [&] {
-                        float size = 4.0f + r.NextInt(3);
-                        for (int dy = 0; size > 0.5f; --dy) {
-                            for (int dx = Floor(-size); dx <= static_cast<int>(std::ceil(size)); ++dx)
-                                for (int dz = Floor(-size); dz <= static_cast<int>(std::ceil(size)); ++dz)
-                                    if (float(dx * dx + dz * dz) <= (size + 1) * (size + 1))
-                                        view.Set(x + dx, y + dy, z + dz, endStone);
-                            size -= 0.5f + r.NextInt(2);
-                        }
-                    };
-                    island();
-                    if (r.NextInt(4) == 0)
-                        island();
-                }
+                scatterIsland(r, h, minX, minZ, [&](int x, int y, int z) {
+                    view.Set(x, y, z, endStone);
+                });
                 if (h > 40.0f) {
                     const int count = r.NextInt(5);
                     for (int i = 0; i < count; ++i) {

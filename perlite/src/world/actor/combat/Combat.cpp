@@ -42,6 +42,8 @@ namespace perlin::server::actor {
             return false;
         }
         if (world->all_of<EndCrystal>(actor)) {
+            if (world->get<EndCrystal>(actor).protectedByRitual)
+                return false;
             destroyCrystal(actor, blow.by);
             return true;
         }
@@ -49,8 +51,7 @@ namespace perlin::server::actor {
             return false;
         }
         if (world->all_of<Dragon>(actor)) {
-            hurtDragon(actor, blow);
-            return true;
+            return hurtDragon(actor, blow);
         }
         const auto& level = world->ctx().get<Level>();
         const uint64_t id = world->get<ActorId>(actor).value;
@@ -98,21 +99,24 @@ namespace perlin::server::actor {
         return true;
     }
 
-    void Combat::hurtDragon(entt::entity actor, const Blow& blow) const {
-        if (world->all_of<DragonDeath>(actor)) {
-            return;
+    bool Combat::hurtDragon(entt::entity actor, const Blow& blow) const {
+        const bool crystal = blow.source == Blow::Source::HealingCrystal;
+        if (world->all_of<DragonDeath>(actor) || blow.damage < 0.01f ||
+            (!blow.by && !crystal && blow.source != Blow::Source::Explosion) ||
+            (blow.source == Blow::Source::Projectile && world->all_of<Sitting>(actor))) {
+            return false;
         }
         const auto& level = world->ctx().get<Level>();
         const uint64_t id = world->get<ActorId>(actor).value;
         float damage = blow.damage;
         if (level.server.events.EntityDamage(id, world->get<Definition>(actor).def->id, damage, blow.by) ||
             damage <= 0 || !world->valid(actor)) {
-            return;
+            return false;
         }
         // Only its head takes the full blow; the body and wings take a quarter (plus one).
         const auto& position = world->get<Position>(actor);
         const auto head = dragonHead(position, world->get<Rotation>(actor));
-        if (std::hypot(blow.fromX - head.x, blow.fromZ - head.z) >
+        if (!crystal && std::hypot(blow.fromX - head.x, blow.fromZ - head.z) >
             std::hypot(blow.fromX - position.x, blow.fromZ - position.z)) {
             damage = damage / 4.0f + std::min(damage, 1.0f);
         }
@@ -120,7 +124,7 @@ namespace perlin::server::actor {
         const bool flinches = !shield || shield->ticks <= 10;
         damage = dealt(actor, damage);
         if (damage <= 0) {
-            return;
+            return false;
         }
         auto& dragon = world->get<Dragon>(actor);
         auto& health = world->get<Health>(actor);
@@ -144,11 +148,9 @@ namespace perlin::server::actor {
         }
         if (health.current <= 0) {
             health.current = 1;
-            world->emplace<DragonDeath>(actor);
-            world->remove<Sitting>(actor);
-            world->get<Velocity>(actor) = {};
-            events.push_back({id, 37});
+            beginDragonDeath(actor, false);
         }
+        return true;
     }
 
     void Combat::ignite(entt::entity mob, int ticks) const {
@@ -205,35 +207,37 @@ namespace perlin::server::actor {
     }
 
     void Combat::destroyCrystal(entt::entity crystal, Session* by) const {
-        if (world->all_of<Dying>(crystal)) {
+        if (world->all_of<Dying>(crystal) || world->get<EndCrystal>(crystal).protectedByRitual) {
             return;
         }
         vanish(crystal);
         const uint64_t id = world->get<ActorId>(crystal).value;
-        // A crystal blown up next to the dragon healing from it hurts the dragon; its attacker is
-        // who the dragon goes after.
+        const auto& level = world->ctx().get<Level>();
+        const auto site = world->get<Position>(crystal);
+        if (!by)
+            by = level.nearestPrey(site, 50);
         eachOf(*world, world->ctx().get<Roster>().actors, [&](entt::entity actor) {
-            const auto* healing = world->try_get<CrystalHealing>(actor);
-            if (!healing || healing->crystal != id || world->all_of<Dying>(actor)) {
+            if (!world->all_of<Dragon>(actor) || world->any_of<Dying, DragonDeath>(actor))
                 return;
+            if (const auto* healing = world->try_get<CrystalHealing>(actor); healing && healing->crystal == id) {
+                world->remove<CrystalHealing>(actor);
+                hurtDragon(actor, {.damage = 10.0f, .fromX = site.x, .fromZ = site.z, .by = by,
+                                   .source = Blow::Source::HealingCrystal});
             }
-            world->remove<CrystalHealing>(actor);
-            const auto& position = world->get<Position>(actor);
-            hurtDragon(actor, {.damage = 10.0f, .fromX = position.x, .fromZ = position.z});
+            if (!world->valid(actor) || !by || by->Creative() || by->Spectator() ||
+                world->any_of<Sitting, DragonDeath>(actor))
+                return;
             auto& dragon = world->get<Dragon>(actor);
-            if (by && !by->Creative() && dragon.phase == DragonPhase::Holding &&
-                !world->all_of<DragonDeath>(actor)) {
+            world->emplace_or_replace<Target>(actor, by->Id());
+            if (dragon.phase == DragonPhase::Holding) {
                 dragon.phase = DragonPhase::Strafing;
                 dragon.ticks = dragon.flames = 0;
-                world->emplace_or_replace<Target>(actor, by->Id());
             }
         });
-        const auto& level = world->ctx().get<Level>();
         if (level.dimension == kEnd) {
             level.server.fight.CrystalDestroyed(id);
         }
-        const auto& position = world->get<Position>(crystal);
-        Blasts(*world).queue(position.x, position.y, position.z, 6.0f, id, true);
+        Blasts(*world).queue(site.x, site.y, site.z, 6.0f, id, true);
     }
 
     void Combat::split(entt::entity slime) const {
@@ -255,7 +259,24 @@ namespace perlin::server::actor {
         }
     }
 
+    void Combat::beginDragonDeath(entt::entity actor, bool onSpot) const {
+        if (const auto* healing = world->try_get<CrystalHealing>(actor)) {
+            const auto crystal = world->ctx().get<Roster>().find(healing->crystal);
+            if (crystal != entt::null)
+                world->remove<Beam>(crystal);
+            world->remove<CrystalHealing>(actor);
+        }
+        auto& death = world->get_or_emplace<DragonDeath>(actor);
+        death.atPodium = onSpot;
+        world->get<Velocity>(actor) = {};
+        world->remove<Sitting>(actor);
+    }
+
     void Combat::die(entt::entity actor, Session* killer) const {
+        if (world->all_of<Dragon>(actor)) {
+            beginDragonDeath(actor, true);
+            return;
+        }
         world->emplace_or_replace<Dying>(actor);
         world->get<Health>(actor).current = 0;
         const uint64_t id = world->get<ActorId>(actor).value;

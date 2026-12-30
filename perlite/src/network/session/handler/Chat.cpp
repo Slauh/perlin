@@ -32,7 +32,7 @@ namespace perlin::server::handler {
         }
         Log("perlite", "<{}> {}", who.Name(), message);
         for (Session* reader : players.InGame()) {
-            reader->SendText(1, who.Name(), message);
+            reader->SendText(1, who.Name(), message, who.Xuid());
         }
     }
 

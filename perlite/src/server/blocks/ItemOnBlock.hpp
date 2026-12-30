@@ -9,13 +9,14 @@ namespace perlin::server {
     class PlayerList;
     class Portals;
     class Session;
+    class RandomTicks;
     struct CatalogItem;
 
     // Items that do something to the block they are used on, other than being placed.
     class ItemOnBlock {
     public:
         ItemOnBlock(LevelBlocks& blocks, Buckets& buckets, Fire& fire, Portals& portals, DragonFight& fight,
-                    ActorWorlds& actors, const PlayerList& players);
+                    ActorWorlds& actors, const PlayerList& players, RandomTicks& growth);
 
         bool Use(Session& by, const BlockPos& at, int face, const CatalogItem& item);
 
@@ -35,5 +36,6 @@ namespace perlin::server {
         DragonFight& fight;
         ActorWorlds& actors;
         const PlayerList& players;
+        RandomTicks& growth;
     };
 }

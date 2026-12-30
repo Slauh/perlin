@@ -310,6 +310,9 @@ namespace perlin::bench {
             const auto average = [&](double total) {
                 return FormatNumber(telemetry.samples ? total / telemetry.samples : 0, 4);
             };
+            const auto frameMean = [](double total, size_t count) {
+                return count ? FormatNumber(total / count, 4) : std::string("null");
+            };
             output +=
                 "  \"telemetry\": {\"samples\": " + std::to_string(telemetry.samples) +
                 ", \"frame_workers\": " + std::to_string(telemetry.frameWorkers) +
@@ -341,12 +344,19 @@ namespace perlin::bench {
                 ", \"gpu_cull_frames\": " + std::to_string(telemetry.gpuCullFrames) +
                 ", \"occlusion_frames\": " + std::to_string(telemetry.occlusionFrames) +
                 ", \"reused_cull_frames\": " + std::to_string(telemetry.reusedCullFrames) +
+                ", \"camera_moved_frames\": " + std::to_string(telemetry.cameraMovedFrames) +
                 ", \"replayed_terrain_frames\": " + std::to_string(telemetry.replayedTerrainFrames) +
+                ", \"non_replay_frames\": " + std::to_string(telemetry.nonReplayFrames) +
+                ", \"mean_replay_frame_to_present_ms\": " +
+                frameMean(telemetry.replayFrameMs, telemetry.replayedTerrainFrames) +
+                ", \"mean_non_replay_frame_to_present_ms\": " +
+                frameMean(telemetry.nonReplayFrameMs, telemetry.nonReplayFrames) +
                 ", \"async_cull_frames\": " + std::to_string(telemetry.asyncCullFrames) +
                 ", \"safe_mode_frames\": " + std::to_string(telemetry.safeModeFrames) +
                 ", \"local_index_frames\": " + std::to_string(telemetry.localIndexFrames) +
                 ", \"late_sky_frames\": " + std::to_string(telemetry.lateSkyFrames) +
                 ", \"bloom_masked_frames\": " + std::to_string(telemetry.bloomMaskedFrames) +
+                ", \"paired_hiz_frames\": " + std::to_string(telemetry.pairedHizFrames) +
                 ", \"hiz_dispatches\": " + std::to_string(telemetry.hizDispatches) +
                 ", \"near_first_frames\": " + std::to_string(telemetry.nearFirstFrames) +
                 ", \"terrain_vertex_bytes\": " + std::to_string(telemetry.terrainVertexBytes) +

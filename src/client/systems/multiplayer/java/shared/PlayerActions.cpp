@@ -343,10 +343,6 @@ namespace perlin {
         return game.javaPlay.position;
     }
 
-    void java::PlayerActions::SetLocalAppearance(bool enabled) {
-        game.javaPlay.localAppearance = enabled;
-    }
-
     bool java::PlayerActions::Invulnerable() const {
         return game.javaPlay.invulnerable;
     }

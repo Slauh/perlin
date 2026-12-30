@@ -1,3 +1,4 @@
+#include "server/level/Daylight.hpp"
 #include "server/blocks/Redstone.hpp"
 #include "server/level/WorldClock.hpp"
 #include "world/level/block/BlockCatalog.hpp"
@@ -106,7 +107,11 @@ int main(int argc, char** argv) {
                                            .chestViewers =
                                                [](const Pos&) {
                                                    return 0;
-                                               }});
+                                               },
+                                           .daylight = [&](const Pos&, bool inverted) {
+                                               return Daylight::at(clock.TimeOfDay(), false, false, false)
+                                                   .power(15, inverted);
+                                           }});
     };
     restart();
     blocks.changed = [&](const BlockChange& change) {
@@ -143,6 +148,21 @@ int main(int argc, char** argv) {
     const auto block = [&](Pos p, const std::string& n) {
         return registry.Name(world[p]) == "minecraft:" + n;
     };
+    set(at(0), named("daylight_detector"));
+    set(at(1), named("redstone_lamp"));
+    tick(20);
+    CHECK(power(at(0)) == 15);
+    CHECK(block(at(1), "lit_redstone_lamp"));
+    CHECK(use(at(0), 21));
+    CHECK(block(at(0), "daylight_detector_inverted"));
+    CHECK(power(at(0)) == 0);
+    clock.dayTime = 18000;
+    tick(40);
+    CHECK(power(at(0)) == 11);
+    clock.dayTime = 6000;
+    clock.tick = 0;
+    restart();
+
     // Observed against BDS 1.26.65.1 with setblock/testforblock in a flat world.
     set(at(0), named("redstone_block"));
     set(at(1), named("redstone_wire"));
@@ -246,6 +266,22 @@ int main(int argc, char** argv) {
     CHECK(block(at(1), "unpowered_repeater"));
     tick(81);
     CHECK(block(at(1), "powered_repeater"));
+    // An analog signal entering the repeater from the side freezes its current output.
+    set(at(1, 6, 2), named("redstone_block"));
+    set(at(1, 6, 1), state("unpowered_comparator", {{"minecraft:cardinal_direction", std::string("south")},
+                                                    {"output_lit_bit", false}, {"output_subtract_bit", false}}));
+    for (int t = 82; t <= 86; ++t)
+        tick(t);
+    CHECK(num(at(1), "locked") == 1);
+    set(at(0), 0);
+    for (int t = 87; t <= 92; ++t)
+        tick(t);
+    CHECK(power(at(2)) == 15);
+    set(at(1, 6, 2), 0);
+    for (int t = 93; t <= 101; ++t)
+        tick(t);
+    CHECK(num(at(1), "locked") == 0);
+    CHECK(power(at(2)) == 0);
     // A lever attached to the solid block beneath the redstone torch switches its output off.
     restart();
     set(at(0, 5), named("stone"));

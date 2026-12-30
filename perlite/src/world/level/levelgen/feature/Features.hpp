@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -28,6 +29,8 @@ namespace perlin::server::bedrock {
         void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
         int minHeight, maxHeight;
         bool conifer;
+        std::string species;
+        bool bedrockShape = true;
         BlockId log, leaves, grass, dirt;
         BlockKinds soil, replaceable;
     };

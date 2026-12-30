@@ -1,3 +1,5 @@
+#include "client/ui/ChatSender.hpp"
+#include <optional>
 #include "client/ui/ChatLog.hpp"
 #include "client/ui/ChatRows.hpp"
 #include "client/ui/ChatMentions.hpp"
@@ -555,4 +557,32 @@ TEST(ChatSnapshot, RefreshesAfterCoverMutationTickAndSessionChange) {
     other.Fill(state, 191, 5);
     EXPECT_TRUE(state.chatLines.empty());
     EXPECT_TRUE(state.rawChat.empty());
+}
+
+TEST(ChatSender, ServerIdentityPrecedesDecoratedNames) {
+    struct Player {
+        std::string uuid, xuid, name;
+        std::optional<std::string> javaDisplayName;
+    };
+    std::vector<Player> roster{{"one", "101", "RealName", "§a[VIP] AirTymer"},
+                               {"two", "102", "Bob", {}}};
+    java::RichChat line{"§7AirTymer » hi"};
+    auto resolve = [&] { return chat_sender::resolve(roster, line, StripFormatCodes); };
+    EXPECT_EQ(resolve(), "one");
+    line.senderUuid = "two";
+    EXPECT_EQ(resolve(), "two");
+    line.senderUuid.clear();
+    line.senderXuid = "102";
+    EXPECT_EQ(resolve(), "two");
+    line.senderXuid = "999";
+    EXPECT_TRUE(resolve().empty());
+    line.senderXuid.clear();
+    roster.back().javaDisplayName = "AirTymer";
+    EXPECT_TRUE(resolve().empty());
+    line.text = "[VIP] <bob> hey";
+    EXPECT_EQ(resolve(), "two");
+    line.text = "<[VIP] bob> hey";
+    EXPECT_EQ(resolve(), "two");
+    line.text = "A message mentioning Bob » hi";
+    EXPECT_TRUE(resolve().empty());
 }

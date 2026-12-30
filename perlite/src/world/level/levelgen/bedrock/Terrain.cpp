@@ -1,3 +1,4 @@
+#include "world/level/levelgen/bedrock/Biomes.hpp"
 #include "world/level/levelgen/bedrock/Terrain.hpp"
 
 #include <cmath>
@@ -303,5 +304,10 @@ namespace perlin::server::bedrock {
                     index++;
                 }
             }
+    }
+
+    int ClimateBiomeAt(const BedrockTerrain& terrain, int x, int y, int z) {
+        const auto& tree = BiomeTree::Overworld();
+        return tree.BiomeId(tree.Find(terrain.Column(x, z).Point(y), nullptr));
     }
 }
