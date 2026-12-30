@@ -43,9 +43,9 @@ namespace perlin {
                               y / static_cast<float>(std::max(1, height)), kAimForever);
         }
 
-        void ApplyLookDelta(Input& input, const TouchState& state, float dx, float dy) {
-            input.OnMouseDelta(dx * kLookScale * state.sensitivity,
-                               (state.invertY ? -dy : dy) * kLookScale * state.sensitivity);
+        void ApplyLookDelta(Input& input, const TouchState& state, float dx, float dy, Clock::time_point at) {
+            input.OnTouchLook(dx * kLookScale * state.sensitivity,
+                              (state.invertY ? -dy : dy) * kLookScale * state.sensitivity, at);
         }
 
         constexpr const char* kButtonNames[] = {"jump", "sneak", "attack", "use", "sprint", "pause",
@@ -705,7 +705,8 @@ namespace perlin {
         }
     }
 
-    void TouchControls::FingerMove(Input& input, int64_t id, float x, float y, float dx, float dy) {
+    void TouchControls::FingerMove(Input& input, int64_t id, float x, float y, float dx, float dy,
+                                   Clock::time_point at) {
         std::lock_guard lock(mutex);
         SyncMode(input);
         Finger* f = Find(id);
@@ -756,7 +757,7 @@ namespace perlin {
         }
         case Role::Button:
             if (f->button == Attack || f->button == Use || f->button == Jump)
-                ApplyLookDelta(input, state, dx, dy);
+                ApplyLookDelta(input, state, dx, dy, at);
             break;
         case Role::Look:
             if (f->aim) {
@@ -768,7 +769,7 @@ namespace perlin {
                     dy = fromStartY;
                 }
             }
-            ApplyLookDelta(input, state, dx, dy);
+            ApplyLookDelta(input, state, dx, dy, at);
             break;
         case Role::Drag: {
             if (editSelected < 0)

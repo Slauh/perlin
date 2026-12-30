@@ -309,8 +309,7 @@ namespace perlin {
         if (migrating && !renderer->RendererSwitchPending()) {
             // Don't replay accumulated look and wheel motion in the new
             // renderer. Preserve button releases, text and held keys.
-            float dx, dy;
-            input.TakeMouseDelta(dx, dy);
+            input.DropLook();
             input.TakeWheel();
             loop->paceDeadline = {};
         }
@@ -352,7 +351,8 @@ namespace perlin {
             Log("render", "first game frame: submit and present");
 #endif
         const bool submitted = endFrame(f);
-        const double frameToPresentMs = recording && submitted ? Millis(Clock::now() - f.frameStart).count() : 0;
+        const double frameToPresentMs =
+            recording && submitted ? Millis(Clock::now() - f.frameStart).count() : 0;
         loop->previousFrameSubmitted = submitted;
 #ifdef __ANDROID__
         static thread_local diagnostics::AndroidFrameTimes timings;

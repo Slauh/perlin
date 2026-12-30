@@ -290,10 +290,8 @@ void AppPlatform_SDL::SyncNativeCursorCapture() {
 #endif
     if (cursorCaptured != nativeCaptured) {
         cursorCaptured = nativeCaptured;
-        if (game) {
-            float dx, dy;
-            game->GetInput().TakeMouseDelta(dx, dy);
-        }
+        if (game)
+            game->GetInput().DropLook();
     }
     if (game)
         game->GetInput().SetCaptured(touchMode || cursorCaptured);
@@ -337,8 +335,7 @@ void AppPlatform_SDL::SyncUwpCursor() {
     const bool relative = SDL_GetWindowRelativeMouseMode(window);
     const auto now = std::chrono::steady_clock::now();
     if (want != relative && now >= uwpCaptureRetry) {
-        float dx, dy;
-        input.TakeMouseDelta(dx, dy);
+        input.DropLook();
         if (!SDL_SetWindowRelativeMouseMode(window, want)) {
             perlin::Log("uwp", "relative mouse mode {} failed: {}", want, SDL_GetError());
             uwpCaptureRetry = now + std::chrono::milliseconds(250);
@@ -355,8 +352,7 @@ void AppPlatform_SDL::SyncUwpCursor() {
     input.SetCaptured(perlin::uwp::LogicalCaptured(
         want, cursorCaptured, input.ActiveDevice() == perlin::InputDevice::Gamepad, touchMode, active));
     if (wasCaptured != cursorCaptured) {
-        float dx, dy;
-        input.TakeMouseDelta(dx, dy);
+        input.DropLook();
         if (!cursorCaptured) {
             float x, y;
             SDL_GetMouseState(&x, &y);

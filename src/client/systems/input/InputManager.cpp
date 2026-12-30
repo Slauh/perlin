@@ -122,7 +122,8 @@ namespace perlin {
                 if (!Matches(action, binding))
                     continue;
                 if (!repeat) {
-                    const bool cancelled = hooks && hooks->action && hooks->action(action, binding, down, true);
+                    const bool cancelled =
+                        hooks && hooks->action && hooks->action(action, binding, down, true);
                     suppressed.set(i, down && cancelled);
                 }
                 taken |= down && Kept(action);
@@ -137,8 +138,7 @@ namespace perlin {
                       event.down;
             return true;
         case InputEvent::PadAxis: {
-            const bool taken =
-                hooks && hooks->pad && hooks->pad(event.device, -1, event.key, false, event.x);
+            const bool taken = hooks && hooks->pad && hooks->pad(event.device, -1, event.key, false, event.x);
             if (event.y != 0.0f)
                 input.MutePadAxis(event.key, taken);
         }
@@ -228,7 +228,7 @@ namespace perlin {
         if (grabMouse)
             nonMouseScroll = 0.0f;
         float deltaX = 0, deltaY = 0;
-        input.TakeMouseDelta(deltaX, deltaY);
+        input.TakeLook(deltaX, deltaY);
         if (blocked) {
             look = {};
             pressed.reset();

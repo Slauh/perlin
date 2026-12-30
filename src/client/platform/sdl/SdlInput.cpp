@@ -240,8 +240,7 @@ void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
     (void)e;
     if (input) {
         input->ReleaseAll();
-        float dx, dy;
-        input->TakeMouseDelta(dx, dy);
+        input->DropLook();
         input->TakeWheel();
         input->SetTouchHold(false);
         input->TakeTouchTaps();
@@ -592,9 +591,17 @@ void AppPlatform_SDL::OnFinger(const SDL_Event& e, perlin::Input* input) {
                         : e.type == SDL_EVENT_FINGER_MOTION ? Phase::Move
                         : e.type == SDL_EVENT_FINGER_UP     ? Phase::Up
                                                             : Phase::Cancel;
+    const std::chrono::nanoseconds age(static_cast<int64_t>(SDL_GetTicksNS() - e.tfinger.timestamp));
     const perlin::FingerEvent finger{
-        phase,           id, e.tfinger.x * w, e.tfinger.y * h, e.tfinger.dx * w, e.tfinger.dy * h,
-        e.tfinger.pressure};
+        phase,
+        id,
+        e.tfinger.x * w,
+        e.tfinger.y * h,
+        e.tfinger.dx * w,
+        e.tfinger.dy * h,
+        e.tfinger.pressure,
+        std::chrono::steady_clock::now() -
+            std::chrono::duration_cast<std::chrono::steady_clock::duration>(age)};
     if (phase == Phase::Cancel)
         devices.ForgetFingers();
     else
@@ -621,7 +628,7 @@ void AppPlatform_SDL::ApplyFinger(const perlin::FingerEvent& finger, perlin::Inp
         break;
     }
     case Phase::Move:
-        touch.FingerMove(input, finger.id, finger.x, finger.y, finger.dx, finger.dy);
+        touch.FingerMove(input, finger.id, finger.x, finger.y, finger.dx, finger.dy, finger.at);
         break;
     case Phase::Up:
         touch.FingerUp(input, finger.id, finger.x, finger.y);

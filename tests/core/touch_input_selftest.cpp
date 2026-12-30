@@ -118,10 +118,42 @@ TEST(TouchInput, TouchAtlas) {
 
 class TouchInputTest : public testing::Test {
 protected:
+    // Everything the fingers did so far, as a later frame sees it.
+    static void TakeLook(Input& in, float& dx, float& dy) {
+        in.TakeLook(dx, dy, std::chrono::steady_clock::now() + std::chrono::milliseconds(50));
+    }
+
     TouchControls touch;
     Input input;
     TouchState state;
 };
+
+TEST(TouchLook, TurnsAsLongAsTheFrame) {
+    using std::chrono::milliseconds;
+    TouchLook look;
+    const TouchLook::Clock::time_point start{std::chrono::seconds(1)};
+    constexpr int sampleMs = 4, settledMs = 400, stopMs = 800;
+    constexpr int frames[] = {11, 16, 9, 14, 8};
+    float turned = 0;
+    int lastFrame = 0;
+    for (int now = sampleMs, frame = 0; now <= stopMs; ++now) {
+        if (now % sampleMs == 0)
+            look.add({static_cast<float>(sampleMs), 0}, start + milliseconds(now));
+        const int length = frames[frame % 5];
+        if (now - lastFrame < length)
+            continue;
+        const float dx = look.take(start + milliseconds(now)).x;
+        if (now > settledMs) {
+            EXPECT_NEAR(dx, static_cast<float>(length), .01f);
+        }
+        turned += dx;
+        lastFrame = now;
+        ++frame;
+    }
+    turned += look.take(start + milliseconds(stopMs + 30)).x;
+    EXPECT_NEAR(turned, static_cast<float>(stopMs), .05f) << "a stopped finger lost motion";
+    EXPECT_EQ(look.take(start + milliseconds(stopMs + 60)).x, 0);
+}
 
 TEST_F(TouchInputTest, MenuTapsAndCameraDrags) {
     TouchControls controls;
@@ -148,11 +180,11 @@ TEST_F(TouchInputTest, MenuTapsAndCameraDrags) {
     controls.FingerDown(in, 4, 500, 300);
     controls.FingerMove(in, 4, 515, 300, 15, 0);
     float dx = 0, dy = 0;
-    in.TakeMouseDelta(dx, dy);
+    TakeLook(in, dx, dy);
     EXPECT_EQ(dx, 0) << "tap jitter moves camera";
     EXPECT_EQ(dy, 0);
     controls.FingerMove(in, 4, 520, 300, 5, 0);
-    in.TakeMouseDelta(dx, dy);
+    TakeLook(in, dx, dy);
     EXPECT_EQ(dx, 11) << "camera drag dropped the motion before the tap threshold";
     EXPECT_EQ(dy, 0);
     controls.FingerUp(in, 4, 520, 300);

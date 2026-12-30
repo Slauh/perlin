@@ -2,8 +2,10 @@
 #include "client/systems/bindings/KeyMapping.hpp"
 #include "client/systems/bindings/Keys.hpp"
 #include "client/systems/bindings/InputDevice.hpp"
+#include "client/systems/input/TouchLook.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <utility>
@@ -44,6 +46,7 @@ namespace perlin {
         enum class Phase { Down, Move, Up, Cancel } phase = Phase::Down;
         int64_t id = 0;
         float x = 0, y = 0, dx = 0, dy = 0, pressure = 0;
+        std::chrono::steady_clock::time_point at{};
     };
 
     inline void AtomicAdd(std::atomic<float>& target, float value) {
@@ -63,10 +66,21 @@ namespace perlin {
             lookX += dx;
             lookY += dy;
         }
-        void TakeMouseDelta(float& dx, float& dy) {
+        void OnTouchLook(float dx, float dy, std::chrono::steady_clock::time_point at) {
             std::lock_guard lock(lookMutex);
-            dx = std::exchange(lookX, 0.0f);
-            dy = std::exchange(lookY, 0.0f);
+            touchLook.add({dx, dy}, at);
+        }
+        void TakeLook(float& dx, float& dy,
+                      std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
+            std::lock_guard lock(lookMutex);
+            const auto touch = touchLook.take(now);
+            dx = std::exchange(lookX, 0.0f) + touch.x;
+            dy = std::exchange(lookY, 0.0f) + touch.y;
+        }
+        void DropLook() {
+            std::lock_guard lock(lookMutex);
+            lookX = lookY = 0.0f;
+            touchLook.clear();
         }
         void OnPadDown(int code);
         void OnPadUp(int code);
@@ -344,6 +358,7 @@ namespace perlin {
         // One mouse event moves both axes; the mutex keeps them in the same frame.
         std::mutex lookMutex;
         float lookX = 0, lookY = 0;
+        TouchLook touchLook;
         std::atomic<float> mouseWheel{0}, otherWheel{0}, sideWheel{0};
         std::atomic<bool> captured{false};
         std::atomic<bool> focusPause{false};

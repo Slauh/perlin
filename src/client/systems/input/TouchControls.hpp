@@ -43,7 +43,8 @@ namespace perlin {
         void SetViewport(int width, int height);
         void SetState(const TouchState& state);
         void FingerDown(Input& input, int64_t id, float x, float y);
-        void FingerMove(Input& input, int64_t id, float x, float y, float dx, float dy);
+        void FingerMove(Input& input, int64_t id, float x, float y, float dx, float dy,
+                        std::chrono::steady_clock::time_point at = std::chrono::steady_clock::now());
         void FingerUp(Input& input, int64_t id, float x, float y);
         void Cancel(Input& input);
         void Update(Input& input);
