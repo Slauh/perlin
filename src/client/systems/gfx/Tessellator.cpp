@@ -17,6 +17,8 @@ namespace perlin {
     void Tessellator::Begin() {
         vertices.clear();
         packVertices.clear();
+        orderedVertices.clear();
+        orderedStride = 0;
         packStamp = 0;
         boundsKnown = false;
         halfLayout = {};
@@ -627,8 +629,8 @@ namespace perlin {
         const auto bytes = [](const auto& v) {
             return v.capacity() * sizeof(v[0]);
         };
-        size_t total = sizeof(*this) + bytes(vertices) + bytes(packVertices) + bytes(sections) +
-                       bytes(visibility) + bytes(specials) + bytes(quads) + bytes(dead) + bytes(pinned);
+        size_t total = sizeof(*this) + bytes(vertices) + bytes(packVertices) +
+                       bytes(orderedVertices) + bytes(sections) + bytes(visibility) + bytes(specials) + bytes(quads) + bytes(dead) + bytes(pinned);
         for (const auto& list : indices)
             total += bytes(list);
         for (const auto& layer : pending)

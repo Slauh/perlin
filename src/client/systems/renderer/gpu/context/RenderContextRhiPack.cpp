@@ -50,7 +50,7 @@ namespace perlin {
             stride,
             [this, stride](const Tessellator& tess, std::vector<uint8_t>& out) -> std::span<const uint8_t> {
                 if (tess.packStamp == jpackStamp.load() &&
-                    tess.packVertices.size() == tess.Vertices().size() * stride)
+                    tess.packVertices.size() == tess.QuadCount() * 4 * stride)
                     return tess.packVertices;
                 if (!jpack)
                     return {};

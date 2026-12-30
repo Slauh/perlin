@@ -166,4 +166,34 @@ namespace {
             EXPECT_EQ(expected, actual);
         }
     }
+
+    // A chunk is laid out before its upload, layer by layer and in the order its quads are drawn.
+    TEST(TerrainGather, OrdersQuadsAcrossLayers) {
+        constexpr size_t stride = 28;
+        std::mt19937 rng(9171);
+        std::vector<uint8_t> src(size_t{64} * stride);
+        for (auto& b : src)
+            b = uint8_t(rng());
+        std::array<std::vector<uint32_t>, perlin::kRenderLayerCount> layers;
+        std::vector<uint32_t> firsts;
+        for (uint32_t quad = 16; quad-- > 0;)
+            firsts.push_back(quad * 4);
+        std::vector<uint8_t> expected;
+        for (size_t i = 0; i < firsts.size(); ++i) {
+            const uint32_t a = firsts[i];
+            layers[i * layers.size() / firsts.size()].insert(
+                layers[i * layers.size() / firsts.size()].end(), {a, a + 1, a + 2, a, a + 2, a + 3});
+            expected.insert(expected.end(), src.begin() + a * stride, src.begin() + (a + 4) * stride);
+        }
+        std::vector<uint8_t> actual;
+        OrderTerrainQuads(
+            actual, stride,
+            [&](perlin::RenderLayer layer) -> const std::vector<uint32_t>& {
+                return layers[static_cast<size_t>(layer)];
+            },
+            [&](uint8_t* dst, std::span<const uint32_t> indices) {
+                GatherTerrainBytes(dst, src.data(), 64, indices, stride, stride);
+            });
+        EXPECT_EQ(expected, actual);
+    }
 }
