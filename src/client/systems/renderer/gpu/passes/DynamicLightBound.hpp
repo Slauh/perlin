@@ -4,17 +4,19 @@
 #include <cmath>
 
 namespace perlin::gpu {
-    // A light can only reach points within |centre| + level of the eye.
+    // A light can only reach points within |centre| + level of the eye. The last value of `colors`
+    // is what it loses for each block, one without them.
     // Pad for float dot products on the GPU. Zero disables the shortcut for
     // malformed inputs, older uniforms and single lights.
-    inline float DynamicLightRadiusSquared(const float (&lights)[8][4], int count) noexcept {
+    inline float DynamicLightRadiusSquared(const float (&lights)[8][4], int count,
+                                           const float (*colors)[4] = nullptr) noexcept {
         if (count < 2)
             return 0;
         double radius = 0;
         for (int i = 0; i < std::min(count, 8); ++i) {
             const auto& l = lights[i];
             const double x = l[0], y = l[1], z = l[2];
-            const double reach = std::sqrt(x * x + y * y + z * z) + l[3];
+            const double reach = std::sqrt(x * x + y * y + z * z) + (colors ? l[3] / colors[i][3] : l[3]);
             if (!std::isfinite(reach) || reach > 1.e12)
                 return 0;
             radius = std::max(radius, reach);

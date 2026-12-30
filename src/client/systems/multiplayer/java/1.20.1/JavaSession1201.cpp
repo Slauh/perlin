@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/java/GameSession.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/multiplayer/java/shared/JavaSessionInternal.hpp"
 
 #include "network/java/JavaWire.hpp"
@@ -355,6 +356,8 @@ namespace perlin {
                                                            static_cast<uint64_t>(game.Movement().authTick),
                                                            bool(flags & 1), bool(flags & 2), true});
                 }
+            } else {
+                mods::ActorWatch::Get().EffectSent(eid, int(effect), amplifier, duration, id == 0x6c);
             }
 
             return true;
@@ -950,6 +953,7 @@ namespace perlin {
                     return false;
 
                 auto view = game.javaInventory.DescribeItem(item);
+                game.javaInventory.KeepActorItem(eid, slot >= 2 && slot <= 5 ? 7 - slot : slot, item);
                 if (slot == 0)
                     game.Entities().SetHeld(eid, view.name, view.damage, view.headTexture);
                 else if (slot == 1)

@@ -114,7 +114,7 @@ namespace perlin::dynlight {
 
     void Select(std::vector<Light>& lights, const glm::dvec3& camera, size_t max) {
         for (Light& light : lights)
-            light.sortScore = light.level - glm::distance(light.pos, camera);
+            light.sortScore = light.Reach() - glm::distance(light.pos, camera);
         const auto better = [](const Light& a, const Light& b) {
             if (a.sortScore != b.sortScore)
                 return a.sortScore > b.sortScore;
@@ -134,17 +134,40 @@ namespace perlin::dynlight {
         for (const Light& l : lights) {
             if (l.blockAligned) {
                 const auto delta = glm::abs(l.pos - (glm::floor(p) + glm::dvec3(.5)));
-                best = std::max(best, std::floor(l.level - float(delta.x + delta.y + delta.z)));
+                best = std::max(best, std::floor(l.level - float(delta.x + delta.y + delta.z) * l.Slope()));
                 continue;
             }
             const glm::dvec3 delta = l.pos - p;
             const double squared = glm::dot(delta, delta);
             // A distance of at least 16 cannot contribute for a level <= 15.
             // Keep a full block of slack to avoid float rounding boundary changes.
-            if (l.level <= 15.0f && squared >= 256.0)
+            if (l.radius <= 0 && l.level <= 15.0f && squared >= 256.0)
                 continue;
-            best = std::max(best, l.level - static_cast<float>(std::sqrt(squared)));
+            best = std::max(best, l.level - static_cast<float>(std::sqrt(squared)) * l.Slope());
         }
         return std::clamp(best, 0.0f, 15.0f);
+    }
+
+    glm::vec3 Tint(const glm::vec3& unlit, const glm::vec3& lit, const glm::vec3& color) {
+        const auto most = [](const glm::vec3& v) {
+            return std::max({v.x, v.y, v.z});
+        };
+        const glm::vec3 added = glm::max(lit - unlit, glm::vec3(0.0f));
+        // The light of the game is warm and has little blue. A strong colour takes the brightness only.
+        const float strength = most(color) - std::min({color.x, color.y, color.z});
+        return unlit + glm::mix(added, glm::vec3(most(added)), strength) * color;
+    }
+
+    glm::vec3 ColorAt(const std::vector<Light>& lights, const glm::dvec3& p) {
+        glm::vec3 sum(0.0f);
+        float weights = 0.0f;
+        for (const Light& l : lights) {
+            const float level = l.level - static_cast<float>(glm::distance(l.pos, p)) * l.Slope();
+            if (level <= 0)
+                continue;
+            sum += l.color * level;
+            weights += level;
+        }
+        return weights > 0 ? sum / weights : glm::vec3(1.0f);
     }
 }

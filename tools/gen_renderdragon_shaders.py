@@ -49,9 +49,13 @@ TERRAIN_VERTEX = '''void main()
     gl_Position = rdTerrainClip(a_position, relative);
     vec2 light = floor(a_texcoord1.xy * 255.0 + 0.5);
     v_lightRelative = relative;
-    if (u_dynParams.x == 1.0 && light.x < u_dynParams.w)
-        light.x = max(light.x, fastBlockLevel(relative) * 16.0);
     v_color0 = a_color0;
+    if (u_dynParams.x == 1.0 && light.x < u_dynParams.w)
+    {
+        vec2 before = light;
+        light.x = max(light.x, fastBlockLevel(relative) * 16.0);
+        v_color0.rgb *= dynamicTint(relative, before, light);
+    }
     v_texcoord0 = a_texcoord0;
     v_layer = floor(a_texcoord1.z * 255.0 + 0.5) + floor(a_texcoord1.w * 255.0 + 0.5) * 256.0;
     v_lightmapUV = clamp(light / 256.0 + vec2_splat(0.5 / 16.0), vec2_splat(0.5 / 16.0), vec2_splat(15.5 / 16.0));
@@ -200,7 +204,10 @@ vec4 rdLightmap(vec2 uv) {
 void main() {
     vec2 litUV = v_lightmapUV;
     if (u_dynParams.x > 1.5 && litUV.x * 256.0 - 8.0 < u_dynParams.w)
+    {
         litUV.x = max(litUV.x, (dynamicLevel(v_lightRelative) + 0.5) / 16.0);
+        v_color0.rgb *= dynamicTint(v_lightRelative, v_lightmapUV * 256.0 - 8.0, litUV * 256.0 - 8.0);
+    }
     gl_FragColor = rdMain(''' + TERRAIN_CALL + '); }\n', 'RenderChunk.' + render_pass)
 
     write('varying_ui.def.sc', UI_VARYING)

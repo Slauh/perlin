@@ -54,6 +54,7 @@ namespace perlin::java {
 
         std::optional<perlin::session::RecipeDetail> InspectRecipe(int index) override;
         std::vector<perlin::session::RecipeEntry> GetRecipes(int side) const override;
+        std::vector<uint8_t> StackTag(int address) const override;
         bool HeldItemUseOnCooldown() const override;
         int HeldItemEnchantLevel(int id) const override;
 

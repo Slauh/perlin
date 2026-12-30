@@ -191,7 +191,16 @@ namespace perlin {
     void HandRenderer::Tick(const TickIn& in, const HandSettings& s) {
         rules = in.rules;
         TickSwings(in, s);
-        TickUse(in);
+        TickPoses(in, s);
+        if ((in.useOff ? s.offPose : s.mainPose).kind != HandSettings::HeldPose::Kind::Default) {
+            // The pose of the plugin takes the place of the usual one.
+            TickIn idle = in;
+            idle.usePressed = false;
+            idle.useTicks = -1;
+            TickUse(idle);
+        } else {
+            TickUse(in);
+        }
 
         const float yaw = Unwrap(in.yaw);
         if (firstTick) {
@@ -223,6 +232,18 @@ namespace perlin {
                                                           in.hasteAmplifier, in.fatigueAmplifier));
         bedrockSwing.Tick(bedrockSwingTicks);
         showSwing = s.swing;
+    }
+
+    void HandRenderer::TickPoses(const TickIn& in, const HandSettings& s) {
+        using Kind = HandSettings::HeldPose::Kind;
+        usePressed = in.usePressed;
+        const auto tick = [](ShownPose& shown, const HandSettings::HeldPose& asked, bool used) {
+            const Kind kind = asked.kind != Kind::None && (asked.active || used) ? asked.kind : Kind::Default;
+            shown.ticks = kind == shown.kind ? shown.ticks + 1 : 0;
+            shown.kind = kind;
+        };
+        tick(shownPoses[0], s.mainPose, in.usePressed && !in.useOff);
+        tick(shownPoses[1], s.offPose, in.usePressed && in.useOff);
     }
 
     void HandRenderer::TickUse(const TickIn& in) {

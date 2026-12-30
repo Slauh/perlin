@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/bedrock/handlers/Handlers.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/text/ChatFormat.hpp"
 #include <set>
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
@@ -149,6 +150,8 @@ namespace perlin {
                 // The local input tick cannot date an effect on another actor.
                 const auto duration = on ? std::optional<int32_t>{p.duration} : std::nullopt;
                 game.Entities().SetSwingEffect(p.runtimeEntityId, p.effectId, p.amplifier, duration);
+                mods::ActorWatch::Get().EffectSent(p.runtimeEntityId, p.effectId, p.amplifier, p.duration,
+                                                   on);
                 return;
             }
             const uint64_t now = game.Movement().LastAuthTick();

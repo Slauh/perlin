@@ -148,7 +148,10 @@ namespace perlin {
                     if (inventory.IsOpen() && inventory.creative.tab == ui::kCreativeSearchTab)
                         keyboard = true;
 #endif
-                    this->input.SetKeyboard(keyboard);
+                    this->input.SetKeyboard(keyboard || modHost.WantsTextInput());
+                    inputManager.SetPrivateScreen(titleUp && (title.page == ui::TitlePage::Accounts ||
+                                                              title.page == ui::TitlePage::AccountName ||
+                                                              title.page == ui::TitlePage::AccountSignIn));
                 }
                 const bool pressed = this->input.IsMouseDown(0);
                 std::string clickName;

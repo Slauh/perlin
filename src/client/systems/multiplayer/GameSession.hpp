@@ -8,6 +8,7 @@
 #include "client/systems/multiplayer/PackDownloader.hpp"
 #include "client/systems/multiplayer/SessionPolicy.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
+#include "client/systems/multiplayer/session/ActorItems.hpp"
 #include "client/systems/multiplayer/session/BlockChanges.hpp"
 #include "client/systems/multiplayer/session/CarriedItems.hpp"
 #include "client/systems/multiplayer/session/ConnectionState.hpp"
@@ -15,6 +16,7 @@
 #include "client/systems/multiplayer/session/InventoryActions.hpp"
 #include "client/systems/multiplayer/session/LoadingProgress.hpp"
 #include "client/systems/multiplayer/session/LocalActors.hpp"
+#include "client/systems/multiplayer/session/LockedInventory.hpp"
 #include "client/systems/multiplayer/session/LocalPlayerState.hpp"
 #include "client/systems/multiplayer/session/MovementState.hpp"
 #include "client/systems/multiplayer/session/NetworkStats.hpp"
@@ -159,6 +161,12 @@ namespace perlin {
         entity::EntityTracker& Entities() {
             return entities;
         }
+        const session::ActorItems& ActorItems() const {
+            return actorItems;
+        }
+        session::ActorItems& ActorItems() {
+            return actorItems;
+        }
         CameraEffects& Camera() {
             return cameraEffects;
         }
@@ -237,6 +245,11 @@ namespace perlin {
         // Inventory and equipment
         void PumpInventory();
         virtual std::vector<std::string> ItemNameList() const {
+            return {};
+        }
+        // The tag of the stack at a slot address as the server wrote it: little-endian NBT, or that of
+        // Java. Empty when it has none.
+        virtual std::vector<uint8_t> StackTag(int) const {
             return {};
         }
         // The name behind a number of the server's item list, empty when it is unknown.
@@ -324,6 +337,11 @@ namespace perlin {
     protected:
         GameSession(BlockPalette& palette, const session::VersionRules& rules);
 
+        // The actions themselves, or a guard in front of them while plugins lock slots.
+        session::InventoryActions& Guarded(session::InventoryActions& actions) {
+            return carriedItems.lockedSlots.empty() ? actions : lockedInventory.Over(actions);
+        }
+
         using OpenBookState = session::ServerUiState::OpenBookState;
         enum class HeldBook { None, Unreadable, Readable };
         virtual HeldBook ReadHeldBook(OpenBookState& book) const = 0;
@@ -362,6 +380,8 @@ namespace perlin {
         session::PacketObservers observers;
         session::LocalActors localActors{entities, observers};
         session::ServerUiState serverUi;
+        session::ActorItems actorItems;
+        session::LockedInventory lockedInventory{carriedItems};
     };
 
 }

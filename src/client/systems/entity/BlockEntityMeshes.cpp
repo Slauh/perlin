@@ -801,6 +801,25 @@ namespace perlin::entity {
         return std::string("bed_") + kDyeNames[color] + ".png";
     }
 
+    // The bounds come from the quads of the last time it was drawn. Before that they are the ones that
+    // the frustum test uses, which hold for every kind.
+    static void RecordBlockEntity(PluginCull& cull, const BlockEntityDraw& d,
+                                  const std::vector<BlockEntityPiece>& pieces, bool hidden) {
+        auto& record = cull.blocks.emplace_back();
+        record.cell = glm::ivec3(glm::floor(d.origin));
+        record.hidden = hidden;
+        record.lo = d.origin + glm::dvec3(-1.0, -0.5, -1.0);
+        record.hi = d.origin + glm::dvec3(2.0, 1.5, 2.0);
+        bool any = false;
+        for (const BlockEntityPiece& piece : pieces)
+            for (const UiVertex& vertex : piece.vertices) {
+                const glm::dvec3 at(vertex.x, vertex.y, vertex.z);
+                record.lo = any ? glm::min(record.lo, at) : at;
+                record.hi = any ? glm::max(record.hi, at) : at;
+                any = true;
+            }
+    }
+
     const BlockEntityBatches& BuildBlockEntityBatches(const std::vector<BlockEntityDraw>& draws,
                                                       const BlockEntityScene& scene,
                                                       BlockEntityPieces& pieces) {
@@ -846,6 +865,12 @@ namespace perlin::entity {
             entry.frame = pieces.frame;
             if (sign && !text && !board)
                 continue;
+            const bool hidden = scene.pluginCull && scene.pluginCull->blockEntity &&
+                                scene.pluginCull->blockEntity(glm::ivec3(glm::floor(d.origin)));
+            if (scene.pluginCull)
+                RecordBlockEntity(*scene.pluginCull, d, entry.pieces, hidden);
+            if (hidden)
+                continue;
             if (scene.frustum &&
                 !scene.frustum->Visible(
                     static_cast<float>(d.origin.x) - 1.0f, static_cast<float>(d.origin.y) - 0.5f,
@@ -870,6 +895,8 @@ namespace perlin::entity {
                     entry.style = style;
                 }
             }
+            if (scene.pluginCull)
+                scene.pluginCull->blocks.back().drawn = true;
             for (const BlockEntityPiece& piece : entry.pieces) {
                 if (piece.texture.empty()) {
                     if (sign && !text)

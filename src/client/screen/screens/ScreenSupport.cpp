@@ -14,7 +14,7 @@
 
 namespace perlin::screen {
     glm::vec2 PointerOrPreview(const Input& input) {
-        glm::vec2 p(input.MouseX(), input.MouseY());
+        glm::vec2 p(input.ScreenX(), input.ScreenY());
         if (const char* m = PERLIN_ENV("PERLIN_PREVIEW_MOUSE"))
             std::sscanf(m, "%f,%f", &p.x, &p.y);
         return p;

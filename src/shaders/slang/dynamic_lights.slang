@@ -8,6 +8,7 @@ float fastBlockLevel(vec3 relative)
     [loop] for (int i = 0; i < count; ++i)
     {
         vec3 steps = abs(floor(relative - u_dynLights[i].xyz + vec3_splat(0.5001)));
+        steps *= u_dynColors[i].w;
         best = max(best, u_dynLights[i].w - steps.x - steps.y - steps.z);
     }
     return floor(best);
@@ -25,7 +26,7 @@ float dynamicLevel(vec3 rel)
     {
         vec3 d = rel - u_dynLights[i].xyz;
         float reach = u_dynLights[i].w - best;
-        float d2 = dot(d, d);
+        float d2 = dot(d, d) * u_dynColors[i].w * u_dynColors[i].w;
         if (reach > 0.0 && d2 < reach * reach)
             best = max(best, u_dynLights[i].w - sqrt(d2));
     }

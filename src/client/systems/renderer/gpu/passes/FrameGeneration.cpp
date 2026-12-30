@@ -131,7 +131,7 @@ namespace perlin {
         if (!frame.frameGenRequested || !CanGenerateFrames() || !image || !cam.haveCur || !cam.havePrev ||
             !cam.relativeValid || !cam.prevRelativeValid || cam.teleported ||
             cam.firstPerson != cam.prevFirstPerson || frame.cameraMedium != 0 || frame.menuBlur > 0.0f ||
-            frame.portalOverlay > 0.0f || frame.modPost.enabled)
+            frame.portalOverlay > 0.0f || frame.modPost.enabled || frame.modGrade.enabled || frame.groundFog)
             return false;
         const glm::dmat4 delta = CameraDelta(cam.prevRelativeView, cam.relativeView, cam.prevEye, cam.eye);
         const glm::dquat q = DeltaRotation(delta);

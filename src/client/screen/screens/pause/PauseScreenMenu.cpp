@@ -71,7 +71,8 @@ namespace perlin::screen {
         const bool canOpen = (live || preview) && !host.screens.IsOpen(Id::Death) &&
                              !host.screens.IsOpen(Id::Form) && !host.screens.IsOpen(Id::Inventory) &&
                              !host.chat.IsOpen() && !host.screens.IsOpen(Id::Bed);
-        if (services.modRequest.openView >= 0 && canOpen) {
+        const bool titlePage = services.title.active && this->IsOpen();
+        if (services.modRequest.openView >= 0 && (canOpen || titlePage)) {
             if (!this->IsOpen()) {
                 host.screens.Open(*this);
                 this->openedAt = now;
@@ -95,6 +96,8 @@ namespace perlin::screen {
                 packUi.modSearch.clear();
                 packUi.modScroll = packUi.modDetailScroll = 0;
             }
+            if (optionsUi.page == options_page::kPackSettings)
+                OpenPackSettings(services.modRequest.settingsFor);
             services.modRequest.openView = pause_view::kNoRequest;
             services.modRequest.openPage = options_page::kMain;
             this->signature.clear();
@@ -141,6 +144,14 @@ namespace perlin::screen {
             screen::CenterCursorForGui(host);
         } else if (!this->IsOpen() && !live && !preview && host.inputManager.Pressed(Action::Pause)) {
             host.captureCursor(false);
+        }
+        if (this->IsOpen() && services.modRequest.openPanel >= 0) {
+            panel.page = static_cast<settings::Page>(services.modRequest.openPanel);
+            panel.search.clear();
+            panel.focused = panel.shaderEditor = false;
+            panel.dropdown = -1;
+            optionsUi.scroll = 0;
+            services.modRequest.openPanel = -1;
         }
         if (this->view != pause_view::kWardrobe || !this->IsOpen())
             this->wardrobe.init = false;

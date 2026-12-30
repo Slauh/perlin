@@ -13,6 +13,7 @@
 #include "client/systems/text/McFont.hpp"
 #include "client/systems/text/TextTokens.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
+#include "client/ui/UiPatches.hpp"
 #include "util/Paths.hpp"
 
 #include <iterator>
@@ -64,7 +65,7 @@ namespace perlin::ui {
             out = it->second;
             return true;
         }
-        return fallback && fallback(name, out);
+        return (fallback && fallback(name, out)) || patches::Binding(name, out);
     }
 
     int ScreenData::CollectionSize(const std::string& collection) const {
@@ -215,7 +216,8 @@ namespace perlin::ui {
             wanted += d + "|";
         wanted += data + "|" + UiAssets::Instance().VanillaRoot() + "|" +
                   std::to_string(TexturePack::Instance().Generation()) + "|" +
-                  std::to_string(ServerPacks::Instance().Generation());
+                  std::to_string(ServerPacks::Instance().Generation()) + "|" +
+                  std::to_string(patches::Revision());
 
         if (changeProbe.valid()) {
             if (changeProbe.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
@@ -255,6 +257,7 @@ namespace perlin::ui {
         roots.push_back(data + "/ui");
         roots.push_back(data + "/ui_defaults");
         roots.push_back(UiAssets::Instance().VanillaRoot() + "/ui");
+        patches::AddRoots(roots);
         {
             std::error_code ec;
             std::filesystem::create_directories(data + "/ui_defaults", ec);
@@ -361,7 +364,7 @@ namespace perlin::ui {
         services.contentGeneration = Generation() ^
                                      (static_cast<uint64_t>(UiAssets::Instance().Generation()) << 40) ^
                                      ((uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
-                                       (uint64_t(TextTokenRevision()) << 20))
+                                       (uint64_t(TextTokenRevision() + patches::BindingRevision()) << 20))
                                       << 8);
         const LNode* root = EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW),
                                          static_cast<float>(guiH));

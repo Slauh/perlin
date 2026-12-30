@@ -12,6 +12,8 @@
 #include "client/systems/sprites/UiAssets.hpp"
 
 #include "client/ui/SceneKit.hpp"
+#include "client/ui/UiPatches.hpp"
+#include "client/ui/draw/Color.hpp"
 #include "util/Strings.hpp"
 
 #include <algorithm>
@@ -230,13 +232,13 @@ namespace perlin::ui {
     }
 
     namespace {
-        std::function<std::vector<std::string>(const HudItem&)>& Extender() {
-            static std::function<std::vector<std::string>(const HudItem&)> extender;
+        std::function<TooltipExtra(const HudItem&)>& Extender() {
+            static std::function<TooltipExtra(const HudItem&)> extender;
             return extender;
         }
     }
 
-    void SetTooltipExtender(std::function<std::vector<std::string>(const HudItem&)> extender) {
+    void SetTooltipExtender(std::function<TooltipExtra(const HudItem&)> extender) {
         Extender() = std::move(extender);
     }
 
@@ -382,6 +384,14 @@ namespace perlin::ui {
         TooltipProtocol() = protocol;
     }
 
+    std::string EnchantmentLabel(int id, int level, bool java) {
+        const int index = java ? JavaDisplayIndex(id) : id;
+        if (index < 0 || index >= static_cast<int>(std::size(kEnchants)))
+            return {};
+        const Enchant& e = kEnchants[index];
+        return level <= 0 || (level == 1 && e.maxLevel == 1) ? e.name : e.name + (" " + Roman(level));
+    }
+
     std::string JavaEnchantmentName(int id, int level) {
         const int displayId = JavaDisplayIndex(id);
         if (displayId < 0 || displayId >= static_cast<int>(sizeof(kEnchants) / sizeof(kEnchants[0])))
@@ -460,23 +470,114 @@ namespace perlin::ui {
             if (item.nbtTags > 0)
                 lines.push_back({"NBT: " + std::to_string(item.nbtTags) + " tag(s)", 0x555555, false});
         }
-        if (const auto& extend = Extender())
-            for (std::string& text : extend(item))
+        if (const auto& extend = Extender()) {
+            TooltipExtra extra = extend(item);
+            if (extra.replaced) {
+                lines.clear();
+                for (std::string& text : *extra.replaced)
+                    lines.push_back({std::move(text)});
+            }
+            for (std::string& text : extra.lines)
                 lines.push_back({std::move(text), 0xAAAAAA, false});
+            // The name stays on top.
+            const auto first = lines.begin() + (lines.empty() ? 0 : 1);
+            std::vector<TooltipLine> above;
+            for (auto& block : extra.above)
+                above.push_back({{}, 0, false, std::move(block)});
+            lines.insert(first, std::make_move_iterator(above.begin()), std::make_move_iterator(above.end()));
+            for (auto& block : extra.below)
+                lines.push_back({{}, 0, false, std::move(block)});
+        }
         return lines;
     }
 
     namespace {
         int gTipW = 0, gTipH = 0;
+
+        TooltipLook& Look() {
+            static TooltipLook look;
+            return look;
+        }
+        uint32_t gTooltipRevision = 0;
+
+        std::string CssColor(uint32_t argb) {
+            return draw::HexRgba(argb << 8 | argb >> 24);
+        }
+
+        void AddCustomPanel(SceneBuilder& b, const TooltipLook& look, float w, float h) {
+            const std::string top = CssColor(look.border), bottom = CssColor(look.borderEnd);
+            kit::Rect(b, 1, 1, w - 2, h - 2, CssColor(look.background), "1");
+            kit::Rect(b, 0, 0, w, 1, top, "1");
+            kit::Rect(b, 0, h - 1, w, 1, bottom, "1");
+            const std::string side = "vertical-gradient(" + top + " " + bottom + ")";
+            kit::Gradient(b, 0, 1, 1, h - 2, side, "1");
+            kit::Gradient(b, w - 1, 1, 1, h - 2, side, "1");
+        }
+
+        void AddBlock(SceneBuilder& b, const TooltipBlock& block, float y) {
+            if (!block.image.empty())
+                kit::Image(b, 0, y, static_cast<float>(block.width), static_cast<float>(block.height),
+                           block.image);
+            for (size_t i = 0; i < block.items.size() && block.columns > 0; ++i) {
+                const HudItem& item = block.items[i];
+                const int column = static_cast<int>(i) % block.columns;
+                const int row = static_cast<int>(i) / block.columns;
+                kit::Begin(b, static_cast<float>(column * 18), y + static_cast<float>(row * 18), 18, 18, {},
+                           {}, "2");
+                kit::Rect(b, 0, 0, 17, 17, "#373737ff", "1");
+                kit::Rect(b, 1, 1, 17, 17, "#ffffff60", "2");
+                kit::Rect(b, 1, 1, 16, 16, "#8b8b8bff", "3");
+                if (!item.Empty()) {
+                    kit::Item(b, 1, 1, 16, 16, item.Key(), "4").glint = SceneFlag(item.enchanted);
+                    if (item.count > 1)
+                        kit::Label(b, -2, 9, 19, "cnt", kit::Plain(std::to_string(item.count)), "6");
+                }
+                if (!item.Empty() && item.maxDamage > 0 && item.aux > 0) {
+                    const float left =
+                        1.0f - static_cast<float>(item.aux) / static_cast<float>(item.maxDamage);
+                    kit::Rect(b, 3, 14, 13, 2, "#000000", "5");
+                    kit::Rect(b, 3, 14, std::clamp(std::round(13 * left), 1.0f, 13.0f), 1,
+                              left > 0.5f    ? "#55ff55"
+                              : left > 0.25f ? "#ffff55"
+                                             : "#ff5555",
+                              "6");
+                }
+                b.End();
+            }
+        }
+    }
+
+    const TooltipLook& CurrentTooltipLook() {
+        return Look();
+    }
+
+    void SetTooltipLook(const TooltipLook& look) {
+        TooltipLook& now = Look();
+        // The rest is applied while the tooltip is drawn.
+        if (now.wrap != look.wrap || now.custom != look.custom || now.background != look.background ||
+            now.border != look.border || now.borderEnd != look.borderEnd)
+            ++gTooltipRevision;
+        now = look;
+    }
+
+    uint32_t TooltipRevision() {
+        return gTooltipRevision + patches::BindingRevision();
+    }
+
+    TooltipExtent LastTooltipExtent() {
+        const float scale = Look().scale;
+        return {static_cast<float>(gTipW) * scale, static_cast<float>(gTipH) * scale};
     }
 
     void PlaceTooltip(int mouseX, int mouseY, int guiW, int guiH, int& x, int& y) {
+        const auto [tipW, tipH] = LastTooltipExtent();
+        const int w = static_cast<int>(std::ceil(tipW)), h = static_cast<int>(std::ceil(tipH));
         x = mouseX + 12;
         y = mouseY - 12;
-        if (x + gTipW > guiW)
-            x = std::max(4, mouseX - 12 - gTipW);
-        if (y + gTipH > guiH)
-            y = std::max(4, guiH - gTipH - 4);
+        if (x + w > guiW)
+            x = std::max(4, mouseX - 12 - w);
+        if (y + h > guiH)
+            y = std::max(4, guiH - h - 4);
         if (y < 4)
             y = 4;
     }
@@ -484,9 +585,15 @@ namespace perlin::ui {
     void AddTooltip(SceneBuilder& b, const std::vector<TooltipLine>& input, int mouseX, int mouseY, int guiW,
                     int guiH) {
         const McFont& font = McFont::Instance();
-        const int maxWidth = std::max(1, std::min(guiW - 24, std::max(200, guiW / 2)));
+        const TooltipLook& look = CurrentTooltipLook();
+        const int maxWidth =
+            look.wrap > 0 ? look.wrap : std::max(1, std::min(guiW - 24, std::max(200, guiW / 2)));
         std::vector<TooltipLine> lines;
         for (const TooltipLine& l : input) {
+            if (l.block) {
+                lines.push_back(l);
+                continue;
+            }
             size_t start = 0;
             for (;;) {
                 const size_t nl = l.text.find('\n', start);
@@ -504,31 +611,47 @@ namespace perlin::ui {
         if (lines.empty())
             return;
         int widest = 0;
-        for (const TooltipLine& l : lines)
-            widest = std::max(widest, static_cast<int>(std::ceil(font.Width(l.text))));
+        int tall = lines.size() > 1 ? 2 : 0;
+        for (const TooltipLine& l : lines) {
+            widest =
+                std::max(widest, l.block ? l.block->width : static_cast<int>(std::ceil(font.Width(l.text))));
+            tall += l.block ? l.block->height + 2 : 10;
+        }
         const int estW = widest + 10;
-        const int estH = static_cast<int>(lines.size()) * 10 + (lines.size() > 1 ? 2 : 0) + 8;
+        const int estH = tall + 8;
         gTipW = estW;
         gTipH = estH;
         int x, y;
         PlaceTooltip(mouseX, mouseY, guiW, guiH, x, y);
         kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(estW),
                    static_cast<float>(estH), {}, "tip", "40");
-        SceneNode& border = kit::Image(b, 0, 0, static_cast<float>(estW), static_cast<float>(estH),
-                                       "textures/ui/purpleBorder", "1");
-        border.nine = "4 4 4 4";
-        border.cls = "tipb";
+        if (look.custom) {
+            AddCustomPanel(b, look, static_cast<float>(estW), static_cast<float>(estH));
+        } else {
+            SceneNode& border = kit::Image(b, 0, 0, static_cast<float>(estW), static_cast<float>(estH),
+                                           "textures/ui/purpleBorder", "1");
+            border.nine = "4 4 4 4";
+            border.cls = "tipb";
+        }
         kit::Begin(b, 5, 4, static_cast<float>(estW - 10), 0, "txt", {}, "2");
         char color[16];
+        float ly = 0;
         for (size_t i = 0; i < lines.size(); i++) {
             const TooltipLine& l = lines[i];
+            if (i == 1)
+                ly += 2;
+            if (l.block) {
+                AddBlock(b, *l.block, ly);
+                ly += static_cast<float>(l.block->height + 2);
+                continue;
+            }
             std::snprintf(color, sizeof color, "#%06X", l.color & 0xFFFFFFu);
             std::vector<SceneRun> runs = kit::Formatted(l.text, color);
             if (l.italic)
                 for (SceneRun& run : runs)
                     run.style = "italic";
-            const float ly = static_cast<float>(i) * 10.0f + (i > 0 && lines.size() > 1 ? 2.0f : 0.0f);
             kit::Label(b, 0, ly, static_cast<float>(estW - 10), "ln", std::move(runs));
+            ly += 10;
         }
         b.End();
         b.End();

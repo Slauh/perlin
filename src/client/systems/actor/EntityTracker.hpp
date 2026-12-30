@@ -105,6 +105,8 @@ namespace perlin::entity {
         std::vector<uint8_t> skinRgba;
         int capeWidth = 0, capeHeight = 0;
         std::vector<uint8_t> capeRgba;
+        // The wings keep their own look instead of that of the cape.
+        bool plainElytra = false;
         bool slim = false;
         bool persona = false;
         bool legacyUpgraded = false;

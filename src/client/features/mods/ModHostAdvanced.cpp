@@ -289,6 +289,7 @@ namespace perlin {
 
     void ModHost::ApplyModCamera(float& fov, glm::mat4& viewEffect) {
         const auto now = mods::OverrideNow();
+        ShakeModCamera(viewEffect);
         {
             std::lock_guard detachLock(modRev2.mutex);
             if (modRev2.detachActive && now < modRev2.detachUntil) {

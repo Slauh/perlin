@@ -1,6 +1,7 @@
 #include "client/systems/player/system/shared/BetaInteraction.hpp"
 #include "client/features/interaction/PlayerInteraction.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
+#include "client/systems/mods/ActorWatch.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "client/systems/player/BlockDestroy.hpp"
@@ -203,6 +204,38 @@ namespace perlin::interaction {
         return *javaClicks;
     }
 
+    Player::Reach Player::ReachOf(const GameSession* live, bool creative) const {
+        if (live && live->World().betaWorld)
+            return {4.0, 3.0};
+        if (live && live->gameEdition() == SessionEdition::Java)
+            return {physics::java189::BlockReach(creative), physics::java189::EntityReach(creative)};
+        const bool spear = player.Equipped().held().name.ends_with("_spear");
+        return {PickRange(creative, static_cast<int>(input.ActiveDevice())),
+                spear && !creative ? 4.5 : EntityPickRange(creative)};
+    }
+
+    Player::Readiness Player::ReadyState(GameSession& live) const {
+        Readiness out;
+        if (live.gameEdition() == SessionEdition::Java) {
+            if (live.Rules().attackCooldown)
+                out.attack = java::Of(live).javaPlayer.AttackStrength();
+            if (javaClicks) {
+                const auto pauses = javaClicks->pauses();
+                out.useTicks = pauses.use;
+                out.breakTicks = pauses.block;
+            }
+            return out;
+        }
+        const auto& interaction = player.Actor();
+        const auto& clock = interaction.get<UseClock>();
+        if (!clock.repeatDue())
+            out.useTicks =
+                static_cast<int>(std::ceil((UseClock::kRepeatSeconds - clock.sinceUse) * 20.0));
+        if (const auto* delay = interaction.try_get<BreakDelay>())
+            out.breakTicks = delay->ticks;
+        return out;
+    }
+
     void Player::ApplyTouchActions() {
         const auto now = std::chrono::steady_clock::now();
         if (input.TakeTouchTaps() > 0) {
@@ -252,24 +285,14 @@ namespace perlin::interaction {
                 return false;
             };
             const auto& aimedItem = player.Equipped().held();
-            const bool bedrockSpear = !java && aimedItem.name.ends_with("_spear");
-            double entityReach = EntityPickRange(creative);
             const bool beta = live && live->World().betaWorld;
-            if (beta)
-                entityReach = 3.0;
-            else if (java)
-                entityReach = physics::java189::EntityReach(creative);
-            else if (bedrockSpear && !creative)
-                entityReach = 4.5;
+            const auto [blockReach, entityReach] = ReachOf(live, creative);
             const BlockLibrary* blocks = levelRenderer ? &levelRenderer->Blocks() : nullptr;
             const glm::dvec3 eye = tickAim ? tickAim->eye
                                    : live  ? player.AimEye()
                                            : glm::dvec3(camera.x, camera.y, camera.z);
             const auto& rules = live ? live->Rules() : session::bedrockRules;
             const glm::dvec3 look = AimDirection(f);
-            const double blockReach = beta   ? 4.0
-                                      : java ? physics::java189::BlockReach(creative)
-                                             : PickRange(creative, static_cast<int>(input.ActiveDevice()));
             aimHit = Raycast(
                 live ? live->NetLevel() : *previewLevel, blocks, frameEntities,
                 [&](const entity::Entity& e) {
@@ -485,6 +508,11 @@ namespace perlin::interaction {
 
     void Player::FinishBlockBreak(GameSession& live, int x, int y, int z, const std::string& blockName) {
         ShowBlockBreak(live, x, y, z, blockName);
+        if (auto& watch = mods::ActorWatch::Get(); watch.Wants<mods::note::Block>()) {
+            const bool aimed = aimHit.kind == AimHit::Kind::Block &&
+                               glm::ivec3(aimHit.bx, aimHit.by, aimHit.bz) == glm::ivec3(x, y, z);
+            watch.Add(mods::note::Block{{x, y, z}, blockName, aimed ? aimHit.face : 1, false});
+        }
         vibrateBlockBroken();
         if (live.gameEdition() == SessionEdition::Java) {
             java::Of(live).javaWorld.PredictBreak(x, y, z);
@@ -519,6 +547,23 @@ namespace perlin::interaction {
         }
         if (!gone.empty())
             live.NoteBrokenSupport({x, y, z}, std::move(gone));
+    }
+
+    void Player::NoteAttack(GameSession& live, bool charged, bool sprintCrits) const {
+        auto& watch = mods::ActorWatch::Get();
+        if (!watch.WatchesHurt() && !watch.Wants<mods::note::Attack>())
+            return;
+        constexpr int blindness = 15;
+        const auto& state = player.State();
+        const bool blind = std::ranges::any_of(live.Player().EffectsAt(live.Movement().LastAuthTick()),
+                                               [](const auto& effect) {
+                                                   return effect.id == blindness;
+                                               });
+        const bool critical = charged && state.fallDistance > 0 && !state.onGround && !state.onClimbable &&
+                              !state.inWater && !blind && !player.Riding() && !live.World().betaWorld &&
+                              (sprintCrits || !player.Sprinting());
+        watch.Attacked({aimHit.entity, aimHit.point, static_cast<float>(aimHit.distance), critical,
+                        player.Sprinting()});
     }
 
     void Player::SwingAtBlock(GameSession& live) {
@@ -598,6 +643,8 @@ namespace perlin::interaction {
             // Cooldown is reported in the transaction. Only the swing is conditional.
             const bool onCooldown = live->Cooldowns().AttackOnCooldown(held.name);
             live->Actions().SendSpearAttack(eyeF, directionF);
+            if (aimsAtEntity)
+                NoteAttack(*live);
             clock.delayAirUse();
             if (!onCooldown) {
                 swing();
@@ -607,6 +654,7 @@ namespace perlin::interaction {
             const float click[3] = {static_cast<float>(aimHit.point.x), static_cast<float>(aimHit.point.y),
                                     static_cast<float>(aimHit.point.z)};
             live->Actions().SendAttackEntity(aimHit.entity, eyeF, click);
+            NoteAttack(*live);
             clock.delayAirUse();
             swing();
             live->Actions().SendSwingArm("attack");

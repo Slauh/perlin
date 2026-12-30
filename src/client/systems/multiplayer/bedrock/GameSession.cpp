@@ -1,5 +1,6 @@
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/Handlers.hpp"
+#include "client/systems/multiplayer/bedrock/inventory/Actions.hpp"
 #include "network/bedrock/ClientIdentity.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
@@ -25,7 +26,22 @@ namespace perlin {
     }
 
     session::InventoryActions& bedrock::GameSession::Inventory() {
-        return inventoryState;
+        return Guarded(inventoryState);
+    }
+
+    std::vector<uint8_t> bedrock::GameSession::StackTag(int address) const {
+        if (address < 0 || address >= inventory::kTotal ||
+            (address >= inventory::kChest0 &&
+             static_cast<size_t>(address - inventory::kChest0) >= inventoryState.chestRaw.size()))
+            return {};
+        const auto& items = inventoryState;
+        const auto& raw = address < inventory::kInventoryCount ? items.inventoryRaw[address]
+                          : address < inventory::kPlayerSlots
+                              ? items.extraRaw[address - inventory::kInventoryCount]
+                          : address < inventory::kChest0 ? items.horseRaw[address - inventory::kHorse0]
+                                                         : items.chestRaw[address - inventory::kChest0];
+        const auto* tag = bedrock::actions::NbtOf(raw);
+        return tag ? *tag : std::vector<uint8_t>{};
     }
 
     bool bedrock::GameSession::Connect(const std::string& host, uint16_t port) {

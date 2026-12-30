@@ -149,6 +149,21 @@ namespace perlin::entity {
         }();
     }
 
+    void EntityRenderer::HangingBounds(const Entity& e, glm::dvec3& lo, glm::dvec3& hi) {
+        glm::dvec3 half(0.55);
+        if (const auto title = e.propText.find("painting_motive"); title != e.propText.end()) {
+            const PaintingMotive* motive = &kPaintings[0];
+            for (const PaintingMotive& m : kPaintings)
+                if (title->second == m.title)
+                    motive = &m;
+            const auto direction = e.props.find("painting_direction");
+            const bool alongZ = direction != e.props.end() && (static_cast<int>(direction->second) & 1);
+            half = {alongZ ? 0.1 : motive->w / 32.0, motive->h / 32.0, alongZ ? motive->w / 32.0 : 0.1};
+        }
+        lo = e.pos - half;
+        hi = e.pos + half;
+    }
+
     void EntityRenderer::DrawPainting(const Entity& e, const FrameIn& in) {
         const auto title = e.propText.find("painting_motive");
         const auto direction = e.props.find("painting_direction");
@@ -389,6 +404,8 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in) {
+        if (in.pluginCull)
+            in.pluginCull->blocks.clear();
         if (!renderer)
             return;
         if (draws.empty()) {
@@ -409,7 +426,8 @@ namespace perlin::entity {
         scene.packLit = packLit;
         scene.bedrockStyle = in.bedrockStyle;
         scene.font = &font;
-        scene.signTextAvailable = fontTexture != 0;
+        scene.signTextAvailable = fontTexture != 0 && !(in.pluginCull && !in.pluginCull->signText);
+        scene.pluginCull = in.pluginCull;
         const BlockEntityBatches& batches = BuildBlockEntityBatches(draws, scene, blockEntityPieces);
         // Signs may have drawn glyphs for the first time.
         ui::SyncFontTexture(*renderer, font, fontSync);

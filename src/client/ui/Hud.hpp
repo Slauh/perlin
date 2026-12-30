@@ -106,6 +106,7 @@ namespace perlin::ui {
         }
 
     private:
+        uint32_t patchRevision = 0; // of the plugin files in the last rebuild
         TexturePack& texturePack;
         struct Prepared;
         static std::unique_ptr<Prepared> Prepare(std::string data, std::string vanilla,

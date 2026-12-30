@@ -662,7 +662,7 @@ def emit_program(
                 "        float3 delta = perlinLightRelative - u_dynLights[i].xyz;",
                 "        float3 steps = abs(floor(delta + float3(0.5001, 0.5001, 0.5001)));",
                 "        float falloff = u_dynParams.x == 1.0 ? steps.x + steps.y + steps.z : length(delta);",
-                "        perlinLight = max(perlinLight, u_dynLights[i].w - falloff);",
+                "        perlinLight = max(perlinLight, u_dynLights[i].w - falloff * u_dynColors[i].w);",
                 "    }",
                 "    if (u_dynParams.y > 0.0) vs_stage::a_texcoord1.x = clamp(perlinLight * 16.0 / 255.0, 0.0, 240.0 / 255.0);",
             ]

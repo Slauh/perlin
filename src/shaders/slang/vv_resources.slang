@@ -21,6 +21,7 @@ UNIFORMS_BEGIN
     vec4 u_skyParams;
     vec4 u_dynParams;
     vec4 u_dynLights[8];
+    vec4 u_dynColors[8]; // rgb, w: what a light loses for each block
     vec4 u_packSettings[8];
     mat4 u_shadowMtx;
     vec4 u_shadowInfo;

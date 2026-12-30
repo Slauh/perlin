@@ -142,7 +142,8 @@ namespace perlin::screen {
           entityRenderer(d.entityRenderer), dollSelf(d.dollSelf), screens(d.screens), replayCtl(d.replayCtl),
           drawModTint(std::move(d.drawModTint)), drawModGfx(std::move(d.drawModGfx)),
           describeOwnPlayer(std::move(d.describeOwnPlayer)), aimHit(d.aimHit),
-          drawActivatedItem(std::move(d.drawActivatedItem)) {}
+          drawActivatedItem(std::move(d.drawActivatedItem)), drawModDolls(std::move(d.drawModDolls)),
+          tunePaperDoll(std::move(d.tunePaperDoll)) {}
 
     void HudScreen::FillHudChat(ui::HudState& s) {
         ui::ChatLog::Layout layout = ui::ChatLayoutFor(options.chat);
@@ -689,7 +690,7 @@ namespace perlin::screen {
 
     void HudScreen::DrawScreenDoll(const entity::EntityRenderer::FrameIn& in, const entity::Entity& actor,
                             float x, float y, float scale, std::array<int, 4> clip) {
-        if (options.betterUiAnimations && !replayingDolls)
+        if ((options.betterUiAnimations || hud->Overlay().ScreenTravels()) && !replayingDolls)
             screenDolls.emplace_back(actor, x, y, scale, clip);
         hud->Overlay().PanelPose().Transform(x, y, scale, clip.data());
         entityRenderer.RenderDoll(actor, in, x, y, scale, clip.data());
@@ -703,14 +704,19 @@ namespace perlin::screen {
         // person it used to appear to preview the emote, even with the paper doll turned off).
         if (!hudState.paperDoll)
             return;
+        const PaperDollTune tune = tunePaperDoll ? tunePaperDoll() : PaperDollTune{};
+        if (tune.hidden)
+            return;
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
         const auto placement = ui::PlacePaperDoll(guiW, guiH, scale, options.paperDollScale,
                                                   options.paperDollX, options.paperDollY);
         const entity::Entity& doll = *dollSelf;
         const auto din = dollFrame(f, doll.pos);
         const int clip[4] = {0, 0, fbW, fbH};
-        entityRenderer.RenderDoll(doll, din, placement.centerX, placement.feetY, placement.pixelsPerBlock,
-                                  clip, 22.5f, entity::EntityRenderer::DollTarget::PaperDoll);
+        const float unit = static_cast<float>(scale);
+        entityRenderer.RenderDoll(doll, din, placement.centerX + tune.dx * unit,
+                                  placement.feetY + tune.dy * unit, placement.pixelsPerBlock * tune.scale,
+                                  clip, 22.5f + tune.yaw, entity::EntityRenderer::DollTarget::PaperDoll);
     }
 
     void HudScreen::DrawPackPlayer(FrameContext& f, int fbW, int fbH) {
@@ -1020,6 +1026,8 @@ namespace perlin::screen {
         } else
             screenDolls.clear();
         DrawPackPlayer(f, fbW, fbH);
+        if (live && drawModDolls)
+            drawModDolls(dollFrame(f, {0, 0, 0}), fbW, fbH);
         const bool creativeUi =
             hudState.mode == ui::GameMode::Creative || PERLIN_ENV("PERLIN_PREVIEW_CREATIVE");
         if (inventory.IsOpen() && dollSelf && inventory.ShowsPlayer(creativeUi)) {

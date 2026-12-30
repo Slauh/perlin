@@ -14,6 +14,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
+#include <utility>
 
 namespace perlin::server {
     namespace fs = std::filesystem;
@@ -32,9 +34,13 @@ namespace perlin::server {
         uint32_t permissions = ~0u;
         std::map<std::string, std::string> settings;
         std::unique_ptr<util::SocketSet> sockets;
+        std::set<std::string> topics; // of the bus
     };
 
     namespace {
+        constexpr size_t kLongestTopic = 128, kMostTopics = 256;
+        constexpr size_t kLargestMessage = 1u << 20, kMostPublished = 4096, kMostPublishedBytes = 16u << 20;
+
         Result<void> Check(bool ok, Status failure = Status::Failed) {
             if (ok)
                 return {};
@@ -252,6 +258,34 @@ namespace perlin::server {
             mail.emplace_back(c.plugin, m);
             return {};
         });
+        ops.Handle<Op::PluginBusSubscribe>(
+            [this](Ctx& c, const abi::PluginBusSubscribeRequest& r) -> Result<void> {
+                Plugin* p = Find(c.plugin);
+                if (!p || r.topic.empty() || r.topic.size() > kLongestTopic)
+                    return std::unexpected(Status::BadArguments);
+                if (!r.enabled)
+                    p->topics.erase(r.topic);
+                else if (p->topics.size() >= kMostTopics && !p->topics.contains(r.topic))
+                    return std::unexpected(Status::Failed);
+                else
+                    p->topics.insert(r.topic);
+                return {};
+            });
+        ops.Handle<Op::PluginBusPublish>([this](Ctx& c,
+                                                const abi::PluginBusPublishRequest& r) -> Result<uint32_t> {
+            if (r.topic.empty() || r.topic.size() > kLongestTopic || r.payload.size() > kLargestMessage)
+                return std::unexpected(Status::BadArguments);
+            const auto hearers = static_cast<uint32_t>(std::ranges::count_if(plugins, [&](const auto& p) {
+                return Hears(*p, r.topic);
+            }));
+            if (hearers == 0)
+                return 0u;
+            if (published.size() >= kMostPublished || publishedBytes + r.payload.size() > kMostPublishedBytes)
+                return std::unexpected(Status::Unavailable);
+            publishedBytes += r.payload.size();
+            published.push_back({c.plugin, r.topic, r.payload});
+            return hearers;
+        });
         ops.Handle<Op::HttpRequest>([](Ctx& c, const abi::HttpRequestRequest&) -> Result<void> {
             if (!(c.permissions & static_cast<uint32_t>(abi::Permission::Network)))
                 return std::unexpected(Status::Denied);
@@ -265,6 +299,11 @@ namespace perlin::server {
             a.text = r.text;
             return {};
         });
+    }
+
+    bool PluginHost::Hears(const Plugin& p, const std::string& topic) const {
+        return p.info.enabled && p.topics.contains(topic) &&
+               mods::Subscribed(p.subscriptions, abi::Event::PluginBusMessage);
     }
 
     std::optional<double> PluginHost::AmendedNumber(const std::string& field) const {
@@ -469,6 +508,9 @@ namespace perlin::server {
                 CallPlugin(*p, abi::Event::Unload, {}, result);
         }
         plugins.clear();
+        mail.clear();
+        published.clear();
+        publishedBytes = 0;
     }
 
     void PluginHost::Pump() {
@@ -508,6 +550,17 @@ namespace perlin::server {
                 CallPlugin(*p, abi::Event::ModMessage, {w.Data(), w.Size()}, result);
             }
         }
+        // What plugins publish in answer comes with the next pump.
+        const auto messages = std::exchange(published, {});
+        publishedBytes = 0;
+        for (const auto& message : messages) {
+            const abi::Writer w = abi::host::Encode<abi::Event::PluginBusMessage>(message);
+            for (auto& p : plugins) {
+                uint32_t result = 0;
+                if (Hears(*p, message.topic))
+                    CallPlugin(*p, abi::Event::PluginBusMessage, {w.Data(), w.Size()}, result);
+            }
+        }
     }
 
     bool PluginHost::CallPlugin(Plugin& p, abi::Event event, std::span<const uint8_t> payload,
@@ -521,6 +574,8 @@ namespace perlin::server {
         p.info.enabled = false;
         p.info.error = error;
         LogError("perlite", "Plugin {} disabled after an error: {}", p.info.name, error);
+        if (failed)
+            failed(p.info.name);
         return false;
     }
 

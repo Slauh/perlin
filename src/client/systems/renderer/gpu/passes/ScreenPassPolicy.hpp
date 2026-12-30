@@ -45,7 +45,7 @@ namespace perlin::gpu {
 
     constexpr bool OverlayTailView(View view) {
         return view == View::HudDoll || view == View::Debug || view == View::Doll || view == View::Top ||
-               view == View::ExportUi;
+               view == View::ExportUi || view == View::GuiOver || view == View::TopOver;
     }
 
     // A final flat overlay can inherit the HUD depth attachment. Only its discarded

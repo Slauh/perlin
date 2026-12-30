@@ -25,6 +25,11 @@ namespace perlin {
 namespace perlin::screen {
     class HudScreen {
     public:
+        // What plugins change about the paper doll. The offset is in GUI pixels, the turn in degrees.
+        struct PaperDollTune {
+            bool hidden = false;
+            float dx = 0, dy = 0, scale = 1, yaw = 0;
+        };
         struct Deps {
             ui::UiAssets& uiAssets;
             const bool& headUnderwater;
@@ -57,6 +62,8 @@ namespace perlin::screen {
             const AimHit* aimHit = nullptr;
             // Draws an item over the screen in the pose of JavaActivationPose, in screen pixels.
             std::function<void(const ui::HudItem&, const glm::mat4&)> drawActivatedItem;
+            std::function<void(const entity::EntityRenderer::FrameIn&, int, int)> drawModDolls;
+            std::function<PaperDollTune()> tunePaperDoll;
         };
 
         explicit HudScreen(Deps deps);
@@ -114,6 +121,8 @@ namespace perlin::screen {
         std::function<void(const FrameContext&, entity::EntityRenderer::FrameIn&)> describeOwnPlayer;
         const AimHit* aimHit;
         std::function<void(const ui::HudItem&, const glm::mat4&)> drawActivatedItem;
+        std::function<void(const entity::EntityRenderer::FrameIn&, int, int)> drawModDolls;
+        std::function<PaperDollTune()> tunePaperDoll;
         double hudRetry = 0;
         bool hudBootstrap = false;
 

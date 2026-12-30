@@ -1,4 +1,5 @@
 #include "client/features/mods/ModHost.hpp"
+#include "client/features/mods/ModHudState.hpp"
 #include "client/features/mods/ModViews.hpp"
 #include "client/systems/bindings/KeyMapping.hpp"
 #include "client/systems/bindings/Keys.hpp"
@@ -401,7 +402,8 @@ namespace perlin {
             ui::CommandInfo info;
             info.name = cmd.name;
             info.description = cmd.description.empty() ? cmd.usage : cmd.description;
-            info.overloads.emplace_back();
+            info.local = true;
+            info.overloads = hudArea->Forms(cmd, live);
             list.push_back(std::move(info));
         }
         deps.chat.SetCommands(std::move(list));
@@ -438,10 +440,15 @@ namespace perlin {
         } else {
             s.hotbarSelection = {};
         }
+        if (hudArea)
+            hudArea->ApplyHud(s);
     }
 
     void ModHost::UpdateModLayer(ui::Hud& hud, bool forceScreen) {
         auto& mm = deps.manager;
+        if (hudArea)
+            hudArea->overlay = &hud.Overlay();
+        const bool newLooks = hudArea && hudArea->PublishLooks();
 
         const bool onScreen = forceScreen || CurrentScreen() != abi::Screen::None;
         const bool want = (forceScreen || deps.options.showHud) && mm.HasPlugins() && !deps.replayHidesHud();
@@ -461,7 +468,7 @@ namespace perlin {
                          std::to_string(b.def.width) + ":" + std::to_string(b.def.height) + "|";
         const int w = static_cast<int>(hud.GuiWidth()), h = static_cast<int>(hud.GuiHeight());
         const uint64_t version = mm.LayerVersion();
-        if (modLayerShown && version == modLayerVersion && w == modLayerW && h == modLayerH &&
+        if (modLayerShown && !newLooks && version == modLayerVersion && w == modLayerW && h == modLayerH &&
             onScreen == modLayerOnScreen && buttonKey == modLayerButtons)
             return;
         modLayerVersion = version;
@@ -552,6 +559,13 @@ namespace perlin {
         mm.Pump();
         PumpModPackets(live);
         PumpModForms(live);
+        PumpModCull(live);
+        PumpModActors(live);
+        PumpModHud(live);
+        PumpModScreens(live);
+        PumpModSystem(live);
+        PumpModScene(live);
+        PumpModMotion(live);
         PumpModExtensions();
         if (live && Clock::now() >= nextLocalActorSweep) {
             nextLocalActorSweep = Clock::now() + std::chrono::seconds(1);

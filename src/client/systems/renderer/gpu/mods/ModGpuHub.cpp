@@ -141,6 +141,24 @@ namespace perlin::gpu {
         return HubStatus::Ok;
     }
 
+    bool ModGpuHub::FindProgram(const std::string& plugin, const std::string& name, uint32_t& pack,
+                                ModProgram& program, std::vector<ModSlot>& slots) const {
+        std::lock_guard lock(mutex);
+        const auto owner = plugins.find(plugin);
+        if (owner == plugins.end())
+            return false;
+        for (const auto& [id, loaded] : owner->second.packs) {
+            const auto found = std::ranges::find(loaded.programs, name, &ModProgram::name);
+            if (found == loaded.programs.end())
+                continue;
+            pack = id;
+            program = *found;
+            slots = loaded.slots;
+            return true;
+        }
+        return false;
+    }
+
     HubStatus ModGpuHub::CreateBuffer(const std::string& plugin, ModBufferDesc desc, uint32_t& id) {
         if (desc.size == 0)
             desc.size = desc.data.size();

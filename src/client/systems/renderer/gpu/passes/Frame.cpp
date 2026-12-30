@@ -414,6 +414,8 @@ namespace perlin {
         if (frameImageReady && frameTargetsReady) {
             frame::ProfileScope profile(frame::Profiler::PostSetup);
             RecordPost();
+            PrepareBackdrop();
+            PrepareModGrade();
         }
         frameOpen = false;
         const bool submitted = ExecuteFrame();
@@ -516,7 +518,15 @@ namespace perlin {
                                                      "replay_preview",
                                                      "terrain_visibility",
                                                      "terrain_surface",
-                                                     "terrain_surface_bake"};
+                                                     "terrain_surface_bake",
+                                                     "gui_over",
+                                                     "top_over",
+                                                     "backdrop1",
+                                                     "backdrop2",
+                                                     "backdrop3",
+                                                     "backdrop4",
+                                                     "ground fog",
+                                                     "mod grade"};
         static_assert(std::size(kViewNames) == static_cast<size_t>(View::Count));
         return kViewNames[static_cast<size_t>(v)];
     }
@@ -804,6 +814,8 @@ namespace perlin {
         }
         if (editorFit)
             InsertEditorPreview(screen);
+        InsertBackdrop(screen);
+        InsertModGrade(screen);
         bool generate = !editorFit && FrameGenWanted(image.texture) &&
                         EnsureFrameGenTargets(screen.w, screen.h, screen.colorFormat);
         if (PackRunning() && !jpackGathered)
@@ -944,8 +956,12 @@ namespace perlin {
                 }
             }
         }
+        const bool stageShots = [&] {
+            std::lock_guard lock(captureMutex);
+            return !pendingStages[0].empty() || !pendingStages[1].empty();
+        }();
         bool captureWorld = worldCapturePending.load(std::memory_order_acquire);
-        const bool passFusion = !captureWorld && AllowPassFusion();
+        const bool passFusion = !captureWorld && !stageShots && AllowPassFusion();
         if (passFusion) {
             if ((gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
                 stages.size() >= 2 && !editorFit && !generate && !shaderHold.requested &&
@@ -1071,7 +1087,7 @@ namespace perlin {
             }
             // Parallelize contiguous ordinary passes only. Stop at every
             // resource-copy/occlusion/HUD hook boundary; GPU order stays exact.
-            if (!captureWorld && gpu.Api() == conduit::api::vulkan && gpu.Settings().parallelSceneRecording &&
+            if (!captureWorld && !stageShots && gpu.Api() == conduit::api::vulkan && gpu.Settings().parallelSceneRecording &&
                 stage.kind == Stage::Kind::Pass) {
                 size_t end = stageIndex;
                 while (end < stages.size() && end - stageIndex < 16 &&
@@ -1122,9 +1138,20 @@ namespace perlin {
                 modGpu->Record(*list, gpu::ModStage::UnderHud, &modScreen);
                 underHudDone = true;
             }
+            if (stageShots && stage.kind == Stage::Kind::Pass && underHudDone) {
+                ResolveStageCapture(*list, screen, 0);
+                if (std::ranges::any_of(stage.views, [](View v) {
+                        return v == View::Doll || v == View::Top || v == View::TopOver || v == View::ExportUi;
+                    }))
+                    ResolveStageCapture(*list, screen, 1);
+            }
             features.Mark(*list, stageLabel(stage));
             if (!RecordParallelDraws(stage, list, orderedGraphics))
                 RunStage(*list, stage);
+        }
+        if (stageShots) {
+            ResolveStageCapture(*list, screen, 0);
+            ResolveStageCapture(*list, screen, 1);
         }
         // When every overlay was culled there was no pass to intercept.
         if (captureWorld)

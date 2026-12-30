@@ -109,6 +109,10 @@ namespace perlin {
             onLibrarySwap = std::move(fn);
         }
 
+        std::shared_ptr<BlockLibrary> LiveBlocks() const {
+            std::lock_guard lock(libraryMutex);
+            return blocks;
+        }
         const BlockLibrary& Blocks() const {
             return *blocks;
         }
@@ -234,10 +238,6 @@ namespace perlin {
         std::shared_ptr<BlockLibrary> blocks = std::make_shared<BlockLibrary>();
         std::shared_ptr<BiomeTints> biomeTints = std::make_shared<BiomeTints>();
         mutable std::mutex libraryMutex;
-        std::shared_ptr<BlockLibrary> LiveBlocks() const {
-            std::lock_guard lock(libraryMutex);
-            return blocks;
-        }
 
         struct AssetLoad {
             LightingAssets lighting;

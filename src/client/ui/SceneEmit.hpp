@@ -285,6 +285,12 @@ namespace perlin::ui {
         float pointerX = 0, pointerY = 0, shiftX = 0, shiftY = 0;
         bool followsPointer = false;
         const LNode* parent = nullptr;
+        // Wraps controls that plugins change. Returns true if nothing else has to be drawn for the node.
+        bool VisitChanged(const LNode& n, SceneWriter& out);
+        const LNode* changed = nullptr;
+        void EmitRelabeled(const LNode& source, const std::string& text, SceneWriter& out);
+        bool relabeling = false;
+        std::vector<SceneNode> chatViews; // boxes around the chat, from the inside to the outside
         bool slidingText = false;
         struct PointerActions {
             std::string primary, secondary;

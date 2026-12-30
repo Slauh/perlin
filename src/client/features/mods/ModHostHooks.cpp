@@ -6,6 +6,7 @@
 
 #include "client/systems/mods/ModManager.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
+#include "client/ui/HudOverrides.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/ui/ItemTooltip.hpp"
 
@@ -32,11 +33,11 @@ namespace perlin {
             "fire_renderer",        "subtitle_renderer",
             "cursor_renderer",      "hotbar_selection_renderer",
         };
+    }
 
-        std::string ItemKey(const ui::HudItem& i) {
-            return i.name + "|" + std::to_string(i.aux) + "|" + std::to_string(i.count) + "|" + i.customName;
-        }
-
+    int HudElementOf(std::string_view renderer) {
+        const auto found = std::ranges::find(kHudRenderers, renderer);
+        return found == std::end(kHudRenderers) ? -1 : static_cast<int>(found - std::begin(kHudRenderers));
     }
 
     void ModHost::RegisterHudHooks() {
@@ -46,6 +47,17 @@ namespace perlin {
 
         ui::SetHudElementFilter(
             [this](std::string_view renderer, float& dx, float& dy, float& scale, float& alpha) {
+                // The other controls are changed where the scene is built.
+                if (const auto* overrides = ui::CurrentHudOverrides();
+                    overrides && (renderer == "cursor_renderer" || renderer == "hotbar_selection_renderer"))
+                    if (const auto* view = overrides->Find(renderer, {})) {
+                        if (view->hidden)
+                            return false;
+                        dx += view->dx;
+                        dy += view->dy;
+                        scale *= view->scaleX;
+                        alpha *= view->alpha;
+                    }
                 std::lock_guard lock(modHooks.mutex);
                 for (const auto& [plugin, elements] : modHooks.hud)
                     for (const auto& [element, state] : elements) {
@@ -69,33 +81,6 @@ namespace perlin {
                     }
                 return true;
             });
-
-        ui::SetTooltipExtender([this](const ui::HudItem& item) {
-            static std::string lastKey;
-            static std::vector<std::string> lastLines;
-            static Clock::time_point lastAt{};
-            auto& mods = deps.manager;
-            if (!mods.Wants(abi::Event::Tooltip))
-                return std::vector<std::string>{};
-            const std::string key = ItemKey(item);
-            if (key == lastKey && Clock::now() - lastAt < std::chrono::milliseconds(250))
-                return lastLines;
-            {
-                std::lock_guard lock(modHooks.mutex);
-                modHooks.tooltipLines.clear();
-            }
-            abi::EventTooltip e;
-            e.item = mods::ToItem(item);
-            abi::Writer w;
-            w.write(e);
-            mods.Dispatch(abi::Event::Tooltip, w, 20.0);
-            std::lock_guard lock(modHooks.mutex);
-            lastKey = key;
-            lastAt = Clock::now();
-            lastLines = std::move(modHooks.tooltipLines);
-            modHooks.tooltipLines.clear();
-            return lastLines;
-        });
 
         scope.Register(Op::HudElementSet, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             const abi::HudElementState s = r.read<abi::HudElementState>();
@@ -720,6 +705,11 @@ namespace perlin {
         DropModRev2(plugin);
         DropModPackets(plugin);
         DropModForms(plugin);
+        DropModCull(plugin);
+        DropModActors(plugin);
+        DropModHud(plugin);
+        DropModScreens(plugin);
+        DropModSystem(plugin);
         if (hudChanged)
             ui::BumpHudFilter();
         if (packsChanged)

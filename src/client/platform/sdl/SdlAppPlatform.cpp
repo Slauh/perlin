@@ -771,14 +771,18 @@ void AppPlatform_SDL::PumpFrame() {
         }
     }
 
+    devices.Pump(window, gamepad, game ? &game->GetInput() : nullptr, windowMetrics);
     if (game) {
+        perlin::FingerEvent finger;
+        while (game->GetInput().TakeFinger(finger))
+            ApplyFinger(finger, game->GetInput());
         touch.Update(game->GetInput());
         game->GetInput().SetTouchInteract(touchMode && touch.TouchInteraction());
     }
 
     if (game) {
         perlin::Input& in = game->GetInput();
-        const bool text = in.TextMode();
+        const bool text = in.TextMode() || devices.WantsText();
         if (text != textActive) {
             textActive = text;
 #if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
@@ -903,6 +907,7 @@ void AppPlatform_SDL::Shutdown() {
         SDL_Metal_DestroyView(static_cast<SDL_MetalView>(metalView));
         metalView = nullptr;
     }
+    devices.Close();
     if (gamepad) {
         SDL_CloseGamepad(gamepad);
         gamepad = nullptr;

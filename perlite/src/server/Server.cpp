@@ -212,6 +212,12 @@ namespace perlin::server {
         api::AddMachineOps(ops, content, blocks, containers, windows);
         api::AddJobOps(ops, pluginJobs);
         api::AddCommandOps(ops, commands, console, players);
+        api::AddVolumeOps(ops, volumes);
+        api::AddProjectileOps(ops, projectiles);
+        plugins.OnFailed([this](const std::string& plugin) {
+            volumes.Drop(plugin);
+            projectiles.Drop(plugin);
+        });
     }
 
     void Server::AddCommands() {
@@ -433,6 +439,8 @@ namespace perlin::server {
         plugins.UnloadAll();
         pluginJobs.Clear();
         pluginRecipes.Clear();
+        volumes.Clear();
+        projectiles.Clear();
     }
 
     void Server::Stop() {
@@ -535,6 +543,12 @@ namespace perlin::server {
                      (s.dimensions.Loaded(d) && (!s.players.In(d).empty() || s.actors.In(d).Count() > 0)))
                      s.actors.In(d).Tick();
          }},
+        {"plugin projectiles",
+         [](Server& s) {
+             s.projectiles.Tick([&s](const abi::EventProjectileHit& hit) {
+                 s.events.ProjectileHit(hit);
+             });
+         }},
         {"dragon fight",
          [](Server& s) {
              s.fight.Tick();
@@ -601,6 +615,7 @@ namespace perlin::server {
     void Server::Tick() {
         const net::context::ScopedSettings codec({kBedrockProtocol, shieldItemId});
         rate.Begin();
+        volumes.Refill();
         TickTimer timer;
         dimensions.Pump();
         timer.Mark("chunk pump");

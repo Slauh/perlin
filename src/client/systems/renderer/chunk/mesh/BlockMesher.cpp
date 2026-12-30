@@ -377,6 +377,28 @@ namespace perlin::mesh_detail {
 
     std::array<float, 4> BlockMesher::BiomeTintFor(BlockCtx& blk, const std::string& tex, int tile,
                                                    bool isTop, const TexFacts& facts) {
+        auto tint = NaturalTintFor(blk, tex, tile, isTop, facts);
+        if (!colors || !blk.app || facts.redstone)
+            return tint;
+        const auto become = [&](const std::optional<std::array<float, 3>>& color) {
+            if (color)
+                std::ranges::copy(*color, tint.begin());
+        };
+        const bool grass = GrassTinted(blk, facts, tile);
+        // Leaves with colours of their own, such as cherry, have no tint to replace.
+        const bool leaves = !grass && tint[3] == 1.0f && (tint[0] != 1 || tint[1] != 1 || tint[2] != 1) &&
+                            (blk.gi->foliage != FoliageTintKind::Other || TexHas(tex, "leaf") ||
+                             TexHas(tex, "leaves") || TexHas(tex, "vine"));
+        if (!grass && !leaves)
+            return tint;
+        become(grass ? colors->grass : colors->foliage);
+        for (int i = 0; i < 3; ++i)
+            tint[i] = std::lerp(tint[i], 1.0f, colors->snow);
+        return tint;
+    }
+
+    std::array<float, 4> BlockMesher::NaturalTintFor(BlockCtx& blk, const std::string& tex, int tile,
+                                                     bool isTop, const TexFacts& facts) {
         const int x = blk.x, y = blk.y, z = blk.z;
         const uint16_t id = blk.id;
         const BlockAppearance* app = blk.app;

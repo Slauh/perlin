@@ -1,10 +1,12 @@
 #pragma once
+#include "client/systems/audio/BusDsp.hpp"
 #include "client/systems/audio/Pcm.hpp"
 
 #include <glm/glm.hpp>
 
 #include <array>
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -72,6 +74,8 @@ namespace perlin::audio {
         bool bypassRangeCheck = false, distinct = false;
         std::optional<float> positionSeconds;
         bool immediate = false;
+        bool late = false;                  // Starts even when decoding takes long.
+        std::optional<Category> category{}; // In place of the one that the sound has.
     };
 
     struct StreamParams {
@@ -110,6 +114,8 @@ namespace perlin::audio {
         void SetVolumes(const Volumes& volumes);
         void SetModVolumes(const Volumes& volumes);
         Volumes EffectiveVolumes() const;
+        // Effects on all sounds of a category; on everything for Master. Empty takes them away.
+        void SetDsp(Category category, const std::optional<DspSettings>& settings);
         bool UpdateVoice(uint64_t id, float volume, float pitch, bool paused, bool positional,
                          const glm::dvec3& pos, float range);
         void SetListener(const glm::dvec3& position, float yawDegrees);
@@ -148,6 +154,8 @@ namespace perlin::audio {
     private:
         static void Callback(void* user, SDL_AudioStream* stream, int additional, int total);
         void MixLocked(float* interleavedStereo, int frames);
+        // Where the sounds of a category are mixed.
+        float* BusLocked(Category category, float* interleavedStereo);
         uint64_t NowMs() const;
         struct Stream {
             uint32_t id = 0;
@@ -165,6 +173,11 @@ namespace perlin::audio {
         uint64_t monitorSequence = 0;
         uint32_t monitorRemaining = 0, monitorValid = 0;
         std::vector<Stream> streams;
+        struct Bus {
+            std::unique_ptr<BusDsp> dsp;
+            std::vector<float> stereo;
+        };
+        std::array<Bus, kCategoryCount> buses;
         uint32_t nextStream = 1;
         // Listener updates must not wait for a full audio callback.
         mutable std::mutex settingsMutex;

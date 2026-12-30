@@ -244,7 +244,7 @@ namespace perlin::audio {
         UpdateListener(live, background);
         deps.sounds.PumpPending();
         MusicScene scene = MusicScene::Off;
-        if (deps.options.backgroundMusic && deps.engine.DeviceOpen() && deps.options.sound.music > 0 && deps.options.sound.master > 0) {
+        if (deps.options.backgroundMusic && deps.engine.DeviceOpen() && !deps.sounds.MusicHeld() && deps.options.sound.music > 0 && deps.options.sound.master > 0) {
             scene = MusicScene::Menu;
             if (live) {
                 const int dimension = live->World().DimensionId();
@@ -254,7 +254,9 @@ namespace perlin::audio {
         }
         music.Update(deps.engine, scene);
         if (live) {
+            deps.sounds.SetFromServer(true);
             DispatchRequests(*live);
+            deps.sounds.SetFromServer(false);
             UpdateMovement(*live, dt);
         }
     }

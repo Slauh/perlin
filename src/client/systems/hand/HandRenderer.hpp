@@ -95,6 +95,9 @@ namespace perlin {
         const std::string& UsedItem() const {
             return usedItemName;
         }
+        bool UsePressed() const {
+            return usePressed;
+        }
         bool UseOffhandAnim() const {
             return useOffhandAnim;
         }
@@ -159,6 +162,12 @@ namespace perlin {
 
         // The totem that whirls over the screen in Java Edition. `pose` leads from the space of a "fixed" item
         // to screen pixels.
+        // How a block looks in the world, in the space of its cell. Empty until its model is loaded.
+        struct WorldLook {
+            std::span<const attachable::Quad> quads;
+            uint32_t texture = 0;
+        };
+        WorldLook WorldModel(const ui::HudItem& item);
         void DrawActivatedItem(const ui::HudItem& item, const glm::mat4& pose);
 
         // Third person, at the arm's hand (after ModelPart.translateAndRotate); `raised` selects the in-use
@@ -179,6 +188,11 @@ namespace perlin {
         void SetPackLight(int blockLevel, int skyLevel) {
             packBlockLight = static_cast<int8_t>(blockLevel);
             packSkyLight = static_cast<int8_t>(skyLevel);
+        }
+        // Items in the hands of an actor fade and take its overlay colour with it.
+        void SetWorldLook(float alpha = 1.0f, const float* overlay = nullptr) {
+            worldAlpha = alpha;
+            worldOverlay = overlay;
         }
         void SetPackEntity(const char* type) {
             packEntity = type;
@@ -311,6 +325,8 @@ namespace perlin {
             glm::mat4 AttachmentSpace(bool right) const;
             glm::mat4 ItemOffset(bool right) const;
             glm::mat4 ItemSpace(bool right) const;
+            // How large the item of a hand is, along each of its axes.
+            glm::mat4 ItemSize(bool main) const;
         };
         // The steps of a frame that differ between the styles.
         struct Steps {
@@ -326,6 +342,9 @@ namespace perlin {
         Swings SharedSwing(float partial) const;
         void TickSwings(const TickIn& in, const HandSettings& settings);
         void TickUse(const TickIn& in);
+        void TickPoses(const TickIn& in, const HandSettings& settings);
+        // Makes the way of a swing longer or shorter without a change to its time.
+        static Pass Swung(const Pass& pass, const Held& held);
         void TickHeldItems(const TickIn& in, const HandSettings& settings);
         void DrawJavaHands(const Pass& pass, Swings swings, glm::vec2 equip);
         bool HasOwnModel(const Hand& hand);
@@ -366,6 +385,15 @@ namespace perlin {
 
         RenderContext* renderer = nullptr;
 
+        float worldAlpha = 1.0f;
+        const float* worldOverlay = nullptr;
+        // The poses that plugins ask for, of the main and of the off hand.
+        struct ShownPose {
+            HandSettings::HeldPose::Kind kind = HandSettings::HeldPose::Kind::Default;
+            int ticks = 0;
+        };
+        std::array<ShownPose, 2> shownPoses;
+        bool usePressed = false;
         bool betaSwing = false;
         hand::Swing armSwing;
         hand::Swing spearJabSwing;

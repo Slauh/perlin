@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/entity/PluginCull.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 
 #include <array>
@@ -112,6 +113,7 @@ namespace perlin::entity {
         bool bedrockStyle = false;
         ui::McFont* font = nullptr;
         bool signTextAvailable = false;
+        PluginCull* pluginCull = nullptr;
     };
 
     // The quads of one block entity in the world, without the light at its place.

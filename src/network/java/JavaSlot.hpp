@@ -80,6 +80,10 @@ namespace perlin::java {
                    encoded == other.encoded;
         }
     };
+    // The tag of a stack: big-endian NBT with its root, empty without one.
+    inline Bytes TagOf(const Slot& slot) {
+        return slot.encoded.size() > 6 ? Bytes(slot.encoded.begin() + 5, slot.encoded.end()) : Bytes{};
+    }
     inline bool ReadSlot(Reader& in, Slot& slot) {
         auto begin = in.at;
         slot = {};

@@ -65,6 +65,7 @@ namespace perlin {
                                                ? game.inventoryState.ConvertItemStack(p.heldItem).crossbow
                                                : CrossbowState{};
             game.Entities().SetHeld(p.runtimeId, held, static_cast<int>(p.heldItem.metadata), {}, crossbow);
+            game.inventoryState.KeepActorItem(p.runtimeId, session::ActorItems::MainHand, p.heldItem);
             if (std::getenv("PERLIN_DEBUG_NAMETAGS") != nullptr) {
                 std::string flat = p.username;
                 for (char& c : flat)
@@ -122,6 +123,7 @@ namespace perlin {
             if (items.droppedRaw.size() > 1024)
                 items.droppedRaw.clear();
             items.droppedRaw[p.runtimeEntityId] = p.item;
+            game.inventoryState.KeepActorItem(p.runtimeEntityId, session::ActorItems::Dropped, p.item);
             game.Entities().AddItem(p.runtimeEntityId, p.entityIdSelf,
                                     {p.position.x, p.position.y, p.position.z}, it->second, p.item.count,
                                     static_cast<int>(p.item.metadata), p.item.blockRuntimeId, false);

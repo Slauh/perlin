@@ -70,6 +70,10 @@ namespace perlin::gpu {
         frameState.dynamicMode = params.dynMode;
         frameState.dynamicCount = params.dynMode ? std::clamp(params.dynCount, 0, 8) : 0;
         std::memcpy(frameState.dynamicLights, params.dynLights, sizeof(frameState.dynamicLights));
+        // In a Java pack the light falls by one for each block, so its level is also its reach.
+        for (int i = 0; i < frameState.dynamicCount; ++i)
+            if (const float slope = params.dynColors[i][3]; slope > 0)
+                frameState.dynamicLights[i][3] = std::min(params.dynLights[i][3], params.dynLights[i][3] / slope);
 
         jshader::FrameTracker::ShadowInputs inputs;
         inputs.depthReady = shadowSkipState == 1 && static_cast<bool>(shadowDepth);
@@ -232,7 +236,7 @@ namespace perlin::gpu {
             }
             return true;
         };
-        const auto collect = [&](const auto& g) {
+        const auto collect = [&](const auto& g, const ChunkMeshStore::Chunk& mesh) {
             if (g.page < 0)
                 return;
             const float dx = static_cast<float>(g.cx) * static_cast<float>(g.size) +
@@ -266,20 +270,21 @@ namespace perlin::gpu {
             else
                 shadowKeptChunks++;
             for (size_t slot = 0; slot < static_cast<size_t>(kRenderLayerCount); slot++)
-                if (g.layerCount[slot] && !(partial && slot == static_cast<size_t>(RenderLayer::Solid)) &&
+                if (mesh.layerCount[slot] && !(partial && slot == static_cast<size_t>(RenderLayer::Solid)) &&
                     (config.shadowTranslucent ||
                      (slot != static_cast<size_t>(RenderLayer::Translucent) &&
                       slot != static_cast<size_t>(RenderLayer::TranslucentCull))) &&
                     (!outOfView || (shadowCacheOn && slot == static_cast<size_t>(RenderLayer::Solid))))
-                    incoming[slot].push_back(
-                        {static_cast<uint32_t>(g.page), g.iOff[slot], g.layerCount[slot]});
+                    mesh.EachLayerRange(slot, [&](uint32_t first, uint32_t count) {
+                        incoming[slot].push_back({static_cast<uint32_t>(g.page), first, count});
+                    });
         };
         // Keep map iteration order, including for transparent shadow casters.
         // World-space programmable passes can write outside the light volume.
         if (shadowProgrammable || meshes.ChunkMap().size() < 1024 || !std::isfinite(reach) ||
             !(std::abs(camX) <= 33554432.f && std::abs(camZ) <= 33554432.f)) {
             for (const auto& entry : meshes.ChunkMap())
-                collect(entry.second);
+                collect(entry.second, entry.second);
         } else {
             if (epoch != columnEpoch || columnReach != reach || std::abs(camX - columnX) > 32.f ||
                 std::abs(camZ - columnZ) > 32.f) {
@@ -298,12 +303,11 @@ namespace perlin::gpu {
                     // The extra 16 blocks cover coordinate rounding near world limits.
                     if (!ShadowColumnCandidate(x, z, camX, camZ, reach))
                         continue;
-                    shadowColumns.push_back(
-                        {c.page, c.cx, c.cz, c.size, c.minY, c.maxY, c.iOff, c.layerCount});
+                    shadowColumns.push_back({c.page, c.cx, c.cz, c.size, c.minY, c.maxY, &c});
                 }
             }
             for (const auto& c : shadowColumns)
-                collect(c);
+                collect(c, *c.mesh);
         }
 
         for (size_t slot = 0; slot < incoming.size(); ++slot)
@@ -1058,11 +1062,19 @@ namespace perlin::gpu {
                         {"gbuffers_skybasic", 2, rotation, {}});
 
         const float rainAlpha = std::clamp(frame.sky.rainBrightness, 0.0f, 1.0f);
-        const float celestial[4] = {1.0f, 1.0f, 1.0f, rainAlpha};
-        DrawSkyObjects(list, "gbuffers_skytextured", 4, skyStatic, starVertexCount, 6, {}, 0, spun, skySunTex,
-                       true, celestial);
+        const auto sized = [&](float size, float (&out)[16]) {
+            FromMat(ToMat(spun) * glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f, size)), out);
+        };
+        float sunPose[16], moonPose[16];
+        sized(frame.sky.sunScale, sunPose);
+        sized(frame.sky.moonScale, moonPose);
+        const float *sun = frame.sky.sunTint, *moon = frame.sky.moonTint;
+        const float sunColor[4] = {sun[0], sun[1], sun[2], rainAlpha};
+        const float moonColor[4] = {moon[0], moon[1], moon[2], rainAlpha};
+        DrawSkyObjects(list, "gbuffers_skytextured", 4, skyStatic, starVertexCount, 6, {}, 0, sunPose,
+                       skySunTex, true, sunColor);
         DrawSkyMesh(list, sky::MoonQuad(frame.sky.moonPhase),
-                    {"gbuffers_skytextured", 5, spun, skyMoonTex, true, celestial});
+                    {"gbuffers_skytextured", 5, moonPose, skyMoonTex, true, moonColor});
 
         const float stars = std::clamp(frame.sky.starBrightness * rainAlpha, 0.0f, 1.0f);
         if (stars > 0.0f) {

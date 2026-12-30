@@ -193,6 +193,7 @@ namespace perlin {
             forcedH = h;
         }
         void RequestFrameCapture(CaptureSink sink) override;
+        void RequestStageCapture(CaptureSink sink, bool withHud) override;
         void RequestWorldCapture(CaptureSink sink) override;
         bool QueryNativeHandles(NativeHandleInfo& out) const override;
 
@@ -268,6 +269,14 @@ namespace perlin {
         }
         bool SectionReached(int sx, int sy, int sz) const override {
             return meshes.SectionReached(sx, sy, sz, caveCulling);
+        }
+        void SetHiddenSections(std::span<const glm::ivec3> cells) override {
+            meshes.SetHiddenSections(cells);
+        }
+        void
+        VisitTerrainSections(int cx, int cz, int radius,
+                             const std::function<void(const glm::ivec3&, bool, bool)>& visit) const override {
+            meshes.VisitSections(sectionView, cx, cz, radius, visit);
         }
 
         bool RequestRendererSwitch(const std::string& id) override;
@@ -680,6 +689,21 @@ namespace perlin {
         bool PrepareEditorPreview(conduit::texture_handle image);
         void InsertEditorPreview(const Target& screen);
 
+        // The picture below a layer of the interface, and smaller copies of it for wide blurs.
+        static constexpr int kBackdropLevels = 5;
+        std::array<conduit::texture_handle, kBackdropLevels> backdrop{};
+        uint32_t backdropW = 0, backdropH = 0;
+        int backdropIdle = 0;
+        bool EnsureBackdrop();
+        void ReleaseBackdrop();
+        void PrepareBackdrop();
+        void InsertBackdrop(const Target& screen);
+        void PrepareModGrade();
+        void InsertModGrade(const Target& screen);
+        static View BackdropView(View view) {
+            return view == View::Gui ? View::GuiOver : view == View::Top ? View::TopOver : view;
+        }
+
         struct CameraHistory {
             glm::dmat4 view{1.0}, proj{1.0}, prevView{1.0}, prevProj{1.0}, prev2View{1.0};
             glm::dmat4 relativeView{1.0}, prevRelativeView{1.0};
@@ -886,6 +910,7 @@ namespace perlin {
                     const conduit::rect* scissor = nullptr);
         void ApplyMaterial(DrawState& state, const char* material) const;
         DrawState Base(Program program, bool depth, bool depthWrite, conduit::compare_op op) const;
+        void ApplyUiEffect(DrawState& state, gpu::UiInstance& instance, const UiDraw& draw) const;
         static inline void ApplyUiBlend(DrawState& state, const UiDraw& draw, bool glint);
         static void ApplySkyBlend(DrawState& s, uint8_t blend, float brightness, float modulator[4]);
         void SetTransform(const glm::mat4& model);
@@ -911,6 +936,7 @@ namespace perlin {
         void DestroyUi();
 
         bool DrawDepthSkyBackground();
+        void SetHorizon(bool own);
         void DrawSky(bool afterTerrain = false, bool drawBackground = true);
         View skyView = View::World;
         bool lateSkyFrame = false;
@@ -1004,6 +1030,8 @@ namespace perlin {
         bool caveCulling = true, caveCullingEnabled = true;
         unsigned spectatorCullGrace = 0;
         int chunkCullRadius = 0;
+        // What the last terrain pass selected with.
+        gpu::ChunkMeshStore::SectionView sectionView;
         bool frameOpen = false;
         bool indexedAtlasPrepared = false;
         bool frameSurfaceReady = false, frameAcquireEarly = false, frameImageReady = false;
@@ -1196,6 +1224,10 @@ namespace perlin {
         std::deque<CaptureSink> pendingSinks, worldSinks;
         std::atomic<bool> worldCapturePending{false};
         std::vector<std::string> pendingShots;
+        std::array<std::vector<CaptureSink>, 2> pendingStages; // before the hand, before the top layer
+        void ResolveStageCapture(conduit::command_list& list, const Target& target, size_t stage);
+        void CopyCapture(conduit::command_list& list, const Target& target, std::vector<CaptureSink> sinks,
+                         std::vector<std::string> shots);
         std::vector<Readback> readbacks;
         struct CaptureBuffer {
             conduit::buffer_handle handle;

@@ -83,6 +83,11 @@ namespace perlin::server {
                 {from.Id(), channel, std::vector<uint8_t>(body.begin(), body.end())});
     }
 
+    void PluginEvents::ProjectileHit(const abi::EventProjectileHit& hit) {
+        if (Listens(abi::Event::ProjectileHit))
+            host.Dispatch<abi::Event::ProjectileHit>(hit);
+    }
+
     void PluginEvents::ContentActors(uint64_t tick) {
         if (tick % 4 || !Listens(abi::Event::ContentActors))
             return;

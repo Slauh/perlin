@@ -96,11 +96,14 @@ set(PERLITE_SOURCES
     src/plugin/api/MessageOps.cpp
     src/plugin/api/PlayerOps.cpp
     src/plugin/api/RecipeOps.cpp
+    src/plugin/api/VolumeOps.cpp
     src/plugin/api/WorldOps.cpp
     src/plugin/ApiTypes.cpp
     src/plugin/ContentRegistry.cpp
+    src/plugin/CustomProjectiles.cpp
     src/plugin/PluginEvents.cpp
     src/plugin/PluginHost.cpp
+    src/plugin/VolumeEdits.cpp
     src/server/Config.cpp
     src/server/Server.cpp
     src/server/GameData.cpp
@@ -208,6 +211,7 @@ set(PERLITE_SOURCES
     src/world/inventory/Stations.cpp
     src/world/inventory/ItemNbt.cpp
     src/world/level/block/BlockCatalog.cpp
+    src/world/level/block/BlockTurn.cpp
     src/world/level/block/Waterlog.cpp
     src/world/level/chunk/Chunk.cpp
     src/world/level/chunk/ChunkManager.cpp

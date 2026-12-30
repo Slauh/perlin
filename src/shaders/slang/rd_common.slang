@@ -1,5 +1,6 @@
 #pragma once
 #include "rd_resources.slang"
+#include "dynamic_tint.slang"
 
 #include "dynamic_lights.slang"
 

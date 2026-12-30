@@ -183,6 +183,7 @@ namespace perlin::session {
 
     ScoreboardView ServerUiState::RankScores(const std::string& objective, ScoreTieBreak order) const {
         ScoreboardView view;
+        view.objective = objective;
         const auto shown = objectives.find(objective);
         if (objective.empty() || shown == objectives.end())
             return view;

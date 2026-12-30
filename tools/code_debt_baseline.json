@@ -1,18 +1,18 @@
 {
   "src": {
-    "edition_checks": 101,
+    "edition_checks": 108,
     "hud_reads_in_gameplay": 5,
-    "item_name_checks": 518,
-    "environment_reads": 370,
-    "locks_and_atomics": 500,
-    "singleton_calls": 279
+    "item_name_checks": 540,
+    "environment_reads": 376,
+    "locks_and_atomics": 532,
+    "singleton_calls": 309
   },
   "perlite/src": {
     "edition_checks": 0,
     "hud_reads_in_gameplay": 0,
-    "item_name_checks": 262,
-    "environment_reads": 3,
+    "item_name_checks": 312,
+    "environment_reads": 4,
     "locks_and_atomics": 62,
-    "singleton_calls": 289
+    "singleton_calls": 302
   }
 }

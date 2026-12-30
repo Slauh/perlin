@@ -13,8 +13,11 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/ItemTooltip.hpp"
+#include "client/ui/SceneKit.hpp"
 #include "client/ui/TenFont.hpp"
 #include "client/ui/UiSprite.hpp"
+#include "client/ui/draw/LayerLook.hpp"
+#include "client/ui/draw/PlaceDraw.hpp"
 #include "client/ui/draw/SceneView.hpp"
 #include "client/ui/draw/Text.hpp"
 #include "client/ui/draw/NotificationCard.hpp"
@@ -30,6 +33,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -64,7 +68,19 @@ namespace perlin::ui {
             float hoverX = 0, hoverY = 0;
             int renderW = -1, renderH = -1, renderScale = -1;
             std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+            std::string layer; // of a plugin, with its band
+            UiLayer band = UiLayer::Gui;
         };
+        struct Hosted {
+            Doc doc;
+            uint64_t version = 0;
+        };
+        std::map<std::string, Hosted> hosted;
+        void ClearHosted() {
+            for (auto& [key, entry] : hosted)
+                DestroyMeshes(entry.doc);
+            hosted.clear();
+        }
         struct Slot {
             std::unique_ptr<Doc> current;
         };
@@ -114,9 +130,17 @@ namespace perlin::ui {
         }
         bool Fading(int slot) const {
             const auto& doc = slots[slot].current;
-            return screenFades && doc && ScreenFades(MotionTheme(doc->document.scene)) &&
+            // A transition of a plugin takes the place of the panel's own one.
+            return !travel.Set() && screenFades && doc && ScreenFades(MotionTheme(doc->document.scene)) &&
                    panels[PanelIndex(doc->document.scene)].enabled &&
                    (slot == kSlotOverlay || (slot == kSlotExit && exitFades));
+        }
+        ScreenPlace screenPlace;
+        ScreenTravel travel;
+        std::unique_ptr<Doc> dimmer; // replaces the darkening behind the screen
+        ScreenPlace PlaceNow() const {
+            const auto now = std::chrono::steady_clock::now();
+            return travel.Set() ? travel.Place(now).Within(screenPlace) : screenPlace;
         }
         motion::Pose Sample(int slot) {
             if (!Fading(slot))
@@ -742,6 +766,17 @@ namespace perlin::ui {
             current.document.scene = std::forward<S>(scene);
             if (slotIndex == kSlotOverlay) {
                 SyncGallery(&current.document.scene);
+                if (opens) {
+                    if (const auto& source = ScreenMotions())
+                        travel.Open(source(), std::chrono::steady_clock::now());
+                    else
+                        travel.Stop();
+                    // The next screen without a plugin must not turn back a pose from before this one.
+                    if (travel.Set()) {
+                        transition = {};
+                        displayed = {};
+                    }
+                }
                 if (opens || replaces) {
                     if (Fading(kSlotOverlay)) {
                         const auto& panel = panels[PanelIndex(current.document.scene)];
@@ -761,10 +796,67 @@ namespace perlin::ui {
             return true;
         }
 
-        void Submit(Doc& d, motion::Pose pose = {}, bool animated = false) {
+        // Draws a screen where plugins put it. False leaves the batch out.
+        bool PlaceScreen(UiDraw& draw, const ScreenPlace& place, bool backdrop) const {
+            if (backdrop) {
+                draw.opacity *= place.backdrop;
+                return place.dim < 0;
+            }
+            draw::ShiftState state;
+            state.transform = place.Transform(static_cast<float>(guiW), static_cast<float>(guiH));
+            state.alpha = place.alpha;
+            draw::PlaceDraw(draw, state, static_cast<float>(scale));
+            return true;
+        }
+
+        void SubmitDimmer(float dim) {
+            if (!dimmer)
+                dimmer = std::make_unique<Doc>();
+            Doc& d = *dimmer;
+            if (d.renderW != guiW || d.renderH != guiH || d.renderScale != scale) {
+                auto previous = std::move(d.rendered.batches);
+                d.document.scene = Scene{};
+                SceneBuilder builder(d.document.scene.nodes);
+                kit::Rect(builder, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "#000000ff");
+                Rebuild(d);
+                Reconcile(previous, d);
+                d.renderW = guiW;
+                d.renderH = guiH;
+                d.renderScale = scale;
+            }
+            UploadDoc(d);
+            Submit(d, {.alpha = dim}, true);
+        }
+
+        void SubmitScreen(Doc& d, const motion::Pose& pose, bool animated) {
+            const ScreenPlace place = PlaceNow();
+            if (place == ScreenPlace{})
+                return Submit(d, pose, animated);
+            if (place.dim > 0)
+                SubmitDimmer(place.dim * place.backdrop * (animated ? pose.dim : 1.f));
+            Submit(d, pose, animated, &place);
+        }
+
+        // The tooltip as plugins want it, from its corner.
+        void PlaceTip(UiDraw& draw) const {
+            const TooltipLook& look = CurrentTooltipLook();
+            const auto at = moves.find("tip");
+            if (at == moves.end() || (look.scale == 1 && look.scrollX == 0 && look.scrollY == 0 && look.alpha == 1))
+                return;
+            const auto [x, y] = at->second;
+            draw::ShiftState state;
+            state.transform = {look.scale, 0, 0, look.scale, x + look.scrollX - x * look.scale,
+                               y + look.scrollY - y * look.scale};
+            state.alpha = look.alpha;
+            draw::PlaceDraw(draw, state, static_cast<float>(scale));
+        }
+
+        void Submit(Doc& d, motion::Pose pose = {}, bool animated = false,
+                    const ScreenPlace* place = nullptr) {
             const double seconds =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - d.start).count();
             const float s = static_cast<float>(scale);
+            std::string_view blurred;
             for (const draw::Batch& b : d.rendered.batches) {
                 if (!b.mesh)
                     continue;
@@ -802,14 +894,22 @@ namespace perlin::ui {
                 for (int i = 0; i < 4; i++)
                     draw.scissorRect[i] = b.rect[i];
                 draw.premultiplied = true;
+                if (b.shift >= 0)
+                    if (const auto view = draw::ViewOfShift(d.rendered, b.shift); view.viewed)
+                        draw::PlaceDraw(draw, view, s);
+                if (b.shift >= 0 && d.rendered.shifts[static_cast<size_t>(b.shift)].id == "tip")
+                    PlaceTip(draw);
                 if (animated && backdrop) {
                     const float base = d.document.scene.theme == Theme::Form ? 59.f : 78.f;
-                    draw.opacity = std::min(1.f, pose.dim * transition.config.values[motion::Dim] / base);
+                    draw.opacity *= std::min(1.f, pose.dim * transition.config.values[motion::Dim] / base);
                 } else if (animated && b.shift != draw::kFixedBackdrop) {
-                    draw.opacity = pose.alpha;
+                    draw.opacity *= pose.alpha;
                     pose.Transform(draw.model[12], draw.model[13], draw.model[0], draw.scissorRect);
                     draw.model[5] = draw.model[0];
                 }
+                // Plugins place the panel with all of its own motion.
+                if (place && !PlaceScreen(draw, *place, backdrop || b.shift == draw::kFixedBackdrop))
+                    continue;
                 if (b.glint) {
                     if (glintTexture == 0)
                         glintTexture = CreateGlintTexture(*renderer);
@@ -817,7 +917,22 @@ namespace perlin::ui {
                     if (draw.glintTexture == 0)
                         continue;
                 }
-                renderer->UiSubmit(b.layer, draw);
+                const UiLayer band = d.layer.empty() ? b.layer : d.band;
+                UiEffect effect;
+                if (draw::AnyLayerLook()) {
+                    std::string_view layer = d.layer;
+                    if (b.shift >= 0 && layer.empty())
+                        if (const std::string_view view = d.rendered.shifts[static_cast<size_t>(b.shift)].view;
+                            view.starts_with(draw::kLayerView))
+                            layer = view.substr(draw::kLayerView.size());
+                    if (const auto* look = layer.empty() ? nullptr : draw::FindLayerLook(layer)) {
+                        if (blurred != layer)
+                            draw::SubmitLayerBlur(*renderer, band, *look, s);
+                        blurred = layer;
+                        draw::PaintLayer(draw, effect, *look, s);
+                    }
+                }
+                renderer->UiSubmit(band, draw);
             }
         }
 
@@ -970,6 +1085,7 @@ namespace perlin::ui {
                     }
                     ClearNotification();
                     ClearPackTooltip();
+                    ClearHosted();
                     if (previous.handle) {
                         std::erase_if(playingIcons, [&](const PlayingIcon& icon) {
                             return icon.handle == previous.handle;
@@ -991,6 +1107,7 @@ namespace perlin::ui {
 
         void DropTextures() {
             ClearNotification();
+            ClearHosted();
             ClearPackTooltip();
             missing.clear();
             retries = 0;
@@ -1098,7 +1215,15 @@ namespace perlin::ui {
     void UiBackend::ClearOverlay() {
         if (!impl)
             return;
-        if (impl->Fading(kSlotOverlay) && !impl->transition.pending) {
+        if (impl->travel.Set() && HasOverlay()) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto length = impl->travel.Close(now);
+            if (length.count() > 0 && DetachOverlay(now + length)) {
+                impl->exitFades = true;
+                return;
+            }
+            impl->travel.Stop();
+        } else if (impl->Fading(kSlotOverlay) && !impl->transition.pending) {
             const auto now = std::chrono::steady_clock::now();
             const auto duration = std::chrono::milliseconds(impl->transition.config.values[motion::CloseTime]);
             if (DetachOverlay(now + duration)) {
@@ -1110,7 +1235,7 @@ namespace perlin::ui {
         impl->Clear(kSlotOverlay);
     }
     bool UiBackend::ScreenFadesOut() const {
-        return HasExitOverlay() && impl->Fading(kSlotExit);
+        return HasExitOverlay() && (impl->Fading(kSlotExit) || (impl->travel.Set() && impl->exitFades));
     }
     bool UiBackend::ExitingEmoteWheel() const {
         return ScreenFadesOut() && impl->slots[kSlotExit].current->document.scene.motionTheme == Theme::EmoteWheel;
@@ -1121,7 +1246,7 @@ namespace perlin::ui {
         impl->screenFades = enabled;
         if (!enabled) {
             impl->pixels = {};
-            if (impl->exitFades)
+            if (impl->exitFades && !impl->travel.Set())
                 ClearExitOverlay();
         }
     }
@@ -1130,7 +1255,16 @@ namespace perlin::ui {
             impl->panels = panels;
     }
     motion::Pose UiBackend::PanelPose() const {
-        return impl ? impl->pixels : motion::Pose{};
+        if (!impl)
+            return {};
+        const auto place = PlacedScreen();
+        if (place == ScreenPlace{})
+            return impl->pixels;
+        // Models stand on the panel, so they follow its motion and then the placement of plugins.
+        const auto& p = impl->pixels;
+        const auto at = PlacedTransform();
+        const auto unit = static_cast<float>(impl->scale);
+        return {p.scale * at.a, p.x * at.a + at.e * unit, p.y * at.a + at.f * unit, p.alpha * place.alpha, p.dim};
     }
     void UiBackend::MapPanelPointer(float& x, float& y) const {
         if (!impl || !impl->Fading(kSlotOverlay))
@@ -1188,6 +1322,95 @@ namespace perlin::ui {
     void UiBackend::MoveOverlayElement(const char* id, int guiX, int guiY) {
         if (impl)
             impl->moves[id] = {static_cast<float>(guiX), static_cast<float>(guiY)};
+    }
+
+    namespace {
+        bool ShowsImage(const std::vector<SceneNode>& nodes, const std::string& source) {
+            return std::ranges::any_of(nodes, [&](const SceneNode& node) {
+                return node.src == source || ShowsImage(node.children, source);
+            });
+        }
+    }
+
+    void UiBackend::SetScreenPlace(const ScreenPlace& place) {
+        if (!impl || impl->screenPlace == place)
+            return;
+        impl->screenPlace = place;
+    }
+
+    ScreenPlace UiBackend::PlacedScreen() const {
+        return HasOverlay() || HasExitOverlay() ? impl->PlaceNow() : ScreenPlace{};
+    }
+
+    bool UiBackend::ScreenTravels() const {
+        return impl && impl->travel.Set();
+    }
+
+    draw::Affine UiBackend::PlacedTransform() const {
+        return impl ? PlacedScreen().Transform(static_cast<float>(impl->guiW), static_cast<float>(impl->guiH))
+                    : draw::Affine{};
+    }
+
+    draw::Affine UiBackend::SeenTransform() const {
+        const auto placed = PlacedTransform();
+        if (!impl || !impl->Fading(kSlotOverlay))
+            return placed;
+        const auto& p = impl->pixels;
+        const auto unit = static_cast<float>(impl->scale);
+        return placed * draw::Affine{p.scale, 0, 0, p.scale, p.x / unit, p.y / unit};
+    }
+
+    std::vector<UiBackend::ScreenNode> UiBackend::OverlayNodes() {
+        std::vector<ScreenNode> out;
+        if (!HasOverlay())
+            return out;
+        impl->UpdateAll();
+        const auto& doc = *impl->slots[kSlotOverlay].current;
+        const auto placed = SeenTransform();
+        const draw::Box window{0, 0, static_cast<float>(impl->guiW), static_cast<float>(impl->guiH)};
+        out.reserve(doc.rendered.hits.size());
+        for (const draw::Hit& hit : doc.rendered.hits) {
+            const auto view = draw::ViewOfShift(doc.rendered, hit.shift).transform;
+            const auto seen = (placed * view)
+                                  .Bounds(draw::Box{hit.x0, hit.y0, hit.x1, hit.y1}.Cut(
+                                      {hit.cx0, hit.cy0, hit.cx1, hit.cy1}))
+                                  .Cut(window);
+            out.push_back({hit.node, hit.parent,
+                           {seen.left, seen.top, std::max(0.0f, seen.right - seen.left),
+                            std::max(0.0f, seen.bottom - seen.top)},
+                           hit.node && doc.hover.contains(hit.node), hit.pointer});
+        }
+        return out;
+    }
+
+    std::optional<UiBackend::Rect> UiBackend::TooltipRect() {
+        if (!HasOverlay())
+            return std::nullopt;
+        impl->UpdateAll();
+        const auto at = impl->moves.find("tip");
+        const auto& shifts = impl->slots[kSlotOverlay].current->rendered.shifts;
+        if (at == impl->moves.end() || !std::ranges::contains(shifts, "tip", &draw::Shift::id))
+            return std::nullopt;
+        const auto& look = CurrentTooltipLook();
+        const auto [w, h] = LastTooltipExtent();
+        const float x = at->second.first + look.scrollX, y = at->second.second + look.scrollY;
+        const auto seen = SeenTransform().Bounds({x, y, x + w, y + h});
+        return Rect{seen.left, seen.top, seen.right - seen.left, seen.bottom - seen.top};
+    }
+
+    bool UiBackend::ReleaseImage(const std::string& source) {
+        if (!impl)
+            return true;
+        for (const auto& slot : impl->slots)
+            if (slot.current && ShowsImage(slot.current->document.scene.nodes, source))
+                return false;
+        impl->uiAssets.EraseHead(source.substr(source.find(':') + 1));
+        if (const auto it = impl->textures.find(source); it != impl->textures.end()) {
+            if (it->second.handle)
+                impl->renderer->UiDestroyTexture(it->second.handle);
+            impl->textures.erase(it);
+        }
+        return true;
     }
 
     void UiBackend::SetPrimaryDown(bool down) {
@@ -1336,10 +1559,13 @@ namespace perlin::ui {
             const auto pose = animated ? impl->Sample(s) : motion::Pose{};
             if (animated)
                 impl->pixels = pose;
-            impl->Submit(doc, pose, animated);
+            if (s == kSlotOverlay || s == kSlotExit)
+                impl->SubmitScreen(doc, pose, animated);
+            else
+                impl->Submit(doc, pose, animated);
         }
         // A translucent mesh exposes its back faces. Gate the entire opaque model instead.
-        impl->renderer->SetDollOpacity(impl->pixels.alpha >= .5f ? 1.f : 0.f);
+        impl->renderer->SetDollOpacity((impl->pixels.alpha >= .5f ? 1.f : 0.f) * impl->PlaceNow().alpha);
         impl->RenderPackTooltip();
     }
 
@@ -1401,6 +1627,48 @@ namespace perlin::ui {
             ui.renderer->UiSubmit(UiLayer::Top, draw);
         }
         return target;
+    }
+
+    void UiBackend::DrawHosted(const std::string& key, const std::string& layer, uint64_t version,
+                               const std::function<void(SceneBuilder&)>& build, UiLayer band) {
+        if (!impl)
+            return;
+        auto& ui = *impl;
+        auto& entry = ui.hosted[key];
+        auto& doc = entry.doc;
+        const uint32_t fontStamp = draw::FontStamp();
+        if (entry.version != version || doc.renderW != ui.guiW || doc.renderH != ui.guiH ||
+            doc.renderScale != ui.scale || doc.rendered.fontStamp != fontStamp || doc.rendered.starved) {
+            auto previous = std::move(doc.rendered.batches);
+            doc.document.scene = Scene{};
+            doc.document.scene.theme = Theme::Plugin;
+            SceneBuilder builder(doc.document.scene.nodes);
+            build(builder);
+            ui.Rebuild(doc);
+            ui.Reconcile(previous, doc);
+            entry.version = version;
+            doc.renderW = ui.guiW;
+            doc.renderH = ui.guiH;
+            doc.renderScale = ui.scale;
+            doc.rendered.fontStamp = fontStamp;
+        }
+        doc.layer = layer;
+        doc.band = band;
+        ui.UploadDoc(doc);
+        ui.Submit(doc);
+    }
+
+    void UiBackend::DropHosted(const std::string& key) {
+        if (!impl)
+            return;
+        if (const auto found = impl->hosted.find(key); found != impl->hosted.end()) {
+            impl->DestroyMeshes(found->second.doc);
+            impl->hosted.erase(found);
+        }
+    }
+
+    int UiBackend::GuiScale() const {
+        return impl ? impl->scale : 1;
     }
 
     void UiBackend::UnloadDocuments() {

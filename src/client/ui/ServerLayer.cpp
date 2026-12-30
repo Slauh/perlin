@@ -2,6 +2,7 @@
 
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/ui/HudOverrides.hpp"
 #include "client/ui/SceneKit.hpp"
 
 #include <algorithm>
@@ -40,6 +41,47 @@ namespace perlin::ui {
             return static_cast<int>(width);
         }
 
+        std::string Hex(uint32_t argb) {
+            char out[12];
+            std::snprintf(out, sizeof(out), "#%06x%02x", argb & 0xFFFFFFu, argb >> 24);
+            return out;
+        }
+
+        // Turns the nodes from `first` on into one control that plugins can change.
+        void WrapControl(std::vector<SceneNode>& nodes, size_t first, const std::string& control,
+                         const draw::Box& at, const std::string& text) {
+            const HudOverrides* overrides = CurrentHudOverrides();
+            const HudControlView* view = overrides ? overrides->Find(control, {}) : nullptr;
+            if (overrides && overrides->record && nodes.size() > first)
+                SeenServerControls().push_back({control,
+                                                {},
+                                                text,
+                                                !(view && view->hidden),
+                                                at.left,
+                                                at.top,
+                                                at.right - at.left,
+                                                at.bottom - at.top});
+            if (!view || nodes.size() <= first)
+                return;
+            const auto from = nodes.begin() + static_cast<std::ptrdiff_t>(first);
+            std::vector<SceneNode> inside(std::make_move_iterator(from),
+                                          std::make_move_iterator(nodes.end()));
+            nodes.resize(first);
+            if (view->hidden)
+                return;
+            SceneNode& box =
+                kit::Container(nodes, "", 0, 0, 0, 0, std::to_string(5 + view->layer), std::move(inside));
+            box.cls = "hud-view";
+            box.key = control;
+            if (view->tint != 0xFFFFFFFF)
+                box.tint = HudTint(view->tint);
+        }
+
+        const HudBarView* BarLook(size_t index) {
+            const HudOverrides* overrides = CurrentHudOverrides();
+            return overrides ? overrides->Bar("boss:" + std::to_string(index)) : nullptr;
+        }
+
         void Text(SceneBuilder& out, const std::string& t, float x, float y, float w, const char* cls,
                   const char* color = "#ffffff") {
             kit::Label(out, x, y, w, std::string("t ") + cls, kit::Formatted(t, color), "3");
@@ -49,58 +91,90 @@ namespace perlin::ui {
     SceneDoc BuildServerLayer(const ServerLayerData& data, int guiW, int guiH) {
         SceneDoc doc;
         doc.scene.theme = Theme::Server;
+        SeenServerControls().clear();
         SceneBuilder out(doc.scene.nodes);
         float y = 12.0f;
+        size_t index = 0;
         constexpr const char* colors[] = {"pink", "blue", "red", "green", "yellow", "purple", "white"};
         constexpr const char* overlays[] = {"", "notched_6", "notched_10", "notched_12", "notched_20"};
         for (const auto& bar : data.bars) {
             if (y + 5 > guiH)
                 break;
+            const HudBarView* look = BarLook(index);
+            const size_t first = doc.scene.nodes.size();
             const float x = static_cast<float>(guiW / 2 - 91);
             const bool java = data.style == HudStyle::Java;
             const int color = !java && bar.color == 7 ? 0 : std::clamp(bar.color, 0, 6);
-            const int filled = std::clamp(static_cast<int>(std::clamp(bar.progress, 0.f, 1.f) *
-                                                           (java ? 183.f : 182.f)), 0, 182);
-            const auto draw = [&](const char* kind, bool progress, const char* layer) {
+            const float shown = look && look->value >= 0 ? look->value : bar.progress;
+            const int filled =
+                std::clamp(static_cast<int>(std::clamp(shown, 0.f, 1.f) * (java ? 183.f : 182.f)), 0, 182);
+            const auto draw = [&](const char* kind, bool progress, const char* layer) -> SceneNode* {
                 if (progress && !filled)
-                    return;
-                auto& sprite = kit::Image(out, x, y, 182, 5, std::string("textures/ui/boss_bar_") + kind +
-                                          (progress ? "_progress" : "_background"), layer);
+                    return nullptr;
+                auto& sprite = kit::Image(out, x, y, 182, 5,
+                                          std::string("textures/ui/boss_bar_") + kind +
+                                              (progress ? "_progress" : "_background"),
+                                          layer);
                 if (progress && filled < 182)
                     sprite.clipDirection = "left " + std::to_string(filled / 182.f);
+                return &sprite;
+            };
+            // A colour of a plugin goes over the white bar.
+            const auto paint = [&](bool progress, uint32_t tint, const char* layer) {
+                const bool plain = tint == 0xFFFFFFFF;
+                SceneNode* sprite = draw(plain ? colors[color] : "white", progress, layer);
+                if (sprite && !plain)
+                    sprite->tint = Hex(tint);
             };
             const bool notches = bar.overlay > 0 && bar.overlay <= 4;
-            draw(colors[color], false, "1");
+            paint(false, look ? look->background : 0xFFFFFFFF, "1");
             if (notches)
                 draw(overlays[bar.overlay], false, "2");
-            draw(colors[color], true, "3");
+            paint(true, look ? look->color : 0xFFFFFFFF, "3");
             if (notches)
                 draw(overlays[bar.overlay], true, "4");
-            const int textW = VanillaWidth(bar.title);
-            kit::Label(out, static_cast<float>(guiW / 2 - textW / 2), y - 10, static_cast<float>(textW + 2),
-                       "t s", kit::Formatted(bar.title, "#ffffff"), "5");
+            if (!look || !look->hideText) {
+                const int textW = VanillaWidth(bar.title);
+                kit::Label(out, static_cast<float>(guiW / 2 - textW / 2), y - 10, static_cast<float>(textW + 2),
+                           "t s", kit::Formatted(bar.title, "#ffffff"), "5");
+            }
+            WrapControl(doc.scene.nodes, first, "boss:" + std::to_string(index++), {x, y - 10, x + 182, y + 5},
+                        bar.title);
             y += 19.0f;
         }
+        const float middle = static_cast<float>(guiW) / 2.0f;
+        WrapControl(doc.scene.nodes, 0, "boss_bars", {middle - 91, 2, middle + 91, y - 14}, "");
         if (data.scoreboard) {
+            const HudOverrides* overrides = CurrentHudOverrides();
+            const HudScoreboardView look =
+                overrides && overrides->scoreboard ? *overrides->scoreboard : HudScoreboardView{};
+            const size_t first = doc.scene.nodes.size();
             const McFont& font = McFont::Instance();
+            const size_t rows =
+                look.maxLines > 0 ? std::min(data.rows.size(), size_t(look.maxLines)) : data.rows.size();
+            const auto number = [&](size_t i) {
+                return look.hideNumbers ? 0.0f : 10.0f + font.Width(std::to_string(data.rows[i].second));
+            };
             float width = font.Width(StripFormatCodes(data.scoreboardTitle));
-            for (const auto& row : data.rows)
-                width = std::max(width, font.Width(StripFormatCodes(row.first)) + 10.0f +
-                                            font.Width(std::to_string(row.second)));
+            for (size_t i = 0; i < rows; ++i)
+                width = std::max(width, font.Width(StripFormatCodes(data.rows[i].first)) + number(i));
             width += 6.0f;
-            const float height = static_cast<float>((data.rows.size() + 1) * 9 + 2);
+            const float height = static_cast<float>((rows + 1) * 9 + 2);
             const float x = static_cast<float>(guiW) - width - 2.0f;
 
             const float top = 4.0f;
-            kit::Rect(out, x, top, width, height, "#00000066", "1");
-            kit::Rect(out, x, top, width, 10, "#00000040", "1");
+            kit::Rect(out, x, top, width, height, look.custom ? Hex(look.background) : "#00000066", "1");
+            kit::Rect(out, x, top, width, 10, look.custom ? Hex(look.header) : "#00000040", "1");
             Text(out, data.scoreboardTitle, x, top + 1, width, "c");
             float ry = top + 11.0f;
-            for (const auto& row : data.rows) {
-                Text(out, row.first, x + 3, ry, width - 6, "");
-                Text(out, std::to_string(row.second), x + 3, ry, width - 6, "r", "#ff5555");
+            for (size_t i = 0; i < rows; ++i) {
+                Text(out, data.rows[i].first, x + 3, ry, width - 6, "");
+                if (!look.hideNumbers)
+                    Text(out, std::to_string(data.rows[i].second), x + 3, ry, width - 6, "r", "#ff5555");
                 ry += 9.0f;
             }
+            WrapControl(doc.scene.nodes, first, "scoreboard", {x, top, x + width, top + height},
+                        data.scoreboardTitle);
         }
         if (data.toast) {
             const McFont& font = McFont::Instance();
@@ -119,6 +193,8 @@ namespace perlin::ui {
     std::string ServerLayerSignature(const ServerLayerData& data, int guiW, int guiH) {
         std::string s =
             std::to_string(guiW) + "x" + std::to_string(guiH) + (data.style == HudStyle::Java ? "|j|" : "|");
+        if (data.changes)
+            s += "changes:" + std::to_string(data.changes) + "|";
         for (const auto& b : data.bars)
             s += b.title + "," + std::to_string(static_cast<int>(b.progress * (data.style == HudStyle::Java ? 183.0f : 182.0f))) + "," +
                  std::to_string(b.color) + "," + std::to_string(b.overlay) + ";";

@@ -14,6 +14,7 @@ namespace perlin::ui {
             float progress = 1.0f;
             int color = 0;
             int overlay = 0;
+            bool local = false; // of a plugin
         };
         std::vector<Bar> bars;
         bool scoreboard = false;
@@ -22,6 +23,7 @@ namespace perlin::ui {
         std::string toastTitle, toastMessage;
         bool toast = false;
         HudStyle style = HudStyle::Bedrock;
+        uint64_t changes = 0; // of plugins to the look of the layer
         bool Empty() const {
             return bars.empty() && !scoreboard && !toast;
         }

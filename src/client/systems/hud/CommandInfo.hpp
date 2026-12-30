@@ -9,10 +9,14 @@ namespace perlin::ui {
         bool target = false;
         bool optional = false;
         std::string softEnum{};
+        bool players = false; // names of players without selectors
+        bool rest = false;    // takes all words that follow
+        bool asked = false;   // a plugin completes it while the player types
     };
     struct CommandInfo {
         std::string name, description;
         std::vector<std::vector<CommandParam>> overloads;
         std::vector<std::string> aliases{};
+        bool local = false; // of a plugin, so the server knows nothing about it
     };
 }

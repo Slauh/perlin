@@ -132,6 +132,17 @@ namespace perlin::interaction {
         bool RainingOnPlayer(GameSession& live) const;
         std::string BlockNameAt(GameSession& live, int x, int y, int z) const;
         void FinishBlockBreak(GameSession& live, int x, int y, int z, const std::string& blockName);
+        struct Reach {
+            double block = 0, entity = 0;
+        };
+        Reach ReachOf(const GameSession* live, bool creative) const;
+        struct Readiness {
+            float attack = 1; // 1 when an attack has its full strength
+            int useTicks = 0, breakTicks = 0;
+        };
+        Readiness ReadyState(GameSession& live) const;
+        // Tells plugins about the attack on the actor in the crosshair.
+        void NoteAttack(GameSession& live, bool charged = true, bool sprintCrits = true) const;
 
         AimHit aimHit;
         uint32_t selfSwing = 0;

@@ -5,6 +5,7 @@
 #include "perlin/host.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -44,6 +45,10 @@ namespace perlin::server {
                       const std::string& worldDirectory = {});
         void UnloadAll();
         void Pump();
+        // Hears the name of a plugin that was switched off because it failed.
+        void OnFailed(std::function<void(const std::string&)> listener) {
+            failed = std::move(listener);
+        }
 
         template <abi::Event E> bool Dispatch(const abi::payload_t<E>& payload) {
             const abi::Writer w = abi::host::Encode<E>(payload);
@@ -68,6 +73,7 @@ namespace perlin::server {
         bool DispatchEncoded(abi::Event event, std::span<const uint8_t> payload);
         bool CallPlugin(Plugin& plugin, abi::Event event, std::span<const uint8_t> payload, uint32_t& result);
         Plugin* Find(const std::string& name) const;
+        bool Hears(const Plugin& plugin, const std::string& topic) const;
         void LoadSettings(Plugin& plugin);
         void SaveSettings(const Plugin& plugin) const;
 
@@ -76,5 +82,9 @@ namespace perlin::server {
         std::map<std::string, Amendment> amendments;
         int dispatchDepth = 0;
         std::vector<std::pair<std::string, abi::ModMessageData>> mail;
+        // What was published on the bus since the last pump, and its size.
+        std::vector<abi::EventPluginBusMessage> published;
+        size_t publishedBytes = 0;
+        std::function<void(const std::string&)> failed;
     };
 }

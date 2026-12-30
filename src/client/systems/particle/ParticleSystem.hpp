@@ -6,6 +6,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -99,6 +100,18 @@ namespace perlin::particle {
         size_t SpawnJavaBurst(const java::ParticleBurst& packet, uint16_t block, const glm::dvec3& camera,
                               size_t budget);
         bool SpawnNamed(const std::string& name, const glm::dvec3& at);
+        // The kind that SpawnNamed uses for an effect.
+        static std::optional<Kind> KindNamed(std::string_view name);
+        struct Burst {
+            glm::dvec3 at{0.0}, velocity{0.0}; // blocks for each tick
+            double spread = 0;                 // how far from `at` a particle can begin
+            uint32_t count = 1;
+            float scale = 1.0f;
+            glm::vec4 colour{1.0f};
+            int lifetime = 0; // ticks, zero for the usual time
+        };
+        // The look and the way of the particles are those of the burst, not of the kind.
+        void SpawnBurst(Kind kind, const Burst& burst);
         bool SpawnLevelEvent(int event, const glm::dvec3& at, int data);
         void SpawnBlockExplosion(const BlockExplosion& explosion);
 

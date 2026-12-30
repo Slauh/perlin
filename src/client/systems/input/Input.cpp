@@ -88,9 +88,11 @@ namespace perlin {
     }
 
     bool Input::IsKeyDown(int key) const {
-        return keys[key & kKeyMask];
+        return keys[key & kKeyMask] && !keyConsumed[key & kKeyMask].load(std::memory_order_relaxed);
     }
     bool Input::IsMouseDown(int button) const {
-        return buttons[button & kMouseButtonMask] && (button != Mouse::Left || !consumedPrimary);
+        return buttons[button & kMouseButtonMask] &&
+               !mouseConsumed[button & kMouseButtonMask].load(std::memory_order_relaxed) &&
+               (button != Mouse::Left || !consumedPrimary);
     }
 }

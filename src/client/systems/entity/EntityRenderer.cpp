@@ -203,6 +203,18 @@ namespace perlin::entity {
         }
     }
 
+    EntityRenderer::Reactions EntityRenderer::ReactionTicks(uint64_t runtimeId) const {
+        const auto it = views.find(runtimeId);
+        if (it == views.end() || !it->second)
+            return {};
+        const auto ticks = [](double seconds) {
+            return static_cast<int>(std::ceil(seconds * 20.0));
+        };
+        const View& view = *it->second;
+        return {ticks(view.hurtTimer), ticks(view.deathTime),
+                view.usingSince ? ticks(view.now - *view.usingSince) : 0};
+    }
+
     std::pair<float, float> EntityRenderer::HitBox(const Entity& e) const {
         const float scale = e.scale > 0.0f ? e.scale : 1.0f;
         if (e.javaEdition && e.NoBox())
@@ -586,19 +598,27 @@ namespace perlin::entity {
                                       const FrameIn::ModStyle* style, double distanceSquared,
                                       const FrameIn& in) {
         const bool java = bool(in.javaNameTag);
-        if (!in.nametags || e.isItem || e.dying || e.spectator || (!java && !e.NameAllowedByMetadata()) ||
-            (e.isSelf && (in.firstPerson || !in.ownNametag)))
+        const FrameIn::ModTag* mod = in.modTag ? in.modTag(e) : nullptr;
+        const bool renamed = mod && !mod->text.empty();
+        if (mod && mod->hidden)
             return;
-        const double range = java ? (e.Has(flag::Sneaking) ? 32. : 64.) : (e.isPlayer ? 64. : 16.);
+        if (!in.nametags || e.isItem || e.dying || e.spectator ||
+            (!java && !renamed && !e.NameAllowedByMetadata()) ||
+            (e.isSelf && (in.firstPerson || (!in.ownNametag && !(mod && mod->self)))))
+            return;
+        double range = java ? (e.Has(flag::Sneaking) ? 32. : 64.) : (e.isPlayer || renamed ? 64. : 16.);
+        if (in.pluginCull && in.pluginCull->nameTagRange >= 0.0f)
+            range = in.pluginCull->nameTagRange;
         if (distanceSquared >= range * range)
             return;
         std::optional<std::string> javaLabel;
         if (java)
             javaLabel = in.javaNameTag(e, in.javaPointedEntity == e.runtimeId, distanceSquared < 100.,
                                        ridden.contains(e.uniqueId));
-        if (java && !javaLabel)
+        if (java && !javaLabel && !renamed)
             return;
-        const std::string_view label = style && style->nameTag == 1   ? std::string_view{}
+        const std::string_view label = renamed                        ? std::string_view(mod->text)
+                                       : style && style->nameTag == 1 ? std::string_view{}
                                        : style && style->nameTag == 2 ? std::string_view(style->nameText)
                                        : java                         ? std::string_view(*javaLabel)
                                                                       : e.NameTagText();
@@ -608,14 +628,20 @@ namespace perlin::entity {
         Tag t;
         t.runtimeId = e.runtimeId;
         t.text = java ? std::string(label) : ui::ExpandTextTokens(std::string(label));
-        if (!java && !e.scoreTag.empty() && (!style || style->nameTag == 0) && t.text != e.scoreTag &&
-            !t.text.ends_with("\n" + e.scoreTag) && !t.text.ends_with("\n§r" + e.scoreTag))
+        if (!java && !renamed && !e.scoreTag.empty() && (!style || style->nameTag == 0) &&
+            t.text != e.scoreTag && !t.text.ends_with("\n" + e.scoreTag) &&
+            !t.text.ends_with("\n§r" + e.scoreTag))
             t.text += "\n§r" + e.scoreTag;
         const double labelHeight = java && look.labelAtSentHeight && e.boxSent ? e.boxHeight : hb.second;
         t.at = v.pos + glm::dvec3(0.0, labelHeight + 0.5, 0.0);
         t.sneaking = e.Has(flag::Sneaking);
         if (java && t.sneaking)
             t.at.y -= 0.25;
+        if (mod) {
+            t.at.y += mod->dy;
+            t.scale = mod->scale;
+            t.background = mod->background;
+        }
         if (in.perlinBadges && e.isPlayer &&
             (e.isSelf ? in.ownPerlinBadge : e.skin && brand::IsPerlinSkinId(e.skin->skinId)))
             t.badgeName = e.name.empty() ? std::string(" ") : e.name;
@@ -705,12 +731,18 @@ namespace perlin::entity {
         const float age = static_cast<float>((in.time - v.born) * 20.0);
         std::optional<HandRenderer::LyingItem> lying;
         if (in.itemPhysics) {
-            v.tumble.advance(*in.itemPhysics, static_cast<float>(std::hypot(e.vel.x, e.vel.z)), !e.onGround,
+            ItemPhysics physics = *in.itemPhysics;
+            physics.spinSpeed *= in.itemTune.speed;
+            physics.motionInfluence *= in.itemTune.speed;
+            v.tumble.advance(physics, static_cast<float>(std::hypot(e.vel.x, e.vel.z)), !e.onGround,
                              in.paused ? v.tumble.at : in.time);
             lying = {v.tumble.spin, v.tumble.sway, in.itemPhysics->yOffset};
         }
-        itemRenderer->DrawWorldItem(item, v.pos, age, e.runtimeId, light, e.scale > 0.0f ? e.scale : 1.0f,
-                                    lying);
+        glm::dvec3 feet = v.pos;
+        if (in.itemTune.bounce > 0.0f)
+            feet.y += v.tumble.hop(!e.onGround, in.time, in.itemTune.bounce);
+        itemRenderer->DrawWorldItem(item, feet, lying ? age : age * in.itemTune.speed, e.runtimeId, light,
+                                    (e.scale > 0.0f ? e.scale : 1.0f) * in.itemTune.scale, lying);
         itemRenderer->SetPackEntity(nullptr);
         itemRenderer->SetPackLight(-1, -1);
         drawn++;
@@ -825,7 +857,7 @@ namespace perlin::entity {
         actor.visibility = CheckActorVisibility(e, v, in);
         if ((actor.hidden && !actor.equipment) || actor.visibility.tooFar ||
             actor.visibility.outsideFrustum || e.isItem || actor.look->model != ActorModel::Rig ||
-            (actor.style && actor.style->hidden))
+            (actor.style && actor.style->hidden) || actor.plugin != PluginCull::Actor::Draw)
             return false;
         if (!PoseReusable(e, *actor.look, v, in, actor.visibility.distanceSquared))
             return true;
@@ -936,6 +968,8 @@ namespace perlin::entity {
         }
         const bool modelHidden = actor.hidden, equipmentVisible = actor.equipment;
         if (!actor.view) {
+            if (actor.plugin != PluginCull::Actor::Draw)
+                return;
             if (actor.look && actor.look->model == ActorModel::ItemFrame)
                 DrawItemFrame(e, in);
             else if (actor.look && !modelHidden)
@@ -956,7 +990,7 @@ namespace perlin::entity {
             return;
         }
         const FrameIn::ModStyle* style = actor.style;
-        if (style && style->hidden)
+        if ((style && style->hidden) || actor.plugin == PluginCull::Actor::Hide)
             return;
         if (e.dying && v.deathTime >= v.deathSeconds)
             return;
@@ -967,9 +1001,10 @@ namespace perlin::entity {
             culled++;
             return;
         }
-        QueueBlobShadow(e, look, v, modelHidden, in);
+        const bool pluginHides = actor.plugin != PluginCull::Actor::Draw;
+        QueueBlobShadow(e, look, v, modelHidden || pluginHides, in);
         QueueNameTag(e, look, v, style, visibility.distanceSquared, in);
-        if (modelHidden && !equipmentVisible)
+        if ((modelHidden && !equipmentVisible) || pluginHides)
             return;
         if (look.Block() && itemRenderer)
             DrawBlockEntity(e, look, v, in);
@@ -982,6 +1017,61 @@ namespace perlin::entity {
             DrawModelEntity(e, actor, visibility.distanceSquared, in);
             DrawCargo(e, look, v, in);
         }
+    }
+
+    void EntityRenderer::RecordActor(const Entity& e, const PreparedActor& actor, bool drawn,
+                                     PluginCull& cull) {
+        auto& record = cull.NextActor();
+        record.id = e.runtimeId;
+        record.type = e.type;
+        record.player = e.isPlayer;
+        record.self = e.isSelf;
+        record.drawn = drawn && !(e.isSelf && shadowOnlyPass);
+        record.hidden = actor.plugin != PluginCull::Actor::Draw;
+        const View* v = actor.view;
+        if (!v) {
+            if (actor.look)
+                HangingBounds(e, record.lo, record.hi);
+            else
+                record.lo = record.hi = e.pos;
+            return;
+        }
+        // Around the turned model, so the bounds hold for every direction it faces.
+        const auto [w, h] = HitBox(e);
+        float around = std::max(w * 0.5f, 0.25f) + 0.1f, below = 0.1f, above = std::max(h, 0.5f) + 0.1f;
+        if (e.isItem || actor.look->model != ActorModel::Rig) {
+            around += 0.25f;
+            above += 0.4f;
+        } else if (!cull.measure || v->cachedLayers.empty()) {
+            around += 0.5f;
+            above += 0.5f;
+        } else {
+            const glm::vec3 style = actor.style ? glm::abs(actor.style->scale) : glm::vec3(1.0f);
+            const float unit = std::abs(v->cachedScale) / 16.0f;
+            const glm::vec3 size = style * glm::abs(v->axisScale) * unit;
+            bool loose = false;
+            for (const Layer& layer : v->cachedLayers) {
+                if (!layer.skin || layer.bones.empty()) {
+                    loose = true;
+                    continue;
+                }
+                layer.MeasureSkin();
+                const glm::vec3 reach = glm::max(glm::abs(layer.skinLo), glm::abs(layer.skinHi)) * size;
+                around = std::max(around, std::sqrt(reach.x * reach.x + reach.z * reach.z));
+                above = std::max(above, layer.skinHi.y * size.y);
+                below = std::max(below, -layer.skinLo.y * size.y);
+            }
+            // Items in the hands are drawn without a skin.
+            if (loose) {
+                around += 0.5f;
+                above += 0.25f;
+            }
+            // The body does not stand upright.
+            if (e.dying || e.sleeping || e.Has(flag::Gliding | flag::Swimming | flag::SpinAttack))
+                around = below = above = std::sqrt(around * around + above * above);
+        }
+        record.lo = v->pos - glm::dvec3(around, below, around);
+        record.hi = v->pos + glm::dvec3(around, above, around);
     }
 
     void EntityRenderer::ReportProfile() {
@@ -1024,9 +1114,14 @@ namespace perlin::entity {
                 return;
             frame::ProfileScope actorsScope(frame::Profiler::EntityActors);
             EntityProfileScope profile(2);
+            PluginCull* cull = world ? in.pluginCull : nullptr;
+            if (cull)
+                cull->actorCount = 0;
             const auto prepare = [&](const Entity& e) {
                 const ActorLook& look = LookOf(e);
-                if (world) {
+                const auto plugin =
+                    cull && cull->actor && !e.isSelf ? cull->actor(e) : PluginCull::Actor::Draw;
+                if (world && plugin == PluginCull::Actor::Draw) {
                     if (look.fishingLine && e.ownerUid != 0)
                         hooks.push_back(&e);
                     if (e.beamTarget)
@@ -1034,13 +1129,21 @@ namespace perlin::entity {
                     if (look.lightning)
                         bolts.push_back(&e);
                 }
-                return PrepareActor(e, look, in);
+                PreparedActor actor = PrepareActor(e, look, in);
+                actor.plugin = plugin;
+                return actor;
+            };
+            const auto render = [&](const Entity& e, const PreparedActor& actor, bool advanced) {
+                const size_t before = drawn;
+                RenderEntity(e, in, actor, advanced);
+                if (cull)
+                    RecordActor(e, actor, drawn != before, *cull);
             };
             // Diagnostics: PERLIN_SERIAL_ENTITIES compares against the single-threaded pass.
             static const bool serialOnly = PERLIN_ENV("PERLIN_SERIAL_ENTITIES") != nullptr;
             if (!in.frameWorkers || in.paused || actors.size() < kPosesPerHelper || serialOnly) {
                 for (const Entity& e : actors)
-                    RenderEntity(e, in, prepare(e), false);
+                    render(e, prepare(e), false);
                 return;
             }
             // Resolve and allocate views before dispatch. A duplicate runtime ID
@@ -1091,7 +1194,7 @@ namespace perlin::entity {
                     });
             }
             for (size_t i = 0; i < actors.size(); ++i)
-                RenderEntity(actors[i], in, preparedActors[i], advance && parallel(i));
+                render(actors[i], preparedActors[i], advance && parallel(i));
             preparedActors.clear();
         };
         // Isolate actor work before tracking, pose evaluation, skinning and labels.
@@ -1101,6 +1204,7 @@ namespace perlin::entity {
         const auto beforeConsidered = considered, beforeDrawn = drawn;
         if (actorsEnabled)
             draw(sceneActors, false);
+        DrawModItems(in);
         const SceneCounts counts{considered - beforeConsidered, drawn - beforeDrawn};
         shadowOnlyPass = false;
         {
@@ -1113,6 +1217,7 @@ namespace perlin::entity {
             frame::ProfileScope labelsScope(frame::Profiler::EntityLabels);
             EntityProfileScope profile(4);
             QueueScriptShapes(entities, in);
+            QueueModTexts(entities, in);
             DrawNametags(in);
         }
         {

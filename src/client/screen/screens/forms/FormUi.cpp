@@ -29,6 +29,7 @@
 #include "client/ui/UiAnimation.hpp"
 #include "client/ui/AssetServices.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
+#include "client/ui/UiPatches.hpp"
 #include "util/Paths.hpp"
 
 #include <algorithm>
@@ -273,7 +274,7 @@ namespace perlin::ui {
                         return true;
                     }
                 }
-                return false;
+                return patches::Binding(name, out);
             }
 
             int CollectionSize(const std::string& collection) const override {
@@ -607,6 +608,7 @@ namespace perlin::ui {
             std::error_code ec;
             std::filesystem::remove(data + "/ui_defaults/perlin_form.json", ec);
             TenFont::PreparePage(std::clamp(scale, 1, 16));
+            patches::AddRoots(roots);
             library.SetRoots(roots);
             tree.reset();
             modalTree.reset();
@@ -690,7 +692,7 @@ namespace perlin::ui {
         services.scrollOffset = scroll;
         services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
                                      (uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
-                                      (uint64_t(TextTokenRevision()) << 20))
+                                      (uint64_t(TextTokenRevision() + patches::BindingRevision()) << 20))
                                          << 8;
         emitter.ClearScrollIndex();
         const LNode* root;

@@ -33,7 +33,14 @@ namespace perlin {
     }
 
     perlin::session::InventoryActions& java::GameSession::Inventory() {
-        return javaInventory;
+        return Guarded(javaInventory);
+    }
+
+    std::vector<uint8_t> java::GameSession::StackTag(int address) const {
+        const auto& window = javaPlay.inventory;
+        const int wire = address == inventory::kCursor ? -1 : javaInventory.WireSlot(address);
+        const auto* stack = address == inventory::kCursor ? &window.cursor : wire >= 0 ? window.At(wire) : nullptr;
+        return stack ? TagOf(*stack) : std::vector<uint8_t>{};
     }
 
     bool java::GameSession::Connect(const std::string& host, uint16_t port) {

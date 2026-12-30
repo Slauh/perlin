@@ -1196,7 +1196,7 @@ namespace perlin::entity {
             static const int kOrder[4] = {0, 1, 2, 3};
             for (int slot : kOrder) {
                 const std::string& item = e.armor[slot];
-                if (EmptyHand(item))
+                if (EmptyHand(item) || (in.pluginCull && !in.pluginCull->armor && !item.ends_with("elytra")))
                     continue;
                 const auto& memo = v.armorMemo[slot];
                 if (!memo.found)
@@ -1271,6 +1271,7 @@ namespace perlin::entity {
                 Layer layer;
                 layer.glint = e.armorEnchanted[slot];
                 layer.texture = (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0 &&
+                                 !e.skin->plainElytra &&
                                  (!e.skin->providerCape || in.providerElytra))
                                     ? std::string("#cape")
                                     : texture;

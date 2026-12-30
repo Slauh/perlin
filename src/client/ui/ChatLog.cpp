@@ -133,12 +133,152 @@ namespace perlin::ui {
 
     void ChatLog::OnMessageAdded() {
         InvalidateRows();
+        messages.back().serial = ++addedMessages;
         while (messages.size() > kMaxLines)
             messages.pop_front();
         AppendMessage(messages.back());
         while (lines.size() > kMaxLines)
             lines.pop_front();
         scroll = std::min(scroll, std::max(0, static_cast<int>(lines.size()) - PageLines()));
+    }
+
+    void ChatLog::AddLocalMessage(uint64_t id, java::RichChat message, uint64_t tick) {
+        messages.push_back({message.text, message.text, tick, id, std::move(message.actions), {}});
+        OnMessageAdded();
+    }
+
+    bool ChatLog::EditMessage(uint64_t id, java::RichChat message) {
+        const auto found = std::ranges::find(messages, id, &Message::id);
+        if (found == messages.end())
+            return false;
+        found->text = found->raw = std::move(message.text);
+        found->actions = std::move(message.actions);
+        const int kept = scroll;
+        Rewrap();
+        scroll = std::min(kept, MaxScroll());
+        return true;
+    }
+
+    bool ChatLog::RemoveMessage(uint64_t id) {
+        const auto found = std::ranges::find(messages, id, &Message::id);
+        if (found == messages.end())
+            return false;
+        messages.erase(found);
+        const int kept = scroll;
+        Rewrap();
+        scroll = std::min(kept, MaxScroll());
+        return true;
+    }
+
+    std::vector<ChatLog::MessageView> ChatLog::Messages() const {
+        std::vector<MessageView> out;
+        out.reserve(messages.size());
+        std::unordered_map<uint64_t, size_t> places;
+        for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
+            places.emplace(it->id, out.size());
+            out.push_back({it->id, it->serial, it->added, it->raw});
+        }
+        for (size_t i = 0; i < lines.size(); ++i) {
+            const Line& line = lines[lines.size() - 1 - i];
+            const auto place = places.find(line.message);
+            if (place == places.end())
+                continue;
+            MessageView& view = out[place->second];
+            if (!view.rows++)
+                view.row = static_cast<int>(i);
+            view.width = std::max(view.width, line.image.texture.empty() ? font.Width(line.text)
+                                                                         : line.image.x + line.image.width);
+        }
+        return out;
+    }
+
+    std::vector<ChatLog::MessageView> ChatLog::AddedAfter(uint64_t& serial) const {
+        std::vector<MessageView> out;
+        for (const Message& message : messages)
+            if (message.serial > serial)
+                out.push_back({message.id, message.serial, message.added, message.raw});
+        serial = addedMessages;
+        return out;
+    }
+
+    void ChatLog::SetInput(const std::string& text, size_t caretByte) {
+        if (!open)
+            return;
+        TextEdit::Focused().Reset();
+        input = text;
+        caret = std::min(caretByte, input.size());
+        while (caret < input.size() && (static_cast<unsigned char>(input[caret]) & 0xC0) == 0x80)
+            ++caret;
+        historyIndex = -1;
+        Recompute();
+    }
+
+    void ChatLog::SetOffers(std::vector<std::string> values, size_t from) {
+        offers = std::move(values);
+        offersFrom = from;
+        Recompute();
+    }
+
+    bool ChatLog::ApplyOffers() {
+        if (offers.empty() || offersFrom > caret)
+            return false;
+        const std::string_view typed = std::string_view(input).substr(offersFrom, caret - offersFrom);
+        std::vector<std::string> fitting;
+        for (const std::string& value : offers)
+            if (value != typed && mentions::StartsWith(value, typed))
+                fitting.push_back(value);
+        if (fitting.empty())
+            return false;
+        suggestions = std::move(fitting);
+        suggestWordStart = offersFrom;
+        hint.clear();
+        return true;
+    }
+
+    const CommandInfo* ChatLog::LocalCommand() const {
+        if (!input.starts_with('/'))
+            return nullptr;
+        const size_t end = input.find(' ');
+        if (end == std::string::npos || end >= caret)
+            return nullptr;
+        const std::string name = str::Lower(input.substr(1, end - 1));
+        const auto found = std::ranges::find_if(commands, [&](const CommandInfo& command) {
+            return command.local && NamesCommand(command, name);
+        });
+        return found == commands.end() ? nullptr : &*found;
+    }
+
+    void ChatLog::Answer(const std::string& before, std::vector<std::string> values) {
+        if (!open || caret < before.size() || input.compare(0, before.size(), before) != 0 ||
+            input.find(' ', before.size()) < caret)
+            return;
+        answeredBefore = before;
+        answers = std::move(values);
+        if (!cycling)
+            Recompute();
+    }
+
+    void ChatLog::ScrollTo(float target, uint64_t durationMs, uint64_t nowMs) {
+        glideFrom = ScrollPosition();
+        glideTo = std::clamp(target, 0.0f, static_cast<float>(MaxScroll()));
+        glideStart = nowMs;
+        glideMs = std::max<uint64_t>(durationMs, 1);
+        if (!durationMs)
+            UpdateScroll(nowMs + 1);
+    }
+
+    void ChatLog::UpdateScroll(uint64_t nowMs) {
+        if (!glideMs)
+            return;
+        const float t = std::min(1.0f, static_cast<float>(nowMs - std::min(nowMs, glideStart)) /
+                                           static_cast<float>(glideMs));
+        const float eased = 1.0f - (1.0f - t) * (1.0f - t);
+        const float at =
+            std::clamp(glideFrom + (glideTo - glideFrom) * eased, 0.0f, static_cast<float>(MaxScroll()));
+        scroll = static_cast<int>(at);
+        scrollPart = at - static_cast<float>(scroll);
+        if (t >= 1.0f)
+            glideMs = 0;
     }
 
     void ChatLog::SetLayout(const Layout& next) {
@@ -321,7 +461,7 @@ namespace perlin::ui {
                     if (begin < end)
                         line.actions.push_back({begin - source.begin + source.carry,
                                                 end - source.begin + source.carry, action.command,
-                                                action.hover, action.insertion});
+                                                action.hover, action.insertion, action.color});
                 }
                 // Explicit component actions take precedence over detected URLs.
                 std::erase_if(line.urls, [&](const UrlSpan& url) {
@@ -363,6 +503,12 @@ namespace perlin::ui {
         input.clear();
         caret = 0;
         scroll = 0;
+        StopScroll();
+        offers.clear();
+        answers.clear();
+        answeredBefore.clear();
+        question.reset();
+        lastQuestion = {};
         historyIndex = -1;
         suggestions.clear();
         hint.clear();
@@ -545,6 +691,8 @@ namespace perlin::ui {
         suggestWordStart = caret;
         cycling = false;
         mentionSuggestions = false;
+        if (open && ApplyOffers())
+            return;
         if (!open || input.empty() || caret == 0)
             return;
         if (input.front() != '/') {
@@ -562,7 +710,7 @@ namespace perlin::ui {
             return;
         suggestWordStart = wordStart;
         const std::string prefix = str::Lower(input.substr(wordStart, caret - wordStart));
-        if (serverCompletion)
+        if (serverCompletion && !LocalCommand())
             return;
         std::vector<std::string> found;
         if (wordStart == 1) {
@@ -587,13 +735,28 @@ namespace perlin::ui {
                 if (!NamesCommand(command, name))
                     continue;
                 for (const auto& overload : command.overloads) {
-                    if (context.index >= overload.size())
+                    const bool rest = !overload.empty() && overload.back().rest;
+                    if (context.index >= overload.size() && !rest)
                         continue;
-                    const CommandParam& parameter = overload[context.index];
+                    const CommandParam& parameter = overload[std::min(context.index, overload.size() - 1)];
                     if (hint.empty())
                         hint = parameter.optional ? "[" + parameter.name + "]" : "<" + parameter.name + ">";
                     for (const auto& value : parameter.values)
                         offer(value);
+                    if (parameter.players)
+                        for (const auto& player : players)
+                            offer(!player.contains(' ') ? player : "\"" + player + "\"");
+                    if (parameter.asked) {
+                        const std::string before = input.substr(0, wordStart);
+                        if (answeredBefore == before)
+                            for (const auto& value : answers)
+                                offer(value);
+                        const size_t args = std::min(before.size(), 2 + context.name.size());
+                        Question next{before, command.name, before.substr(args) + input.substr(wordStart),
+                                      input.substr(wordStart, caret - wordStart), context.index};
+                        if (next != lastQuestion)
+                            question = lastQuestion = std::move(next);
+                    }
                     if (!parameter.target)
                         continue;
                     for (const char* selector : {"@s", "@p", "@a", "@r", "@e", "@initiator"})
@@ -688,8 +851,10 @@ namespace perlin::ui {
                                               layout.scale, guiH - kChatBottomInset);
         int offset = range - scroll;
         const bool consumed = historyDrag.Update(bar, x, y, pressed, down, offset);
-        if (consumed)
+        if (consumed) {
             scroll = std::clamp(range - offset, 0, range);
+            StopScroll();
+        }
         return consumed;
     }
 
@@ -699,6 +864,7 @@ namespace perlin::ui {
             const int step = static_cast<int>(std::copysign(
                 std::clamp(std::round(std::abs(wheel) * std::clamp(layout.scrollSpeed, 1, 12)), 1.f, 10000.f),
                 wheel));
+            StopScroll();
             scroll = std::clamp(scroll + step, 0, std::max(0, static_cast<int>(lines.size()) - PageLines()));
         }
         for (const auto& t : typed) {
@@ -710,7 +876,7 @@ namespace perlin::ui {
                     cycling = true;
                 continue;
             }
-            if (!t.character && t.key == Key::Tab && serverCompletion) {
+            if (!t.character && t.key == Key::Tab && serverCompletion && !LocalCommand()) {
                 if (caret)
                     r.completion = input.substr(0, caret);
                 continue;
@@ -755,10 +921,12 @@ namespace perlin::ui {
                 Recall(1);
                 break;
             case Key::PageUp:
+                StopScroll();
                 scroll = std::clamp(scroll + PageLines() - 1, 0,
                                     std::max(0, static_cast<int>(lines.size()) - PageLines()));
                 break;
             case Key::PageDown:
+                StopScroll();
                 scroll = std::clamp(scroll - PageLines() + 1, 0,
                                     std::max(0, static_cast<int>(lines.size()) - PageLines()));
                 break;
@@ -800,7 +968,8 @@ namespace perlin::ui {
                     continue;
                 known = true;
                 for (const auto& overload : command.overloads)
-                    maxArgs = std::max(maxArgs, overload.size());
+                    maxArgs = std::max(maxArgs, !overload.empty() && overload.back().rest ? input.size()
+                                                                                          : overload.size());
             }
             if (!known) {
                 std::fill(colors.begin() + 1, colors.end(), invalid);
@@ -904,7 +1073,7 @@ namespace perlin::ui {
 
     const java::ChatAction* ChatLog::HoveredAction() const {
         const float y = (pointerGuiH - kChatBottomInset - pointerY) / layout.scale;
-        const int row = static_cast<int>(std::ceil(y / layout.lineHeight)) - 1 + scroll;
+        const int row = static_cast<int>(std::ceil(y / layout.lineHeight + scrollPart)) - 1 + scroll;
         const int total = static_cast<int>(lines.size());
         if (!open || y <= 0 || row >= scroll + PageLines() || row >= total)
             return nullptr;
@@ -974,12 +1143,14 @@ namespace perlin::ui {
         hud.chatTextAlpha = layout.textAlpha;
         hud.chatBackgroundAlpha = layout.backgroundAlpha;
         const int total = static_cast<int>(lines.size());
+        const int shownLines = maxLines + (scrollPart > 0 ? 1 : 0); // both cut lines of a smooth scroll
+        hud.chatScrollPart = scrollPart;
         // Only the rows follow the game tick. Pointer, editor and blink state still run every frame.
         HudState::ChatSnapshot key{rowRevision,
                                    tick,
                                    ClickMetricsVersion(font),
                                    scroll,
-                                   maxLines,
+                                   shownLines,
                                    hud.chatWrapWidth,
                                    open,
                                    preview,
@@ -990,7 +1161,7 @@ namespace perlin::ui {
             FillRawHistory(hud, tick);
             size_t visibleCount = 0;
             // Retain displaced rows until the incoming block has finished pushing them out.
-            const int room = moving && config.push && !hud.chatAtTop ? 2 * maxLines : maxLines;
+            const int room = moving && config.push && !hud.chatAtTop ? 2 * maxLines : shownLines;
             for (int row = 0; row < room && row + scroll < total; row++) {
                 const Line& line = lines[static_cast<size_t>(total - 1 - (row + scroll))];
                 const double ageTicks = static_cast<double>(tick - std::min(tick, line.added));
@@ -1016,6 +1187,10 @@ namespace perlin::ui {
                 if (line.fontVersion != key.metrics)
                     RebuildClickTargets(line);
                 visible.clicks = line.urlClicks;
+                visible.paints.clear();
+                for (const auto& action : line.actions)
+                    if (action.color)
+                        visible.paints.push_back({action.begin, action.end, action.color});
                 if (open) {
                     if (!line.coordinateClicksReady) {
                         for (const Coordinate& coordinate : FindCoordinates(line.text)) {
@@ -1044,6 +1219,8 @@ namespace perlin::ui {
             auto& visible = *it;
             const size_t index = static_cast<size_t>(total - 1 - (visible.row + scroll));
             const Line& line = lines[index];
+            const auto view = lineViews.empty() ? lineViews.end() : lineViews.find(line.message);
+            visible.view = view != lineViews.end() ? view->second : ChatLineView{};
             if (!moving) {
                 visible.pose = {};
                 visible.arrived = 1;

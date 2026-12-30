@@ -71,6 +71,7 @@ namespace perlin::java {
         std::string command;
         std::shared_ptr<const ChatHover> hover;
         std::string insertion; // added to the chat input by a click with Shift
+        uint32_t color = 0;    // ARGB of a line that a plugin shows, 0 keeps the colour of the text
         bool SameEvents(const ChatAction& other) const {
             return command == other.command && hover == other.hover && insertion == other.insertion;
         }

@@ -70,6 +70,31 @@ namespace perlin::audio {
         void SetSubtitleHook(SubtitleHook hook) {
             subtitles = std::move(hook);
         }
+        // A sound that is about to start. The hook can change it, or answer false to leave it out.
+        struct Starting {
+            std::string name;
+            glm::dvec3 position;
+            float volume, pitch;
+            Category category;
+            bool fromServer;
+        };
+        using StartHook = std::function<bool(Starting& sound)>;
+        void SetStartHook(StartHook hook) {
+            startHook = std::move(hook);
+        }
+        // Whether the sounds played next are ones the server asked for.
+        void SetFromServer(bool on) {
+            fromServer = on;
+        }
+        // Whether there is a sound with this name, and whether it is music.
+        std::optional<bool> KnownAsMusic(const std::string& name) const;
+        // The game starts no music of its own meanwhile.
+        void HoldMusic(bool on) {
+            musicHeld = on;
+        }
+        bool MusicHeld() const {
+            return musicHeld;
+        }
         void SetBlockNamer(std::function<std::string(int32_t)> namer) {
             blockNamer = std::move(namer);
         }
@@ -152,6 +177,7 @@ namespace perlin::audio {
             std::string key, file, definition;
             bool javaFile = false, positionalRequested = false;
             float subtitleVolume = 1.0f;
+            bool late = false;
             std::chrono::steady_clock::time_point requested;
         };
         std::unordered_map<std::string, std::shared_future<PcmPtr>> decoding;
@@ -181,6 +207,8 @@ namespace perlin::audio {
         std::map<std::string, bool> warned;
         std::mt19937 rng{std::random_device{}()};
         SubtitleHook subtitles;
+        StartHook startHook;
+        bool fromServer = false, starting = false, musicHeld = false;
         std::function<std::string(int32_t)> blockNamer;
         std::function<std::string(const std::string&)> blockResourceKey;
     };

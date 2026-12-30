@@ -12,6 +12,11 @@ namespace perlin::entity {
         float yOffset = 0.0f;
     };
 
+    // Factors on how dropped items turn and how big they are, and how high they hop on landing.
+    struct ItemTune {
+        float speed = 1.0f, scale = 1.0f, bounce = 0.0f;
+    };
+
     // The turn of one dropped item. It adds up, so a change of speed never makes the item jump.
     struct ItemTumble {
         float spin = 0; // radians
@@ -27,6 +32,34 @@ namespace perlin::entity {
             const float wanted = airborne || speed > kStill ? physics.wobble * kWidestSway : 0.0f;
             const float step = seconds * kWidestSway / kSettleSeconds;
             sway += std::clamp(wanted - sway, -step, step);
+        }
+
+        double landed = -1;
+        bool fell = false;
+        // How far above the ground the item is after it landed. Each hop is a third as high as the last.
+        float hop(bool airborne, double time, float height) {
+            if (airborne) {
+                fell = true;
+                landed = -1;
+                return 0.0f;
+            }
+            if (fell) {
+                fell = false;
+                landed = time;
+            }
+            if (landed < 0 || height <= 0.0f)
+                return 0.0f;
+            float since = static_cast<float>(time - landed);
+            for (int i = 0; i < 4 && since >= 0.0f; ++i, height /= 3.0f) {
+                // The time a throw to this height takes under a gravity of 16 blocks per second squared.
+                const float seconds = 2.0f * std::sqrt(2.0f * height / 16.0f);
+                if (since < seconds) {
+                    const float way = since / seconds;
+                    return height * 4.0f * way * (1.0f - way);
+                }
+                since -= seconds;
+            }
+            return 0.0f;
         }
     };
 }

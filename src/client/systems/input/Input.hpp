@@ -11,7 +11,23 @@
 
 namespace perlin {
     struct InputEvent {
-        enum Type { KeyDown, KeyUp, MouseMove, MouseDown, MouseUp, KeyRepeat, Char, PadDown, PadUp };
+        enum Type {
+            KeyDown,
+            KeyUp,
+            MouseMove,
+            MouseDown,
+            MouseUp,
+            KeyRepeat,
+            Char,
+            PadDown,
+            PadUp,
+            // What a gamepad itself reports, only while a plugin watches. For an axis, y is set on the
+            // gamepad that plays. The events between PadButton and PadEnd
+            // are what the platform made of the same report.
+            PadButton,
+            PadAxis,
+            PadEnd
+        };
         Type type;
         int key;
         float x, y;
@@ -19,6 +35,15 @@ namespace perlin {
         bool shift = false;
         bool ctrl = false;
         bool command = false;
+        int device = 0;    // PadButton, PadAxis: which gamepad
+        bool down = false; // PadButton
+    };
+
+    // A finger as the screen reports it, in framebuffer pixels.
+    struct FingerEvent {
+        enum class Phase { Down, Move, Up, Cancel } phase = Phase::Down;
+        int64_t id = 0;
+        float x = 0, y = 0, dx = 0, dy = 0, pressure = 0;
     };
 
     inline void AtomicAdd(std::atomic<float>& target, float value) {
@@ -45,8 +70,12 @@ namespace perlin {
         }
         void OnPadDown(int code);
         void OnPadUp(int code);
+        // For the events that say what a gamepad itself reports.
+        void OnPadReport(const InputEvent& event) {
+            events.enqueue(event);
+        }
         bool IsPadDown(int code) const {
-            return code >= 0 && code < Pad::kCount && pad[code];
+            return code >= 0 && code < Pad::kCount && pad[code] && !padConsumed[code];
         }
         void NoteDevice(InputDevice device) {
             activeDevice.store(device, std::memory_order_relaxed);
@@ -94,6 +123,12 @@ namespace perlin {
         }
         void OnMouseWheel(float dy, bool physical = true) {
             AtomicAdd(physical ? mouseWheel : otherWheel, dy);
+        }
+        void OnMouseWheelSideways(float dx) {
+            AtomicAdd(sideWheel, dx);
+        }
+        float TakeWheelSideways() {
+            return sideWheel.exchange(0.0f, std::memory_order_relaxed);
         }
         struct WheelDelta {
             float mouse = 0.0f, other = 0.0f;
@@ -153,6 +188,51 @@ namespace perlin {
         }
         void ReleaseAll();
 
+        // A plugin took this press: it reads as released until the next one.
+        void ConsumeKey(int key, bool on) {
+            keyConsumed[key & kKeyMask].store(on, std::memory_order_relaxed);
+        }
+        void ConsumeMouse(int button, bool on) {
+            mouseConsumed[button & kMouseButtonMask].store(on, std::memory_order_relaxed);
+        }
+        void ConsumePad(int code, bool on) {
+            if (code >= 0 && code < Pad::kCount)
+                padConsumed[code].store(on, std::memory_order_relaxed);
+        }
+
+        void WatchPads(bool on) {
+            padWatch.store(on, std::memory_order_release);
+        }
+        bool PadsWatched() const {
+            return padWatch.load(std::memory_order_acquire);
+        }
+        // An axis a plugin keeps from the game.
+        void MutePadAxis(int axis, bool on) {
+            if (axis >= 0 && axis < kPadAxisCount)
+                padAxisMuted[axis].store(on, std::memory_order_relaxed);
+        }
+        bool PadAxisMuted(int axis) const {
+            return axis >= 0 && axis < kPadAxisCount && padAxisMuted[axis].load(std::memory_order_relaxed);
+        }
+        static constexpr int kPadAxisCount = 6;
+
+        void WatchFingers(bool on) {
+            fingerWatch.store(on, std::memory_order_release);
+        }
+        // True when the frame decides first. The finger comes back through TakeFinger then.
+        bool DeferFinger(const FingerEvent& finger) {
+            // Fingers that still wait keep the later ones behind them.
+            if (!fingerWatch.load(std::memory_order_acquire) &&
+                !fingersWaiting.load(std::memory_order_acquire))
+                return false;
+            fingersWaiting.fetch_add(1, std::memory_order_acq_rel);
+            fingersIn.enqueue(finger);
+            return true;
+        }
+        bool TakeFinger(FingerEvent& finger) {
+            return fingersOut.try_dequeue(finger);
+        }
+
         bool IsKeyDown(int key) const;
         bool IsMouseDown(int button) const;
         // Preserve a complete tap between two renders for menu widgets only.
@@ -164,6 +244,26 @@ namespace perlin {
         }
         float MouseY() const {
             return mouseY.load(std::memory_order_relaxed);
+        }
+
+        // The pointer as the open screen sees it. It differs while a plugin moves or scales that screen.
+        struct ScreenMap {
+            float scale = 1, x = 0, y = 0;
+        };
+        void SetScreenMap(const ScreenMap& map) {
+            screenMap = map;
+        }
+        float OnScreenX(float x) const {
+            return (x - screenMap.x) / screenMap.scale;
+        }
+        float OnScreenY(float y) const {
+            return (y - screenMap.y) / screenMap.scale;
+        }
+        float ScreenX() const {
+            return OnScreenX(MouseX());
+        }
+        float ScreenY() const {
+            return OnScreenY(MouseY());
         }
 
         // Deadlines use steady-clock milliseconds, including the grace period after release.
@@ -214,10 +314,15 @@ namespace perlin {
         moodycamel::ConcurrentQueue<InputEvent> events;
 
     private:
+        ScreenMap screenMap; // of the render thread
         void QueueKey(InputEvent::Type type, int key);
         friend class InputManager;
         std::atomic<bool> consumedPrimary{false};
         std::atomic<bool> menuTap{false};
+        std::atomic<bool> padWatch{false}, fingerWatch{false};
+        std::atomic<bool> padAxisMuted[kPadAxisCount]{};
+        std::atomic<int> fingersWaiting{0};
+        moodycamel::ConcurrentQueue<FingerEvent> fingersIn, fingersOut;
         // Polling wraps to the low bits. Mouse events reject out-of-range codes instead.
         static constexpr int kKeyCount = 256;
         static constexpr int kMouseButtonCount = 8;
@@ -227,6 +332,8 @@ namespace perlin {
         std::atomic<bool> keys[kKeyCount]{};
         std::atomic<bool> buttons[kMouseButtonCount]{};
         std::atomic<bool> pad[Pad::kCount]{};
+        std::atomic<bool> keyConsumed[kKeyCount]{}, mouseConsumed[kMouseButtonCount]{},
+            padConsumed[Pad::kCount]{};
         std::atomic<InputDevice> activeDevice{InputDevice::Mouse};
         std::atomic<float> padMoveX{0}, padMoveY{0};
         std::atomic<float> padLookX{0}, padLookY{0};
@@ -237,7 +344,7 @@ namespace perlin {
         // One mouse event moves both axes; the mutex keeps them in the same frame.
         std::mutex lookMutex;
         float lookX = 0, lookY = 0;
-        std::atomic<float> mouseWheel{0}, otherWheel{0};
+        std::atomic<float> mouseWheel{0}, otherWheel{0}, sideWheel{0};
         std::atomic<bool> captured{false};
         std::atomic<bool> focusPause{false};
         std::atomic<bool> freeCursor{false};
