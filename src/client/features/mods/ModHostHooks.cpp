@@ -88,15 +88,22 @@ namespace perlin {
             if (!r.Ok() || index < 0 || index >= static_cast<int>(std::size(kHudRenderers)) ||
                 !std::isfinite(s.dx) || !std::isfinite(s.dy))
                 return Status::BadArguments;
+            // Many plugins repeat what they asked for on every tick or frame.
+            bool changed;
             {
                 std::lock_guard lock(modHooks.mutex);
                 auto& mine = modHooks.hud[ctx.plugin];
-                if (s.visible && s.dx == 0 && s.dy == 0)
-                    mine.erase(s.element);
-                else
-                    mine[s.element] = s;
+                if (s.visible && s.dx == 0 && s.dy == 0) {
+                    changed = mine.erase(s.element) > 0;
+                } else {
+                    const auto [known, added] = mine.try_emplace(s.element, s);
+                    const auto& before = known->second;
+                    changed = added || before.visible != s.visible || before.dx != s.dx || before.dy != s.dy;
+                    known->second = s;
+                }
             }
-            ui::BumpHudFilter();
+            if (changed)
+                ui::BumpHudFilter();
             return Status::Ok;
         });
 
@@ -126,15 +133,22 @@ namespace perlin {
                 return Status::BadArguments;
             t.scale = std::clamp(t.scale, 0.1f, 4.0f);
             t.alpha = std::clamp(t.alpha, 0.0f, 1.0f);
+            bool changed;
             {
                 std::lock_guard lock(modHooks.mutex);
                 auto& mine = modHooks.hudTransforms[ctx.plugin];
-                if (t.visible && t.dx == 0.0f && t.dy == 0.0f && t.scale == 1.0f && t.alpha == 1.0f)
-                    mine.erase(t.element);
-                else
-                    mine[t.element] = t;
+                if (t.visible && t.dx == 0.0f && t.dy == 0.0f && t.scale == 1.0f && t.alpha == 1.0f) {
+                    changed = mine.erase(t.element) > 0;
+                } else {
+                    const auto [known, added] = mine.try_emplace(t.element, t);
+                    const auto& before = known->second;
+                    changed = added || before.visible != t.visible || before.dx != t.dx ||
+                              before.dy != t.dy || before.scale != t.scale || before.alpha != t.alpha;
+                    known->second = t;
+                }
             }
-            ui::BumpHudFilter();
+            if (changed)
+                ui::BumpHudFilter();
             return Status::Ok;
         });
 

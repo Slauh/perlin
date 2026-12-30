@@ -39,6 +39,13 @@ namespace perlin {
                     return false;
             return true;
         }
+
+        // Its lease aside, which a plugin renews while the overlay stays.
+        bool SameLook(const abi::SlotOverlayData& a, const abi::SlotOverlayData& b) {
+            return a.slot == b.slot && a.text == b.text && a.textColor == b.textColor &&
+                   a.corner == b.corner && a.background == b.background && a.bar == b.bar &&
+                   a.barColor == b.barColor;
+        }
     }
 
     void ModHost::SetupModExtra() {
@@ -77,10 +84,13 @@ namespace perlin {
                 d.slot > 100 || !std::isfinite(d.bar) || d.ticks < 0)
                 return Status::BadArguments;
             const std::string prefix = ctx.plugin + "/";
+            bool changed;
             {
                 std::lock_guard lock(modExtra.mutex);
                 const std::string key = prefix + d.id;
-                if (!modExtra.overlays.contains(key)) {
+                const auto known = modExtra.overlays.find(key);
+                changed = known == modExtra.overlays.end() || !SameLook(known->second.data, d);
+                if (known == modExtra.overlays.end()) {
                     size_t mine = 0;
                     for (const auto& e : modExtra.overlays)
                         mine += e.first.starts_with(prefix) ? 1 : 0;
@@ -94,7 +104,8 @@ namespace perlin {
                 o.data = std::move(d);
                 modExtra.overlays[key] = std::move(o);
             }
-            ui::BumpHudFilter();
+            if (changed)
+                ui::BumpHudFilter();
             return Status::Ok;
         });
 
