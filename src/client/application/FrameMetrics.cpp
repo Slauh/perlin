@@ -20,7 +20,7 @@
 namespace perlin {
     namespace {
         // What decides how much the graphics card has to draw.
-        std::string GraphicsSettings(const Options& o) {
+        std::string DescribeGraphics(const Options& o) {
             char text[320];
             std::snprintf(
                 text, sizeof text,
@@ -119,7 +119,7 @@ namespace perlin {
             loop->frameEntities.size(), sysinfo::ProcessMemory() >> 20, options.vsync,
             platform ? platform->DisplayRefreshHz() : 0.0, options.maxFps, cap, loop->frameStatsAway,
             options.backgroundFps);
-        if (auto settings = GraphicsSettings(options); settings != w.settings) {
+        if (auto settings = DescribeGraphics(options); settings != w.settings) {
             Log("perf", "settings: {}", settings);
             w.settings = std::move(settings);
         }
