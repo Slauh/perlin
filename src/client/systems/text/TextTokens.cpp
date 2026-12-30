@@ -300,6 +300,7 @@ namespace perlin::ui {
         struct Current {
             TextTokenInput input;
             uint32_t revision = 0;
+            bool namesKeys = false; // a label of this revision shows a control
         };
 
         Current& State() {
@@ -317,8 +318,14 @@ namespace perlin::ui {
         Current& current = State();
         if (current.input == input)
             return;
+        const bool sameControls = current.input.enabled == input.enabled &&
+                                  current.input.keys == input.keys && current.input.padKeys == input.padKeys;
         current.input = input;
+        // Players switch between touch, mouse and keys all the time, and few labels name a control.
+        if (sameControls && !current.namesKeys)
+            return;
         ++current.revision;
+        current.namesKeys = false;
     }
 
     uint32_t TextTokenRevision() {
@@ -329,6 +336,7 @@ namespace perlin::ui {
         if (!HasToken(text))
             return text;
         Current& current = State();
+        current.namesKeys = current.namesKeys || text.find(kInputKey) != std::string::npos;
         return ExpandTextTokens(std::move(text), current.input);
     }
 

@@ -58,4 +58,21 @@ namespace {
         EXPECT_EQ(ExpandTextTokens(":_input_key.jump:"), "J");
         ui::SetTextTokenInput({});
     }
+
+    TEST(TextTokens, AnotherDeviceOnlyCountsWhenALabelNamesAControl) {
+        // Other controls leave no label behind that names one.
+        TextTokenInput input = Input(InputDevice::Mouse);
+        input.keys[static_cast<size_t>(Action::Jump)] = Binding::KeyboardKey('J');
+        ui::SetTextTokenInput(input);
+        const auto before = ui::TextTokenRevision();
+        EXPECT_EQ(ExpandTextTokens("5 :heart:"), "5 \xEE\x84\x8C");
+        input.device = InputDevice::Touch;
+        ui::SetTextTokenInput(input);
+        EXPECT_EQ(ui::TextTokenRevision(), before);
+        EXPECT_EQ(ExpandTextTokens(":_input_key.jump:"), "\xEE\x82\x84");
+        input.device = InputDevice::Mouse;
+        ui::SetTextTokenInput(input);
+        EXPECT_NE(ui::TextTokenRevision(), before);
+        ui::SetTextTokenInput({});
+    }
 }
