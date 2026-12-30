@@ -1,13 +1,17 @@
 #include "client/features/mods/PacketFields.hpp"
 #include "network/Stream.hpp"
 #include "protocol/PacketVisit.hpp"
+#include "util/Strings.hpp"
 #include "util/Utf8.hpp"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdio>
+#include <cstdlib>
 #include <glaze/glaze.hpp>
 #include <limits>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -74,17 +78,34 @@ namespace perlin::mods::packets {
 
         template <class T> std::string Number(T value) {
             char text[64];
-            const auto end = std::to_chars(text, text + sizeof(text), value).ptr;
-            return {text, end};
+            if constexpr (std::is_floating_point_v<T>) {
+                // The shortest text that reads back as the same number. Not every standard library does this.
+                for (int digits = 1; digits <= std::numeric_limits<T>::max_digits10; ++digits) {
+                    std::snprintf(text, sizeof(text), "%.*g", digits, static_cast<double>(value));
+                    if (static_cast<T>(std::strtod(text, nullptr)) == value)
+                        break;
+                }
+                return text;
+            } else {
+                const auto end = std::to_chars(text, text + sizeof(text), value).ptr;
+                return {text, end};
+            }
         }
 
         template <class T> bool ParseNumber(std::string_view text, T& value) {
-            T parsed{};
-            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-            if (error != std::errc() || end != text.data() + text.size() || text.empty())
-                return false;
-            value = parsed;
-            return true;
+            if constexpr (std::is_floating_point_v<T>) {
+                const auto parsed = str::ParseDouble(text);
+                if (parsed)
+                    value = static_cast<T>(*parsed);
+                return parsed.has_value();
+            } else {
+                T parsed{};
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+                if (error != std::errc() || end != text.data() + text.size() || text.empty())
+                    return false;
+                value = parsed;
+                return true;
+            }
         }
 
         std::string Join(const std::string& path, std::string_view name) {

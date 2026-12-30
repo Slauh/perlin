@@ -3,6 +3,7 @@
 #include "util/FileIo.hpp"
 #include "util/Log.hpp"
 #include "util/Paths.hpp"
+#include "util/Strings.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -72,11 +73,8 @@ namespace perlin::ui::patches {
     json::Value BindingValue(const std::string& text) {
         if (text == "true" || text == "false")
             return json::Value(text == "true");
-        double number = 0;
-        const auto end = text.data() + text.size();
-        if (const auto read = std::from_chars(text.data(), end, number);
-            !text.empty() && read.ec == std::errc{} && read.ptr == end && std::isfinite(number))
-            return json::Value(number);
+        if (const auto number = str::ParseDouble(text); number && std::isfinite(*number))
+            return json::Value(*number);
         return json::Value(text);
     }
 

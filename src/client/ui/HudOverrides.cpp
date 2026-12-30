@@ -1,4 +1,5 @@
 #include "client/ui/HudOverrides.hpp"
+#include "util/Strings.hpp"
 
 #include <charconv>
 #include <cstdio>
@@ -59,10 +60,12 @@ namespace perlin::ui {
         using draw::Affine;
         HudControlView view;
         if (key.starts_with(kPlacedView)) {
-            const char* const end = key.data() + key.size();
-            const auto at = std::from_chars(key.data() + kPlacedView.size(), end, view.rotation);
-            if (at.ptr < end)
-                std::from_chars(at.ptr + 1, end, view.alpha);
+            // "<rotation>:<alpha>"
+            const auto values = key.substr(kPlacedView.size());
+            const auto split = values.find(':');
+            view.rotation = static_cast<float>(str::ParseDouble(values.substr(0, split)).value_or(0));
+            if (split != std::string_view::npos)
+                view.alpha = static_cast<float>(str::ParseDouble(values.substr(split + 1)).value_or(1));
         } else if (!overrides) {
             return {};
         } else if (key.starts_with(kHotbarSlotView)) {
@@ -77,7 +80,8 @@ namespace perlin::ui {
             if (at.ptr < end)
                 at = std::from_chars(at.ptr + 1, end, selected);
             if (at.ptr < end)
-                std::from_chars(at.ptr + 1, end, width);
+                width =
+                    static_cast<float>(str::ParseDouble(std::string_view(at.ptr + 1, end)).value_or(width));
             view.scaleX = view.scaleY = bar.itemScale;
             view.dx = bar.scroll * width;
             if (slot == selected)
