@@ -168,6 +168,15 @@ TEST_P(TerrainPrepassGpu, MatchesTheSinglePass) {
     c.layout = dev->create_bind_layout({entries});
     pipeline_layout_desc pl;
     pl.sets[0] = c.layout;
+    // The terrain vertex shaders read the lightmap for coloured dynamic lights.
+    const texture_slot* lightmapSlot = lib.find_texture("s_lightmap");
+    ASSERT_TRUE(lightmapSlot);
+    const uint32_t lightmapBinding = lightmapSlot->slot * 2;
+    const bind_layout_entry textureEntries[] = {
+        {lightmapBinding, binding_type::sampled_texture, shader_stage::vertex | shader_stage::fragment},
+        {lightmapBinding + 1, binding_type::sampler, shader_stage::vertex | shader_stage::fragment}};
+    const bind_layout_handle textureLayout = dev->create_bind_layout({textureEntries});
+    pl.sets[1] = textureLayout;
     c.pipeLayout = dev->create_pipeline_layout(pl);
 
     // --- Random voxel terrain far from the origin (stresses float precision).
@@ -263,6 +272,23 @@ TEST_P(TerrainPrepassGpu, MatchesTheSinglePass) {
     td.name = "depth";
     c.depth = dev->create_texture(td);
 
+    texture_desc ld;
+    ld.width = 16;
+    ld.height = 16;
+    ld.format = format::rgba8_unorm;
+    ld.usage = texture_usage::sampled;
+    ld.name = "lightmap";
+    const texture_handle lightmap = dev->create_texture(ld);
+    bind_group_entry te[2];
+    te[0].binding = lightmapBinding;
+    te[0].texture.texture = lightmap;
+    te[1].binding = lightmapBinding + 1;
+    te[1].sampler = dev->create_sampler({});
+    bind_group_desc tg;
+    tg.layout = textureLayout;
+    tg.entries = te;
+    const bind_group_handle textures = dev->create_bind_group(tg);
+
     const shader_handle solidVs = Shader(c, solid, shader_stage::vertex);
     const shader_handle depthVs = Shader(c, "terrain_depth", shader_stage::vertex);
     const shader_handle depthFs = Shader(c, "terrain_depth", shader_stage::fragment);
@@ -293,6 +319,8 @@ TEST_P(TerrainPrepassGpu, MatchesTheSinglePass) {
             texture_barrier{c.color, firstUse ? state::undefined : state::copy_src, state::color_target});
         cl->barrier(
             texture_barrier{c.depth, firstUse ? state::undefined : state::depth_write, state::depth_write});
+        if (firstUse)
+            cl->barrier(texture_barrier{lightmap, state::undefined, state::shader_read});
         firstUse = false;
         rendering_desc rd;
         rd.color_count = 1;
@@ -330,6 +358,7 @@ TEST_P(TerrainPrepassGpu, MatchesTheSinglePass) {
         cl.set_pipeline(pipe);
         const uint32_t offset = uboSlot * c.uboStride;
         cl.set_bind_group(0, group, std::span<const uint32_t>(&offset, 1));
+        cl.set_bind_group(1, textures);
         cl.set_vertex_buffer(0, c.vb, 0);
         cl.set_index_buffer(c.ib, index_type::u32, 0);
         cl.draw_indexed(c.indexCount, 1, 0, 0, 0);
