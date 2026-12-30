@@ -320,11 +320,13 @@ namespace perlin {
                                 info = {};
                                 raw = {};
                             } else {
+                                // Older versions send 0 where newer ones leave the ID out.
+                                const bool named = s.itemStackId.value_or(0) != 0;
                                 // A response carries counts and IDs, not an item descriptor.
                                 // Never fabricate an item of unknown type from it.
                                 if (raw.networkId == 0 && before) {
                                     const auto& old = before->Raw(slot);
-                                    if (old.networkId && s.itemStackId && old.stackId == s.itemStackId) {
+                                    if (old.networkId && named && old.stackId == s.itemStackId) {
                                         raw = old;
                                         info = before->Info(slot);
                                     }
@@ -333,7 +335,7 @@ namespace perlin {
                                     continue;
                                 info.count = s.count;
                                 raw.count = s.count;
-                                if (s.itemStackId) {
+                                if (named) {
                                     raw.stackId = s.itemStackId;
                                     raw.hasStackId = true;
                                 }
