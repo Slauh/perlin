@@ -67,7 +67,7 @@ namespace perlin {
             std::string plugin, text;
             mods::hud_logic::TimePoint since, until;
             bool background = false;
-            uint32_t serial = 0;
+            uint32_t serial = 0, entrance = 0;
         };
         ActionBar actionBar;
         struct LocalBar {

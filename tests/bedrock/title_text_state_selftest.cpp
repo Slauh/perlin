@@ -92,3 +92,33 @@ TEST(TitleTextState, TitlesThatCarryDataLeaveASubtitleItsOwnTime) {
         java.SetTitle("frame", t + i * 1s);
     EXPECT_EQ(java.subtitle, "kept") << "an animated Java title keeps its subtitle";
 }
+
+TEST(TitleTextState, AnActionBarSentAgainKeepsItsEntrance) {
+    TitleTextState s;
+    const auto t = TitleTextState::Time{} + 10s;
+    s.SetAction("hello", t);
+    const auto first = s.actionEntrance;
+    for (int i = 1; i <= 100; ++i)
+        s.SetAction("hello", t + i * 50ms);
+    EXPECT_EQ(s.actionEntrance, first) << "the same text again only stays longer";
+    EXPECT_EQ(s.ActionRemaining(t + 5s), 60);
+    s.SetAction("other", t + 5s);
+    EXPECT_EQ(s.actionEntrance, first + 1) << "another message enters";
+    s.SetAction("other", t + 9s);
+    EXPECT_EQ(s.actionEntrance, first + 2) << "so does one that had gone";
+
+    s.SetAction("PvP\nKills: 1\nPing: 20", t + 20s);
+    const auto panel = s.actionEntrance;
+    s.SetAction("PvP\nKills: 2\nPing: 25", t + 21s);
+    EXPECT_EQ(s.actionEntrance, panel) << "new numbers in a panel are not a new panel";
+    s.SetAction("!data", t + 21s);
+    const auto data = s.actionEntrance;
+    for (int i = 1; i <= 20; ++i) {
+        s.SetAction("PvP\nKills: 2\nPing: 25", t + 21s + i * 50ms);
+        s.SetAction("!data", t + 21s + i * 50ms);
+    }
+    EXPECT_EQ(s.actionEntrance, data) << "neither are texts that take turns";
+    s.SetAction("", t + 23s);
+    s.SetAction("PvP\nKills: 2\nPing: 25", t + 23s);
+    EXPECT_EQ(s.actionEntrance, data + 1);
+}
