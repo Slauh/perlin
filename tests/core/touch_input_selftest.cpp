@@ -507,6 +507,61 @@ TEST_F(TouchInputTest, EditingReleasesEveryButton) {
     touch.Update(input);
 }
 
+TEST_F(TouchInputTest, InventoryButtonFollowsTheHand) {
+    PlayWithCrosshair();
+    touch.FingerDown(input, 1, 900, 956);
+    EXPECT_TRUE(input.IsKeyDown('E')) << "the button is not right of the hotbar";
+    touch.Cancel(input);
+    state.leftHanded = true;
+    touch.SetState(state);
+    touch.FingerDown(input, 2, 900, 956);
+    EXPECT_FALSE(input.IsKeyDown('E'));
+    touch.Cancel(input);
+    touch.FingerDown(input, 3, 100, 956);
+    EXPECT_TRUE(input.IsKeyDown('E')) << "the button is not left of the hotbar";
+}
+
+TEST_F(TouchInputTest, InventoryButtonMovesAndGrows) {
+    PlayWithCrosshair();
+    const auto edit = [&] {
+        state.editing = true;
+        touch.SetState(state);
+        touch.Update(input);
+    };
+    const auto finish = [&] {
+        touch.FingerDown(input, 9, 804, 500); // Done
+        touch.FingerUp(input, 9, 804, 500);
+        EXPECT_TRUE(touch.TakeEditResult(state.layout));
+        state.editing = false;
+        touch.SetState(state);
+        touch.Update(input);
+    };
+    edit();
+    touch.FingerDown(input, 1, 900, 956);
+    touch.FingerUp(input, 1, 900, 956);
+    touch.FingerDown(input, 2, 236, 500); // Enlarge
+    touch.FingerUp(input, 2, 236, 500);
+    finish();
+    ASSERT_TRUE(state.layout.contains("inventory"));
+    EXPECT_FLOAT_EQ(state.layout["inventory"].scale, 1.12f);
+    EXPECT_LT(state.layout["inventory"].x, 0) << "growing took the button off the hotbar";
+    touch.FingerDown(input, 3, 957, 950);
+    EXPECT_TRUE(input.IsKeyDown('E')) << "a larger button has a larger touch area";
+    touch.Cancel(input);
+
+    edit();
+    touch.FingerDown(input, 4, 900, 956);
+    touch.FingerMove(input, 4, 500, 700, -400, -256);
+    touch.FingerUp(input, 4, 500, 700);
+    finish();
+    touch.FingerDown(input, 5, 900, 956);
+    EXPECT_FALSE(input.IsKeyDown('E'));
+    touch.Cancel(input);
+    touch.FingerDown(input, 6, 500, 700);
+    EXPECT_TRUE(input.IsKeyDown('E')) << "the button did not stay where it was dragged";
+    EXPECT_FLOAT_EQ(state.layout["inventory"].scale, 1.12f);
+}
+
 TEST(TouchInput, SlotButtonsOfAPack) {
     TouchControls touch;
     Input input;

@@ -238,12 +238,14 @@ namespace perlin {
         hotbarH = kHotbarHeight * scale;
         hotbarX = screenWidth * 0.5f - hotbarW * 0.5f;
         hotbarY = screenHeight - hotbarH;
-        placeButton(Inventory, hotbarX + hotbarW + 9.0f * scale, screenHeight - hotbarH * 0.5f, 0.0f,
-                    Action::Inventory, Kind::Tap, "...", true);
-        layout[Inventory].cx = hotbarX + hotbarW + 9.0f * scale;
-        layout[Inventory].cy = screenHeight - hotbarH * 0.5f;
-        layout[Inventory].r = 10.0f * scale;
-        layout[Inventory].hidden = false;
+        // A tenth hotbar slot. It overlaps the edge of the hotbar and grows away from it.
+        const float slotScale = scale * std::max(0.4f, Place(kButtonNames[Inventory]).scale);
+        const float slotRadius = kInventoryRadius * slotScale;
+        placeButton(Inventory,
+                    state.leftHanded ? hotbarX + scale - slotRadius : hotbarX + hotbarW - scale + slotRadius,
+                    screenHeight - kHotbarHeight * 0.5f * slotScale, 0.0f, Action::Inventory, Kind::Tap,
+                    "...", true);
+        layout[Inventory].r = slotRadius;
         if (!editing)
             for (Layout& bounds : layout)
                 if (bounds.hidden)
@@ -281,12 +283,11 @@ namespace perlin {
             constexpr float resizeStep = 1.12f;
             p.scale = std::clamp(p.scale * (tool == EditorTool::Enlarge ? resizeStep : 1.0f / resizeStep),
                                  0.4f, 2.5f);
-            if (p.x < 0.0f && std::string_view(name) != "stick") {
-                p.x = layout[editSelected].cx / static_cast<float>(width);
-                p.y = layout[editSelected].cy / static_cast<float>(height);
-            } else if (p.x < 0.0f) {
-                p.x = stickCX / static_cast<float>(width);
-                p.y = stickCY / static_cast<float>(height);
+            // The inventory button stays at the end of the hotbar until it is dragged.
+            if (p.x < 0.0f && editSelected != Inventory) {
+                const bool stick = std::string_view(name) == "stick";
+                p.x = (stick ? stickCX : layout[editSelected].cx) / static_cast<float>(width);
+                p.y = (stick ? stickCY : layout[editSelected].cy) / static_cast<float>(height);
             }
             editLayout[name] = p;
             BuildLayout();
@@ -719,7 +720,7 @@ namespace perlin {
                 EditorPress(tool);
             } else {
                 int hit = HitButton(x, y);
-                if (hit == Inventory || (hit == Sneak && state.dpad))
+                if (hit == Sneak && state.dpad)
                     hit = -1;
                 const float dx = x - stickCX, dy = y - stickCY;
                 if (hit >= 0) {

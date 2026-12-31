@@ -78,7 +78,7 @@ client = root / "src/client"
 touch = (client / "systems/input/TouchControlsRender.cpp").read_text()
 hotbar, top = touch.split("if (i == Inventory && hotbarH > 0.0f)", 1)[1].split("const bool topBar", 1)
 assert hotbar.index("nine(") < hotbar.index("Plate(")
-assert "InvButtonP" in hotbar and "icon(Elipses, bx, by," in hotbar
+assert "InvButtonP" in hotbar and "icon(Elipses, l.cx, l.cy," in hotbar
 top = top.split("case Jump:", 1)[0]
 assert "guiTop.Quad(" in top and "frame(l, active, i == Perspective" in top
 assert "Plate(" not in top

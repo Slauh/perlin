@@ -246,7 +246,9 @@ namespace perlin::screen {
         }
         const bool showsOffhand = options.hand.showOffhand || (live && live->CanUseOffhand());
         s.offhand = showsOffhand ? equipment.offhand : ui::HudItem{};
-        s.offhandRight = options.hand.leftHanded;
+        // On touch screens the other end of the hotbar has the inventory button.
+        s.offhandRight =
+            inputManager.Device() == InputDevice::Touch ? options.touchLeftHanded : options.hand.leftHanded;
         int armor = 0;
         for (size_t i = 0; i < equipment.armor.size(); ++i) {
             s.armorItems[i] = equipment.armor[i];

@@ -68,7 +68,9 @@ namespace perlin {
             CWaterDownP,
             CDismount,
             CDismountP,
+            Hotbar0,
             Hotbar8,
+            HotbarStartCap,
             HotbarEndCap,
             InvButton,
             InvButtonP,
@@ -132,7 +134,9 @@ namespace perlin {
             "textures/gui/controls/waterdescend_pressed",
             "textures/gui/controls/dismount",
             "textures/gui/controls/dismount_pressed",
+            "textures/ui/hotbar_0",
             "textures/ui/hotbar_8",
+            "textures/ui/hotbar_start_cap",
             "textures/ui/hotbar_end_cap",
             "textures/ui/button_borderless_light",
             "textures/ui/button_borderless_lightpressed",
@@ -729,20 +733,23 @@ namespace perlin {
             int sprite = -1;
             int glyph = -1;
             if (i == Inventory && hotbarH > 0.0f) {
-                const float k = hotbarH / kHotbarHeight;
-                const float x0 = hotbarX + hotbarW - k, y0 = hotbarY;
-                if (have(Hotbar8))
-                    icon(Hotbar8, x0 + 10.0f * k, y0 + 11.0f * k, 10.0f * k, 11.0f * k, 1.0f);
-                if (have(HotbarEndCap))
-                    icon(HotbarEndCap, x0 + 20.5f * k, y0 + 11.0f * k, 0.5f * k, 11.0f * k, 1.0f);
-                const float bx = x0 + 10.0f * k, by = y0 + 11.0f * k;
+                const float k = l.r / kInventoryRadius, shade = dim(l.hidden);
+                const bool apart = Place("inventory").x >= 0.0f;
+                const int slot = state.leftHanded ? Hotbar0 : Hotbar8;
+                if (have(slot))
+                    icon(slot, l.cx, l.cy, 10.0f * k, 11.0f * k, shade);
+                if ((state.leftHanded || apart) && have(HotbarStartCap))
+                    icon(HotbarStartCap, l.cx - 10.5f * k, l.cy, 0.5f * k, 11.0f * k, shade);
+                if ((!state.leftHanded || apart) && have(HotbarEndCap))
+                    icon(HotbarEndCap, l.cx + 10.5f * k, l.cy, 0.5f * k, 11.0f * k, shade);
+                const float x0 = l.cx - 8.0f * k, y0 = l.cy - 8.0f * k;
                 const int b = active && have(InvButtonP) ? InvButtonP : InvButton;
                 if (have(b))
-                    nine(b, bx - 8.0f * k, by - 8.0f * k, bx + 8.0f * k, by + 8.0f * k, k, 0.45f);
+                    nine(b, x0, y0, x0 + 16.0f * k, y0 + 16.0f * k, k, 0.45f * shade);
                 else if (themed)
-                    Plate(inventoryPlate, bx - 8 * k, by - 8 * k, 16 * k, 16 * k, k, active, alpha);
+                    Plate(inventoryPlate, x0, y0, 16.0f * k, 16.0f * k, k, active, alpha * shade);
                 if (have(Elipses))
-                    icon(Elipses, bx, by, 7.0f * k, 2.0f * k, 0.65f);
+                    icon(Elipses, l.cx, l.cy, 7.0f * k, 2.0f * k, 0.65f * shade);
                 if (editing && editSelected == i)
                     Disc(discs, l.cx, l.cy, l.r * 1.25f, Pack(1, 1, 0.3f, 0.95f), true);
                 continue;
