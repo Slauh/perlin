@@ -202,6 +202,14 @@ namespace perlin {
                         ++itemSlotRevisions[slot + inventory::kHotbarCount];
                     }
                 } else if (slot >= 0 && slot < inventory::kHotbarCount) {
+                    if (lastDrop.slot == slot && stamp - lastDrop.at < std::chrono::seconds(2)) {
+                        lastDrop.slot = -1;
+                        Log("inventory", "dropped {} of {}, {} ms later the server put {} into slot {}",
+                            lastDrop.dropped, lastDrop.held,
+                            std::chrono::duration_cast<std::chrono::milliseconds>(stamp - lastDrop.at)
+                                .count(),
+                            info.count, slot);
+                    }
                     game.Carried().inventory.hotbar[slot] = info;
                     inventoryRaw[slot] = items[i];
                     serverAt[slot] = stamp;
@@ -306,10 +314,11 @@ namespace perlin {
                         containers = *r.containers;
                     for (const auto& c : containers) {
                         for (const auto& s : c.slots) {
-                            const int slot = perlin::inventory::ResponseAddress(
-                                c.slotType.containerId, s.slot,
-                                {slots.chestOpen, slots.horseOpen, slots.furnaceKind, slots.chestSlots,
-                                 slots.smithingOpen});
+                            const int slot = bedrock::InventoryState::AnsweredSlot(
+                                before, perlin::inventory::ResponseAddress(
+                                            c.slotType.containerId, s.slot,
+                                            {slots.chestOpen, slots.horseOpen, slots.furnaceKind,
+                                             slots.chestSlots, slots.smithingOpen}));
                             if (slot < 0) {
                                 resolved = false;
                                 continue;
