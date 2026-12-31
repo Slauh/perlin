@@ -147,6 +147,7 @@ namespace perlin::screen {
           tunePaperDoll(std::move(d.tunePaperDoll)) {}
 
     void HudScreen::FillHudChat(ui::HudState& s) {
+        s.chatCloseButton = chat.IsOpen() && inputManager.Device() == InputDevice::Touch;
         ui::ChatLog::Layout layout = ui::ChatLayoutFor(options.chat);
         layout.heads = options.chat.heads;
         s.animateChat = options.betterUiAnimations;
@@ -160,14 +161,16 @@ namespace perlin::screen {
             layout.width = int(layout.width * settings[motion::Width] * .01f);
             layout.lineHeight += settings[motion::Spacing];
             layout.unfocusedLines = std::max(1, layout.unfocusedLines + settings[motion::Rows] - 10);
-            layout.backgroundAlpha = std::min(1.f, layout.backgroundAlpha * settings[motion::Backdrop] * .02f);
+            layout.backgroundAlpha =
+                std::min(1.f, layout.backgroundAlpha * settings[motion::Backdrop] * .02f);
         }
         if (lastGuiW > 0) {
             const float gutter = chat.IsOpen() ? ui::kChatGutter : 0.f;
             layout.width =
-                std::min(layout.width, std::max(1, static_cast<int>(lastGuiW - gutter -
-                    (animated ? 2 * settings[motion::Inset] * layout.scale
-                              : 8 * layout.scale))));
+                std::min(layout.width,
+                         std::max(1, static_cast<int>(lastGuiW - gutter -
+                                                      (animated ? 2 * settings[motion::Inset] * layout.scale
+                                                                : 8 * layout.scale))));
         }
         if (hud)
             chat.SetChatPresentation(hud->ChatVisibilityExpressions(), hud->ChatRows(chat.IsOpen()));
@@ -597,14 +600,16 @@ namespace perlin::screen {
         applyModHud(hudState);
         const auto& effects = options.uiMotion.hud;
         const bool active = options.betterUiAnimations && hudState.visible && live && !preview;
-        const double nowMs = std::chrono::duration<double, std::milli>(f.frameStart.time_since_epoch()).count();
+        const double nowMs =
+            std::chrono::duration<double, std::milli>(f.frameStart.time_since_epoch()).count();
         const bool smooth = active && effects.hotbar && !hudState.hotbarSelection.enabled;
         const float slot = selection.Sample(hudState.selectedSlot, nowMs, effects, smooth);
         hudState.selectionOffset = slot - hudState.selectedSlot;
         hudState.itemSlideY = itemSlide.Sample(hudState.itemNameSerial, nowMs, hudState.itemNameAlpha,
-                                              effects, active && effects.item && !hudState.itemName.empty());
-        hudState.actionSlideY = actionSlide.Sample(hudState.actionBarEntrance, nowMs, hudState.actionBarAlpha,
-                                                  effects, active && effects.action && !hudState.actionBar.empty());
+                                               effects, active && effects.item && !hudState.itemName.empty());
+        hudState.actionSlideY =
+            actionSlide.Sample(hudState.actionBarEntrance, nowMs, hudState.actionBarAlpha, effects,
+                               active && effects.action && !hudState.actionBar.empty());
     }
 
     void HudScreen::EnsureUi(FrameContext& f) {
@@ -691,7 +696,7 @@ namespace perlin::screen {
     }
 
     void HudScreen::DrawScreenDoll(const entity::EntityRenderer::FrameIn& in, const entity::Entity& actor,
-                            float x, float y, float scale, std::array<int, 4> clip) {
+                                   float x, float y, float scale, std::array<int, 4> clip) {
         if ((options.betterUiAnimations || hud->Overlay().ScreenTravels()) && !replayingDolls)
             screenDolls.emplace_back(actor, x, y, scale, clip);
         hud->Overlay().PanelPose().Transform(x, y, scale, clip.data());
@@ -826,8 +831,8 @@ namespace perlin::screen {
             doll.pitch = 0.0f;
         }
         DrawScreenDoll(din, doll, centerX * scale,
-                             (centerY + eyesToFeet * unitsPerBlock - dollLift(doll)) * scale,
-                             unitsPerBlock * scale, clip);
+                       (centerY + eyesToFeet * unitsPerBlock - dollLift(doll)) * scale, unitsPerBlock * scale,
+                       clip);
     }
 
     bool HudScreen::HeldMap::Shows(const session::MapView& map, float x, float y, float scale) const {
@@ -1062,8 +1067,8 @@ namespace perlin::screen {
                                      static_cast<int>((creativeDoll ? py + 6 : py + 8) * scale),
                                      (creativeDoll ? 32 : 49) * scale, (creativeDoll ? 43 : 70) * scale};
             DrawScreenDoll(din, doll, (creativeDoll ? px + 89.0f : px + 50.5f) * scale,
-                                 (centerY + (1.8f / 2.0f + 0.0625f) * dollScale - dollLift(doll)) * scale,
-                                 dollScale * scale, clip);
+                           (centerY + (1.8f / 2.0f + 0.0625f) * dollScale - dollLift(doll)) * scale,
+                           dollScale * scale, clip);
         }
         if (inventory.IsOpen() && inventory.ShowsMount() && live) {
             const int64_t mountRuntime = live->Carried().inventory.horseEntity;
@@ -1092,8 +1097,7 @@ namespace perlin::screen {
         }
         ui::CursorLayers cursor;
         // A replay only aims through the eyes of the player who recorded it.
-        const bool aims =
-            !replayCtl.Playing() || (replayThroughEyes() && !replayHidesHud());
+        const bool aims = !replayCtl.Playing() || (replayThroughEyes() && !replayHidesHud());
         if (options.showHud && aims && !screens.AnyCoveringOpen() && !hud->Overlay().ExitOverlayVisible() &&
             !worldCovered() &&
             (camera.mode == PerspectiveMode::FirstPerson || options.thirdPersonCrosshair) &&

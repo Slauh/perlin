@@ -997,6 +997,7 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(s.chatCaret));
             mix(static_cast<uint64_t>(s.chatSelStart) | (static_cast<uint64_t>(s.chatSelEnd) << 32));
             mix(s.chatCaretVisible);
+            mix(s.chatCloseButton);
             for (const std::string& g : s.chatSuggestions)
                 mixs(g);
             mix(static_cast<uint64_t>(s.chatSuggestSelected + 1));

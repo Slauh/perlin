@@ -264,6 +264,7 @@ namespace perlin::ui {
         int chatCaret = 0;
         int chatSelStart = 0, chatSelEnd = 0;
         bool chatCaretVisible = true;
+        bool chatCloseButton = false; // for a finger, which has no Escape
         std::string chatColors;
         std::vector<std::string> chatSuggestions;
         int chatSuggestSelected = -1;

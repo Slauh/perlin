@@ -884,6 +884,15 @@ namespace perlin::ui {
             if (s.chatOpen) {
                 const float barW = s.guiW - 4.0f;
                 w.Rect(0, 0, barW, 12, 1, 0, 0, 0, 0.5f);
+                if (s.chatCloseButton) {
+                    constexpr float size = 26, gap = 4;
+                    const float x = barW - size, y = -size - gap;
+                    w.Rect(x, y, size, size, 8, 0, 0, 0, 0.65f);
+                    TextStyle cross;
+                    cross.shadow = true;
+                    w.Text(x + (size - font.Width("X")) / 2, y + (size - 8) / 2, size, 9, 9, {"X"}, cross);
+                    w.Link(x, y, size, size, 10, "close");
+                }
                 const std::string& in = s.chatInput;
                 const size_t caret = std::min(static_cast<size_t>(std::max(0, s.chatCaret)), in.size());
                 const float room = s.guiW - 12.0f;

@@ -194,7 +194,10 @@ namespace perlin {
             chat.Insert(hovered->insertion);
         } else {
             const std::string link = hud.Overlay().HoverLink();
-            if (link.starts_with("link:suggest:") && link.size() == 14 && link.back() >= '0' &&
+            if (link == "link:close") {
+                chat.Close();
+                input.SetTextMode(false);
+            } else if (link.starts_with("link:suggest:") && link.size() == 14 && link.back() >= '0' &&
                 link.back() <= '9') {
                 chat.ChooseVisibleSuggestion(static_cast<size_t>(link.back() - '0'));
             } else if (link.starts_with("link:url:")) {
