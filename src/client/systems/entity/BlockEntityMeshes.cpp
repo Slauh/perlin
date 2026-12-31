@@ -74,6 +74,7 @@ namespace perlin::entity {
             int flagPart = -1;
             int lidPart = -1;
             bool screwLid = false;
+            bool pistonRod = false;
             const char* block = "minecraft:player_head";
         };
 
@@ -147,8 +148,8 @@ namespace perlin::entity {
                                                {5, -4, 0, -2, 4, 5, 4, 0, 27, 0, false},
                                                {5, 0, 0, -2, 4, 5, 4, 16, 27, 0, false}}});
                 m.push_back(SkullModelDef{"textures/blocks/conduit_base",
-                                          32,
-                                          16,
+                                          24,
+                                          12,
                                           {{-1, glm::vec3(0.0f, -8.0f, 0.0f), glm::vec3(0.0f), 1.0f}},
                                           {{0, -3, -3, -3, 6, 6, 6, 0, 0, 0, false}}});
                 m.push_back(SkullModelDef{"textures/entity/banner/banner_base",
@@ -212,6 +213,22 @@ namespace perlin::entity {
                 shulker.screwLid = true;
                 shulker.block = "minecraft:undyed_shulker_box";
                 m.push_back(std::move(shulker));
+                // The plate points up. The thin rod is fixed to it, the thick one slides back into the block.
+                for (const bool sticky : {false, true}) {
+                    SkullModelDef arm{sticky ? "textures/entity/pistonarm/pistonArmSticky"
+                                             : "textures/entity/pistonarm/pistonArm",
+                                      128,
+                                      32,
+                                      {{-1, glm::vec3(0.0f), glm::vec3(0.0f), 1.0f},
+                                       {0, glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(0.0f), 1.0f}},
+                                      {{0, -8, -2, -8, 16, 4, 16, 0, 0, 0, false},
+                                       {0, -2, 2, -2, 4, 8, 4, 64, 0, 0, false},
+                                       {1, -3, 0, -3, 6, 8, 6, 64, 18, 0, false}}};
+                    arm.lidPart = 1;
+                    arm.pistonRod = true;
+                    arm.block = sticky ? "minecraft:sticky_piston" : "minecraft:piston";
+                    m.push_back(std::move(arm));
+                }
                 return m;
             }();
             return models[static_cast<size_t>(model)];
@@ -416,6 +433,8 @@ namespace perlin::entity {
         }
 
         PartMotion LidMotion(const SkullModelDef& def, const BlockEntityDraw& d) {
+            if (def.pistonRod)
+                return {.shift = {0.0f, 8.0f * d.lid, 0.0f}};
             if (def.screwLid)
                 return {.shift = {0.0f, -8.0f * d.lid, 0.0f}, .turn = {0.0f, 270.0f * kDeg * d.lid, 0.0f}};
             return {.turn = {-d.lid * 1.5707963f, 0.0f, 0.0f}};
@@ -433,7 +452,28 @@ namespace perlin::entity {
             return glm::translate(m, -centre);
         }
 
+        glm::mat4 PistonPlacement(const BlockEntityDraw& d, const glm::vec3& base) {
+            constexpr float quarter = 90 * kDeg;
+            struct Turn {
+                glm::vec3 first;
+                float firstTurns;
+                float spins;
+            };
+            static const Turn kTurns[6] = {{{0, 0, 1}, 0, 0}, {{0, 0, 1}, 2, 0}, {{1, 0, 0}, 3, 0},
+                                           {{1, 0, 0}, 1, 2}, {{0, 0, 1}, 1, 1}, {{0, 0, 1}, 3, 3}};
+            const Turn& turn = kTurns[std::clamp(d.face, 0, 5)];
+            // Just inside the block, so it never fights with a neighbour for the same pixels.
+            constexpr float inset = 0.0005f;
+            glm::mat4 m = glm::translate(
+                glm::mat4(1.0f), base + 0.5f + glm::vec3(PistonWay(d.face)) * (d.lid + 0.375f - inset));
+            m = glm::rotate(m, turn.firstTurns * quarter, turn.first);
+            m = glm::rotate(m, turn.spins * quarter, glm::vec3(0, 1, 0));
+            return glm::scale(m, glm::vec3((1.0f - inset) / 16.0f));
+        }
+
         glm::mat4 SkullPlacement(const BlockEntityDraw& d, glm::vec3 base) {
+            if (IsPistonArm(d))
+                return PistonPlacement(d, base);
             glm::mat4 place =
                 glm::translate(glm::mat4(1.0f), base + glm::vec3(0.5f, d.onWall ? 0.25f : 0.0f, 0.5f));
             place = glm::rotate(place, -(d.yaw + 180.0f) * kDeg, glm::vec3(0, 1, 0));
@@ -706,6 +746,9 @@ namespace perlin::entity {
             case BlockEntityDraw::Kind::Model:
                 EmitModel(pieces, d, at, scene.packLit, scene.bedrockStyle, scene.worldTicks);
                 return SkullModelFor(d.model).flagPart < 0;
+            case BlockEntityDraw::Kind::MovingBlock:
+            case BlockEntityDraw::Kind::EndPortal:
+                return true;
             case BlockEntityDraw::Kind::DecoratedPot:
                 EmitDecoratedPot(pieces, d, at.base, scene.packLit, scene.bedrockStyle);
                 return true;
@@ -721,7 +764,7 @@ namespace perlin::entity {
 
     bool BuildChestCrackMesh(const std::vector<BlockEntityDraw>& draws, glm::ivec3 target, MeshBatch& mesh) {
         for (const auto& d : draws) {
-            if (d.kind != BlockEntityDraw::Kind::Model || d.origin.y != target.y)
+            if (d.kind != BlockEntityDraw::Kind::Model || IsPistonArm(d) || d.origin.y != target.y)
                 continue;
             const auto delta = d.origin - glm::dvec3(target);
             if (std::abs(delta.x) + std::abs(delta.z) > 1)
@@ -853,8 +896,10 @@ namespace perlin::entity {
         ++pieces.frame;
         size_t kept = 0;
         for (const BlockEntityDraw& d : draws) {
+            if (d.kind == BlockEntityDraw::Kind::MovingBlock || d.kind == BlockEntityDraw::Kind::EndPortal)
+                continue;
             const bool sign = d.kind == BlockEntityDraw::Kind::Sign;
-            const glm::dvec3 centre = d.origin + glm::dvec3(0.5, 0.5, 0.5);
+            const glm::dvec3 centre = BlockEntityCentre(d);
             const bool board = sign && !d.signTexture.empty();
             const bool text = sign && !(d.front.empty() && d.back.empty()) && scene.signTextAvailable &&
                               scene.font && BlockEntityInRange(d.kind, d.origin, scene.camera);
@@ -871,11 +916,12 @@ namespace perlin::entity {
                 RecordBlockEntity(*scene.pluginCull, d, entry.pieces, hidden);
             if (hidden)
                 continue;
+            const float above = IsPistonArm(d) ? 1.0f : 0.5f;
             if (scene.frustum &&
                 !scene.frustum->Visible(
-                    static_cast<float>(d.origin.x) - 1.0f, static_cast<float>(d.origin.y) - 0.5f,
+                    static_cast<float>(d.origin.x) - 1.0f, static_cast<float>(d.origin.y) - above,
                     static_cast<float>(d.origin.z) - 1.0f, static_cast<float>(d.origin.x) + 2.0f,
-                    static_cast<float>(d.origin.y) + 1.5f, static_cast<float>(d.origin.z) + 2.0f))
+                    static_cast<float>(d.origin.y) + 1.0f + above, static_cast<float>(d.origin.z) + 2.0f))
                 continue;
             if (scene.sectionReached && !scene.sectionReached(static_cast<int>(std::floor(d.origin.x)) >> 4,
                                                               static_cast<int>(std::floor(d.origin.y)) >> 4,

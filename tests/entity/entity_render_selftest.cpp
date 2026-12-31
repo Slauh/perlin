@@ -937,6 +937,59 @@ TEST(EntityRender, DecoratedPotsTurnAndShowTheirSherds) {
     EXPECT_EQ(batches.models.at("textures/blocks/decorated_pot_side").vertices.size(), size_t{4 * 4});
 }
 
+TEST(EntityRender, PistonArmsAndTheBlocksTheyMove) {
+    using entity::BlockEntityDraw;
+    using entity::BlockEntityModel;
+    auto& palette = BlockPalette::Instance();
+    const StateList south{{"facing_direction", int32_t{2}}};
+    const auto piston = palette.Registry().Intern("minecraft:piston", south);
+    const auto sticky = palette.Registry().Intern("minecraft:sticky_piston", south);
+    const auto head = palette.Registry().Intern("minecraft:piston_arm_collision", south);
+    const auto moving = palette.Registry().Intern("minecraft:moving_block");
+    const auto put = [](BlockEntityStore& store, int z, const char* text) {
+        json::Value nbt;
+        std::string error;
+        EXPECT_TRUE(json::Value::Parse(text, nbt, error)) << error;
+        store.Set(0, 60, z, nbt);
+    };
+    const auto draw = [&](const BlockEntityStore& store, const std::vector<SpecialBlock>& blocks) {
+        std::vector<BlockEntityDraw> draws;
+        entity::BuildBlockEntityDraws(blocks, store, palette, {}, 1.0f, {0, 60, 0}, draws);
+        return draws;
+    };
+
+    BlockEntityStore store;
+    auto draws = draw(store, {{0, 60, 0, piston}, {5, 60, 0, sticky}});
+    ASSERT_EQ(draws.size(), 2);
+    EXPECT_EQ(draws[0].model, BlockEntityModel::PistonArm);
+    EXPECT_EQ(draws[1].model, BlockEntityModel::StickyPistonArm);
+    EXPECT_EQ(draws[0].lid, 0.0f);
+    EXPECT_EQ(entity::BlockEntityCentre(draws[0]), glm::dvec3(0.5, 60.5, 0.875)) << "2 is south";
+    draws = draw(store, {{0, 60, 1, head}, {0, 60, 0, piston}});
+    ASSERT_EQ(draws.size(), 1) << "the piston draws its head";
+    EXPECT_EQ(draws[0].lid, 1.0f) << "a server without data shows the head";
+
+    put(store, 0, R"({"id":"PistonArm","State":0,"Progress":0.0,"LastProgress":0.0})");
+    put(store, 0, R"({"id":"PistonArm","State":1,"Progress":0.0,"LastProgress":0.0})");
+    put(store, 2, R"({"id":"MovingBlock","expanding":1,"pistonPosX":0,"pistonPosY":60,"pistonPosZ":0,
+                      "movingBlock":{"name":"minecraft:stone","states":{}}})");
+    const std::vector<SpecialBlock> pushing{{0, 60, 2, moving}, {0, 60, 0, piston}};
+    for (const float way : {0.0f, 0.5f, 1.0f, 1.0f}) {
+        draws = draw(store, pushing);
+        ASSERT_EQ(draws.size(), 2);
+        EXPECT_EQ(draws[0].lid, way);
+        EXPECT_EQ(draws[1].kind, BlockEntityDraw::Kind::MovingBlock);
+        EXPECT_EQ(palette.Registry().Name(draws[1].block), "minecraft:stone");
+        EXPECT_EQ(draws[1].origin, glm::dvec3(0, 60, 1 + way)) << "the block comes from the cell before";
+        store.TickPistons();
+    }
+    put(store, 0, R"({"id":"PistonArm","State":3,"Progress":1.0,"LastProgress":1.0})");
+    store.TickPistons();
+    EXPECT_EQ(draw(store, {{0, 60, 0, piston}})[0].lid, 0.5f);
+    store.RemoveChunk(0, 0);
+    EXPECT_FALSE(store.PistonArm(0, 60, 0, 1.0f));
+}
+
 TEST(EntityRender, BedsAndNamedChests) {
     using entity::java::PlayerBodyPitch;
 

@@ -1011,6 +1011,7 @@ namespace perlin {
             return page == 0 ? atlas : atlasMore[static_cast<size_t>(page - 1)];
         }
         int AtlasReserveFor(int tiles, int tilePx) const;
+        int AtlasLayersFor(int tiles, int tilePx) const;
         bool AllocateAtlasPage(TexRec& rec, int page, int tiles, int tilePx);
         int AtlasPageRoom(const TexRec& page) const {
             return static_cast<int>(page.layers) * atlasGrid * atlasGrid;
@@ -1020,7 +1021,7 @@ namespace perlin {
         void ApplyAtlasUpdate(AtlasUpdate update, uint64_t key, gpu::TileMips prepared);
         bool MakeAtlasPage(int page, int tiles, int tilePx);
         bool GrowAtlasPage(int page, int tiles);
-        void FreeAtlas();
+        void FreeAtlas(int keptPages = 0);
         void BindAtlas();
 
         gpu::Gpu gpu;

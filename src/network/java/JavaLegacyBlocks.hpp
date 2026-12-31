@@ -394,7 +394,9 @@ namespace perlin::java {
             break;
         case 29:
         case 33:
-        case 34:
+        case 34: // Bedrock numbers the sideways faces of a piston the other way round.
+            number("facing_direction", (m & 7) < 2 ? m & 7 : (m & 7) ^ 1);
+            break;
         case 144:
             number("facing_direction", m & 7);
             break;

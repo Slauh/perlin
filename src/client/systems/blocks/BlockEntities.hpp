@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -37,6 +38,14 @@ namespace perlin {
         std::string headTexture;
         int skullType = -1;
         int facing = -1;
+        // A block that a piston is moving: what it is, and where the piston stands.
+        struct Moving {
+            std::string name;
+            std::vector<std::pair<std::string, std::string>> states;
+            std::array<int, 3> piston{};
+            bool pushed = false; // away from the piston, not back to it
+        };
+        std::optional<Moving> moving;
         // The items that a decorated pot shows on its west, south, north and east side before it is turned.
         std::array<std::string, 4> sherds;
     };
@@ -72,6 +81,9 @@ namespace perlin {
         physics::Lid TickLid(const std::array<int, 3>& cell, float step);
         void ForgetLid(const std::array<int, 3>& cell);
         float LidProgress(int x, int y, int z, float partialTick) const;
+        // How far the arm of a piston is out, from 0 to 1. Nothing when the server did not say.
+        std::optional<float> PistonArm(int x, int y, int z, float partialTick) const;
+        void TickPistons();
 
     private:
         static std::array<int, 3> Cell(uint64_t key) {
@@ -93,5 +105,7 @@ namespace perlin {
         mutable std::mutex mutex;
         std::unordered_map<ChunkPos, std::unordered_map<uint64_t, BlockEntity>, ChunkPosHash> chunks;
         std::unordered_map<uint64_t, physics::Lid> lids;
+        // The arm moves like a lid that opens in two ticks.
+        std::unordered_map<uint64_t, physics::Lid> pistons;
     };
 }

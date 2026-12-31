@@ -38,7 +38,19 @@ namespace perlin::gpu {
             return r;
         }
 
-        // Atlas producers emit each layer with its entire mip chain in order.
+        // Adds the region to the one before it when it is the next layer and its bytes follow directly.
+        bool JoinLayers(buffer_texture_copy& before, const buffer_texture_copy& next) {
+            const uint64_t bytes = uint64_t{before.buffer_row_pitch} * before.height;
+            if (next.mip != before.mip || next.x != before.x || next.y != before.y || next.z != before.z ||
+                next.width != before.width || next.height != before.height ||
+                next.buffer_row_pitch != before.buffer_row_pitch ||
+                next.layer != before.layer + before.depth ||
+                next.buffer_offset != before.buffer_offset + bytes * before.depth)
+                return false;
+            ++before.depth;
+            return true;
+        }
+
         bool TextureWriteLess(const Gpu::ImageWrite* a, const Gpu::ImageWrite* b) {
             return std::tie(a->texture.value, a->layer, a->mip, a->x, a->y) <
                    std::tie(b->texture.value, b->layer, b->mip, b->x, b->y);
@@ -708,6 +720,7 @@ namespace perlin::gpu {
         size_t imageCount = 0;
         texture_handle described{};
         texture_dim dimension{};
+        bool joinsLayers = false;
         texture_handle imageTarget{};
         buffer_handle imageSource{};
         const auto emitImages = [&] {
@@ -727,6 +740,8 @@ namespace perlin::gpu {
                 if (!td)
                     continue;
                 dimension = td->dim;
+                joinsLayers = CopiesManyLayers() && dimension == texture_dim::tex2d_array &&
+                              get_format_info(td->format).block_height == 1;
                 described = w.texture;
             }
             const auto c = ImageRegion(w, dimension, at);
@@ -747,6 +762,8 @@ namespace perlin::gpu {
                 imageTarget = w.texture;
                 imageSource = from;
             }
+            if (joinsLayers && imageCount && JoinLayers(imageBatch[imageCount - 1], c))
+                continue;
             imageBatch[imageCount++] = c;
         }
         emitImages();

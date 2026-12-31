@@ -306,13 +306,13 @@ namespace perlin::jshader {
             if (direction >= 0 && direction < 10)
                 Set(p, "shape", shapes[direction]);
         }
-        if (n == "end_rod" || n.ends_with("lightning_rod") || n == "barrel" ||
-            n == "dispenser" || n == "dropper" || n == "hopper" || n.ends_with("glazed_terracotta") ||
-            n.ends_with("amethyst_bud") || n == "amethyst_cluster") {
+        if (n == "end_rod" || n.ends_with("lightning_rod") || n == "barrel" || n == "dispenser" ||
+            n == "dropper" || n == "hopper" || n.ends_with("glazed_terracotta") ||
+            n.ends_with("amethyst_bud") || n == "amethyst_cluster" || n.contains("piston")) {
             static constexpr const char* faces[] = {"down", "up", "north", "south", "west", "east"};
             int face = r.I("facing_direction", -1);
             if (face >= 0 && face < 6) {
-                if (n == "end_rod" && face >= 2)
+                if ((n == "end_rod" || n.contains("piston")) && face >= 2)
                     face ^= 1;
                 Set(p, "facing", faces[face]);
             }

@@ -797,8 +797,34 @@ namespace perlin::javapack {
         }
     }
 
+    namespace {
+        // The sheet of the arm of a piston. Java draws the arm with the textures of the block.
+        bool ComposePistonArm(bool sticky, const SheetLoader& load, Texture& out) {
+            for (const std::string_view names : {"blocks/piston_top_normal", "block/piston_top"}) {
+                const std::string folder = "textures/" + std::string(names.substr(0, names.find('/') + 1));
+                const std::string plate = "textures/" + std::string(names) + ".png";
+                const std::string front = sticky ? folder + "piston_top_sticky.png" : plate;
+                const std::string side = folder + "piston_side.png";
+                if (Texture sheet; !load(plate, sheet) || !load(front, sheet) || !load(side, sheet))
+                    continue;
+                std::vector<Piece> pieces{{front, 0, 0, 0, 0, 16, 0, 16, 16},
+                                          {plate, 0, 0, 0, 0, 32, 0, 16, 16}};
+                // The planks are the first quarter of the side of the block.
+                for (int face = 0; face < 4; ++face)
+                    pieces.push_back({side, 0, 0, 256, 64, face * 16, 16, 16, 4});
+                pieces.push_back({side, 0, 16, 256, 32, 64, 4, 16, 8});
+                pieces.push_back({side, 0, 16, 256, 32, 64, 24, 24, 8});
+                return Assemble(pieces, 128, 32, load, out);
+            }
+            return false;
+        }
+    }
+
     bool Compose(const std::string& bedrockPath, const SheetLoader& load, Texture& out) {
         const std::string path = StripExtension(str::Lower(bedrockPath));
+        if (path == "textures/entity/pistonarm/pistonarm" ||
+            path == "textures/entity/pistonarm/pistonarmsticky")
+            return ComposePistonArm(path.ends_with("sticky"), load, out);
         if (!path.starts_with("textures/ui/screen_"))
             return false;
         const std::string n = path.substr(19);

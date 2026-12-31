@@ -33,6 +33,7 @@ namespace perlin::mesh_detail {
                 const std::string nm = pal.Name(id);
                 g.stoneStairs = nm == "minecraft:stone_stairs";
                 g.fire = nm == "minecraft:fire" || nm == "minecraft:soul_fire";
+                g.dust = nm == "minecraft:redstone_wire";
                 if (nm == "minecraft:end_portal")
                     g.portal = Portal::End;
                 else if (nm.ends_with(":end_gateway"))
@@ -304,7 +305,10 @@ namespace perlin::mesh_detail {
                                (ends("_head") && shortName != "piston_head" && !shortName.contains("bed")) ||
                                shortName.contains("copper_golem_statue") || shortName == "conduit" ||
                                shortName == "decorated_pot" || shortName == "standing_banner" ||
-                               shortName == "wall_banner";
+                               shortName == "wall_banner" || shortName == "moving_block" ||
+                               shortName.ends_with("piston_arm_collision");
+            const bool both =
+                shortName == "piston" || shortName == "sticky_piston" || shortName == "end_portal";
             const bool chest = shortName == "chest" || shortName == "trapped_chest" ||
                                shortName == "ender_chest" || ends("copper_chest") || ends("_shulker_box");
             m = shortName == "bed"             ? 1
@@ -312,6 +316,7 @@ namespace perlin::mesh_detail {
                 : skull                        ? 3
                 : shortName == "bubble_column" ? 4
                 : chest                        ? 5
+                : both                         ? kMeshedSpecial
                                                : 0;
         }
         memo.v[id].store(m, std::memory_order_relaxed);

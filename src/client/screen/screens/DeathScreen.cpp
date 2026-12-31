@@ -42,6 +42,14 @@ namespace perlin::ui {
 }
 
 namespace perlin::screen {
+    namespace {
+        bool RespawnsAtOnce(const GameSession& live) {
+            const auto& rules = live.World().Settings().rules;
+            const auto rule = rules.find("doimmediaterespawn");
+            return rule != rules.end() && rule->second != 0;
+        }
+    }
+
     Claim DeathScreen::Update(Frame& frame) {
         UpdateDeath(frame.hud, frame.live, frame.fbW, frame.fbH);
         return Claim::None;
@@ -55,6 +63,13 @@ namespace perlin::screen {
             std::chrono::steady_clock::now() - openedAt > std::chrono::seconds(2))
             live->Player().deathPending = false;
         const auto now = std::chrono::steady_clock::now();
+
+        if (dead && live && !respawnSent && !preview && RespawnsAtOnce(*live)) {
+            Log("ui", "death screen skipped: the world respawns players at once");
+            live->Actions().RequestRespawn();
+            respawnSent = true;
+            sentAt = now;
+        }
 
         if (dead && respawnSent) {
             if (now - sentAt < std::chrono::seconds(3))

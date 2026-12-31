@@ -72,21 +72,16 @@ namespace perlin::ui {
             return InOneRow(m, full, left, w) ? full : Sizes(m, false);
         }
 
+        // Buttons with a name of their own explain themselves.
         const char* TipOf(const std::string& id) {
             constexpr std::pair<std::string_view, const char*> tips[] = {
-                {watch::kBack, "Leave the replay"},
-                {watch::kEdit, "Make a film: moving cameras, music, text"},
+                {watch::kBack, "Leave"},
                 {watch::kRewind, "5 seconds back"},
                 {watch::kForward, "5 seconds on"},
                 {watch::kStart, "Start of the clip"},
                 {watch::kEnd, "End of the clip"},
-                {"w_view:0", "Through the eyes of the player"},
-                {"w_view:1", "From behind the player"},
-                {"w_view:2", "Fly around: WASD, hold the right mouse button to look"},
-                {"w_view:3", "Your own cameras"},
-                {watch::kSpeed, "Speed"},
+                {"w_view:2", "Fly with WASD, look with the right button"},
                 {watch::kHud, "Hearts, hotbar and chat"},
-                {watch::kSave, "Save the green part as a video"},
             };
             const auto* tip = std::ranges::find(tips, id, &std::pair<std::string_view, const char*>::first);
             return tip == std::end(tips) ? nullptr : tip->second;
@@ -95,11 +90,8 @@ namespace perlin::ui {
         void Note(SceneBuilder& d, float center, float y, const std::string& text, int guiW, int z) {
             const float w = std::min(TextWidth(text) + 11, static_cast<float>(guiW) - 4);
             const float x = std::clamp(std::floor(center - w / 2), 2.0f, static_cast<float>(guiW) - w - 2);
-            // Like the hints of the settings.
-            Fill(d, x, y, w, 14, kEdgeColor, z);
-            Fill(d, x + 1, y + 1, w - 2, 12, "#646871", z);
-            Fill(d, x + 2, y + 2, w - 4, 10, "#121418", z);
-            Text(d, x + 6, y + 3, w - 10, text, "#dfe1e6", "left", z + 1);
+            Panel(d, x, y, w, 14, z);
+            Text(d, x + 6, y + 3, w - 10, text, kTextColor, "left", z + 1);
         }
 
         void DrawTop(SceneBuilder& d, const WatchModel& m, int guiW) {
@@ -194,7 +186,8 @@ namespace perlin::ui {
                        height + 1, SpeedText(m.speedSteps[i]), {.on = m.speedSteps[i] == m.speed, .z = 28});
         }
 
-        void DrawTip(SceneBuilder& d, const WatchModel& m, const WatchLayout& l, int guiW) {
+        void DrawTip(SceneDoc& doc, const WatchModel& m, const WatchLayout& l, int guiW) {
+            SceneBuilder d(doc.scene.nodes);
             const float y = l.y - 16;
             const bool onTrack = m.hover == watch::kTrack ||
                                  (m.touch.on && (m.hover == watch::kStart || m.hover == watch::kEnd));
@@ -213,10 +206,11 @@ namespace perlin::ui {
             const char* tip = m.speeds || m.touch.on ? nullptr : TipOf(m.hover);
             if (!tip)
                 return;
-            if (m.hover == watch::kBack || m.hover == watch::kEdit)
-                Note(d, m.hover == watch::kBack ? 0 : static_cast<float>(guiW), 28, tip, guiW, 30);
-            else
-                Note(d, l.x + l.w / 2, y, tip, guiW, 30);
+            const auto pointed = std::ranges::find(doc.scene.nodes, m.hover, &SceneNode::id);
+            if (pointed == doc.scene.nodes.end())
+                return;
+            const float middle = pointed->x + pointed->w / 2;
+            Note(d, middle, m.hover == watch::kBack ? pointed->y + pointed->h + 3 : y, tip, guiW, 30);
         }
 
         void DrawStatus(SceneBuilder& d, const WatchModel& m, const WatchLayout& l, int guiW, int guiH) {
@@ -278,7 +272,7 @@ namespace perlin::ui {
         Panel(d, l.x, l.y, l.w, l.h, 8, true);
         DrawTrack(d, m, l);
         DrawButtons(d, m, l);
-        DrawTip(d, m, l, guiW);
+        DrawTip(doc, m, l, guiW);
     }
 
     void BuildClip(SceneDoc& doc, const ClipModel& m, int guiW, int guiH) {

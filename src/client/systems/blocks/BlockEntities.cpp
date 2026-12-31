@@ -28,10 +28,50 @@ namespace perlin {
                 if (side < sides.size())
                     be.sherds[sides[side++]] = sherd.StringOr("");
         }
+
+        double NumberIn(const json::Value& nbt, const char* key) {
+            const json::Value* value = nbt.Find(key);
+            return value ? value->NumberOr(0) : 0;
+        }
+
+        void ReadMovingBlock(const json::Value& nbt, BlockEntity& be) {
+            const json::Value* block = nbt.Find("movingBlock");
+            const json::Value* name = block && block->IsObject() ? block->Find("name") : nullptr;
+            if (!name)
+                return;
+            BlockEntity::Moving moving;
+            moving.name = name->StringOr("");
+            if (const json::Value* states = block->Find("states"); states && states->IsObject())
+                for (const auto& [key, value] : states->ObjectOrEmpty()) {
+                    const std::string plain = key.starts_with("minecraft:") ? key.substr(10) : key;
+                    moving.states.emplace_back(
+                        plain, value.IsString() ? value.StringOr("")
+                                                : std::to_string(static_cast<int>(value.NumberOr(0))));
+                }
+            moving.piston = {static_cast<int>(NumberIn(nbt, "pistonPosX")),
+                             static_cast<int>(NumberIn(nbt, "pistonPosY")),
+                             static_cast<int>(NumberIn(nbt, "pistonPosZ"))};
+            moving.pushed = NumberIn(nbt, "expanding") != 0;
+            be.moving = std::move(moving);
+        }
+
+        // The states of an arm are pulled in, on its way out, out, and on its way in.
+        physics::Lid ReadPistonArm(const json::Value& nbt) {
+            const auto state = static_cast<int>(NumberIn(nbt, "State"));
+            physics::Lid arm;
+            arm.open = nbt.Find("State") ? state == 1 || state == 2 : NumberIn(nbt, "Progress") > 0;
+            const bool moves = state == 1 || state == 3;
+            const auto place = [&](const char* key) {
+                const double told = moves ? NumberIn(nbt, key) : arm.open ? 1.0 : 0.0;
+                return static_cast<float>(std::clamp(told, 0.0, 1.0));
+            };
+            arm.before = place("LastProgress");
+            arm.progress = place("Progress");
+            return arm;
+        }
     }
 
-    void BlockEntityStore::Set(int x, int y, int z, const json::Value& nbt,
-                               std::span<const uint8_t> bytes) {
+    void BlockEntityStore::Set(int x, int y, int z, const json::Value& nbt, std::span<const uint8_t> bytes) {
         if (!nbt.IsObject())
             return;
         BlockEntity be;
@@ -77,6 +117,8 @@ namespace perlin {
                                              col ? static_cast<int>(col->NumberOr(0)) : 0);
             }
         ReadSherds(nbt.Find("sherds"), be);
+        ReadMovingBlock(nbt, be);
+        const bool piston = be.id == "PistonArm";
         const json::Value* px = nbt.Find("pairx");
         const json::Value* pz = nbt.Find("pairz");
         if (px && pz) {
@@ -94,6 +136,13 @@ namespace perlin {
         std::lock_guard lock(mutex);
         const uint64_t key = Key(x, y, z);
         chunks[ChunkOf(key)][key] = std::move(be);
+        if (piston) {
+            // The arm of a known piston goes on from where it is.
+            const physics::Lid arm = ReadPistonArm(nbt);
+            const auto [known, added] = pistons.try_emplace(key, arm);
+            if (!added)
+                known->second.open = arm.open;
+        }
     }
 
     const BlockEntity* BlockEntityStore::Find(uint64_t key) const {
@@ -129,21 +178,25 @@ namespace perlin {
         if (const auto chunk = chunks.find(ChunkOf(key)); chunk != chunks.end())
             chunk->second.erase(key);
         lids.erase(key);
+        pistons.erase(key);
     }
 
     void BlockEntityStore::RemoveChunk(int cx, int cz) {
         std::lock_guard lock(mutex);
         const ChunkPos chunk{cx, cz};
         chunks.erase(chunk);
-        std::erase_if(lids, [&](const auto& e) {
+        const auto inside = [&](const auto& e) {
             return ChunkOf(e.first) == chunk;
-        });
+        };
+        std::erase_if(lids, inside);
+        std::erase_if(pistons, inside);
     }
 
     void BlockEntityStore::Clear() {
         std::lock_guard lock(mutex);
         chunks.clear();
         lids.clear();
+        pistons.clear();
     }
 
     void BlockEntityStore::SetLidOpen(int x, int y, int z, bool open) {
@@ -189,6 +242,20 @@ namespace perlin {
         return it == lids.end() ? 0.0f : it->second.at(partialTick);
     }
 
+    std::optional<float> BlockEntityStore::PistonArm(int x, int y, int z, float partialTick) const {
+        std::lock_guard lock(mutex);
+        const auto it = pistons.find(Key(x, y, z));
+        if (it == pistons.end())
+            return std::nullopt;
+        return it->second.at(partialTick);
+    }
+
+    void BlockEntityStore::TickPistons() {
+        std::lock_guard lock(mutex);
+        for (auto& [key, arm] : pistons)
+            arm.tick(0.5f);
+    }
+
     void BlockEntityStore::TakeFrom(BlockEntityStore& other) {
         if (&other == this)
             return;
@@ -197,6 +264,8 @@ namespace perlin {
         other.chunks.clear();
         lids = std::move(other.lids);
         other.lids.clear();
+        pistons = std::move(other.pistons);
+        other.pistons.clear();
     }
 
     size_t BlockEntityStore::Size() const {

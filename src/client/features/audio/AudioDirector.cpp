@@ -210,8 +210,8 @@ namespace perlin::audio {
         port.hasBlockSound = [this](const std::string& name) {
             return !deps.sounds.BlockSoundType(name).empty();
         };
-        port.playerEvent = [this](const std::string& event, const glm::dvec3& at) {
-            deps.sounds.PlayEntityEvent("minecraft:player", event, at);
+        port.playerEvent = [this](const std::string& event, const glm::dvec3& at, float volume) {
+            deps.sounds.PlayEntityEvent("minecraft:player", event, at, false, volume);
         };
         port.blockEvent = [this](const std::string& name, const std::string& event, const glm::dvec3& at) {
             deps.sounds.PlayBlockEvent(name, event, at);

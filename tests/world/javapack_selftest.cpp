@@ -326,6 +326,29 @@ TEST(JavaPack, ReadsASheetOnceForAllItsPieces) {
     EXPECT_TRUE(Pixel(tabs, 26 * 7 - 1, 32 * 4 - 1, 77, 77, 77));
 }
 
+TEST(JavaPack, BuildsThePistonArmFromTheBlock) {
+    const auto load = [](const std::string& path, Texture& sheet) {
+        const int shade = path == "textures/block/piston_top.png"          ? 10
+                          : path == "textures/block/piston_top_sticky.png" ? 20
+                          : path == "textures/block/piston_side.png"       ? 30
+                                                                           : 0;
+        if (shade)
+            sheet = {32, 32, std::vector<unsigned char>(32 * 32 * 4, static_cast<unsigned char>(shade))};
+        return shade != 0;
+    };
+    Texture arm;
+    ASSERT_TRUE(javapack::Compose("textures/entity/pistonarm/pistonArmSticky.png", load, arm));
+    EXPECT_EQ(arm.width, 256);
+    EXPECT_EQ(arm.height, 64);
+    EXPECT_TRUE(Pixel(arm, 40, 5, 20, 20, 20)) << "the sticky front";
+    EXPECT_TRUE(Pixel(arm, 80, 5, 10, 10, 10)) << "the back of the plate";
+    EXPECT_TRUE(Pixel(arm, 5, 36, 30, 30, 30)) << "the edge of the plate";
+    const auto nothing = [](const std::string&, Texture&) {
+        return false;
+    };
+    EXPECT_FALSE(javapack::Compose("textures/entity/pistonarm/pistonArm.png", nothing, arm));
+}
+
 TEST(JavaPack, StacksTheWoolBelowTheSkinOfASheep) {
     Image skin(64, 32), wool(64, 32);
     skin.fill(0, 0, 64, 32, 150, 100, 50);

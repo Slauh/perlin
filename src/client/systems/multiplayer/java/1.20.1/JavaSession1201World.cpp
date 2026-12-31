@@ -117,6 +117,16 @@ namespace perlin {
                 props = {{"facing_direction", std::to_string(face < 2 ? face : (face ^ 1))}};
                 return true;
             }
+            // extended, facing (6) and facing (6), short, type
+            const bool pistonHead = java == "minecraft:piston_head" && count == 24;
+            if (pistonHead ||
+                ((java == "minecraft:piston" || java == "minecraft:sticky_piston") && count == 12)) {
+                const int face = kFacing6[pistonHead ? off / 4 : off % 6];
+                if (pistonHead && off % 2 == 1)
+                    name = "minecraft:sticky_piston_arm_collision";
+                props = {{"facing_direction", std::to_string(face < 2 ? face : (face ^ 1))}};
+                return true;
+            }
             const bool pillarName = EndsWith(java, "_log") || EndsWith(java, "_wood") ||
                                     EndsWith(java, "_stem") || EndsWith(java, "_hyphae") ||
                                     java == "minecraft:basalt" || java == "minecraft:polished_basalt" ||
@@ -535,6 +545,7 @@ namespace perlin {
             return false;
         }
         in.U64();
+        bool respawnScreen = true;
         if (respawn) {
             mode = in.U8();
             in.U8();
@@ -543,7 +554,7 @@ namespace perlin {
             game.Loading().grantedRadius = std::min(in.Var(), 32u);
             game.javaPlay.state1201.simulationDistance = in.Var();
             in.U8();
-            in.U8();
+            respawnScreen = in.U8() != 0;
         }
         in.U8();
         bool flat = in.U8() != 0;
@@ -567,8 +578,10 @@ namespace perlin {
             const bool changed = game.javaPlay.worldKey != key || game.javaPlay.wireDimension != wire;
             if (!RespawnWorld(mode, wire, difficulty, flat, changed))
                 return false;
-        } else if (!JoinWorld(eid, mode, wire, 0, flat)) {
-            return false;
+        } else {
+            if (!JoinWorld(eid, mode, wire, 0, flat))
+                return false;
+            game.World().settings.rules["doimmediaterespawn"] = respawnScreen ? 0 : 1;
         }
 
         game.javaPlay.predictions = {};

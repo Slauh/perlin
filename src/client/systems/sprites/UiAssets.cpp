@@ -742,9 +742,18 @@ namespace perlin::ui {
             }
 
             TakeFirstFrame(t);
-            if (name.starts_with("leather_")) {
+            // The body of a firework star is as see-through as the stitches of leather.
+            const auto faint = [&t] {
+                for (size_t i = 3; i < t.pixels.size(); i += 4)
+                    if (t.pixels[i] > 0 && t.pixels[i] < 128)
+                        return true;
+                return false;
+            };
+            const bool star = name == "firework_star" && faint();
+            if (star || name.starts_with("leather_")) {
                 t.frames.reset();
-                const uint32_t rgb = dyeColor >= 0 ? static_cast<uint32_t>(dyeColor) & 0xFFFFFFu : 0xA06540u;
+                const uint32_t plain = star ? 0x8A8A8Au : 0xA06540u;
+                const uint32_t rgb = dyeColor >= 0 ? static_cast<uint32_t>(dyeColor) & 0xFFFFFFu : plain;
                 const float cr = ((rgb >> 16) & 255) / 255.0f, cg = ((rgb >> 8) & 255) / 255.0f,
                             cb = (rgb & 255) / 255.0f;
                 // Bedrock's change-colour convention (as BakeColorMask does for worn armour): opaque pixels

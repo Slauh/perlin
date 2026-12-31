@@ -104,7 +104,7 @@ command failures as movement results.
 
 Commands return `202` and a monotonically increasing `id`. They are applied on
 the game thread; wait until `/state.applied` reaches that ID. `commandError`
-reports the last failed `command` or `chat` send; other requests leave it unchanged. Bad requests return `400`, wrong content types
+reports the last failed `command`, `chat` or `respawn` send; other requests leave it unchanged. Bad requests return `400`, wrong content types
 `415`, a missing or wrong token `401`, and a full pending queue `429`. Raw key and mouse requests are useful for
 menus; gameplay movement should use `input` so durations follow simulation ticks.
 
@@ -119,6 +119,9 @@ than assuming a name uniquely identifies the controlled actor.
 includes `probeLoaded`, `probeName` and local collision boxes in `probeCollision`.
 Check `probeLoaded` before interpreting the shape: unloaded terrain is blocked
 by the normal collision adapter.
+
+`{"op":"respawn"}` asks the server to respawn the player, like the button of the
+death screen. Without it a scenario has to click that button.
 
 ## Physics validation
 

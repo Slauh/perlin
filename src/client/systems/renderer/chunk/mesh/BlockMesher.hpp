@@ -82,6 +82,7 @@ namespace perlin::mesh_detail {
         int cakeBites = -1;
         int vineBits = -1; // vine_direction_bits: 1 south, 2 west, 4 north, 8 east
         bool fire = false;
+        bool dust = false;
         Portal portal = Portal::None;
         bool scaffolding = false;
         bool hangingScaffolding = false;
@@ -234,6 +235,9 @@ namespace perlin::mesh_detail {
     int BambooKind(uint16_t id);
     uint16_t ResolveDoor(uint16_t self, uint16_t other, bool selfUpper);
     uint16_t ResolveWall(uint16_t id, BlockRegistry& palette);
+    // The mesh has a part of these blocks, and the block entities draw the rest: the arm of a piston and
+    // the stars of an End portal.
+    inline constexpr int kMeshedSpecial = 6;
     int SpecialKind(uint16_t id);
     bool IsDoorId(uint16_t id);
     const ModelEntry* ModelFor(BlockLibrary* library, uint16_t id);
@@ -375,6 +379,7 @@ namespace perlin::mesh_detail {
         void EmitModel(BlockCtx& blk);
         void EmitChorusPlant(BlockCtx& blk);
         void EmitFlat(BlockCtx& blk);
+        void EmitDust(BlockCtx& blk);
         void EmitWall(BlockCtx& blk);
         void EmitFire(BlockCtx& blk);
         void EmitCross(BlockCtx& blk);
