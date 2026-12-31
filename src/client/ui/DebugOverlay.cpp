@@ -58,6 +58,20 @@ namespace perlin::ui {
         }
     }
 
+    std::vector<std::string> HardwareLines(const HardwareUse& use) {
+        std::vector<std::string> lines;
+        if (!use.gpu.empty())
+            lines.push_back(use.gpu);
+        if (use.gpuMs > 0)
+            lines.push_back("GPU " + F(use.gpuMs, 1) + " ms");
+        if (use.vramKnown)
+            lines.push_back("GPU memory " + std::to_string(Mb(use.vram)) + " MB");
+        if (use.memTotal > 0)
+            lines.push_back("Memory " + std::to_string(Mb(use.memUsed)) + " / " +
+                            std::to_string(Mb(use.memTotal)) + " MB");
+        return lines;
+    }
+
     std::string FacingText(float javaYaw) {
         const int index = static_cast<int>(std::floor(javaYaw / 90.0f + 0.5f)) & 3;
         static const char* kKeys[4] = {"perlin.debug.facing.south", "perlin.debug.facing.west",

@@ -271,6 +271,8 @@ namespace perlin::screen {
             };
             percent("HUD Opacity", prefs.opacity);
             m.Toggle("Show FPS", prefs.showFps);
+            m.Toggle("Show GPU and Memory", prefs.showHardware);
+            m.rows.back().description = "Show the graphics card, its time per frame and the memory in use.";
             AddMotionOptions(m, opts, panel, !query.empty());
             m.Group(Page::Hud, "Menus");
             m.Slider("Notification Duration", std::to_string(prefs.notificationSeconds) + " s",

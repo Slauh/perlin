@@ -108,6 +108,7 @@ namespace perlin::ui {
     struct HudState {
         HudStyle style = HudStyle::Bedrock;
         int fpsCounter = 0, hudOpacity = 100, hudTextBackground = 0;
+        std::vector<std::string> hardwareLines; // below the frame counter
         bool hudContrast = false;
         bool actionBarBackground = false;
         bool pluginActionBar = false; // a plugin asks for that background

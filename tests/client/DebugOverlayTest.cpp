@@ -246,4 +246,12 @@ namespace perlin::test {
         distantRig.overlay.Fill(farState, nullptr, &level);
         EXPECT_FALSE(farState.debugLeft.empty()) << "camera over unloaded terrain still reports";
     }
+
+    TEST_F(DebugOverlayTest, HardwareLinesLeaveOutWhatIsUnknown) {
+        constexpr uint64_t mb = 1024 * 1024;
+        EXPECT_TRUE(ui::HardwareLines({}).empty());
+        EXPECT_EQ(ui::HardwareLines({.memUsed = 900 * mb, .memTotal = 8192 * mb}),
+                  std::vector<std::string>{"Memory 900 / 8192 MB"});
+        EXPECT_EQ(ui::HardwareLines({"Some GPU", 5.25, true, 512 * mb, 900 * mb, 8192 * mb}).size(), 4u);
+    }
 }

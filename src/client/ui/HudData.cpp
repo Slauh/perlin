@@ -846,6 +846,8 @@ namespace perlin::ui {
             mixIcon(item);
         mix(s.hardcore);
         mix(s.fpsCounter);
+        for (const auto& line : s.hardwareLines)
+            mixs(line);
         mix(s.hudOpacity);
         mix(s.hudTextBackground);
         mix(s.hudContrast);

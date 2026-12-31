@@ -111,6 +111,7 @@ namespace perlin::mods {
         boolean("touchInvertY", options.touchInvertY);
         boolean("touchCircle", options.touchCircle);
         boolean("hudPreferences.showFps", options.hudPreferences.showFps);
+        boolean("hudPreferences.showHardware", options.hudPreferences.showHardware);
         boolean("hudPreferences.highContrast", options.hudPreferences.highContrast);
         boolean("hudPreferences.textBackground", options.hudPreferences.textBackground);
         boolean("hudPreferences.reduceMotion", options.hudPreferences.reduceMotion);

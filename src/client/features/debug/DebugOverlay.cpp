@@ -95,6 +95,42 @@ namespace perlin::debug {
         }
     }
 
+    void Overlay::MeasureMemory() {
+        // Some systems open files for these, on the render thread.
+        const auto now = Clock::now();
+        if (memTotal && now - memoryQueryAt < std::chrono::milliseconds(500))
+            return;
+        memoryQueryAt = now;
+        memUsed = sysinfo::ProcessMemory();
+        memPeak = sysinfo::ProcessPeakMemory();
+        if (!memTotal)
+            memTotal = sysinfo::TotalMemory();
+        if (renderer)
+            vramKnown = renderer->GpuMemoryUsage(vramDedicated, vramShared);
+    }
+
+    const std::vector<std::string>& Overlay::HardwareLines() {
+        const auto now = Clock::now();
+        if (!renderer || now - hardwareAt < std::chrono::milliseconds(500))
+            return hardwareLines;
+        hardwareAt = now;
+        MeasureMemory();
+        const auto work = renderer->TotalDriverWork();
+        ui::HardwareUse use{.gpu = renderer->GpuDescription(),
+                            .vramKnown = vramKnown,
+                            .vram = vramDedicated + vramShared,
+                            .memUsed = memUsed,
+                            .memTotal = memTotal};
+        // The counters start again when the renderer changes.
+        if (work.gpuFrames > gpuFrames && work.gpuNs > gpuNs)
+            use.gpuMs = static_cast<double>(work.gpuNs - gpuNs) / 1e6 /
+                        static_cast<double>(work.gpuFrames - gpuFrames);
+        gpuNs = work.gpuNs;
+        gpuFrames = work.gpuFrames;
+        hardwareLines = ui::HardwareLines(use);
+        return hardwareLines;
+    }
+
     void Overlay::Fill(ui::HudState& s, GameSession* live, Level* level) {
         s.debug = state.on && s.visible;
         if (!s.debug)
@@ -170,33 +206,13 @@ namespace perlin::debug {
         d.customSky = state.customSky;
         d.blockLight = state.block;
         d.compiler = sysinfo::Compiler();
-#ifdef __ANDROID__
-        // These queries open procfs files on the render thread.
-        if (!memTotal || now - memoryQueryAt >= std::chrono::milliseconds(500)) {
-            memoryQueryAt = now;
-            memUsed = sysinfo::ProcessMemory();
-            memPeak = sysinfo::ProcessPeakMemory();
-            if (!memTotal)
-                memTotal = sysinfo::TotalMemory();
-        }
+        MeasureMemory();
         d.memUsed = memUsed;
         d.memPeak = memPeak;
         d.memTotal = memTotal;
-#else
-        d.memUsed = sysinfo::ProcessMemory();
-        d.memPeak = sysinfo::ProcessPeakMemory();
-        d.memTotal = sysinfo::TotalMemory();
-#endif
-        {
-            const auto now = std::chrono::steady_clock::now();
-            if (renderer && now - vramQueryAt > std::chrono::milliseconds(500)) {
-                vramQueryAt = now;
-                vramKnown = renderer->GpuMemoryUsage(vramDedicated, vramShared);
-            }
-            d.vramKnown = vramKnown;
-            d.vramDedicated = vramDedicated;
-            d.vramShared = vramShared;
-        }
+        d.vramKnown = vramKnown;
+        d.vramDedicated = vramDedicated;
+        d.vramShared = vramShared;
         d.cpuThreads = sysinfo::CpuThreads();
         static const std::string cpu = sysinfo::CpuName();
         d.cpuName = cpu;

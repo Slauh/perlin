@@ -667,13 +667,20 @@ namespace perlin::ui {
             document.scene.opacityPercent = state.hudOpacity;
             document.scene.textBackdrop = state.hudTextBackground;
             document.scene.contrast = state.hudContrast;
-            if (state.fpsCounter > 0 && state.visible) {
+            if (state.visible) {
                 SceneBuilder counter(document.scene.nodes);
-                auto& label = kit::Label(counter, 4, 4, 80, "clip",
-                                         kit::Plain(std::to_string(state.fpsCounter) + " fps"));
-                label.family = "minecraft-shadow";
-                label.h = 11;
-                label.z = "100";
+                float y = 4;
+                const auto line = [&](const std::string& text, float width) {
+                    auto& label = kit::Label(counter, 4, y, width, "clip", kit::Plain(text));
+                    label.family = "minecraft-shadow";
+                    label.h = 11;
+                    label.z = "100";
+                    y += 10;
+                };
+                if (state.fpsCounter > 0)
+                    line(std::to_string(state.fpsCounter) + " fps", 80);
+                for (const auto& text : state.hardwareLines)
+                    line(text, guiW - 8);
             }
             if (state.chatOpen && !state.chatTooltip.empty()) {
                 SceneBuilder tooltip(document.scene.nodes);

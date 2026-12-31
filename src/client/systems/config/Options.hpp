@@ -100,6 +100,7 @@ namespace perlin {
     struct HudPreferences {
         int opacity = 100;
         bool showFps = false;
+        bool showHardware = false; // the graphics card and the memory in use
         int notificationSeconds = 6;
         bool highContrast = false;
         bool textBackground = false;

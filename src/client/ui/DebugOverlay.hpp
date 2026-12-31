@@ -10,7 +10,7 @@ namespace perlin::ui {
         int fps = 0;
         int lowFps = 0;
         int displayedFps = -1; // unavailable without presentation feedback
-        int renderedFps = 0; // below fps when frame generation adds frames
+        int renderedFps = 0;   // below fps when frame generation adds frames
         int maxFps = 0;
         bool vsync = false;
         bool fancyGraphics = true;
@@ -55,6 +55,14 @@ namespace perlin::ui {
 
     void BuildDebugLines(const DebugInfo& info, std::vector<std::string>& left,
                          std::vector<std::string>& right);
+
+    struct HardwareUse {
+        std::string gpu;
+        double gpuMs = 0; // per frame, 0 when the driver does not tell
+        bool vramKnown = false;
+        uint64_t vram = 0, memUsed = 0, memTotal = 0;
+    };
+    std::vector<std::string> HardwareLines(const HardwareUse& use);
 
     std::string FacingText(float javaYaw);
 }

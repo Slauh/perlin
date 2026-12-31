@@ -65,6 +65,9 @@ namespace perlin {
                 uiFont.PreferUnicode(options.forceUnicode);
                 hudState.fpsCounter =
                     prefs.showFps && live && !debugOverlay.state.on ? debugOverlay.state.fps : 0;
+                hudState.hardwareLines = prefs.showHardware && live && !debugOverlay.state.on
+                                             ? debugOverlay.HardwareLines()
+                                             : std::vector<std::string>{};
                 hudState.hudOpacity = prefs.opacity;
                 hudState.hudTextBackground = prefs.textBackground ? prefs.backgroundOpacity : 0;
                 hudState.hudContrast = prefs.highContrast;

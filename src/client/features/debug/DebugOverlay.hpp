@@ -74,10 +74,13 @@ namespace perlin::debug {
         void HandleKeys(FrameContext& f, Level* previewLevel);
         void Fill(ui::HudState& state, GameSession* live, Level* level);
         void ShowSwitcher(ui::HudState& state) const;
+        // Short lines about the graphics card and the memory, measured twice a second.
+        const std::vector<std::string>& HardwareLines();
 
         State state;
 
     private:
+        void MeasureMemory();
         void RayTargets(Level& level, glm::vec3 origin, glm::vec3 dir, double reach, ui::DebugInfo& info);
 
         Options& options;
@@ -100,11 +103,10 @@ namespace perlin::debug {
         std::function<void()> crash;
 
         std::unordered_map<uint16_t, int> blockKinds;
-        std::chrono::steady_clock::time_point vramQueryAt;
-#ifdef __ANDROID__
-        std::chrono::steady_clock::time_point memoryQueryAt{};
+        std::chrono::steady_clock::time_point memoryQueryAt{}, hardwareAt{};
         uint64_t memUsed = 0, memPeak = 0, memTotal = 0;
-#endif
+        uint64_t gpuNs = 0, gpuFrames = 0;
+        std::vector<std::string> hardwareLines;
         bool vramKnown = false;
         uint64_t vramDedicated = 0, vramShared = 0;
         std::vector<std::string> cachedLeft, cachedRight;
