@@ -47,7 +47,7 @@ namespace perlin::session {
     }
 
     bool CarriedItems::ChestOpen() const {
-        return inventory.chestOpen || inventory.furnaceKind >= 0;
+        return inventory.chestOpen || inventory.furnaceKind >= 0 || inventory.smithingOpen;
     }
 
     bool CarriedItems::ContainerJustOpened() const {

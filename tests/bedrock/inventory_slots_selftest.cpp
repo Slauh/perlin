@@ -49,6 +49,18 @@ TEST(InventorySlots, ResponsesNameTheirSlot) {
     EXPECT_EQ(ResponseAddress(C::CraftingOutput, 50, closed), inventory::kOutput);
 }
 
+TEST(InventorySlots, SmithingSlotsOnlyExistWhileTheTableIsOpen) {
+    using C = proto::ContainerSlotType;
+    using inventory::ResponseAddress;
+    const inventory::ContainerState open{.chestSlots = 3, .smithingOpen = true};
+    EXPECT_EQ(ResponseAddress(C::SmithingTableTemplate, 53, open), inventory::kChest0);
+    EXPECT_EQ(ResponseAddress(C::SmithingTableInput, 51, open), inventory::kChest0 + 1);
+    EXPECT_EQ(ResponseAddress(C::SmithingTableMaterial, 52, open), inventory::kChest0 + 2);
+    EXPECT_EQ(ResponseAddress(C::SmithingTableResult, 50, open), inventory::kOutput);
+    EXPECT_EQ(ResponseAddress(C::SmithingTableInput, 50, open), -1);
+    EXPECT_EQ(ResponseAddress(C::SmithingTableInput, 51, {}), -1);
+}
+
 TEST(InventorySlots, OutputSourceFollowsTheCraft) {
     using C = proto::ContainerSlotType;
     using inventory::ResponseAddress;
@@ -67,6 +79,8 @@ TEST(InventorySlots, OutputSourceFollowsTheCraft) {
     EXPECT_EQ(output.stackId, -7);
     EXPECT_FALSE(output.slotType.dynamicContainerId);
     EXPECT_EQ(inventory::OutputSource(request, "vanilla").slotType.containerId, C::CreativeOutput);
+    EXPECT_EQ(inventory::OutputSource(request, "Perlite", true).slotType.containerId, C::SmithingTableResult);
+    EXPECT_EQ(inventory::OutputSource(request, "vanilla", true).slotType.containerId, C::CreativeOutput);
     request.actions.emplace_back().typeId = A::Place;
     EXPECT_EQ(inventory::OutputSource(request, "Perlite").slotType.containerId, C::CraftingOutput);
     request.actions.clear();

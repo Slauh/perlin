@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace perlin::clientassets {
     namespace {
-        constexpr const char* kMarker = ".ready16";
+        constexpr const char* kMarker = ".ready17";
         const std::string kBase = "assets/minecraft/textures/";
 
         struct Image {
@@ -268,6 +268,33 @@ namespace perlin::clientassets {
         emit("ui_brew_progress.png", gui("sprites/container/brewing_stand/brew_progress.png"));
         emit("ui_enchanting.png", Crop(gui("container/enchanting_table.png"), 0, 0, 176, 166));
         emit("ui_anvil.png", Crop(gui("container/anvil.png"), 0, 0, 176, 166));
+        emit("ui_smithing.png", Crop(gui("container/smithing.png"), 0, 0, 176, 166));
+        emit("ui_smithing_error.png", gui("sprites/container/smithing/error.png"));
+        {
+            const char* names[] = {"smithing_template_armor_trim",
+                                   "smithing_template_netherite_upgrade",
+                                   "helmet",
+                                   "chestplate",
+                                   "leggings",
+                                   "boots",
+                                   "sword",
+                                   "pickaxe",
+                                   "axe",
+                                   "shovel",
+                                   "hoe",
+                                   "ingot",
+                                   "redstone_dust",
+                                   "lapis_lazuli",
+                                   "quartz",
+                                   "diamond",
+                                   "emerald",
+                                   "amethyst_shard"};
+            const int count = static_cast<int>(std::size(names));
+            Image hints = Blank(16 * count, 16);
+            for (int i = 0; i < count; i++)
+                Paste(hints, gui(std::string("sprites/container/slot/") + names[i] + ".png"), 16 * i, 0);
+            emit("ui_smithing_hints.png", hints);
+        }
         emit("ui_beacon.png", Crop(gui("container/beacon.png"), 0, 0, 230, 219));
         emit("ui_villager189.png", Crop(gui("container/villager.png"), 100, 0, 176, 166));
         emit("ui_villager_x.png", gui("sprites/container/villager/out_of_stock.png"));

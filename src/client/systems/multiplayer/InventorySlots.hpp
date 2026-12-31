@@ -31,6 +31,11 @@ namespace perlin::inventory {
     inline constexpr int kWorkbenchGridSlot = 32;
     inline constexpr int kCreatedItemSlot = 50;
 
+    // The container slots of an open smithing table, in the order of its recipes.
+    enum SmithingSlot { kSmithingTemplate, kSmithingBase, kSmithingAddition, kSmithingSlots };
+    // Where the UI container keeps them.
+    inline constexpr int kSmithingUiSlots[kSmithingSlots]{53, 51, 52};
+
     constexpr bool IsCraftAddr(int address) {
         return (address >= kCraft0 && address < kOutput) || (address >= kWork0 && address < kPlayerSlots);
     }
@@ -44,16 +49,25 @@ namespace perlin::inventory {
         return -1;
     }
 
+    // The container address of a smithing slot of the UI container, or -1.
+    constexpr int SmithingInputAddress(int slot) {
+        for (int i = 0; i < kSmithingSlots; ++i)
+            if (kSmithingUiSlots[i] == slot)
+                return kChest0 + i;
+        return -1;
+    }
+
     inline proto::StackRequestSlotInfo OutputSource(const proto::ItemStackRequest& request,
-                                                    std::string_view serverBrand) {
+                                                    std::string_view serverBrand, bool smithing = false) {
         using C = proto::ContainerSlotType;
         using A = proto::ItemStackRequestActionsEntryTypeId;
         // Perlite validates slot 50 against the action that produced it. Other Bedrock
         // servers use the shared created-item container for both kinds of output.
         const bool recipe = !request.actions.empty() && request.actions.front().typeId == A::CraftRecipe;
         proto::StackRequestSlotInfo source;
-        source.slotType.containerId =
-            recipe && serverBrand == "Perlite" ? C::CraftingOutput : C::CreativeOutput;
+        source.slotType.containerId = !recipe || serverBrand != "Perlite" ? C::CreativeOutput
+                                      : smithing                          ? C::SmithingTableResult
+                                                                          : C::CraftingOutput;
         source.slot = kCreatedItemSlot;
         source.stackId = request.requestId;
         return source;
@@ -64,6 +78,7 @@ namespace perlin::inventory {
         bool horseOpen = false;
         int furnaceKind = -1;
         int chestSlots = kChestCount;
+        bool smithingOpen = false;
     };
 
     // A single slot update establishes a lower bound, not the size of the whole window.
@@ -93,6 +108,7 @@ namespace perlin::inventory {
             return CraftingInputAddress(slot);
         case C::CraftingOutput:
         case C::CreativeOutput:
+        case C::SmithingTableResult:
             return kOutput;
         case C::Cursor:
             return slot == 0 ? kCursor : -1;
@@ -104,6 +120,10 @@ namespace perlin::inventory {
             return state.furnaceKind >= 0 && slot == 1 ? kChest0 + 1 : -1;
         case C::FurnaceOutput:
             return state.furnaceKind >= 0 && slot == 2 ? kChest0 + 2 : -1;
+        case C::SmithingTableTemplate:
+        case C::SmithingTableInput:
+        case C::SmithingTableMaterial:
+            return state.smithingOpen ? SmithingInputAddress(slot) : -1;
         case C::HorseEquip:
             return state.horseOpen && slot < kHorseEquipmentCount ? kHorse0 + slot : -1;
         case C::Container:

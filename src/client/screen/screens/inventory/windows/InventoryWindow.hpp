@@ -2,6 +2,7 @@
 #include "client/screen/screens/inventory/InventoryView.hpp"
 #include "client/systems/input/InputManager.hpp"
 #include "client/ui/ItemTooltip.hpp"
+#include "util/JsonValue.hpp"
 
 #include <optional>
 #include <string>
@@ -43,6 +44,18 @@ namespace perlin::ui {
         virtual std::vector<TooltipLine> Tooltip(ControlRef, const InventoryView&) const {
             return {};
         }
+        // What an empty slot is for.
+        virtual std::string EmptySlotHint(SlotRef, const InventoryView&) const {
+            return {};
+        }
+        // Whether the pictures of the empty slots take turns.
+        virtual bool CyclesHints() const {
+            return false;
+        }
+        // The item that an armour stand next to the slots shows.
+        virtual const HudItem* StandItem(const InventoryView&) const {
+            return nullptr;
+        }
 
         virtual void Press(ControlRef, const WindowPress&) const {}
         // Every press, wherever it lands.
@@ -76,6 +89,10 @@ namespace perlin::ui {
         }
         virtual std::optional<SlotRef> PackSlot(std::string_view collection, int index) const;
         virtual int PackSlotCount(std::string_view collection, const InventoryView& view) const;
+        // A binding of the pack's screen that only this window knows.
+        virtual std::optional<json::Value> PackBinding(std::string_view, const InventoryView&) const {
+            return std::nullopt;
+        }
     };
 
     extern const InventoryWindow& playerWindow;
@@ -94,6 +111,8 @@ namespace perlin::ui {
     extern const InventoryWindow& enchantingWindow;
     extern const InventoryWindow& anvilWindow;
     extern const InventoryWindow& beaconWindow;
+    extern const InventoryWindow& smithingWindow;
+    extern const InventoryWindow& javaSmithingWindow;
     extern const InventoryWindow& villagerWindow;
     // The 1.20.1 workstations and the lectern, or nullptr for any other kind.
     const InventoryWindow* WorkstationWindow(java::WindowKind kind);

@@ -20,6 +20,7 @@ namespace perlin::screen {
     namespace {
         constexpr auto kChestWarmInterval = std::chrono::seconds(1);
         constexpr auto kMountOpenTimeout = std::chrono::milliseconds(450);
+        constexpr auto kHintTime = std::chrono::milliseconds(1500);
         // Typed keys that opened the screen can still arrive for this long.
         constexpr auto kTypingDelay = std::chrono::milliseconds(150);
 
@@ -88,6 +89,13 @@ namespace perlin::screen {
 
     bool InventoryScreen::ShowsMount() const {
         return window == &ui::horseWindow;
+    }
+
+    const ui::HudItem* InventoryScreen::StandItem() const {
+        if (!IsOpen() || jsonPanel || !drawn)
+            return nullptr;
+        const ui::InventoryView& view = drawn->view.view;
+        return view.window->StandItem(view);
     }
 
     void InventoryScreen::ApplyServerOptions(GameSession& live) {
@@ -218,7 +226,8 @@ namespace perlin::screen {
             close = std::ranges::any_of(events, [&](const InputEvent& event) {
                 float x = viewport.ToGui(event.x), y = viewport.ToGui(event.y);
                 hud.Overlay().MapPanelPointer(x, y);
-                return event.type == InputEvent::MouseDown && event.key == Mouse::Left && bounds.Contains(x, y);
+                return event.type == InputEvent::MouseDown && event.key == Mouse::Left &&
+                       bounds.Contains(x, y);
             });
         }
 
@@ -388,6 +397,8 @@ namespace perlin::screen {
                                        const std::vector<InputEvent>& events) {
         menuPage = std::clamp(menuPage, 0, window->MenuPages(view) - 1);
         view.menuPage = menuPage;
+        if (window->CyclesHints())
+            view.hintStep = static_cast<int>((Clock::now() - openedAt) / kHintTime);
         ReadLecternPage(view);
         PreviewDrag(view, pointer.drag);
         ReadRecipes(view, frame.live, Clock::now());

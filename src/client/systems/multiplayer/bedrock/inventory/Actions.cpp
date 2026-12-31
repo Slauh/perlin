@@ -50,10 +50,6 @@ namespace perlin {
             return static_cast<uint8_t>(id >= firstShifted ? value + 2 : value);
         }
 
-        int CraftGridAddress(bool workbench, int cell) {
-            return (workbench ? inventory::kWork0 : inventory::kCraft0) + cell;
-        }
-
         void NameByRequest(ItemV4& raw, const ItemStackRequest& request) {
             raw.stackId = request.requestId;
             raw.hasStackId = true;
@@ -89,6 +85,11 @@ namespace perlin {
                    : slots.furnaceKind == 2 ? C::SmokerIngredient
                                             : C::FurnaceIngredient;
             slot = furnaceSlot;
+        } else if (slots.smithingOpen && a >= inventory::kChest0 &&
+                   a < inventory::kChest0 + inventory::kSmithingSlots) {
+            constexpr C types[]{C::SmithingTableTemplate, C::SmithingTableInput, C::SmithingTableMaterial};
+            type = types[a - inventory::kChest0];
+            slot = inventory::kSmithingUiSlots[a - inventory::kChest0];
         } else if (a >= inventory::kChest0 && a < inventory::kTotal) {
             type = chestSlotType;
             slot = a - inventory::kChest0;
@@ -109,8 +110,16 @@ namespace perlin {
     }
 
     bool bedrock::InventoryState::Refuses(int address, const session::ItemStackInfo& item) const {
-        return chestSlotType == ContainerSlotType::Shulker && address >= inventory::kChest0 &&
-               address < inventory::kTotal && item.name.ends_with("shulker_box");
+        if (address < inventory::kChest0 || address >= inventory::kTotal || item.Empty())
+            return false;
+        if (game.Carried().inventory.smithingOpen) {
+            const auto slot = static_cast<size_t>(address - inventory::kChest0);
+            return slot >= inventory::kSmithingSlots ||
+                   std::ranges::none_of(smithingRecipes, [&](const SmithingRecipe& recipe) {
+                       return recipe.in[slot].Matches(item);
+                   });
+        }
+        return chestSlotType == ContainerSlotType::Shulker && item.name.ends_with("shulker_box");
     }
 
     bool bedrock::InventoryState::InventoryMover::Move(int src, int dst, int n) {
@@ -138,7 +147,8 @@ namespace perlin {
         action.legacyTypeId = LegacyActionId(type);
         action.count = static_cast<uint8_t>(n);
         if (src == inventory::kOutput)
-            action.source = inventory::OutputSource(request, items.game.ServerBrand());
+            action.source = inventory::OutputSource(request, items.game.ServerBrand(),
+                                                    items.game.Carried().inventory.smithingOpen);
         else
             items.StackAddress(action.source, src, sourceRaw);
         items.StackAddress(action.destination, dst, destinationRaw);
@@ -227,7 +237,7 @@ namespace perlin {
 
     void bedrock::InventoryState::InventoryMover::CraftPrelude(session::ItemStackInfo outInfo,
                                                                const ItemV4& outRaw, uint32_t recipeId,
-                                                               bool workbench, uint8_t crafts) {
+                                                               uint8_t crafts) {
         ItemStackRequestActionsEntry craft;
         craft.typeId = ItemStackRequestActionsEntryTypeId::CraftRecipe;
         craft.legacyTypeId = LegacyActionId(craft.typeId);
@@ -247,8 +257,8 @@ namespace perlin {
         results.resultItems.push_back(descriptor);
         results.timesCrafted = crafts;
         request.actions.push_back(results);
-        for (int i = 0; i < (workbench ? 9 : 4); ++i) {
-            const int address = CraftGridAddress(workbench, i);
+        const auto [first, count] = items.CraftInputs();
+        for (int address = first; address < first + count; ++address) {
             if (items.Info(address).Empty())
                 continue;
             ItemStackRequestActionsEntry consume;

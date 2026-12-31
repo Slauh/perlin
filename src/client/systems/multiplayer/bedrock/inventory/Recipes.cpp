@@ -1,5 +1,7 @@
 #include "util/Env.hpp"
+#include "world/item/ArmorTrim.hpp"
 #include "world/item/FireworkCraft.hpp"
+#include "world/item/Items.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "world/movement/StatusEffect.hpp"
@@ -22,12 +24,18 @@ namespace perlin {
         bool TagMatches(std::string_view tag, std::string_view full) {
             const std::string_view t = tag.starts_with("minecraft:") ? tag.substr(10) : tag;
             const std::string_view n = full.starts_with("minecraft:") ? full.substr(10) : full;
+            if (t == "trim_templates")
+                return !TrimPatternOf(full).empty();
+            if (t == "trim_materials")
+                return !TrimMaterialOf(full).empty();
+            if (t == "trimmable_armors")
+                return items::find(full).armorPoints > 0;
             if (t == "dyes")
                 return n.ends_with("_dye");
             if (t == "mob_heads")
                 return n == "skeleton_skull" || n == "wither_skeleton_skull" || n == "zombie_head" ||
-                       n == "creeper_head" || n == "player_head" || n == "dragon_head" || n == "piglin_head" ||
-                       n == "skull";
+                       n == "creeper_head" || n == "player_head" || n == "dragon_head" ||
+                       n == "piglin_head" || n == "skull";
             if (t == "planks")
                 return n.ends_with("_planks");
             if (t == "logs" || t == "logs_that_burn" || t.contains("_logs"))
@@ -56,16 +64,20 @@ namespace perlin {
         if (item.Empty())
             return false;
         if (name.empty() && !tag.empty())
-            return TagMatches(tag, item.name);
+            return TagMatches(tag, item.name) || ServerBlocks::Instance().ItemHasTag(item.name, tag);
         if (name != item.name)
             return false;
         return meta == 0x7fff || meta < 0 || meta == item.aux;
     }
 
     void bedrock::InventoryState::RecomputeOutput() {
-        craftedRecipe = -1;
+        craftedRecipe.reset();
         game.Carried().inventory.output = session::ItemStackInfo{};
         extraRaw[inventory::kOutput - inventory::kInventoryCount] = ItemV4{};
+        if (game.Carried().inventory.smithingOpen) {
+            RecomputeSmithing();
+            return;
+        }
         const int side = game.Carried().window.workbenchOpen ? 3 : 2;
         const int cells = side * side;
         const auto cell = [&](int i) -> const session::ItemStackInfo& {
@@ -135,8 +147,7 @@ namespace perlin {
             return true;
         };
 
-        for (size_t ri = 0; ri < recipes.size(); ++ri) {
-            const RecipeInfo& r = recipes[ri];
+        for (const RecipeInfo& r : recipes) {
             if (r.shaped) {
                 if (r.w > side || r.h > side || right - left + 1 != r.w || bottom - top + 1 != r.h)
                     continue;
@@ -146,8 +157,8 @@ namespace perlin {
                 continue;
             }
             auto output = r.out;
-            const bool star = r.outInfo.name == "minecraft:firework_star" &&
-                              r.id.starts_with("minecraft:firework_star_");
+            const bool star =
+                r.outInfo.name == "minecraft:firework_star" && r.id.starts_with("minecraft:firework_star_");
             const bool rocket = r.outInfo.name == "minecraft:firework_rocket" &&
                                 r.id.starts_with("minecraft:firework_rocket_") && r.id.contains("_stars_");
             if (star || rocket) {
@@ -159,7 +170,7 @@ namespace perlin {
                 for (int i = 0; i < cells && valid; ++i) {
                     if (cell(i).Empty())
                         continue;
-                    const auto* data = NbtOf(Raw(CraftGridAddress(side == 3, i)));
+                    const auto* data = NbtOf(Raw(CraftInputs().first + i));
                     const auto extra = data ? std::span<const uint8_t>(*data) : std::span<const uint8_t>{};
                     if (star)
                         valid = inputs.Add(cell(i).name, 1, extra);
@@ -180,7 +191,7 @@ namespace perlin {
                     tag.nbt.bytes = std::move(bytes);
                 }
             }
-            craftedRecipe = static_cast<int>(ri);
+            craftedRecipe = r.netId;
             game.Carried().inventory.output = star || rocket ? ConvertItemStack(output) : r.outInfo;
             extraRaw[inventory::kOutput - inventory::kInventoryCount] = std::move(output);
             return;

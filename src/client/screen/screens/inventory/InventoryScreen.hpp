@@ -43,6 +43,8 @@ namespace perlin::screen {
         // Whether the window leaves room for the player's model, which the HUD draws.
         bool ShowsPlayer(bool creativeMode);
         bool ShowsMount() const;
+        // What the armour stand in the window shows, or null for a window without one.
+        const ui::HudItem* StandItem() const;
 
         BedrockCreative creative;
         JavaCreative javaCreative;

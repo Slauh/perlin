@@ -60,6 +60,13 @@ namespace perlin::screen {
             view.furnace = {progress.cook, progress.burn};
         }
 
+        void ReadSmithing(ui::InventoryView& view, const session::InventoryView& inventory) {
+            view.window = &ui::smithingWindow;
+            view.title = i18n::Tr("container.smithing_table.upgrade");
+            view.chestItems.resize(inventory::kSmithingSlots);
+            Convert(inventory.chest | std::views::take(view.chestItems.size()), view.chestItems);
+        }
+
         void ReadSession(ui::InventoryView& view, const session::InventoryView& inventory, GameSession& live,
                          const ui::InventoryWindow& player) {
             Convert(inventory.hotbar, view.slots);
@@ -75,6 +82,8 @@ namespace perlin::screen {
             view.virtualContainer = inventory.virtualContainer;
             if (inventory.furnaceKind >= 0)
                 ReadFurnace(view, inventory, live);
+            else if (inventory.smithingOpen)
+                ReadSmithing(view, inventory);
             else if (inventory.chestOpen)
                 ReadChest(view, inventory);
             else if (inventory.horseOpen)

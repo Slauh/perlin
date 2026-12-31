@@ -97,6 +97,7 @@ namespace perlin {
         slots.chestOpen = false;
         slots.virtualContainer = false;
         slots.furnaceKind = -1;
+        slots.smithingOpen = false;
         chestWindow = -1;
         pendingWindows.clear();
         SetChestSize(0);

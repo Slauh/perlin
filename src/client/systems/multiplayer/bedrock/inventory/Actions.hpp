@@ -23,7 +23,7 @@ namespace perlin {
         void PrepareCreativeOutput(proto::ItemStackRequestActionsEntry& craft, uint32_t entryId,
                                    const session::ItemStackInfo& output, const proto::ItemV4& raw);
         void CraftPrelude(session::ItemStackInfo outInfo, const proto::ItemV4& outRaw, uint32_t recipeId,
-                          bool workbench, uint8_t crafts = 1);
+                          uint8_t crafts = 1);
         bool Move(int src, int dst, int n);
         bool Swap(int a, int b);
     };
@@ -35,7 +35,7 @@ namespace perlin {
 
         inline bool ContainerSlotAvailable(const session::InventoryView& view, int address, bool legacy) {
             if (address >= inventory::kChest0) {
-                const bool open = view.chestOpen || view.furnaceKind >= 0;
+                const bool open = view.chestOpen || view.furnaceKind >= 0 || view.smithingOpen;
                 const int slot = address - inventory::kChest0;
                 return open && slot < view.chestSlots && (legacy || slot < inventory::kStackRequestSlots);
             }
@@ -51,7 +51,6 @@ namespace perlin {
         const std::vector<uint8_t>* NbtOf(const proto::ItemV4& item);
         bool LockedInSlot(const proto::ItemV4& raw);
         uint8_t LegacyActionId(proto::ItemStackRequestActionsEntryTypeId id);
-        int CraftGridAddress(bool workbench, int cell);
         // Until the server answers, a changed stack goes by the ID of the request that changed it. Some
         // servers give it a new ID at once and refuse the old one in the very next action.
         void NameByRequest(proto::ItemV4& raw, const proto::ItemStackRequest& request);

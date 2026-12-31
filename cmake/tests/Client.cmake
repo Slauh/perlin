@@ -43,6 +43,7 @@ perlin_test_program(perlin_client_tests SOURCES
     tests/client/ServerBrowserTest.cpp
     tests/client/ServerUiPacketsTest.cpp
     tests/client/SessionCodecContextTest.cpp
+    tests/client/SmithingTableTest.cpp
     tests/client/StatusEffectReplayTest.cpp
     tests/client/StudioTest.cpp
     tests/client/TitleControllerTest.cpp

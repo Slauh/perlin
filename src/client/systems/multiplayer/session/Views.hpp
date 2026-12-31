@@ -312,6 +312,8 @@ namespace perlin::session {
 
         bool chestFitRows = false;
         int furnaceKind = -1;
+        // The template, the piece and the material are the container. The result is `output`.
+        bool smithingOpen = false;
     };
 
     struct FurnaceProgress {

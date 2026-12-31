@@ -155,6 +155,8 @@ namespace {
                               {"anvil", ui::anvilWindow, 3},
                               {"beacon", ui::beaconWindow, 1},
                               {"villager", ui::villagerWindow, 3},
+                              {"smithing", ui::smithingWindow, 3},
+                              {"java smithing", *ui::WorkstationWindow(java::WindowKind::Smithing), 4},
                               {"loom", *ui::WorkstationWindow(java::WindowKind::Loom), 4}};
         for (const auto& kind : kinds) {
             ui::InventoryView view;
@@ -186,6 +188,48 @@ namespace {
         EXPECT_EQ(ui::workbenchWindow.PackSlot("crafting_input_items", 8), (SlotRef{SlotPart::Workbench, 8}));
         EXPECT_EQ(ui::smokerWindow.PackSlot("smoker_fuel_items", 0), (SlotRef{SlotPart::Container, 1}));
         EXPECT_FALSE(ui::chestWindow.PackSlot("smoker_fuel_items", 0));
+    }
+
+    TEST(ContainerScreen, SmithingTableShowsWhatIsMissing) {
+        using ui::ControlKind, ui::ControlRef, ui::SlotPart, ui::SlotRef;
+        const ui::SceneTarget error{ControlRef{ControlKind::SmithingError}};
+        ui::InventoryView view;
+        view.window = &ui::smithingWindow;
+        view.chestItems.resize(3);
+        const auto hint = [&](int slot) {
+            return !view.window->EmptySlotHint({SlotPart::Container, slot}, view).empty();
+        };
+        const auto flag = [&](const char* name) {
+            const auto value = view.window->PackBinding(name, view);
+            return value && value->BoolOr();
+        };
+        EXPECT_TRUE(Shows(view, SlotRef{SlotPart::Output}));
+        EXPECT_TRUE(hint(0));
+        EXPECT_FALSE(hint(1)) << "without a template nobody knows what fits";
+        EXPECT_TRUE(flag("#show_input_overlay_templates"));
+
+        view.chestItems[0] = {.name = "minecraft:coast_armor_trim_smithing_template", .count = 1};
+        EXPECT_TRUE(hint(1));
+        EXPECT_TRUE(flag("#show_input_overlay_armors"));
+        EXPECT_FALSE(flag("#show_input_overlay_armors_and_tools"));
+        EXPECT_TRUE(flag("#show_material_overlay_all"));
+        view.chestItems[0].name = "minecraft:netherite_upgrade_smithing_template";
+        EXPECT_TRUE(flag("#show_input_overlay_armors_and_tools"));
+        EXPECT_TRUE(flag("#show_material_overlay_ingot"));
+
+        view.chestItems[1] = {.name = "minecraft:iron_sword", .count = 1};
+        EXPECT_FALSE(Shows(view, error)) << "a slot is still free";
+        view.chestItems[2] = {.name = "minecraft:netherite_ingot", .count = 1};
+        EXPECT_TRUE(Shows(view, error));
+        EXPECT_TRUE(flag("#cross_out_icon"));
+        view.output = {.name = "minecraft:netherite_sword", .count = 1};
+        EXPECT_FALSE(Shows(view, error));
+        EXPECT_EQ(view.window->StandItem(view)->name, "minecraft:netherite_sword");
+
+        EXPECT_EQ(ui::smithingWindow.PackSlot("smithing_table_result_items", 0), (SlotRef{SlotPart::Output}));
+        EXPECT_EQ(ui::smithingWindow.PackSlot("smithing_table_input_items", 0),
+                  (SlotRef{SlotPart::Container, 1}));
+        EXPECT_FALSE(ui::smithingWindow.PackSlot("smithing_table_input_items", 1));
     }
 
     TEST(ContainerScreen, HoveredChestItemWrapsItsNameInsideTheScreen) {

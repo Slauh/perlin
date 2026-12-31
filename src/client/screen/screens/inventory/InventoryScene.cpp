@@ -208,6 +208,9 @@ namespace perlin::ui {
         } else if (const auto slot = SlotOf(view.hovered.target)) {
             item = ItemAt(view, *slot);
         }
+        if (const auto slot = SlotOf(view.hovered.target); slot && (!item || item->Empty()))
+            if (auto hint = view.window->EmptySlotHint(*slot, view); !hint.empty())
+                lines.push_back({std::move(hint)});
         if (item && !item->Empty())
             lines = BuildItemTooltip(*item, view.advancedTooltips, {}, view.javaTooltips);
         if (!lines.empty())

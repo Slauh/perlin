@@ -217,7 +217,7 @@ namespace perlin {
             } else if (!legacyInventory) {
                 NameByRequest(raw, request);
             }
-            if (inventory::IsCraftAddr(slot))
+            if (FeedsOutput(slot))
                 RecomputeOutput();
             return true;
         });
@@ -243,15 +243,18 @@ namespace perlin {
     }
 
     void bedrock::InventoryState::ReturnCursor() {
-        for (int src :
-             {inventory::kCursor, inventory::kCraft0, inventory::kCraft0 + 1, inventory::kCraft0 + 2,
-              inventory::kCraft0 + 3, inventory::kWork0, inventory::kWork0 + 1, inventory::kWork0 + 2,
-              inventory::kWork0 + 3, inventory::kWork0 + 4, inventory::kWork0 + 5, inventory::kWork0 + 6,
-              inventory::kWork0 + 7, inventory::kWork0 + 8}) {
+        std::vector<int> held{inventory::kCursor};
+        for (int address = inventory::kCraft0; address < inventory::kPlayerSlots; ++address)
+            if (inventory::IsCraftAddr(address))
+                held.push_back(address);
+        if (game.Carried().inventory.smithingOpen)
+            for (int slot = 0; slot < inventory::kSmithingSlots; ++slot)
+                held.push_back(inventory::kChest0 + slot);
+        for (const int src : held) {
             Enqueue([this, src](ItemStackRequest& request) {
                 InventoryMover mover{*this, request};
                 const bool ok = mover.QuickMove(src, {kHotbarRange, kMainRange});
-                if (src >= inventory::kCraft0)
+                if (FeedsOutput(src))
                     RecomputeOutput();
                 return ok;
             });

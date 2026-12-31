@@ -13,6 +13,7 @@
 #include "client/ui/HudFeed.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/resources/AssetJobs.hpp"
+#include "client/systems/resources/ServerBlocks.hpp"
 #include "client/ui/GuiViewport.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "util/Resources.hpp"
@@ -31,6 +32,29 @@ namespace perlin::screen {
     using detail::Clock;
 
     namespace {
+        // The armour stand next to the slots of a smithing table. It holds what it cannot wear.
+        entity::Entity StandWearing(const ui::HudItem& item, float yaw) {
+            entity::Entity stand;
+            stand.type = "minecraft:armor_stand";
+            stand.runtimeId = 0xFFFFFFFFFFFF0004ull;
+            stand.moveSerial = 1;
+            stand.yaw = stand.headYaw = yaw;
+            if (item.Empty())
+                return stand;
+            const auto slot = static_cast<int>(ServerBlocks::Instance().ItemRules(item.name).armorSlot);
+            if (slot < 0) {
+                stand.offHand = item.name;
+                stand.offHandAux = item.aux;
+                return stand;
+            }
+            stand.armor[slot] = item.name;
+            stand.armorEnchanted[slot] = item.enchanted;
+            stand.armorColor[slot] =
+                item.hasColor ? static_cast<int64_t>(static_cast<uint32_t>(item.color) & 0xFFFFFFu) : -1;
+            stand.armorTrim[slot] = item.trim;
+            return stand;
+        }
+
         bool NameLess(const session::TabPlayer& a, const session::TabPlayer& b) {
             const auto lower = [](unsigned char c) {
                 return std::tolower(c);
@@ -1096,6 +1120,16 @@ namespace perlin::screen {
                                          static_cast<int>((py + 17) * scale), 52 * scale, 53 * scale};
                 DrawScreenDoll(din, doll, (px + 52.0f) * scale, (py + 65.0f) * scale, 22.0f * scale, clip);
             }
+        }
+        if (const ui::HudItem* shown = inventory.StandItem()) {
+            const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
+            const float px = static_cast<float>((guiW - ui::kInvPanelW) / 2),
+                        py = static_cast<float>((guiH - ui::kInvPanelH) / 2);
+            constexpr float pixelsPerBlock = 25.0f, turn = 30.0f;
+            const std::array clip = {static_cast<int>((px + 115) * scale),
+                                     static_cast<int>((py + 14) * scale), 54 * scale, 66 * scale};
+            DrawScreenDoll(dollFrame(f, {0, 0, 0}), StandWearing(*shown, turn), (px + 141.0f) * scale,
+                           (py + 75.0f) * scale, pixelsPerBlock * scale, clip);
         }
         ui::CursorLayers cursor;
         // A replay only aims through the eyes of the player who recorded it.

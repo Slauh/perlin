@@ -155,8 +155,7 @@ namespace perlin::ui {
         };
 
         const ChoiceWindow grindstone{java::WindowKind::Grindstone}, loom{java::WindowKind::Loom},
-            smithing{java::WindowKind::Smithing}, cartography{java::WindowKind::Cartography},
-            stonecutter{java::WindowKind::Stonecutter};
+            cartography{java::WindowKind::Cartography}, stonecutter{java::WindowKind::Stonecutter};
         const LecternWindow lectern;
     }
 
@@ -167,7 +166,7 @@ namespace perlin::ui {
         case java::WindowKind::Loom:
             return &loom;
         case java::WindowKind::Smithing:
-            return &smithing;
+            return &javaSmithingWindow;
         case java::WindowKind::Cartography:
             return &cartography;
         case java::WindowKind::Stonecutter:

@@ -68,10 +68,11 @@ namespace perlin {
                 static_cast<int>(type), firstSlot, items.size(), (whole ? " (content)" : " (slot)"));
         const bool mainOnly =
             type == ContainerSlotType::Inventory && whole && items.size() == inventory::kMainCount;
-        const bool uiWindow = window == WindowIDVarint::Ui || type == ContainerSlotType::Cursor ||
-                              type == ContainerSlotType::CraftingInput ||
-                              type == ContainerSlotType::CraftingOutput ||
-                              type == ContainerSlotType::CreativeOutput;
+        const bool uiWindow =
+            window == WindowIDVarint::Ui || type == ContainerSlotType::Cursor ||
+            type == ContainerSlotType::CraftingInput || type == ContainerSlotType::CraftingOutput ||
+            type == ContainerSlotType::CreativeOutput || type == ContainerSlotType::SmithingTableTemplate ||
+            type == ContainerSlotType::SmithingTableInput || type == ContainerSlotType::SmithingTableMaterial;
         const bool explicitPlayer =
             container &&
             (type == ContainerSlotType::Hotbar || type == ContainerSlotType::Inventory ||
@@ -166,6 +167,9 @@ namespace perlin {
                          input >= 0 &&
                          (type == ContainerSlotType::CraftingInput || window == WindowIDVarint::Ui))
                     addr = input;
+                else if (const int input = inventory::SmithingInputAddress(slot);
+                         input >= 0 && game.Carried().inventory.smithingOpen)
+                    addr = input;
                 else if (type == ContainerSlotType::CraftingOutput ||
                          type == ContainerSlotType::CreativeOutput)
                     addr = inventory::kOutput;
@@ -173,7 +177,7 @@ namespace perlin {
                     Info(addr) = info;
                     Raw(addr) = items[i];
                     ++itemSlotRevisions[addr];
-                    if (inventory::IsCraftAddr(addr))
+                    if (FeedsOutput(addr))
                         RecomputeOutput();
                 }
             } else if (offhand) {
@@ -304,7 +308,8 @@ namespace perlin {
                         for (const auto& s : c.slots) {
                             const int slot = perlin::inventory::ResponseAddress(
                                 c.slotType.containerId, s.slot,
-                                {slots.chestOpen, slots.horseOpen, slots.furnaceKind, slots.chestSlots});
+                                {slots.chestOpen, slots.horseOpen, slots.furnaceKind, slots.chestSlots,
+                                 slots.smithingOpen});
                             if (slot < 0) {
                                 resolved = false;
                                 continue;
@@ -453,12 +458,39 @@ namespace perlin {
                 ri.netId = r.networkId;
                 list.push_back(std::move(ri));
             }
-            items.craftedRecipe = -1;
-            if (p.clearRecipes)
+            std::vector<bedrock::InventoryState::SmithingRecipe> smithing;
+            for (const SmithingTransformRecipe& r : p.smithingTransformRecipes)
+                if (r.tag == "smithing_table")
+                    smithing.push_back({false,
+                                        {ingredient(r.template_), ingredient(r.base), ingredient(r.addition)},
+                                        outRaw(r.result),
+                                        r.networkId});
+            for (const SmithingTrimRecipe& r : p.smithingTrimRecipes)
+                if (r.block == "smithing_table")
+                    smithing.push_back(
+                        {true,
+                         {ingredient(r.template_), ingredient(r.input), ingredient(r.addition)},
+                         {},
+                         r.networkId});
+            if (p.clearRecipes) {
                 items.recipes.clear();
+                items.smithingRecipes.clear();
+            }
+            std::ranges::move(smithing, std::back_inserter(items.smithingRecipes));
             for (auto& r : list)
                 items.recipes.push_back(std::move(r));
-            Log("inventory", "{} crafting-table recipes", items.recipes.size());
+            items.RecomputeOutput();
+            Log("inventory", "{} crafting-table and {} smithing recipes", items.recipes.size(),
+                items.smithingRecipes.size());
+        });
+        game.On<TrimDataPacket>([&game](const TrimDataPacket& p) {
+            auto& items = game.inventoryState;
+            items.trimPatterns.clear();
+            items.trimMaterials.clear();
+            for (const auto& pattern : p.patterns)
+                items.trimPatterns.emplace(pattern.itemName, pattern.pattern);
+            for (const auto& material : p.materials)
+                items.trimMaterials.emplace(material.itemName, material.material);
         });
 
         game.On<UnlockedRecipesPacket>([&game](const UnlockedRecipesPacket& p) {
@@ -495,6 +527,8 @@ namespace perlin {
                 return "chest_boat";
             case WindowType::Horse:
                 return "horse";
+            case WindowType::SmithingTable:
+                return "smithing_table";
             default:
                 return "chest";
             }
@@ -551,7 +585,16 @@ namespace perlin {
             slots.chestFitRows = false;
             slots.chestCustomName.clear();
             slots.furnaceKind = -1;
+            slots.smithingOpen = p.windowType == WindowType::SmithingTable;
             items.chestWindow = -1;
+            if (slots.smithingOpen) {
+                slots.chestTitle = "container.smithing_table";
+                contents.block = {p.coordinates.x, p.coordinates.y, p.coordinates.z};
+                items.SetChestSize(inventory::kSmithingSlots);
+                game.Carried().window.chestJustOpened = true;
+                std::ranges::fill(slots.chest, session::ItemStackInfo{});
+                std::ranges::fill(items.chestRaw, ItemV4{});
+            }
             if (p.windowType == WindowType::Furnace || p.windowType == WindowType::BlastFurnace ||
                 p.windowType == WindowType::Smoker) {
                 slots.furnaceKind = p.windowType == WindowType::Furnace        ? 0
@@ -585,7 +628,7 @@ namespace perlin {
                                         wt == WindowType::Dropper || wt == WindowType::Dispenser ||
                                         actorInventory;
             if (!plainContainer && !ownInventory && wt != WindowType::Horse && wt != WindowType::Workbench &&
-                slots.furnaceKind < 0)
+                slots.furnaceKind < 0 && !slots.smithingOpen)
                 Log("bedrock", "container open window {} type {} (unhandled)", static_cast<int>(p.windowId),
                     static_cast<int>(wt));
             if (plainContainer) {
@@ -640,8 +683,8 @@ namespace perlin {
                     slots.work[i] = {};
                     items.extraRaw[inventory::kWork0 - 36 + i] = {};
                 }
-                items.RecomputeOutput();
             }
+            items.RecomputeOutput();
             items.FinishOffhandSwap(ownInventory);
         });
         // 26.70 virtual containers: a chest-like window with no block or entity behind it
@@ -669,6 +712,7 @@ namespace perlin {
             game.Carried().window.workbenchOpen = false;
             game.Carried().inventory.horseOpen = false;
             game.Carried().inventory.furnaceKind = -1;
+            game.Carried().inventory.smithingOpen = false;
             items.chestSlotType = ContainerSlotType::VirtualContainer;
             game.Carried().contents.type = "virtual";
             game.Carried().contents.block.reset();

@@ -74,6 +74,7 @@ namespace perlin::ui {
 
         std::vector<EffectRow> effects;
         std::vector<int> dialFrames;
+        int hintStep = 0; // which picture an empty slot shows
         bool advancedTooltips = false;
         bool javaTooltips = false;
 

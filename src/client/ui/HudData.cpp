@@ -286,7 +286,8 @@ namespace perlin::ui {
                                "$featured_world_ignored",
                                "$edu_feedback_ignored",
                                "$edu_ignore_cloud_storage",
-                               "$supports_user_configured_safezone"})
+                               "$supports_user_configured_safezone",
+                               "$use_smithing_table_2_ui"})
             v[on] = json::Value(true);
         // Perlin owns loading screens. The base screen's transparent exit spinner
         // otherwise keeps the HUD and every idle form animating indefinitely.
@@ -336,7 +337,6 @@ namespace perlin::ui {
                                 "$test_infrastructure_disabled",
                                 "$debug_settings",
                                 "$show_debug_panel",
-                                "$use_smithing_table_2_ui",
                                 "$ignore_3rd_party_servers",
                                 "$ignore_add_servers",
                                 "$content_cards_enabled",

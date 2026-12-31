@@ -44,7 +44,7 @@ namespace perlin::bedrock {
         void ApplyPendingWindow();
         int chestWindow = -1;
         proto::ContainerSlotType chestSlotType = proto::ContainerSlotType::Container;
-        // A shulker box holds anything but a shulker box.
+        // A shulker box holds no shulker box, and a smithing slot only what a recipe takes there.
         bool Refuses(int address, const session::ItemStackInfo& item) const;
         // Session of the open 26.70 virtual container (VirtualContainerOpen), closed with
         // VirtualContainerClose instead of ContainerClose; set when the server asked to close it.
@@ -68,6 +68,15 @@ namespace perlin::bedrock {
             uint32_t netId = 0;
         };
         std::vector<RecipeInfo> recipes;
+        struct SmithingRecipe {
+            bool trim = false;
+            std::array<RecipeIngredientInfo, inventory::kSmithingSlots> in;
+            proto::ItemV4 out;
+            uint32_t netId = 0;
+        };
+        std::vector<SmithingRecipe> smithingRecipes;
+        // What the templates and materials of this server give, by item.
+        std::map<std::string, std::string, std::less<>> trimPatterns, trimMaterials;
         perlin::recipes::Unlocks recipeUnlocks;
 
         std::map<int32_t, std::string> summaries;
@@ -97,7 +106,8 @@ namespace perlin::bedrock {
         std::array<uint64_t, inventory::kTotal> itemSlotRevisions{};
         std::map<std::string, uint64_t, std::less<>> itemCooldownRevisions;
 
-        int craftedRecipe = -1;
+        // The network ID of the recipe that makes the shown output.
+        std::optional<uint32_t> craftedRecipe;
         bool pumping = false;
         using Action = std::function<bool(proto::ItemStackRequest&)>;
         struct QueuedAction {
@@ -160,6 +170,17 @@ namespace perlin::bedrock {
         bool BuildLegacyInventory(const InvSnapshot& before, proto::InventoryTransactionPacket& packet);
         int WearableSwapSlot(int heldAddress, bool creative);
         void RecomputeOutput();
+        void RecomputeSmithing();
+        std::optional<proto::ItemV4> Smith(const SmithingRecipe& recipe) const;
+        // Whether the output has to be found again after this slot changed.
+        bool FeedsOutput(int address) const;
+        // The smithing slot that takes the item, or -1.
+        int SmithingSlotFor(const session::ItemStackInfo& item) const;
+        // The slots that the shown output is made from.
+        struct SlotRange {
+            int first, count;
+        };
+        SlotRange CraftInputs() const;
         session::ItemStackInfo& Info(int addr);
         proto::ItemV4& Raw(int addr);
         void Enqueue(Action action);

@@ -47,7 +47,8 @@ namespace perlin::ui {
         MenuChoice,
         PreviousPage,
         NextPage,
-        TakeBook
+        TakeBook,
+        SmithingError
     };
 
     struct ControlRef {

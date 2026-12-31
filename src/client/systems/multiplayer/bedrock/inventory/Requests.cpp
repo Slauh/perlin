@@ -171,7 +171,7 @@ namespace perlin {
             Raw(a) = snapshot.Raw(a);
             Info(a) = snapshot.Info(a);
             ++itemSlotRevisions[a];
-            craftChanged |= inventory::IsCraftAddr(a) || a == inventory::kOutput;
+            craftChanged |= FeedsOutput(a) || a == inventory::kOutput;
         }
         if (craftChanged)
             RecomputeOutput();
@@ -423,6 +423,12 @@ namespace perlin {
             if (a >= inventory::kWork0 && a < inventory::kPlayerSlots) {
                 window = static_cast<int>(WindowID::Ui);
                 slot = inventory::kWorkbenchGridSlot + a - inventory::kWork0;
+                return true;
+            }
+            if (game.Carried().inventory.smithingOpen && a >= inventory::kChest0 &&
+                a < inventory::kChest0 + inventory::kSmithingSlots) {
+                window = static_cast<int>(WindowID::Ui);
+                slot = inventory::kSmithingUiSlots[a - inventory::kChest0];
                 return true;
             }
             if (a >= inventory::kChest0 && a < inventory::kTotal && chestWindow >= 0) {

@@ -172,8 +172,11 @@ namespace perlin {
         Movement().ridingUid = 0;
         Player().immobile = false;
         inventoryState.recipes.clear();
+        inventoryState.smithingRecipes.clear();
+        inventoryState.trimPatterns.clear();
+        inventoryState.trimMaterials.clear();
         ResetCreativeCatalog();
-        inventoryState.craftedRecipe = -1;
+        inventoryState.craftedRecipe.reset();
         ServerUi().titleText = TitleTextState{};
     }
 

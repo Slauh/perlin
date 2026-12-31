@@ -68,6 +68,10 @@ namespace perlin::ui {
                                                                                          : v.furnace.burn));
                     return true;
                 }
+                if (auto value = v.window->PackBinding(name, v)) {
+                    out = std::move(*value);
+                    return true;
+                }
                 return patches::Binding(name, out);
             }
 
@@ -87,7 +91,8 @@ namespace perlin::ui {
                 const bool empty = item->Empty();
                 if (binding == "#hover_text") {
                     if (empty)
-                        return set(json::Value(std::string()));
+                        return set(
+                            json::Value(v.window->EmptySlotHint(*v.window->PackSlot(collection, index), v)));
                     const auto name =
                         item->customName.empty() ? assets.ItemName(item->name, item->aux) : std::string{};
                     return set(json::Value(InventoryHoverText(*item, name)));
@@ -214,6 +219,12 @@ namespace perlin::ui {
                 }))
                 return;
             const HudItem* item = current ? PackItem(*current, n.collection, n.index) : nullptr;
+            if (item && !item->Empty())
+                w.Item(n.ax, n.ay, n.w, n.h, n.layer, item->Key(), n.alpha, item->enchanted);
+        });
+        // The result of a smithing table, larger than in its slot.
+        emitter.Register("equipment_preview_renderer", [this](const LNode& n, SceneWriter& w) {
+            const HudItem* item = current ? PackItem(*current, "smithing_table_result_items", 0) : nullptr;
             if (item && !item->Empty())
                 w.Item(n.ax, n.ay, n.w, n.h, n.layer, item->Key(), n.alpha, item->enchanted);
         });
@@ -472,10 +483,13 @@ namespace perlin::ui {
             }
             // The last two roots contain Perlin defaults and vanilla samples.
             // Only an actual pack/user chest override needs the JSON renderer.
-            for (const char* ns :
-                 {"chest", "crafting", "horse", "furnace", "blast_furnace", "smoker", "virtual_container"})
+            for (const char* ns : {"chest", "crafting", "horse", "furnace", "blast_furnace", "smoker",
+                                   "smithing_table", "smithing_table_2", "virtual_container"})
                 if (library.DefinedBefore(ns, roots.size() - 2))
                     overriddenNamespaces.insert(ns);
+            // The first one only opens the panel of the second.
+            if (overriddenNamespaces.contains("smithing_table_2"))
+                overriddenNamespaces.insert("smithing_table");
             if (!overriddenNamespaces.contains("chest")) {
                 state = 2;
                 return;

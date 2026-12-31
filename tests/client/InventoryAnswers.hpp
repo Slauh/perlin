@@ -35,7 +35,7 @@ namespace perlin::test {
         const auto list = [&](const proto::StackRequestSlotInfo& at) {
             const int address = inventory::ResponseAddress(
                 at.slotType.containerId, at.slot,
-                {view.chestOpen, view.horseOpen, view.furnaceKind, view.chestSlots});
+                {view.chestOpen, view.horseOpen, view.furnaceKind, view.chestSlots, view.smithingOpen});
             if (address < 0 || address == inventory::kOutput)
                 return;
             proto::ItemStackResponsesEntryContainersEntry container;
