@@ -200,6 +200,13 @@ namespace perlin {
         bool Keyboard() const {
             return keyboard;
         }
+        // The text being typed stands at the bottom, where a screen keyboard would cover it.
+        void SetTextAtBottom(bool on) {
+            textAtBottom = on;
+        }
+        bool TextAtBottom() const {
+            return textAtBottom;
+        }
         void SetScreenKeyboardShown(bool on) {
             screenKeyboardShown = on;
         }
@@ -389,7 +396,7 @@ namespace perlin {
         std::atomic<bool> freeCursor{false};
         std::atomic<bool> centerRequested{false};
         std::atomic<bool> textMode{false};
-        std::atomic<bool> keyboard{false}, screenKeyboardShown{false};
+        std::atomic<bool> keyboard{false}, screenKeyboardShown{false}, textAtBottom{false};
         std::atomic<float> touchAimX{0.5f}, touchAimY{0.5f};
         std::atomic<int64_t> touchAimUntil{0};
         std::atomic<bool> touchHold{false};

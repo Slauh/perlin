@@ -833,10 +833,21 @@ void AppPlatform_SDL::PumpFrame() {
 #if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
         // Keep hardware text entry enabled in menus and chat; request the
         // screen keyboard only for a focused editable field.
-        const bool wantText = (in.TextMode() || in.Keyboard()) && WindowFocused() && !WindowMinimized();
+        bool wantText = (in.TextMode() || in.Keyboard()) && WindowFocused() && !WindowMinimized();
 #ifdef PERLIN_MOBILE
         const bool wantSoft = wantText && in.Keyboard() &&
                               (touchMode || tvMode || in.ActiveDevice() == perlin::InputDevice::Gamepad);
+#ifdef PERLIN_IOS
+        // iOS shows its keyboard for any text input unless a real one is attached.
+        wantText = wantText && (wantSoft || SDL_HasKeyboard());
+        if (const bool bottom = in.TextAtBottom(); bottom != textAtBottom) {
+            textAtBottom = bottom;
+            const auto size = windowMetrics.logical;
+            constexpr int lineHeight = 30;
+            const SDL_Rect line{0, std::max(0, size.height - lineHeight), size.width, lineHeight};
+            SDL_SetTextInputArea(window, bottom ? &line : nullptr, 0);
+        }
+#endif
 #else
         const bool wantSoft = wantText && in.Keyboard() && in.ActiveDevice() != perlin::InputDevice::Mouse;
 #endif

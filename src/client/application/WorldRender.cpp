@@ -141,6 +141,7 @@ namespace perlin {
                         keyboard = true;
 #endif
                     this->input.SetKeyboard(keyboard || modHost.WantsTextInput());
+                    this->input.SetTextAtBottom(chat.IsOpen());
                     inputManager.SetPrivateScreen(titleUp && (title.page == ui::TitlePage::Accounts ||
                                                               title.page == ui::TitlePage::AccountName ||
                                                               title.page == ui::TitlePage::AccountSignIn));

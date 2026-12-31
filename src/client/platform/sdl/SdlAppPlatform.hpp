@@ -144,6 +144,7 @@ private:
 #if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
     bool keyboardRequested = false;
     bool softKeyboard = false;
+    bool textAtBottom = false;
 #endif
 #ifdef PERLIN_UWP
     std::atomic<bool> uwpCaptureRequested{false};
