@@ -528,7 +528,7 @@ namespace perlin {
         if (replayStudio.Exporting())
             replayStudio.ExportPreFrame(frameStart, dt);
         if (replayCtl.Playing())
-            camera.mode = PerspectiveMode::FirstPerson;
+            camera.mode = replayStudio.Perspective();
         else if (inputManager.Pressed(Action::CyclePerspective))
             camera.CycleMode();
         zoom.SetConfig(options.zoom);

@@ -283,7 +283,7 @@ namespace perlin::replay {
                 if (editorUi.cleanPreview)
                     inView = true;
                 else {
-                    const int scale = ui::ReplayEditorScale(w, h);
+                    const int scale = ui::ReplayEditorScale(w, h, options.guiScale);
                     const auto [lay, room] = EditorPlace(w / scale, h / scale, scale);
                     inView = lay.InPreview(input.MouseX() / static_cast<float>(scale) - room.left,
                                            input.MouseY() / static_cast<float>(scale));
