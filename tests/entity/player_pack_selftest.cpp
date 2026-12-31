@@ -568,6 +568,38 @@ TEST(ActorView, KeepsItsAgeWhileNobodyLooks) {
     EXPECT_GT(stage.view.born, born) << "a replay that goes back starts again";
 }
 
+TEST(ActorView, KeepsItsBodyTurnedWhileNobodyLooks) {
+    if (vanillaPack().empty())
+        GTEST_SKIP() << "no vanilla pack";
+    auto& renderer = Pack::instance().renderer;
+    for (const auto model : {PlayerModel::Bedrock, PlayerModel::Java1201}) {
+        EntityRenderer::FrameIn in;
+        in.playerModel = model;
+        in.bedrockAnimations = model == PlayerModel::Bedrock;
+        in.firstPerson = false;
+        in.time = 100;
+        in.dt = 0.05f;
+        (renderer.*reach(Choose{}))(in);
+        Entity player;
+        player.type = "minecraft:player";
+        player.isPlayer = player.isSelf = true;
+        View view;
+        const auto frame = [&](double after) {
+            in.time += after;
+            (renderer.*reach(Advance{}))(player, view, in);
+            return view.yaw;
+        };
+        frame(0);
+        player.yaw = player.headYaw = 40;
+        for (int i = 0; i < 10; ++i)
+            frame(0.05);
+        EXPECT_NEAR(frame(0.05), 0, 0.01f) << "only the head turns";
+        EXPECT_NEAR(frame(3), 0, 0.01f) << "the body does not jump to the head";
+        frame(-1);
+        EXPECT_NEAR(view.yaw, 40, 0.01f) << "a replay that goes back starts again";
+    }
+}
+
 TEST_F(PlayerPack, ListsNestedUiFilesForExtraction) {
     write("Nested/manifest.json", kManifest);
     write("Nested/ui/_ui_defs.json", R"({"ui_defs":["ui/toolkit/Widgets.json"]})");

@@ -63,8 +63,6 @@ namespace perlin::entity {
     void EntityRenderer::TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, PlayerLook look) {
         if (v.fp && v.bodyTickAt == v.now)
             return;
-        if (v.bodyTickAt >= 0.0 && v.now - v.bodyTickAt > 0.5)
-            v.body.Reset(v.pos.x, v.pos.z, v.headYaw);
         v.bodyTickAt = v.now;
         const java::BodyModel& model =
             look == PlayerLook::Java ? java::kClassicPlayerBody : java::kPlayerBody;
@@ -90,13 +88,15 @@ namespace perlin::entity {
     bool EntityRenderer::AdvanceView(const Entity& e, View& v, const FrameIn& in) const {
         const float dt = std::clamp(in.dt, 0.0f, 0.25f);
         v.dt = dt;
-        // Scripts keep moments of their life, so an actor out of sight for a while does not start a new one.
+        // An actor that was not drawn for a while keeps its life and the way its body faces.
         const bool resumed = v.init && in.time >= v.now;
         if (v.init && (in.time < v.now || in.time - v.now > 0.25)) {
             v.init = false;
             v.headTicks.reset();
-            v.bodyTickAt = -1.0;
-            v.body.Reset(e.pos.x, e.pos.z, e.headYaw);
+            if (!resumed) {
+                v.bodyTickAt = -1.0;
+                v.body.Reset(e.pos.x, e.pos.z, e.headYaw);
+            }
         }
         v.now = in.time;
         const bool fresh = !v.init;
@@ -229,7 +229,8 @@ namespace perlin::entity {
             if (fresh) {
                 v.tickPos = v.tickPosPrev = v.pos;
                 v.cloak = v.cloakPrev = v.pos;
-                v.gait.Reset(v.pos, facing);
+                if (!resumed)
+                    v.gait.Reset(v.pos, facing);
                 v.lastFacing = facing;
             }
             v.limbAcc += dt;
