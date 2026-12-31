@@ -130,5 +130,4 @@ namespace perlin::server::structure {
     // Small features placed inside one chunk, in this order from one random.
     void PlaceDungeon(LegacyRandom& random, const WorldProbe& probe, ChunkPos pos, ChunkColumn& out);
     void PlaceDesertWell(LegacyRandom& random, const WorldProbe& probe, ChunkPos pos, ChunkColumn& out);
-    void PlaceGeode(LegacyRandom& random, const WorldProbe& probe, ChunkPos pos, ChunkColumn& out);
 }

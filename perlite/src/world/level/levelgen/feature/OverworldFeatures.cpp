@@ -287,6 +287,15 @@ namespace perlin::server::bedrock {
             if (rule.chance < 1.0 && scatter.NextFloat() >= rule.chance) {
                 return;
             }
+            if (rule.draw == Rule::Draw::ChunkCorner) {
+                const auto [low, high] = *rule.heights;
+                const IVec3 p{source.x * 16, low + scatter.NextInt(high - low), source.z * 16};
+                if (single || BiomeAt(rule, p) == biome) {
+                    MersenneTwister shape(ruleSeed);
+                    std::get<Geode>(rule.feature).Place(view, p, shape);
+                }
+                return;
+            }
             if (rule.draw == Rule::Draw::PlainsTree) {
                 if (scatter.NextInt(10) == 0 || scatter.NextFloat() >= .05f)
                     return;
@@ -490,6 +499,11 @@ namespace perlin::server::bedrock {
             rules.push_back(OnSurface("perlite:badlands_oak", "wooded_badlands", 2, Tree("oak", 4, 7)));
         }
         passEnds[2] = rules.size();
+        auto geode =
+            Underground("minecraft:overworld_amethyst_geode_feature", "overworld", 1, -58, 30, Geode(java));
+        geode.draw = Rule::Draw::ChunkCorner;
+        geode.denominator = 24;
+        rules.push_back(std::move(geode));
         if (!java) {
             const auto shallow = BiomesTagged("ocean") & ~BiomesTagged("deep_ocean") &
                                  ~BiomesTagged("tropical_water") & ~BiomesTagged("salmon_water");

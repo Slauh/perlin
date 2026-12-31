@@ -109,6 +109,15 @@ namespace perlin::server::bedrock {
         BlockKinds host;
     };
 
+    // Overlapping balls around a few points, in layers, with a crack to the hollow inside.
+    struct Geode {
+        explicit Geode(bool java);
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+        float roughness, largestWall;
+        BlockId amethyst, budding, calcite, basalt;
+        std::array<std::array<BlockId, 6>, 4> buds; // from the cluster to the small bud, then the side
+    };
+
     struct WinterIce {
         bool patch;
         void Place(RegionView&, const IVec3&, MersenneTwister&) const;
@@ -120,7 +129,7 @@ namespace perlin::server::bedrock {
         bool lava;
         void Place(RegionView&, const IVec3&, MersenneTwister&) const;
     };
-    using Feature =
-        std::variant<Ore, WinterIce, ForestRock, Tree, Flower, SedimentDisk, PlantPatch, StackedPlant, Kelp,
-                     Seagrass, SeaPickles, HugeMushroom, LeafLitter, MossVegetation, PointedDripstone>;
+    using Feature = std::variant<Ore, WinterIce, ForestRock, Tree, Flower, SedimentDisk, PlantPatch,
+                                 StackedPlant, Kelp, Seagrass, SeaPickles, HugeMushroom,
+                                 LeafLitter, MossVegetation, PointedDripstone, Geode>;
 }

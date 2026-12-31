@@ -34,6 +34,7 @@ namespace perlin::server::bedrock {
             Side west, east;
         };
         explicit ImprovedNoise(Xoroshiro& random);
+        explicit ImprovedNoise(MersenneTwister& random);
         float SampleCell(float x, float y, float z, int cellX, int cellY, int cellZ) const;
         Cell CellAt(float x, float z, int cellX, int cellY, int cellZ) const;
         std::array<float, 3> origin;
@@ -48,6 +49,8 @@ namespace perlin::server::bedrock {
     class MultiOctaveNoise {
     public:
         MultiOctaveNoise(Xoroshiro& random, int firstOctave, std::span<const double> amplitudes);
+        // Draws its octaves one after the other, the highest first, and also for those it leaves out.
+        MultiOctaveNoise(MersenneTwister& random, int firstOctave, std::span<const double> amplitudes);
         float Sample(float x, float y, float z) const;
 
     private:
@@ -65,6 +68,7 @@ namespace perlin::server::bedrock {
         NormalNoise(Xoroshiro& random, int firstOctave, std::span<const double> amplitudes);
         NormalNoise(Xoroshiro&& random, int firstOctave, std::span<const double> amplitudes)
             : NormalNoise(random, firstOctave, amplitudes) {}
+        NormalNoise(MersenneTwister& random, int firstOctave, std::span<const double> amplitudes);
         float Value(float x, float y, float z) const;
 
     private:

@@ -656,7 +656,6 @@ namespace perlin::server::structure {
             LegacyRandom random(probe.seed ^ chunkSeed ^ 0x5DEECE66Dll);
             PlaceDungeon(random, probe, {chunkX, chunkZ}, out);
             PlaceDesertWell(random, probe, {chunkX, chunkZ}, out);
-            PlaceGeode(random, probe, {chunkX, chunkZ}, out);
         }
     }
 }

@@ -28,6 +28,7 @@ namespace perlin::server::bedrock {
     // its own and the eight around it, row by row (z, then x).
     struct SourceBlocks {
         struct Write {
+            static constexpr uint16_t kAnything = 0xFFFF; // expected, for a write that always counts
             int16_t y;
             uint8_t x, z;
             BlockId block;
@@ -50,6 +51,8 @@ namespace perlin::server::bedrock {
         RegionView(ChunkPos center, ChunkPos source, const ChunkColumn* const* region, RawSurface& surface);
         BlockId Get(const IVec3& p) const override;
         void Set(const IVec3& p, BlockId block);
+        // Also over what the chunks around have put there.
+        void Replace(const IVec3& p, BlockId block);
         void SetSpring(const IVec3& p, BlockId block);
         static bool Contains(const IVec3& p) {
             return p.y >= kMinY && p.y < kMinY + kHeight;
@@ -74,6 +77,8 @@ namespace perlin::server::bedrock {
         }
 
     private:
+        void Write(const IVec3& p, BlockId block, uint16_t expected);
+
         static constexpr int kReach = 24;
         static constexpr int kSide = 16 + 2 * kReach;
         size_t Column(int x, int z) const {

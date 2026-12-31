@@ -25,7 +25,7 @@ namespace perlin::server::bedrock {
         const Blocks& catalog = Blocks::Get();
         const uint16_t water = catalog.Id("water");
         for (const auto& [y, x, z, block, expected] : chunks[Slot(dx, dz)]) {
-            if (checkSource && chunk.Get(x, y, z) != expected)
+            if (checkSource && expected != Write::kAnything && chunk.Get(x, y, z) != expected)
                 continue;
             // Adjacent decoration sources are generated independently. Never cut a trunk
             // when a later source extends its canopy across the chunk boundary.
@@ -92,10 +92,17 @@ namespace perlin::server::bedrock {
     }
 
     void RegionView::Set(const IVec3& p, BlockId block) {
+        Write(p, block, Blocks::Runtime(Get(p)));
+    }
+
+    void RegionView::Replace(const IVec3& p, BlockId block) {
+        Write(p, block, SourceBlocks::Write::kAnything);
+    }
+
+    void RegionView::Write(const IVec3& p, BlockId block, uint16_t expected) {
         if (!Contains(p) || std::abs((p.x >> 4) - source.x) > 1 || std::abs((p.z >> 4) - source.z) > 1) {
             return;
         }
-        const uint16_t expected = Blocks::Runtime(Get(p));
         changed.insert_or_assign(Key(p), block);
         int16_t& top = changedTop[Column(p.x, p.z)];
         top = std::max(top, static_cast<int16_t>(p.y + 1));

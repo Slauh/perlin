@@ -155,6 +155,40 @@ namespace {
         CHECK(view.Air({5, 67, 5}));
     }
 
+    void TestGeode() {
+        Ground ground;
+        int buds = 0;
+        for (uint32_t seed = 1; seed <= 8; ++seed) {
+            ground.Place(Geode(false), {0, 20, 0}, seed);
+            CHECK(ground.Count("amethyst_block") > 20 && ground.Count("calcite") > 20);
+            CHECK(ground.Count("smooth_basalt") > 20 && ground.Is(0, 0, 0, "stone"));
+            for (const char* bud :
+                 {"small_amethyst_bud", "medium_amethyst_bud", "large_amethyst_bud", "amethyst_cluster"}) {
+                buds += ground.Count(bud);
+            }
+        }
+        CHECK(buds > 0);
+
+        // No ore of a chunk decorated before stays in its walls.
+        const int calcite = ground.Count("calcite");
+        ChunkColumn mined = ground.Center().Clone();
+        for (int section = 0; section < 8; ++section) {
+            mined.FillSection(section, Block("tuff"));
+        }
+        RawSurface surface({0, 0}, ground.region.data());
+        RegionView view({0, 0}, {0, 0}, ground.region.data(), surface);
+        MersenneTwister random(8);
+        Geode(false).Place(view, {0, 20, 0}, random);
+        view.TakeBlocks().PlaceIn(mined, 0, 0, true);
+        ground.out = std::move(mined);
+        CHECK(ground.Count("calcite") == calcite);
+
+        // Not in a cave.
+        ground.Fill(0, 15, 0, 63, 0, 15, Block("air"));
+        ground.Place(Geode(false), {0, 20, 0}, 3);
+        CHECK(ground.Count("calcite") == 0);
+    }
+
     void TestDripstone() {
         Ground ground;
         ground.Fill(8, 8, 70, 70, 8, 8, Block("stone"));
@@ -191,8 +225,8 @@ namespace {
 
     void TestRules() {
         const OverworldFeatures features(42);
-        CHECK(features.Rules().size() == 96);
-        CHECK(OverworldFeatures(42, true).Rules().size() == 49);
+        CHECK(features.Rules().size() == 97);
+        CHECK(OverworldFeatures(42, true).Rules().size() == 50);
         Ground ground;
         for (ChunkColumn& column : ground.raw) {
             for (int x = 0; x < 16; ++x) {
@@ -237,6 +271,7 @@ int main(int argc, char** argv) {
     TestTree();
     TestSediment();
     TestWaterPlants();
+    TestGeode();
     TestDripstone();
     TestNaturalFeatures();
     TestRules();

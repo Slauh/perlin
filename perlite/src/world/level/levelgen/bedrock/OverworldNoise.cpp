@@ -1,5 +1,6 @@
 #include "world/level/levelgen/bedrock/OverworldNoise.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <string>
 
@@ -11,7 +12,7 @@ namespace perlin::server::bedrock {
             {0, 1, 1}, {0, -1, 1}, {0, 1, -1}, {0, -1, -1}, {1, 1, 0}, {0, -1, 1}, {-1, 1, 0}, {0, -1, -1},
         };
 
-        std::array<uint8_t, 256> ShuffledPermutation(Xoroshiro& random) {
+        template <class Random> std::array<uint8_t, 256> ShuffledPermutation(Random& random) {
             std::array<uint8_t, 256> p{};
             for (int i = 0; i < 256; i++)
                 p[static_cast<size_t>(i)] = static_cast<uint8_t>(i);
@@ -31,6 +32,12 @@ namespace perlin::server::bedrock {
     ImprovedNoise::ImprovedNoise(Xoroshiro& random) {
         for (float& o : origin)
             o = static_cast<float>(RouterDouble(random) * 256.0);
+        perm = ShuffledPermutation(random);
+    }
+
+    ImprovedNoise::ImprovedNoise(MersenneTwister& random) {
+        for (float& o : origin)
+            o = static_cast<float>(random.NextDouble() * 256.0);
         perm = ShuffledPermutation(random);
     }
 
@@ -89,6 +96,31 @@ namespace perlin::server::bedrock {
         }
     }
 
+    MultiOctaveNoise::MultiOctaveNoise(MersenneTwister& random, int firstOctave,
+                                       std::span<const double> amplitudes) {
+        constexpr int kWordsPerOctave = 262;
+        const int count = static_cast<int>(amplitudes.size());
+        const float denominator = static_cast<float>((1u << count) - 1);
+        const auto wanted = [&](int i) {
+            return i < count && amplitudes[static_cast<size_t>(i)] != 0.0;
+        };
+        const auto add = [&](int i, const ImprovedNoise& noise) {
+            const float valueFactor = static_cast<float>(1u << (count - 1 - i)) / denominator;
+            octaves.push_back(Octave{noise, static_cast<float>(std::pow(2.0, firstOctave + i)),
+                                     valueFactor * static_cast<float>(amplitudes[static_cast<size_t>(i)])});
+        };
+        const ImprovedNoise highest(random);
+        if (wanted(-firstOctave))
+            add(-firstOctave, highest);
+        for (int i = -firstOctave - 1; i >= 0; i--) {
+            if (wanted(i))
+                add(i, ImprovedNoise(random));
+            else
+                random.Skip(kWordsPerOctave);
+        }
+        std::ranges::reverse(octaves);
+    }
+
     float MultiOctaveNoise::Sample(float x, float y, float z) const {
         float sum = 0.0f;
         for (const Octave& o : octaves) {
@@ -118,6 +150,10 @@ namespace perlin::server::bedrock {
     }
 
     NormalNoise::NormalNoise(Xoroshiro& random, int firstOctave, std::span<const double> amplitudes)
+        : first(random, firstOctave, amplitudes), second(random, firstOctave, amplitudes),
+          valueFactor(NormalValueFactor(amplitudes)) {}
+
+    NormalNoise::NormalNoise(MersenneTwister& random, int firstOctave, std::span<const double> amplitudes)
         : first(random, firstOctave, amplitudes), second(random, firstOctave, amplitudes),
           valueFactor(NormalValueFactor(amplitudes)) {}
 
