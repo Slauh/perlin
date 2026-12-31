@@ -26,7 +26,7 @@ namespace perlin::entity {
     void receiveProjectile(ProjectileView& view, Transform& transform, PreviousTransform& previous,
                            Velocity& velocity, Projectile& projectile, const glm::dvec3& pos, bool onGround);
     void placeProjectile(ProjectileView& view, Velocity& velocity, Projectile& projectile,
-                         const glm::dvec3& pos, bool onGround, bool restart);
+                         const glm::dvec3& pos, bool onGround);
     void launchProjectile(ProjectileView& view, const glm::dvec3& pos, Velocity& velocity,
                           Projectile& projectile, bool onGround, bool java);
     void stopProjectile(Velocity& velocity, Projectile& projectile);

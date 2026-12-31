@@ -442,6 +442,23 @@ TEST(ActorLerp, ArrowsLaunchFromRest) {
     EXPECT_GT(Get(t, 16).pos.x, 5.9);
 }
 
+TEST(ActorLerp, ArrowsStartWhereTheyAreFired) {
+    using Kind = EntityTracker::MoveKind;
+    // Servers send the place after the first tick together with the spawn.
+    for (const glm::dvec3 vel : {glm::dvec3(3, -1.1, 0), glm::dvec3(1, 0.2, 0)}) {
+        const glm::dvec3 eyes(0, 65.62, 0);
+        EntityTracker t;
+        t.AddEntity(16, 16, "minecraft:arrow", eyes, 0, 0, 0, 0, 1, 0, 0, 0);
+        t.SetMotion(16, vel);
+        t.Move(16, eyes + vel, 0, 0, 0, false, Kind::Lerp);
+        t.SetMotion(16, vel * 0.99 - glm::dvec3(0, 0.05, 0));
+        EXPECT_EQ(Get(t, 16).pos, eyes);
+        t.TickInterpolation();
+        EXPECT_EQ(Get(t, 16).prevPos, eyes);
+        EXPECT_LT(glm::distance(Get(t, 16).pos, eyes + vel), 0.4);
+    }
+}
+
 TEST(ActorLerp, ServerSamplesReleaseBlockedArrows) {
     using Kind = EntityTracker::MoveKind;
     // A block contact is provisional. A server sample across the wall must

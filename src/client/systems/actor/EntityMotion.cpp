@@ -79,7 +79,8 @@ namespace perlin::entity {
                                  (kind == EntityTracker::MoveKind::Teleport && glm::dot(jump, jump) >= 0.25);
             auto* falling = world.try_get<Falling>(actor);
             auto* projectile = world.try_get<Projectile>(actor);
-            if (!restart && ticked && (falling || projectile)) {
+            // A projectile always starts where it was spawned, even if its first move comes along with it.
+            if (!restart && (projectile || (ticked && falling))) {
                 world.remove<Interpolation>(actor);
                 if (falling)
                     receiveFalling(transform, previous, velocity, *falling, next.pos, onGround);
@@ -93,7 +94,7 @@ namespace perlin::entity {
                 world.remove<Interpolation>(actor);
                 if (projectile)
                     placeProjectile(world.get<ProjectileView>(actor), velocity, *projectile, next.pos,
-                                    onGround, restart);
+                                    onGround);
                 if (falling)
                     placeFalling(velocity, *falling, next.pos, onGround);
                 transform = {next};

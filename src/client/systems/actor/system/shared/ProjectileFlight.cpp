@@ -101,7 +101,7 @@ namespace perlin::entity {
             projectile.fitFrom = projectile.lastServer;
             projectile.fitTicks = projectile.heardFromServer ? ticks : 0;
         }
-        const bool streamed = projectile.streamed && ticks <= kStreamGap;
+        const bool streamed = (bunched || projectile.streamed) && ticks <= kStreamGap;
         projectile.streamed = bunched || (projectile.heardFromServer && ticks <= 2) || streamed;
         const bool measurable = comparable || (bunched && projectile.fitTicks > 0 && !projectile.motionFresh);
         if (measurable && !onGround && dist2 > 1e-10 && projectile.fitTicks <= motion::kMaxPredictionTicks) {
@@ -156,7 +156,7 @@ namespace perlin::entity {
     }
 
     void placeProjectile(ProjectileView& view, Velocity& velocity, Projectile& projectile,
-                         const glm::dvec3& pos, bool onGround, bool restart) {
+                         const glm::dvec3& pos, bool onGround) {
         projectile = {.profile = projectile.profile,
                       .arrow = projectile.arrow,
                       .sticks = projectile.sticks,
@@ -165,9 +165,6 @@ namespace perlin::entity {
                       .motionAge = projectile.motionAge};
         view.projBlocked = false;
         view.projGrounded = onGround;
-        if (!restart) {
-            return;
-        }
         view.flightKnown = false;
         view.arrowStopped = onGround;
         view.arrowShakeTicks = 0;
