@@ -24,6 +24,7 @@ namespace perlin::screen::settings {
         "ui/settings/storage.png",
         "ui/settings/developer.png",
         "ui/settings/perlin.png",
+        "ui/settings/profiles.png",
     };
     static_assert(std::size(tiles) == count);
     inline Texture Icon(int index) {

@@ -39,7 +39,7 @@ namespace perlin::screen {
             return true;
         switch (view) {
         case pause_view::kOptions:
-            return optionsUi.page == options_page::kMain && panel.focused;
+            return optionsUi.page == options_page::kMain && (panel.focused || panel.profiles.naming);
         case pause_view::kMods:
             return packUi.browser.focused;
         case pause_view::kWardrobe:
@@ -310,6 +310,15 @@ namespace perlin::screen {
                     }
                     if (!t.character && t.ctrl && t.key == 'F') {
                         panel.focused = true;
+                        continue;
+                    }
+                    if (auto& profile = panel.profiles; profile.naming && !panel.focused) {
+                        if (!t.character && t.key == Key::Escape)
+                            profile.StopNaming();
+                        else if (!t.character && t.key == Key::Enter)
+                            profile.commit = true;
+                        else
+                            ui::TextEdit::Focused().Apply(t, profile.input, ui::TextLimits{.maxBytes = 48});
                         continue;
                     }
                     if (panel.focused) {

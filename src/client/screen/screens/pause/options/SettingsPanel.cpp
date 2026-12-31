@@ -9,6 +9,12 @@ namespace perlin::screen {
         panel.pendingLimits.Apply(options.vsync, options.maxFps, options.backgroundFps);
         panel.ApplyRenderDistance(options.renderDistance);
         panel.typed = false;
+        if (panel.pendingMods) {
+            options.disabledMods = std::move(*panel.pendingMods);
+            panel.pendingMods.reset();
+            services.manager.SetDisabled(options.disabledMods);
+        }
+        panel.profiles.message.clear();
         CommitPanelPacks();
     }
 
@@ -104,7 +110,7 @@ namespace perlin::screen {
             }
         }
         v.reset = panel.search.empty() && panel.page != Page::World && panel.page != Page::Shaders &&
-                  panel.page != Page::Storage;
+                  panel.page != Page::Storage && panel.page != Page::Profiles;
         if (panel.packDrag >= 0 && !down) {
             if (v.hover >= 0 && std::abs(y - panel.packStart) > 3)
                 panel.MovePack(panel.packDrag, m.rows[v.hover].packIndex);
@@ -192,6 +198,8 @@ namespace perlin::screen {
                             RestorePanelPage(static_cast<Page>(i), *panelSaved, f);
                     panel.pendingLimits = {};
                     panel.pendingRenderDistance.reset();
+                    panel.pendingMods.reset();
+                    panel.profiles.message.clear();
                     panel.typed = false;
                     panel.changed.reset();
                     services.options.Save();

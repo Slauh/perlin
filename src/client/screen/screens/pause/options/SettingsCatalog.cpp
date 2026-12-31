@@ -546,6 +546,10 @@ namespace perlin::screen {
                 m.rows.back().keywords = "cache worlds delete downloads size disk clean";
             }
         }
+        if (panel.page != Page::Profiles || !query.empty())
+            panel.profiles.StopNaming();
+        if (wants(Page::Profiles))
+            BuildProfilesPage(m, frame);
         if (wants(Page::World)) {
             m.Group(Page::World, "Game");
             if (frame.live && frame.live->Rules().worldOptions)

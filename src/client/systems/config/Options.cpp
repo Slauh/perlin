@@ -289,17 +289,43 @@ namespace perlin {
         }
     }
 
-    Options Options::Load() {
-        Options o;
+    namespace {
+        Options PlatformDefaults() {
+            Options o;
 #ifdef __EMSCRIPTEN__
-        TuneForWeb(o);
+            TuneForWeb(o);
 #elif defined(PERLIN_MOBILE)
-        TuneForMobile(o);
+            TuneForMobile(o);
 #endif
-        const std::string dir = paths::DataDir();
-        paths::EnsureDir(dir);
-        o.resourcePackDir = dir + "/resourcepacks";
-        o.bedrockSamplesDir = dir + "/bedrock-samples";
+            const std::string dir = paths::DataDir();
+            o.resourcePackDir = dir + "/resourcepacks";
+            o.bedrockSamplesDir = dir + "/bedrock-samples";
+            return o;
+        }
+    }
+
+    Options Options::Load() {
+        paths::EnsureDir(paths::DataDir());
+        {
+            std::lock_guard lock(settingsMutex);
+            for (const auto& path : {SettingsPath(), SettingsPath() + ".tmp"}) {
+                std::string text;
+                if (!file::Read(path, text))
+                    continue;
+                if (auto loaded = FromJson(text))
+                    return std::move(*loaded);
+            }
+        }
+        Options o = PlatformDefaults();
+        o.language = SystemLanguage();
+        return o;
+    }
+
+    std::optional<Options> Options::FromJson(const std::string& text) {
+        if (text.empty())
+            return std::nullopt;
+        Options o = PlatformDefaults();
+        [[maybe_unused]] const std::string dir = paths::DataDir();
 
         o.language.clear(); // a settings file without a language takes the system's
         Stored stored{o.maxFps,
@@ -370,34 +396,15 @@ namespace perlin {
                       o.capePhysics,
                       o.developer};
         StoredExtra extra;
-        {
-            std::lock_guard lock(settingsMutex);
-            const auto load = [&](const std::string& path) {
-                std::string text;
-                if (!file::Read(path, text) || text.empty())
-                    return false;
-                // Start each attempt from platform defaults. Failed reads may modify a prefix.
-                auto candidate = stored;
-                auto candidateExtra = extra;
-                if (glz::read<glz::opts{.error_on_unknown_keys = false}>(candidate, text) ||
-                    glz::read<glz::opts{.error_on_unknown_keys = false}>(candidateExtra, text))
-                    return false;
-                if (text.find("\"wardrobeFavorites\"") != std::string::npos ||
-                    text.find("\"wardrobeAuto\"") != std::string::npos) {
-                    stored::LegacyWardrobe legacy;
-                    if (!glz::read<glz::opts{.error_on_unknown_keys = false}>(legacy, text)) {
-                        candidate.wardrobe.favorites = std::move(legacy.wardrobeFavorites);
-                        candidate.wardrobe.autoModels = std::move(legacy.wardrobeAuto);
-                    }
-                }
-                stored = std::move(candidate);
-                extra = std::move(candidateExtra);
-                return true;
-            };
-            const auto path = SettingsPath();
-            if (!load(path) && !load(path + ".tmp")) {
-                o.language = SystemLanguage();
-                return o;
+        if (glz::read<glz::opts{.error_on_unknown_keys = false}>(stored, text) ||
+            glz::read<glz::opts{.error_on_unknown_keys = false}>(extra, text))
+            return std::nullopt;
+        if (text.find("\"wardrobeFavorites\"") != std::string::npos ||
+            text.find("\"wardrobeAuto\"") != std::string::npos) {
+            stored::LegacyWardrobe legacy;
+            if (!glz::read<glz::opts{.error_on_unknown_keys = false}>(legacy, text)) {
+                stored.wardrobe.favorites = std::move(legacy.wardrobeFavorites);
+                stored.wardrobe.autoModels = std::move(legacy.wardrobeAuto);
             }
         }
 
@@ -694,13 +701,12 @@ namespace perlin {
         return o;
     }
 
-    void Options::Save() const {
+    std::string Options::ToJson() const {
         if (restoreOwn) {
             Options own = *this;
             own.restoreOwn = nullptr;
             restoreOwn(own);
-            own.Save();
-            return;
+            return own.ToJson();
         }
         Stored stored{maxFps,
                       vsync,
@@ -860,6 +866,13 @@ namespace perlin {
 
         std::string out;
         if (glz::write<glz::opts{.prettify = true}>(glz::merge{stored, extra}, out))
+            return {};
+        return out;
+    }
+
+    void Options::Save() const {
+        const std::string out = ToJson();
+        if (out.empty())
             return;
         paths::EnsureDir(paths::DataDir());
         std::lock_guard lock(settingsMutex);

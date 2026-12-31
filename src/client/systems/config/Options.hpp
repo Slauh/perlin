@@ -339,6 +339,9 @@ namespace perlin {
         }
 
         static Options Load();
+        // Settings that the text leaves out keep the defaults of the platform.
+        static std::optional<Options> FromJson(const std::string& text);
+        std::string ToJson() const;
         void ApplyLowMemoryAndroidDefaults();
         void Save() const;
     };

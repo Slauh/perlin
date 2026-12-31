@@ -35,6 +35,7 @@ perlin_test_program(perlin_interface_tests SOURCES
     tests/interface/panorama_blur_selftest.cpp
     tests/interface/material_selftest.cpp
     tests/interface/input_press_selftest.cpp
+    tests/interface/profiles_test.cpp
     tests/interface/notification_selftest.cpp
     tests/interface/menus_test.cpp
     tests/interface/report_form_test.cpp

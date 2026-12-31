@@ -61,6 +61,7 @@ namespace perlin {
             Route{"settings/storage", pause_view::kOptions, Panel(Page::Storage)},
             Route{"settings/developer", pause_view::kOptions, Panel(Page::Developer)},
             Route{"settings/perlin", pause_view::kOptions, Panel(Page::Perlin)},
+            Route{"settings/profiles", pause_view::kOptions, Panel(Page::Profiles)},
             Route{"settings", pause_view::kOptions},
             Route{"packs", pause_view::kOptions, Panel(Page::Resources)},
             Route{"shaders", pause_view::kOptions, Panel(Page::Shaders)},

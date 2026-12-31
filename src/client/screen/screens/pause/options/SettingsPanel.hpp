@@ -40,6 +40,7 @@ namespace perlin::screen::settings {
         Storage,
         Developer,
         Perlin,
+        Profiles,
         Count
     };
     constexpr int count = static_cast<int>(Page::Count);
@@ -64,7 +65,8 @@ namespace perlin::screen::settings {
                                               {"", "Shader Packs"},
                                               {"System", "Storage"},
                                               {"", "Developer"},
-                                              {"", "Perlin"}};
+                                              {"", "Perlin"},
+                                              {"", "Profiles"}};
     static_assert(std::size(categories) == count);
     inline std::string Fold(std::string_view text) {
         std::string result;
@@ -104,6 +106,23 @@ namespace perlin::screen::settings {
             if (background)
                 away = *background;
             *this = {};
+        }
+    };
+
+    struct ProfileUi {
+        enum class Asked { Nothing, Load, Replace, Delete };
+        std::vector<std::string> names;
+        bool listed = false;
+        // The field for a name is open. Without `renaming` it is for a new profile.
+        bool naming = false, commit = false;
+        std::string input, renaming, message;
+        Asked asked = Asked::Nothing;
+        std::string askedFor;
+
+        void StopNaming() {
+            naming = commit = false;
+            input.clear();
+            renaming.clear();
         }
     };
 
@@ -193,6 +212,8 @@ namespace perlin::screen::settings {
         std::vector<std::string> pendingResources;
         FrameLimits pendingLimits;
         std::optional<int> pendingRenderDistance;
+        std::optional<std::vector<std::string>> pendingMods; // the ones that a profile turns off
+        ProfileUi profiles;
         // A typed number is confirmed, so closing the panel keeps what is pending.
         bool typed = false;
         void ApplyRenderDistance(int& chunks) {

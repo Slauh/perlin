@@ -1,10 +1,9 @@
 #include "client/platform/sdl/MobileImport.hpp"
+#include "util/FileName.hpp"
 #include "util/Strings.hpp"
 
 #include <SDL3/SDL.h>
-#include <algorithm>
 #include <array>
-#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -19,27 +18,6 @@ namespace perlin::platform {
             return extension.size() >= 2 && extension.size() <= maxSuffixLength && extension.front() == '.' &&
                    extension.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789", 1) ==
                        std::string_view::npos;
-        }
-
-        // Packs and shaders are listed by the name of their file.
-        std::string SafeStem(std::string_view stem) {
-            constexpr size_t longest = 80;
-            std::string safe;
-            for (const char c : stem) {
-                const auto byte = static_cast<unsigned char>(c);
-                const bool plain =
-                    byte >= 0x80 || std::isalnum(byte) || std::string_view(" ._-+&()[]!'").contains(c);
-                safe += plain ? c : '_';
-            }
-            if (safe.size() > longest) {
-                size_t end = longest;
-                while (end > 0 && (static_cast<unsigned char>(safe[end]) & 0xC0) == 0x80)
-                    --end;
-                safe.resize(end);
-            }
-            safe.erase(0, std::min(safe.find_first_not_of(". "), safe.size()));
-            safe.erase(safe.find_last_not_of(". ") + 1);
-            return safe;
         }
 
         bool IsPicture(std::string_view extension) {
@@ -112,7 +90,7 @@ namespace perlin::platform {
                                std::chrono::system_clock::now().time_since_epoch())
                                .count();
         const bool named = kind != "skin" && kind != "cape" && kind != "replay_media";
-        const std::string stem = named ? SafeStem(name.substr(0, dot)) : std::string();
+        const std::string stem = named ? file::SafeStem(name.substr(0, dot)) : std::string();
         const std::string file = stem.empty() ? prefix + std::to_string(stamp) : stem;
         auto path = directory / (file + extension);
         // An earlier import of that name can still be in use.

@@ -451,6 +451,10 @@ namespace perlin::screen {
         void UpdateKeybindPage(PauseFrame& f, OptionsModel* target = nullptr);
         void CommitPanelPacks();
         void ApplyDrafts();
+        Options ShownOptions() const;
+        void BuildProfilesPage(OptionsModel& m, PauseFrame& f);
+        void LoadProfile(const std::string& name, PauseFrame& f);
+        void SaveProfile();
         void KeepClosedPanel();
         void CaptureBinding(PauseFrame& f);
         void UndoBinding();
