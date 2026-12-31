@@ -10,7 +10,13 @@
 #include <string_view>
 #include <vector>
 
+namespace perlin::entity {
+    struct SkinData;
+}
+
 namespace perlin::ui {
+    class UiAssets;
+
     struct LocatorView {
         double eyeX = 0, eyeY = 0, eyeZ = 0;
         float yaw = 0, pitch = 0, fov = 70;
@@ -37,4 +43,6 @@ namespace perlin::ui {
     Texture SkinHeadTexture(const std::vector<uint8_t>& rgba, int skinWidth);
     Texture DefaultHeadTexture();
     bool SkinHasHead(int skinWidth, int skinHeight);
+    // Keeps the head of a skin with the textures of the interface and returns its key.
+    std::string KeepHead(UiAssets& assets, const std::string& uuid, const entity::SkinData* skin);
 }

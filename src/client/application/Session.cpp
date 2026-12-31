@@ -1,6 +1,7 @@
 #include "client/ui/ChatSender.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/HoverItems.hpp"
+#include "client/ui/HudFeed.hpp"
 #include "util/Log.hpp"
 #include "util/SystemInfo.hpp"
 #include "client/application/ClientApplication.hpp"
@@ -386,6 +387,39 @@ namespace perlin {
         ui::McFont::SetJavaMetrics(live && live->Rules().hud == ui::HudStyle::Java);
     }
 
+    void ClientApplication::findChatSender(GameSession& live, java::RichChat& line) {
+        const auto& players = live.ServerUi().tabPlayers;
+        line.senderUuid = ui::chat_sender::resolve(players, line, ui::StripFormatCodes);
+        std::shared_ptr<const entity::SkinData> skin;
+        if (line.senderUuid.empty()) {
+            // The server may know the player by another name in the list than over the head.
+            std::vector<std::pair<std::string, std::string>> shown;
+            std::unordered_map<std::string, std::shared_ptr<const entity::SkinData>> skins;
+            live.Entities().Visit([&](const entity::Entity& e) {
+                if (!e.isPlayer || e.uuid.empty())
+                    return;
+                shown.emplace_back(e.uuid, e.name);
+                shown.emplace_back(e.uuid, e.nameTag);
+                skins[e.uuid] = e.skin;
+            });
+            const auto& own = live.Connection().playerName;
+            if (const auto self = std::ranges::find(players, own, &session::TabPlayer::name);
+                self != players.end())
+                shown.emplace_back(self->uuid, live.Player().NameTag());
+            line.senderUuid = ui::chat_sender::resolve(players, line, ui::StripFormatCodes, shown);
+            if (const auto found = skins.find(line.senderUuid); found != skins.end())
+                skin = found->second;
+        }
+        if (!options.chat.heads || line.senderUuid.empty())
+            return;
+        if (const auto listed = std::ranges::find(players, line.senderUuid, &session::TabPlayer::uuid);
+            listed != players.end())
+            skin = listed->skin;
+        else if (!skin)
+            return;
+        chat.SetHead(line.senderUuid, ui::KeepHead(uiAssets, line.senderUuid, skin.get()));
+    }
+
     void ClientApplication::updateChat(FrameContext& f) {
         auto& live = f.live;
         auto& preview = loop->preview;
@@ -398,8 +432,7 @@ namespace perlin {
             for (auto& line : live->Events().TakeChat())
                 if (line.deleted || !modHost.FilterIncomingChat(line.text)) {
                     if (options.chat.heads || !line.senderXuid.empty())
-                        line.senderUuid = ui::chat_sender::resolve(live->ServerUi().tabPlayers, line,
-                                                                   ui::StripFormatCodes);
+                        findChatSender(*live, line);
                     if (line.actions.empty() && line.signature.empty())
                         chat.AddMessage(line.text, hudAnim.ticks, std::move(line.senderUuid));
                     else {

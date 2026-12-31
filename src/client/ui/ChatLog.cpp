@@ -413,6 +413,15 @@ namespace perlin::ui {
         };
     }
 
+    void ChatLog::SetHead(const std::string& senderUuid, std::string key) {
+        constexpr size_t most = 512;
+        if (heads.size() >= most)
+            std::erase_if(heads, [&](const auto& head) {
+                return std::ranges::find(messages, head.first, &Message::senderUuid) == messages.end();
+            });
+        heads[senderUuid] = std::move(key);
+    }
+
     void ChatLog::AppendWrapped(const std::string& text, uint64_t tick,
                                 const std::vector<java::ChatAction>& explicitActions, const std::string& senderUuid,
                                 bool centered) {
@@ -1149,7 +1158,8 @@ namespace perlin::ui {
                 auto& visible = hud.chatLines[visibleCount++];
                 visible.text = line.text;
                 visible.sender = line.sender;
-                visible.headKey.clear();
+                const auto head = heads.find(line.sender);
+                visible.headKey = head == heads.end() ? std::string{} : head->second;
                 visible.image = line.image;
                 visible.textOffset = TextOffset(line);
                 visible.alpha = alpha;

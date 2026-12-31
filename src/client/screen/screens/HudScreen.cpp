@@ -323,15 +323,7 @@ namespace perlin::screen {
         s.tabFooter.clear();
         ui::UiAssets& assets = uiAssets;
         const auto head = [&](const session::TabPlayer& p) {
-            std::string key = "default";
-            if (p.skin && ui::SkinHasHead(p.skin->skinWidth, p.skin->skinHeight)) {
-                key = p.uuid + ":" + std::to_string(p.skin->serial);
-                if (!assets.HasHead(key))
-                    assets.SetHead(key, ui::SkinHeadTexture(p.skin->skinRgba, p.skin->skinWidth));
-            } else if (!assets.HasHead(key)) {
-                assets.SetHead(key, ui::DefaultHeadTexture());
-            }
-            return key;
+            return ui::KeepHead(assets, p.uuid, p.skin.get());
         };
         if (options.chat.heads) {
             const auto& players = live.ServerUi().tabPlayers;
@@ -339,7 +331,11 @@ namespace perlin::screen {
                 if (line.sender.empty())
                     continue;
                 const auto p = std::ranges::find(players, line.sender, &session::TabPlayer::uuid);
-                line.headKey = p == players.end() ? std::string{} : head(*p);
+                // Who left the list keeps the head that the message came with.
+                if (p != players.end())
+                    line.headKey = head(*p);
+                else if (!assets.HasHead(line.headKey))
+                    line.headKey.clear();
                 line.textOffset = line.headKey.empty() ? 0.f : 10.f;
             }
         }

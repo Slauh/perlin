@@ -49,6 +49,8 @@ namespace perlin::ui {
 
         void AddMessage(const std::string& text, uint64_t tick, std::string senderUuid = {});
         void AddRichMessage(java::RichChat message, uint64_t tick);
+        // The picture of a sender, for when the player list no longer has it.
+        void SetHead(const std::string& senderUuid, std::string key);
 
         // For plugins. An id can be reserved on any thread before its message is added.
         uint64_t ReserveId() {
@@ -108,6 +110,7 @@ namespace perlin::ui {
         void Clear() {
             lines.clear();
             messages.clear();
+            heads.clear();
             InvalidateRows();
             scroll = 0;
             StopScroll();
@@ -258,6 +261,7 @@ namespace perlin::ui {
         void InvalidateRows();
         uint64_t rowRevision = 0;
         std::deque<Message> messages;
+        std::unordered_map<std::string, std::string> heads; // by the UUID of the sender
         std::deque<Line> lines;
         std::vector<std::string> history;
         int historyIndex = -1;

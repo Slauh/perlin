@@ -572,10 +572,11 @@ TEST(ChatSender, ServerIdentityPrecedesDecoratedNames) {
         std::string uuid, xuid, name;
         std::optional<std::string> javaDisplayName;
     };
-    std::vector<Player> roster{{"one", "101", "RealName", "§a[VIP] AirTymer"},
-                               {"two", "102", "Bob", {}}};
+    std::vector<Player> roster{{"one", "101", "RealName", "§a[VIP] AirTymer"}, {"two", "102", "Bob", {}}};
     java::RichChat line{"§7AirTymer » hi"};
-    auto resolve = [&] { return chat_sender::resolve(roster, line, StripFormatCodes); };
+    auto resolve = [&] {
+        return chat_sender::resolve(roster, line, StripFormatCodes);
+    };
     EXPECT_EQ(resolve(), "one");
     line.senderUuid = "two";
     EXPECT_EQ(resolve(), "two");
@@ -593,6 +594,45 @@ TEST(ChatSender, ServerIdentityPrecedesDecoratedNames) {
     EXPECT_EQ(resolve(), "two");
     line.text = "A message mentioning Bob » hi";
     EXPECT_TRUE(resolve().empty());
+}
+
+// Lines as Swim, The Hive and other servers send them.
+TEST(ChatSender, FindsPlayersBehindRanksIconsAndCustomNames) {
+    struct Player {
+        std::string uuid, xuid, name;
+        std::optional<std::string> javaDisplayName;
+    };
+    const std::vector<Player> roster{{"one", "", "Alpha12", {}},
+                                     {"two", "", "Two Words", {}},
+                                     {"three", "", "Words", {}},
+                                     {"four", "", "§7[§aRookie§7] §7Decorated§r", {}},
+                                     {"five", "505", "RealName", {}}};
+    const std::vector<std::pair<std::string, std::string>> shown{
+        {"five", "§dNickname§8 [§aU§8]\n§6 Level 15"}};
+    const auto sender = [&](const std::string& text, const std::string& xuid = {}) {
+        java::RichChat line{text};
+        line.senderXuid = xuid;
+        return chat_sender::resolve(roster, line, StripFormatCodes, shown);
+    };
+    EXPECT_EQ(sender("§7(§9MVP§7)§9 Alpha12§r§7 » §fhello"), "one");
+    EXPECT_EQ(sender("§b{NA} §7Alpha12 §r§7[§6Bronze II§r§7]§r§r§7 » §fhello"), "one");
+    EXPECT_EQ(sender("\uE0F8  §7Alpha12 §7§l» §r§fhello"), "one");
+    EXPECT_EQ(sender("\uE1C5 §d40 §iAlpha12§8 [§iU§8] §7§l» §rhello"), "one");
+    EXPECT_EQ(sender("§cOwner §7~Alpha12§r: hello"), "one");
+    EXPECT_EQ(sender("Party > [VIP] Alpha12: hello"), "one");
+    EXPECT_EQ(sender("[Alpha12]: hello"), "one");
+    EXPECT_EQ(sender("§7Two Words§r » hello"), "two") << "the longer name, not the one inside it";
+    EXPECT_EQ(sender("§7[§bVIP§7] §7Decorated§r » hello"), "four");
+    EXPECT_EQ(sender("§dNickname§8 [§aU§8] §7» hello"), "five");
+    EXPECT_EQ(sender("§dNickname§8 [§aU§8] §7» hello", "505"), "five");
+    EXPECT_TRUE(sender("§dNickname§8 [§aU§8] §7» hello", "606").empty()) << "the ID is of somebody else";
+    EXPECT_EQ(sender("§7Alpha12 » hello", "606"), "one") << "the list has no ID to compare";
+
+    EXPECT_TRUE(sender("» §7Alpha12§r crossed §7Decorated").empty());
+    EXPECT_TRUE(sender("§a§l» §r§7Alpha12 joined. §8[12/12]").empty());
+    EXPECT_TRUE(sender("Unknown » ask Alpha12: he knows").empty());
+    EXPECT_TRUE(sender("[Alpha12] Unknown » hello").empty()) << "a clan with the name of a player";
+    EXPECT_TRUE(sender("§c[-] §7Alpha12").empty());
 }
 
 TEST(ChatCommands, FiltersBranchesAndGroupsCoordinates) {
