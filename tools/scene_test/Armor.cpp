@@ -67,7 +67,7 @@ int main() {
             c.headYaw = 30 * std::cos(phase);
             c.walkDistance = phase;
             const float attack = float((i + frame + 5) % 20) * .05f;
-            auto scope = entity::bedrock::PlayerRenderScope(c, attack, false);
+            auto scope = entity::bedrock::PlayerRenderScope(c, attack);
             const float result = static_cast<float>(controller->Number(scope));
             digest = digest * 1099511628211ULL + std::bit_cast<uint32_t>(result);
             auto pose = entity::bedrock::PlayerPose(c, attack, false);
