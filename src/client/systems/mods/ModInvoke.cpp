@@ -1,6 +1,7 @@
 #include "client/systems/mods/ModInternal.hpp"
 #include "util/Log.hpp"
 #include <cstdlib>
+#include <exception>
 #include <cstring>
 
 namespace perlin::mods {
@@ -96,7 +97,13 @@ namespace perlin::mods {
                              opId != abi::Op::PluginProfileGet && opId != abi::Op::PluginProfileReset &&
                              opId != abi::Op::PluginProfileEnable;
         const auto started = profile ? Clock::now() : Clock::time_point{};
-        const abi::Status status = InvokeOp(opId, ctx, reader, writer);
+        // An exception must not unwind through the compiled module.
+        abi::Status status = abi::Status::Failed;
+        try {
+            status = InvokeOp(opId, ctx, reader, writer);
+        } catch (const std::exception& e) {
+            Log("mods", "{}: {} failed: {}", mod.name, abi::NameOf(opId), e.what());
+        }
         if (profile) {
             mod.hostCalls.fetch_add(1, std::memory_order_relaxed);
             mod.hostNanos.fetch_add(

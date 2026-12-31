@@ -1,4 +1,5 @@
 #include "util/ModSocket.hpp"
+#include "util/PublicAddress.hpp"
 #include "util/Strings.hpp"
 #include "util/WebSocket.hpp"
 
@@ -778,6 +779,7 @@ namespace {
         SocketSet set;
         SocketOpenOptions opt;
         opt.id = 11;
+        opt.localNetwork = true;
         opt.webSocket = true;
         opt.url = "ws://127.0.0.1:" + std::to_string(listener.port) + "/x";
         opt.protocols = "chat";
@@ -825,6 +827,7 @@ namespace {
             SocketSet set;
             SocketOpenOptions opt;
             opt.id = 3;
+            opt.localNetwork = true;
             opt.url = "tcp://127.0.0.1:" + std::to_string(listener.port);
             EXPECT_EQ(set.Open(opt), SocketResult::Ok) << "raw open";
             EXPECT_EQ(set.Send(3, true, {'h', 'e', 'l', 'l', 'o'}), SocketResult::Ok) << "raw send";
@@ -852,6 +855,7 @@ namespace {
             SocketSet set;
             SocketOpenOptions opt;
             opt.id = 4;
+            opt.localNetwork = true;
             opt.webSocket = true;
             opt.url = "ws://127.0.0.1:" + std::to_string(listener.port);
             set.Open(opt);
@@ -884,6 +888,7 @@ namespace {
             SocketSet set;
             SocketOpenOptions opt;
             opt.id = 5;
+            opt.localNetwork = true;
             opt.webSocket = true;
             opt.url = "ws://127.0.0.1:" + std::to_string(listener.port);
             set.Open(opt);
@@ -894,6 +899,55 @@ namespace {
             EXPECT_EQ(events[1].code, 1009);
             EXPECT_EQ(events[1].text, "message too large");
         }
+    }
+
+    // Programs on this computer and in its network trust whoever can reach them.
+    TEST(WebSocket, ModsReachOnlyTheInternet) {
+        const auto isPublic = [](const char* text) {
+            sockaddr_in6 v6{};
+            v6.sin6_family = AF_INET6;
+            if (inet_pton(AF_INET6, text, &v6.sin6_addr) == 1)
+                return PublicAddress(reinterpret_cast<const sockaddr*>(&v6));
+            sockaddr_in v4{};
+            v4.sin_family = AF_INET;
+            EXPECT_EQ(inet_pton(AF_INET, text, &v4.sin_addr), 1) << text;
+            return PublicAddress(reinterpret_cast<const sockaddr*>(&v4));
+        };
+        for (const char* address :
+             {"1.1.1.1", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "::ffff:8.8.8.8"})
+            EXPECT_TRUE(isPublic(address)) << address;
+        for (const char* address : {"127.0.0.1",
+                                    "127.8.9.1",
+                                    "0.0.0.0",
+                                    "10.0.0.1",
+                                    "192.168.1.1",
+                                    "172.16.0.1",
+                                    "172.31.255.255",
+                                    "100.64.0.1",
+                                    "169.254.169.254",
+                                    "224.0.0.1",
+                                    "255.255.255.255",
+                                    "::",
+                                    "::1",
+                                    "::ffff:127.0.0.1",
+                                    "::7f00:1",
+                                    "fe80::1",
+                                    "fd00::1",
+                                    "ff02::1",
+                                    "64:ff9b::c0a8:101",
+                                    "2002:7f00:1::",
+                                    "2001:0:1::"})
+            EXPECT_FALSE(isPublic(address)) << address;
+
+        SocketSet set;
+        SocketOpenOptions options;
+        options.id = 1;
+        options.url = "tcp://127.0.0.1:9";
+        ASSERT_EQ(set.Open(options), SocketResult::Ok);
+        const auto events = Collect(set, 1);
+        ASSERT_EQ(events.size(), 1);
+        EXPECT_EQ(events[0].kind, SocketEvent::Kind::Close);
+        EXPECT_NE(events[0].error.find("local network"), std::string::npos) << events[0].error;
     }
 #endif
 }

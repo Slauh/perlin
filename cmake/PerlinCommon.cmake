@@ -13,6 +13,7 @@ set(PERLIN_COMMON_SOURCES
     src/util/Json.cpp
     src/util/LevelDat.cpp
     src/util/ModSocket.cpp
+    src/util/PublicAddress.cpp
     src/util/Nbt.cpp
     src/util/WebSocket.cpp
     src/world/level/block/Blocks.cpp

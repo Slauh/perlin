@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include "util/PublicAddress.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -44,35 +45,6 @@ namespace perlin {
         using Clock = std::chrono::steady_clock;
 
 #ifndef __EMSCRIPTEN__
-        bool PrivateAddress(const sockaddr* sa) {
-            if (sa->sa_family == AF_INET) {
-                const auto* v4 = reinterpret_cast<const sockaddr_in*>(sa);
-                const uint32_t a = ntohl(v4->sin_addr.s_addr);
-                return (a >> 24) == 127 || (a >> 24) == 10 || (a >> 24) == 0 || (a >> 16) == 0xC0A8 ||
-                       (a >> 20) == 0xAC1 || (a >> 16) == 0xA9FE || (a >> 22) == 0x191;
-            }
-            if (sa->sa_family == AF_INET6) {
-                const auto* v6 = reinterpret_cast<const sockaddr_in6*>(sa);
-                const uint8_t* b = reinterpret_cast<const uint8_t*>(&v6->sin6_addr);
-                bool loopback = true;
-                for (int i = 0; i < 15; i++)
-                    loopback = loopback && b[i] == 0;
-                if (loopback && (b[15] == 1 || b[15] == 0))
-                    return true;
-                if ((b[0] & 0xFE) == 0xFC || (b[0] == 0xFE && (b[1] & 0xC0) == 0x80))
-                    return true;
-                static const uint8_t mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
-                if (std::memcmp(b, mapped, 12) == 0) {
-                    const uint32_t a = (static_cast<uint32_t>(b[12]) << 24) |
-                                       (static_cast<uint32_t>(b[13]) << 16) |
-                                       (static_cast<uint32_t>(b[14]) << 8) | b[15];
-                    return (a >> 24) == 127 || (a >> 24) == 10 || (a >> 16) == 0xC0A8 || (a >> 20) == 0xAC1 ||
-                           (a >> 16) == 0xA9FE;
-                }
-            }
-            return false;
-        }
-
         bool ResolveSafe(const std::string& host, std::string& address, std::string& error) {
 #ifdef _WIN32
             static const bool started = [] {
@@ -91,7 +63,7 @@ namespace perlin {
             }
             bool ok = true;
             for (addrinfo* p = list; p; p = p->ai_next)
-                if (PrivateAddress(p->ai_addr))
+                if (!util::PublicAddress(p->ai_addr))
                     ok = false;
             if (ok) {
                 char buf[64] = {};

@@ -84,19 +84,4 @@ namespace perlin::mods::support {
         }
         return {};
     }
-
-    bool SafeRelative(const std::string& rel, fs::path& out) {
-        if (rel.empty() || rel.size() > 240 || rel.contains('\\') || rel.contains('\0'))
-            return false;
-        const fs::path path = fs::path(rel).lexically_normal();
-        if (path.is_absolute() || path.has_root_name() || path.has_root_directory())
-            return false;
-        for (const auto& part : path) {
-            const std::string s = part.string();
-            if (s == ".." || s.empty())
-                return false;
-        }
-        out = path;
-        return true;
-    }
 }

@@ -6,6 +6,7 @@
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
 #include "util/ModSocket.hpp"
+#include "util/RelativePath.hpp"
 #include "util/JsonText.hpp"
 
 #include <algorithm>
@@ -35,6 +36,7 @@ namespace perlin::server {
         std::map<std::string, std::string> settings;
         std::unique_ptr<util::SocketSet> sockets;
         std::set<std::string> topics; // of the bus
+        bool embedded = false;
     };
 
     namespace {
@@ -48,15 +50,10 @@ namespace perlin::server {
         }
 
         bool SafePath(const std::string& root, const std::string& rel, fs::path& out) {
-            if (rel.size() > 512 || rel.contains('\0'))
+            fs::path inside;
+            if (!rel.empty() && !util::SafeRelative(rel, inside))
                 return false;
-            const fs::path p = fs::path(rel).lexically_normal();
-            if (p.is_absolute() || p.has_root_name())
-                return false;
-            for (const auto& part : p)
-                if (part == "..")
-                    return false;
-            out = fs::path(root) / p;
+            out = fs::path(root) / inside;
             return true;
         }
 
@@ -134,6 +131,8 @@ namespace perlin::server {
             o.timeoutMs = r.timeoutMs;
             o.headers = r.headers;
             o.protocols = r.protocols;
+            // The operator of a dedicated server chooses its plugins. In the game they are mods.
+            o.localNetwork = !p->embedded;
             return FromSocket(p->sockets->Open(std::move(o)));
         });
         ops.Handle<Op::SocketSend>([this](Ctx& c, const abi::SocketSendRequest& r) -> Result<void> {
@@ -175,7 +174,7 @@ namespace perlin::server {
         ops.Handle<Op::StorageList>(
             [](Ctx& c, const abi::StorageListRequest& r) -> Result<abi::StorageListResponse> {
                 fs::path p;
-                if (!SafePath(c.dataDir, r.path.empty() ? "." : r.path, p))
+                if (!SafePath(c.dataDir, r.path, p))
                     return std::unexpected(Status::BadArguments);
                 abi::StorageListResponse out;
                 std::error_code ec;
@@ -452,6 +451,7 @@ namespace perlin::server {
                 return false;
             }
             plugin->permissions = embedded->permissions;
+            plugin->embedded = true;
             plugin->dataDir = (fs::path(worldDirectory) / "perlite_mods" / embedded->id).string();
         } else {
             const std::string id =
@@ -467,7 +467,13 @@ namespace perlin::server {
                                       std::string&) {
             PluginCall ctx{raw->info.name, raw->dataDir, raw->permissions};
             abi::Writer reply;
-            const Status status = ops.Call(ctx, op, in, reply, raw->permissions);
+            Status status = Status::Failed;
+            try {
+                status = ops.Call(ctx, op, in, reply, raw->permissions);
+            } catch (const std::exception& e) {
+                LogAt(LogLevel::Warn, "perlite", "[{}] operation {} failed: {}", raw->info.name, op,
+                      e.what());
+            }
             return mods::Reply(status, reply, out, cap);
         };
         const auto log = [pluginName](const std::string& text) {

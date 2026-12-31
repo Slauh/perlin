@@ -9,12 +9,33 @@
 #include <miniz.h>
 #include <limits>
 #include <utility>
+#include "client/systems/replay/ReplayFormat.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include <algorithm>
 #include <expected>
+#include <filesystem>
 
 namespace perlin {
     namespace {
+        // Mods open and write replays in the folder of replays or in their own. False outside of them.
+        bool KeepInReplays(const mods::CallContext& ctx, std::string& path) {
+            if (path.empty())
+                return true; // the default
+            std::error_code ec;
+            const auto real = std::filesystem::weakly_canonical(
+                std::filesystem::path(replay::ReplayDirectory()) / path, ec);
+            if (ec)
+                return false;
+            for (const std::string& folder : {replay::ReplayDirectory(), ctx.storageRoot}) {
+                const auto base = std::filesystem::weakly_canonical(folder, ec);
+                if (!ec && std::ranges::mismatch(base, real).in1 == base.end()) {
+                    path = real.string();
+                    return true;
+                }
+            }
+            return false;
+        }
+
         bool ConvertActor(const abi::LocalActorState& in, entity::LocalActor& out) {
             out.type = in.type;
             out.nameTag = in.nameTag;
@@ -154,11 +175,13 @@ namespace perlin {
             return deps.headless && deps.headless();
         });
         scope.Handle<Op::ReplaySubmit>(
-            [this](CallContext& ctx, const abi::ReplayActionData& req) -> std::expected<uint64_t, Status> {
+            [this](CallContext& ctx, abi::ReplayActionData req) -> std::expected<uint64_t, Status> {
                 if (!deps.studio)
                     return std::unexpected(Status::Unavailable);
                 if (static_cast<int>(req.action) < 0 || static_cast<int>(req.action) > 10)
                     return std::unexpected(Status::BadArguments);
+                if (!KeepInReplays(ctx, req.path) || !KeepInReplays(ctx, req.exportSettings.outputDir))
+                    return std::unexpected(Status::Denied);
                 const auto ticket = deps.studio().SubmitAutomation(req, ctx.plugin);
                 if (!ticket)
                     return std::unexpected(Status::Unavailable);

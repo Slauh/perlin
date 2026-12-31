@@ -47,7 +47,11 @@ TEST(ModSupport, RelativePathsCannotEscape) {
     EXPECT_FALSE(SafeRelative("../x", out)) << "parent escape";
     EXPECT_FALSE(SafeRelative("a/../../x", out)) << "parent escape after a segment";
     EXPECT_FALSE(SafeRelative("/etc/passwd", out)) << "absolute path";
+    EXPECT_FALSE(SafeRelative("//server/share", out)) << "network path";
     EXPECT_FALSE(SafeRelative("a\\b", out));
+    EXPECT_FALSE(SafeRelative("C:/x", out)) << "drive";
+    EXPECT_FALSE(SafeRelative("C:x", out)) << "folder of another drive";
+    EXPECT_FALSE(SafeRelative("a:hidden", out)) << "hidden stream of a file";
     EXPECT_FALSE(SafeRelative(std::string("a\0b", 3), out)) << "embedded nul";
     EXPECT_FALSE(SafeRelative(std::string(241, 'a'), out)) << "overlong path";
     EXPECT_TRUE(!SafeRelative("a/", out) || out == fs::path("a/")) << "trailing separator does not escape";

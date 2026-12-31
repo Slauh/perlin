@@ -5,6 +5,7 @@
 #include "client/features/mods/ModTiming.hpp"
 
 #include "client/systems/mods/ModManager.hpp"
+#include "client/systems/mods/ModSupport.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/ui/HudOverrides.hpp"
 #include "client/ui/HudRenderers.hpp"
@@ -621,10 +622,10 @@ namespace perlin {
 
         scope.Register(Op::PackRegister, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             const abi::PackRegistration p = r.read<abi::PackRegistration>();
-            if (!r.Ok() || p.path.empty() || p.path.size() > 256 || p.path.contains("..") ||
-                fs::path(p.path).is_absolute())
+            fs::path inside;
+            if (!r.Ok() || !mods::support::SafeRelative(p.path, inside))
                 return Status::BadArguments;
-            const std::string full = (fs::path(ctx.storageRoot) / p.path).lexically_normal().string();
+            const std::string full = (fs::path(ctx.storageRoot) / inside).string();
             std::error_code ec;
             if (p.enabled && !fs::exists(full, ec))
                 return Status::NotFound;
@@ -647,7 +648,9 @@ namespace perlin {
 
         scope.Register(Op::ShaderPackSet, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const std::string name = r.str();
-            if (!r.Ok() || name.size() > 128 || name.contains("..") || name.contains('/'))
+            fs::path file;
+            if (!r.Ok() ||
+                (!name.empty() && (!mods::support::SafeRelative(name, file) || file.has_parent_path())))
                 return Status::BadArguments;
             scope.PostMain([this, name] {
                 deps.options.shaderPack = name;

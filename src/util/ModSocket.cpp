@@ -1,4 +1,5 @@
 #include "util/ModSocket.hpp"
+#include "util/PublicAddress.hpp"
 #include "util/Strings.hpp"
 #include "util/WebSocket.hpp"
 
@@ -125,8 +126,8 @@ namespace perlin::util {
                     CloseHandle_(fd);
             }
 
-            bool Connect(const std::string& host, int port, int timeoutMs, const std::atomic<bool>& stop,
-                         std::string& err) {
+            bool Connect(const std::string& host, int port, int timeoutMs, bool localNetwork,
+                         const std::atomic<bool>& stop, std::string& err) {
                 InitNetwork();
                 addrinfo hints{};
                 hints.ai_family = AF_UNSPEC;
@@ -136,6 +137,15 @@ namespace perlin::util {
                 if (getaddrinfo(host.c_str(), portText.c_str(), &hints, &list) != 0 || !list) {
                     err = "cannot resolve " + host;
                     return false;
+                }
+                if (!localNetwork) {
+                    // One look-up decides and connects, so a name cannot change its address in between.
+                    for (const addrinfo* a = list; a; a = a->ai_next)
+                        if (!PublicAddress(a->ai_addr)) {
+                            freeaddrinfo(list);
+                            err = "connections to this computer or the local network are blocked";
+                            return false;
+                        }
                 }
                 const auto deadline = Clock::now() + std::chrono::milliseconds(timeoutMs);
                 std::string lastErr = "cannot connect";
@@ -494,7 +504,8 @@ namespace perlin::util {
         bool Connect() {
             ws::ParseUrl(options.url, url);
             const bool tls = url.scheme == "wss" || url.scheme == "tls";
-            return conn.Connect(url.host, url.port, options.timeoutMs, socket->stop, error) &&
+            return conn.Connect(url.host, url.port, options.timeoutMs, options.localNetwork, socket->stop,
+                                error) &&
                    (!tls || conn.Tls(url.host, options.timeoutMs, socket->stop, error));
         }
 

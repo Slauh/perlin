@@ -28,6 +28,7 @@ namespace perlin::util {
         int timeoutMs = 10000;
         std::vector<std::pair<std::string, std::string>> headers;
         std::string protocols;
+        bool localNetwork = false; // may also reach this computer and its network
     };
 
     enum class SocketResult { Ok, BadArguments, Unavailable, NotFound };

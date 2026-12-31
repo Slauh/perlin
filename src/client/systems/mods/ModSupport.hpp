@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "perlin/abi.hpp"
+#include "util/RelativePath.hpp"
 
 namespace perlin::mods::support {
     struct PermissionName {
@@ -22,5 +23,5 @@ namespace perlin::mods::support {
     int64_t UnixMs();
     bool ReadFile(const std::string& path, std::vector<uint8_t>& out);
     std::string EmbeddedManifest(const std::string& path);
-    bool SafeRelative(const std::string& rel, std::filesystem::path& out);
+    using util::SafeRelative;
 }

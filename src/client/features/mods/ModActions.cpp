@@ -484,7 +484,8 @@ namespace perlin {
             if (!r.Ok() || text.empty() || text.size() > 65536)
                 return Status::BadArguments;
             scope.PostMain([this, text = std::move(text)] {
-                if (deps.window.Available())
+                // Not while the player works in another program, where they would paste it unseen.
+                if (deps.window.Available() && deps.window.Focused())
                     deps.window.SetClipboard(text);
             });
             return Status::Ok;
