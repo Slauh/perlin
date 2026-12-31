@@ -9,32 +9,23 @@ if(NOT TARGET conduit::conduit)
     endif()
     set(PERLIN_CONDUIT_DIR "${_local_default}" CACHE PATH "Optional separate local Conduit checkout")
     unset(_local_default)
-    set(_perlin_conduit_revision "9e93195074579fd6ccd52b1936299f394dc4e4d6")
-    # An older build folder keeps the commit that was pinned then. Follow the pin unless another tag was chosen.
-    if(PERLIN_CONDUIT_TAG STREQUAL PERLIN_CONDUIT_PINNED
-            OR PERLIN_CONDUIT_TAG STREQUAL "b1a9baf232691263d12b4e3ec6fb2e987be7c264")
+    # An older build folder keeps the commit that was pinned then.
+    if(DEFINED PERLIN_CONDUIT_PINNED AND PERLIN_CONDUIT_TAG STREQUAL PERLIN_CONDUIT_PINNED)
         unset(PERLIN_CONDUIT_TAG CACHE)
+        unset(PERLIN_CONDUIT_PINNED CACHE)
     endif()
-    set(PERLIN_CONDUIT_PINNED "${_perlin_conduit_revision}" CACHE INTERNAL "The Conduit commit that Perlin pins")
-    set(PERLIN_CONDUIT_TAG "${_perlin_conduit_revision}" CACHE STRING "Conduit Git commit, branch or tag")
+    set(PERLIN_CONDUIT_TAG "main" CACHE STRING "Conduit Git commit, branch or tag")
     set(CONDUIT_BUILD_TESTS OFF CACHE BOOL "Build Conduit tests")
     set(CONDUIT_INSTALL OFF CACHE BOOL "Generate Conduit install target")
     if(PERLIN_CONDUIT_DIR)
         add_subdirectory("${PERLIN_CONDUIT_DIR}" "${CMAKE_BINARY_DIR}/_deps/conduit-build")
     else()
         include(FetchContent)
-        set(_perlin_conduit_repository "https://github.com/theperlinproject/conduit.git")
-        if(PERLIN_CONDUIT_TAG STREQUAL _perlin_conduit_revision)
-            # A fresh clone can fetch the pinned commit from the source branch of the Conduit PR.
-            set(_perlin_conduit_repository "https://github.com/NaySurGithub/conduit.git")
-        endif()
         FetchContent_Declare(conduit
-            GIT_REPOSITORY "${_perlin_conduit_repository}"
+            GIT_REPOSITORY https://github.com/theperlinproject/conduit.git
             GIT_TAG "${PERLIN_CONDUIT_TAG}")
         FetchContent_MakeAvailable(conduit)
-        unset(_perlin_conduit_repository)
     endif()
-    unset(_perlin_conduit_revision)
 endif()
 
 if(PERLIN_UWP)
