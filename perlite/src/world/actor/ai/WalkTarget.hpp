@@ -26,6 +26,10 @@ namespace perlin::server::actor {
         bool flying = false, swimming = false, hostile = false;
         const Session* threat = nullptr;
     };
+    inline bool UnderCover(const Level& level, double x, double y, double z) {
+        const auto at = blockAt(x, y, z);
+        return level.surfaceY(at.x, at.z) > at.y;
+    }
     inline std::optional<Goal> ChooseWalkTarget(const Level& level, Random& random, const Position& pos,
                                                 const Body& body, std::string_view name, WalkQuery q) {
         const auto base = blockAt(pos);
@@ -63,6 +67,8 @@ namespace perlin::server::actor {
                 level.collides(body, x + 0.5, y, z + 0.5))
                 continue;
             if (q.swimming && !q.flying && !water)
+                continue;
+            if (!q.flying && !q.swimming && BlockLeaves(floorBlock))
                 continue;
             const auto& floorName = registry.Name(floorBlock);
             float score = 0;

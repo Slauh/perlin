@@ -91,10 +91,10 @@ namespace perlin::server::actor {
     }
 
     void findPath(Self<ReadWrite<Goal>, Read<Position>, Read<Age>, Has<Creature>,
-                       Maybe<Flies, Swims, InWater, OnGround, PathDelay>, Shape>
+                       Maybe<Flies, Swims, InWater, OnGround, PathDelay, Decided, Target, MoveOrder>, Shape>
                       self,
                   Reach<GroundPath> paths, Change<GroundPath> path, Change<PathDelay> delays,
-                  Shared<Level> level, SharedWrite<Budget> budget) {
+                  Change<Goal> goals, Shared<Level> level, SharedWrite<Budget> budget) {
         constexpr int kSearchEveryTicks = 20;
         const auto [goal, position, age] = *self;
         const bool beta = level->server.config.Beta();
@@ -108,10 +108,15 @@ namespace perlin::server::actor {
         const Ground ground(*level, bodyOf(self, self), mode);
         const Node start = nodeAt(position.x, position.y + 0.1, position.z);
         const Node end = nodeAt(goal.nextX, goal.nextY, goal.nextZ);
-        if (const auto* known = paths.find<GroundPath>(self);
-            known && (navigation::Distance(known->goal, end) > 3 ||
-                      !advance(*paths.find<GroundPath>(self), position, ground))) {
+        if (auto* known = paths.find<GroundPath>(self);
+            known && (navigation::Distance(known->goal, end) > 3 || !advance(*known, position, ground))) {
+            const bool walked = known->next >= known->nodes.size();
             path.remove(self);
+            // The way ends as close to the goal as a stroller can get.
+            if (!beta && walked && !self.has<Decided>() && !self.has<Target>() && !self.has<MoveOrder>()) {
+                goals.remove(self);
+                return;
+            }
         }
         const auto* delay = self.find<PathDelay>();
         if (!paths.find<GroundPath>(self) && (self.has<OnGround>() || flying || aquatic) &&

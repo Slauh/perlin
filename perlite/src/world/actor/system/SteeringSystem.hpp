@@ -8,9 +8,10 @@
 
 namespace perlin::server::actor {
     inline void steer(Self<Read<Goal>, Read<Position>, Read<Pace>, ReadWrite<Velocity>, ReadWrite<Rotation>,
-                           Maybe<Target, GroundPath, MoveOrder, Flies, Swims, InWater, OnGround>>
+                           Maybe<Target, GroundPath, MoveOrder, Flies, Swims, InWater, OnGround>, Shape>
                           self,
                       Change<Goal> goals) {
+        constexpr double kHighestStep = 1.3;
         const auto [goal, position, pace, velocity, rotation] = *self;
         const bool flies = self.has<Flies>(), swims = self.has<Swims>(), inWater = self.has<InWater>();
         const bool ordered = self.has<MoveOrder>(), chases = self.has<Target>();
@@ -36,8 +37,11 @@ namespace perlin::server::actor {
             velocity.x *= most / speed;
             velocity.z *= most / speed;
         }
-        if (!flies && !swims && onGround && goal.nextY > position.y + 0.4) {
-            velocity.y = 0.42;
+        if (!flies && !swims && onGround) {
+            const double rise = goal.nextY - position.y, reach = std::max(1.0f, bodyOf(self, self).width);
+            if (rise > 0.4 && rise < kHighestStep && distance * distance < reach) {
+                velocity.y = 0.42;
+            }
         }
         if (floats) {
             velocity.y += std::clamp((goal.nextY - position.y) * 0.02, -0.05, 0.05);

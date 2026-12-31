@@ -105,6 +105,23 @@ namespace {
         CHECK(zombie.get<Velocity>().z < -0.3 && zombie.get<Velocity>().y == 0.4);
     }
 
+    void stepsUpRightInFrontOfTheBlock() {
+        entt::registry world;
+        const auto zombie = make(world, "minecraft:zombie");
+        zombie.emplace_or_replace<Rotation>();
+        zombie.emplace<OnGround>();
+        const auto jumpsTo = [&](double z, double y) {
+            zombie.get<Velocity>() = {};
+            zombie.emplace_or_replace<Goal>(Goal{0, y, z, 0, y, z});
+            turn<steer>(world)(zombie);
+            return zombie.get<Velocity>().y > 0;
+        };
+        CHECK(jumpsTo(0.9, 1));
+        CHECK(!jumpsTo(6, 1));
+        CHECK(!jumpsTo(0.9, 5));
+        CHECK(!jumpsTo(0.9, 0));
+    }
+
     void statesEndWithTheirTime() {
         entt::registry world;
         world.ctx().emplace<Outbox>();
@@ -142,6 +159,7 @@ int main() {
     turnsOnlyReachMatchingActors();
     pushesFollowTheMob();
     walkingKeepsAPush();
+    stepsUpRightInFrontOfTheBlock();
     statesEndWithTheirTime();
     std::printf("actor_systems_test: %d failures\n", g_failed);
     return g_failed ? 1 : 0;

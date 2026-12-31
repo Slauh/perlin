@@ -13,10 +13,10 @@ namespace perlin::server::actor {
     }
 
     void findPath(Self<ReadWrite<Goal>, Read<Position>, Read<Age>, Has<Creature>,
-                       Maybe<Flies, Swims, InWater, OnGround, PathDelay>, Shape>
+                       Maybe<Flies, Swims, InWater, OnGround, PathDelay, Decided, Target, MoveOrder>, Shape>
                       self,
                   Reach<GroundPath> paths, Change<GroundPath> path, Change<PathDelay> delays,
-                  Shared<Level> level, SharedWrite<Budget> budget);
+                  Change<Goal> goals, Shared<Level> level, SharedWrite<Budget> budget);
 
     inline void forgetPath(Self<Read<GroundPath>, Without<Goal>> self, Change<GroundPath> paths) {
         paths.remove(self);
