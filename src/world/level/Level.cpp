@@ -645,7 +645,7 @@ namespace perlin {
             }
     }
 
-    void Level::PrioritizeBreak(int x, int z) {
+    void Level::PrioritizeEdit(int x, int z) {
         std::lock_guard lock(mutex);
         const ChunkPos pos{x >> 4, z >> 4};
         // A fresh edit is normally at the tail. Promote the existing notification
@@ -653,7 +653,7 @@ namespace perlin {
         const auto entry = std::find_if(dirty.rbegin(), dirty.rend(), [&](const DirtyEntry& d) {
             return d.pos == pos;
         });
-        if (entry == dirty.rend() || entry->localBreak)
+        if (entry == dirty.rend() || entry->localEdit)
             return;
         dirty.erase(std::prev(entry.base()));
         dirty.push_front({pos, true});
@@ -689,12 +689,12 @@ namespace perlin {
         const size_t count = std::min(limit, dirty.size());
         out.reserve(out.size() + count);
         for (size_t i = 0; i < count; ++i) {
-            const auto [pos, localBreak] = dirty.front();
+            const auto [pos, localEdit] = dirty.front();
             dirty.pop_front();
             const auto it = chunks.find(pos);
             DirtyChunk d;
             d.pos = pos;
-            d.localBreak = localBreak;
+            d.localEdit = localEdit;
             if (it != chunks.end()) {
                 it->second.queued = false;
                 d.exists = true;

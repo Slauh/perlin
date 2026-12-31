@@ -139,7 +139,7 @@ namespace perlin {
         uint64_t firstSeen = 0;
         uint64_t readyAt = 0;
         bool lodOnly = false;
-        bool localBreak = false;
+        bool localEdit = false;
     };
 
     class Level {
@@ -153,7 +153,7 @@ namespace perlin {
         void MarkAllDirty();
         // The light on the border of these chunks changed, so their neighbours have to be drawn again.
         void MarkBorderLight(const std::vector<ChunkPos>& changed);
-        void PrioritizeBreak(int x, int z);
+        void PrioritizeEdit(int x, int z);
         static uint64_t NowMs();
 
         struct SnapshotCell {
@@ -321,7 +321,7 @@ namespace perlin {
         std::mutex drainMutex;
         struct DirtyEntry {
             ChunkPos pos;
-            bool localBreak = false;
+            bool localEdit = false;
         };
         std::deque<DirtyEntry> dirty;
         // Reader/writer: block reads (physics, rendering, the mesher's lighting) share it; chunk and

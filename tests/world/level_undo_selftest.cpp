@@ -18,22 +18,22 @@ TEST(LevelUndo, DrainsDirtyChunksInBatches) {
         level.EnsureChunk(i, 0);
     level.SetBlock(-1, 70, 0, 0);
     level.SetBlock(16, 70, 0, 0);
-    level.PrioritizeBreak(-1, 0);
-    level.PrioritizeBreak(16, 0);
-    level.PrioritizeBreak(-1, 0);
+    level.PrioritizeEdit(-1, 0);
+    level.PrioritizeEdit(16, 0);
+    level.PrioritizeEdit(-1, 0);
     EXPECT_TRUE(level.DrainDirty(batch, false, 2));
     ASSERT_EQ(batch.size(), 2);
-    EXPECT_TRUE(batch[0].localBreak);
-    EXPECT_TRUE(batch[1].localBreak);
+    EXPECT_TRUE(batch[0].localEdit);
+    EXPECT_TRUE(batch[1].localEdit);
     EXPECT_EQ(batch[0].pos.x, 1);
     EXPECT_EQ(batch[1].pos.x, -1);
     level.SetBlock(-1, 70, 0, 4);
     level.DrainDirty(batch);
     ASSERT_EQ(batch.size(), 303);
-    EXPECT_FALSE(batch.back().localBreak);
+    EXPECT_FALSE(batch.back().localEdit);
     EXPECT_EQ(batch.back().pos.x, -1);
     for (int i = 2; i < 302; ++i) {
-        ASSERT_FALSE(batch[i].localBreak);
+        ASSERT_FALSE(batch[i].localEdit);
         ASSERT_EQ(batch[i].pos.x, i);
     }
 }
