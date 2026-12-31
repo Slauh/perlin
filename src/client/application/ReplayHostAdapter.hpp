@@ -38,6 +38,10 @@ namespace perlin {
         bool Running() const override;
         bool PickMediaFile() override;
         void SetStatusHint(const std::string& text) override;
+        void ShowExportProgress(const std::string& text, float fraction) override;
+        bool TakeExportCancel() override;
+        bool PublishMedia(const std::string& path) override;
+        void ShowMedia(const std::string& path) override;
         bool LoadingDone() const override;
         void ResetLoading() override;
         bool PauseOpen() const override;

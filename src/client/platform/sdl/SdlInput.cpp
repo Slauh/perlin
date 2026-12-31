@@ -637,6 +637,8 @@ void AppPlatform_SDL::ApplyFinger(const perlin::FingerEvent& finger, perlin::Inp
 void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
     if (args.headless && e.type != SDL_EVENT_QUIT)
         return;
+    if (exportWindow.Handle(e))
+        return;
     perlin::Input* input = game ? &game->GetInput() : nullptr;
 #if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
     if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {

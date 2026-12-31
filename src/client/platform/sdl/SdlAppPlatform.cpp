@@ -748,6 +748,7 @@ void AppPlatform_SDL::PumpFrame() {
 #endif
     perlin::performance::SetForeground(!args.hidden && WindowFocused() && !WindowMinimized());
     SyncWindowMetrics();
+    exportWindow.Update();
 #if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
     if (WindowFocused() && !WindowMinimized()) {
         PumpGamepad();
@@ -900,6 +901,7 @@ void AppPlatform_SDL::Run() {
 }
 
 void AppPlatform_SDL::Shutdown() {
+    exportWindow.Close();
     if (game) {
         game->Shutdown();
         game.reset();

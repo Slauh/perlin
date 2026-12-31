@@ -402,9 +402,12 @@ namespace perlin::replay {
             watchUi.hideHud = !watchUi.hideHud;
         else if (id == ui::watch::kSave)
             OpenClip();
-        else if (id == ui::watch::kFolder)
-            ExportOpenFolder();
-        else if (const int view = ui::studio::ChosenOf(id, ui::watch::kView); view >= 0) {
+        else if (id == ui::watch::kFolder) {
+            if (exportUi.published)
+                host.ShowMedia(exportUi.lastOutput);
+            else
+                ExportOpenFolder();
+        } else if (const int view = ui::studio::ChosenOf(id, ui::watch::kView); view >= 0) {
             SetView(static_cast<View>(view));
             if (Touching() && CurrentView() == View::Free)
                 StartFlying();
@@ -446,6 +449,7 @@ namespace perlin::replay {
         model.film = !timeline.camera.empty();
         model.speeds = watchUi.speeds;
         model.folder = replayUi.statusOpensFolder;
+        model.gallery = exportUi.published;
         model.view = CurrentView();
         model.durationMs = replayCtl.DurationMs();
         model.timeMs = watchUi.drag != WatchUi::Drag::Idle ? replayUi.scrubMs : replayCtl.SeekTargetMs();

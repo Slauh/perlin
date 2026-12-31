@@ -45,6 +45,28 @@ import java.io.OutputStream;
 public class PerlinActivity extends SDLActivity {
     private final GameSignals gameSignals = new GameSignals();
 
+    private final ExportScreen exportScreen = new ExportScreen(this);
+    private final MediaGallery gallery = new MediaGallery(this);
+
+    // The native side calls these four by name, all with the same parameters.
+    public boolean showExportProgress(String text, int permille) {
+        exportScreen.show(text, permille);
+        return true;
+    }
+
+    public boolean takeExportCancel(String unused, int alsoUnused) {
+        return exportScreen.takeCancel();
+    }
+
+    public boolean publishMedia(String path, int unused) {
+        return gallery.publish(path);
+    }
+
+    public boolean showMedia(String path, int unused) {
+        gallery.show(path);
+        return true;
+    }
+
     // JNI entry point called by the SDL client thread.
     public int[] perlinGameUpdate(int phase) {
         return gameSignals.update(this, phase);

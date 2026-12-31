@@ -50,7 +50,8 @@ namespace perlin::ui {
         bool hud = true;
         bool film = false; // the replay has a camera path of its own
         bool speeds = false;
-        bool folder = false; // the status is about a finished video
+        bool folder = false;  // the status is about a finished video
+        bool gallery = false; // which the device shows among its own
         watch::View view = watch::View::Player;
         double timeMs = 0, durationMs = 0, startMs = 0, endMs = 0;
         double pointedMs = -1; // the time under the pointer

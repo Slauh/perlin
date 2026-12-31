@@ -90,6 +90,23 @@ public:
     virtual void OpenUrl(const std::string& url) {
         (void)url;
     }
+    // Shows how far a video export is while the window itself stands still. No text ends it.
+    virtual void ShowExportProgress(const std::string& text, float fraction) {
+        (void)text;
+        (void)fraction;
+    }
+    // Whether the user pressed Cancel there since the last call.
+    virtual bool TakeExportCancel() {
+        return false;
+    }
+    // Puts a finished file where the pictures and videos of the device are. False without such a place.
+    virtual bool PublishMedia(const std::string& path) {
+        (void)path;
+        return false;
+    }
+    virtual void ShowMedia(const std::string& path) {
+        (void)path;
+    }
     virtual bool PickFile(const std::string& kind) {
         (void)kind;
         return false;

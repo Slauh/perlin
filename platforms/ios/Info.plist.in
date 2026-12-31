@@ -88,6 +88,8 @@
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Perlin uses your microphone when a plugin requests audio recording.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Perlin puts the videos and pictures that you save from a replay into your photos.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Perlin looks for games on your local network (LAN worlds and nearby servers).</string>
     <key>ITSAppUsesNonExemptEncryption</key>

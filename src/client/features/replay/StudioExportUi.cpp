@@ -424,7 +424,10 @@ namespace perlin::replay {
         } else if (hover == "ex_sound") {
             u.cfg.sound = !u.cfg.sound;
         } else if (hover == "ex_lastoutput") {
-            host.OpenUrl(paths::FileUrl(u.lastOutput));
+            if (u.published)
+                host.ShowMedia(u.lastOutput);
+            else
+                host.OpenUrl(paths::FileUrl(u.lastOutput));
         } else if (hover == "ex_openfolder") {
             ExportOpenFolder();
         } else if (hover == "ex_dl") {

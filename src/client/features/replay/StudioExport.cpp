@@ -18,6 +18,7 @@
 #include <iostream>
 #include <utility>
 #include "util/Log.hpp"
+#include "util/Platform.hpp"
 #include "util/FileIo.hpp"
 
 namespace perlin::replay {
@@ -479,6 +480,7 @@ namespace perlin::replay {
                                              : abi::ReplayExportState::Succeeded;
         lastExportError = err;
         host.SetStatusHint("");
+        host.ShowExportProgress({}, 0);
         replayUi.hideHud = j.savedHideHud;
         replayCtl.SetSpeed(j.savedSpeed);
         replayCtl.SetPaused(j.savedPaused);
@@ -504,14 +506,19 @@ namespace perlin::replay {
             message = "Export cancelled (" + std::to_string(j.frame) + " frames kept)";
         } else {
             exportUi.lastOutput = j.outPath;
-            message = (j.screenshot ? "Screenshot saved: " : "Video saved: ") +
-                      fs::path(j.outPath).filename().string();
+            exportUi.published = host.PublishMedia(j.outPath);
+            message = exportUi.published ? std::string("Saved to your gallery: ")
+                      : j.screenshot     ? std::string("Screenshot saved: ")
+                                         : std::string("Video saved: ");
+            message += fs::path(j.outPath).filename().string();
             Log("export", "wrote {} in {} s", j.outPath, Num(secs, 1));
         }
         Log("export", "{}", message);
         exportUi.status = message;
         SetStatus(message);
-        replayUi.statusOpensFolder = err.empty() && !cancelled;
+        // A phone has no folder to open, only its gallery.
+        replayUi.statusOpensFolder =
+            err.empty() && !cancelled && (exportUi.published || !platform::kMobile);
         replayUi.statusUntil = Clock::now() + std::chrono::seconds(12);
         if (!cancelled && err.empty() && !exportUi.queue.empty())
             ExportStartNext();
@@ -634,7 +641,7 @@ namespace perlin::replay {
             j.targetInitialized = true;
             Log("export", "{} capture target", j.offscreen ? "offscreen" : "window");
         }
-        if (!host.Running() || PressedBack()) {
+        if (!host.Running() || PressedBack() || host.TakeExportCancel()) {
             ExportFinish(true, "");
             return;
         }
@@ -671,6 +678,9 @@ namespace perlin::replay {
                      " left";
             }
             host.SetStatusHint(t);
+            if (j.offscreen && !j.screenshot)
+                host.ShowExportProgress(t, static_cast<float>(done) /
+                                               static_cast<float>(std::max<long long>(1, j.total)));
         }
         if (j.written.load() != j.lastWritten) {
             j.lastWritten = j.written.load();

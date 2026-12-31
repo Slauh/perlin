@@ -446,6 +446,7 @@ namespace perlin::replay {
 
         struct ExportUi {
             bool open = false, cfgLoaded = false, catQueried = false, leftDown = false;
+            bool published = false; // the last output is in the gallery of the device
             int tab = 0, scroll = 0;
             ui::ScrollbarDrag scrollDrag;
             std::string focus, signature, status, lastOutput;

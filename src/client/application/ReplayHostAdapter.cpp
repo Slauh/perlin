@@ -31,6 +31,22 @@ namespace perlin {
         deps.setStatusHint(text);
     }
 
+    void ReplayHostAdapter::ShowExportProgress(const std::string& text, float fraction) {
+        deps.platform->ShowExportProgress(text, fraction);
+    }
+
+    bool ReplayHostAdapter::TakeExportCancel() {
+        return deps.platform->TakeExportCancel();
+    }
+
+    bool ReplayHostAdapter::PublishMedia(const std::string& path) {
+        return deps.platform->PublishMedia(path);
+    }
+
+    void ReplayHostAdapter::ShowMedia(const std::string& path) {
+        deps.platform->ShowMedia(path);
+    }
+
     bool ReplayHostAdapter::LoadingDone() const {
         return deps.loading.done;
     }

@@ -122,9 +122,10 @@ elseif(WIN32)
     target_link_libraries(Perlin PRIVATE ws2_32 crypt32 dbghelp advapi32 user32 gdi32 bcrypt iphlpapi winhttp shell32 msi)
 elseif(PERLIN_IOS)
 
-    set(PERLIN_IOS_OBJC "${CMAKE_CURRENT_SOURCE_DIR}/src/client/platform/ios/DocumentPicker.mm")
-    target_sources(Perlin PRIVATE "${PERLIN_IOS_OBJC}")
-    set_source_files_properties("${PERLIN_IOS_OBJC}" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+    set(PERLIN_IOS_OBJC "${CMAKE_CURRENT_SOURCE_DIR}/src/client/platform/ios/DocumentPicker.mm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/platform/ios/ExportMedia.mm")
+    target_sources(Perlin PRIVATE ${PERLIN_IOS_OBJC})
+    set_source_files_properties(${PERLIN_IOS_OBJC} PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     target_link_libraries(Perlin PRIVATE "-framework Foundation"
         "-framework UIKit" "-framework QuartzCore" "-framework Metal" "-framework GameController" "-framework AVFoundation"
         "-framework UniformTypeIdentifiers")

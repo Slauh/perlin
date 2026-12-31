@@ -4,6 +4,7 @@
 #include "client/systems/bindings/KeyMapping.hpp"
 #include "client/systems/input/TouchControls.hpp"
 #include "client/platform/AppPlatform.hpp"
+#include "client/platform/sdl/ExportWindow.hpp"
 #include "client/platform/sdl/SdlDevices.hpp"
 #include "client/systems/input/Input.hpp"
 #include "client/platform/sdl/CursorCapturePolicy.hpp"
@@ -99,6 +100,11 @@ private:
     bool WindowMinimized() const override;
     void OpenUrl(const std::string& url) override;
     bool PickFile(const std::string& kind) override;
+    void ShowExportProgress(const std::string& text, float fraction) override;
+    bool TakeExportCancel() override;
+    bool PublishMedia(const std::string& path) override;
+    void ShowMedia(const std::string& path) override;
+    perlin::platform::ExportWindow exportWindow;
     bool TakeSurfaceChanged() override;
     void SetCursorCaptured(bool captured) override;
     void SetFullscreen(bool fullscreen, perlin::display::FullscreenMode mode = {}) override;

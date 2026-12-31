@@ -25,6 +25,15 @@ namespace perlin::replay {
         }
 
         virtual void SetStatusHint(const std::string& text) = 0;
+        // See the platform: an export does not draw into the window.
+        virtual void ShowExportProgress(const std::string&, float) {}
+        virtual bool TakeExportCancel() {
+            return false;
+        }
+        virtual bool PublishMedia(const std::string&) {
+            return false;
+        }
+        virtual void ShowMedia(const std::string&) {}
 
         virtual bool LoadingDone() const = 0;
         virtual void ResetLoading() = 0;

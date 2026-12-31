@@ -17,6 +17,10 @@ The world fills the window. The controls lie at the bottom and go away after thr
 
 While recording, Perlin sets a *Kill* marker when another player dies within five seconds of a hit by the recorded player, and a *Death* marker when the recorded player dies. Servers that never tell the client about a death leave no marker.
 
+### On a phone
+
+The controls are larger, keep out of rounded corners and answer to fingers. A tap on the world brings them back. *Free*, or a tap on the world in that view, brings the sticks of the game to fly; the pause button ends the flight. In the Studio a tap on the picture does the same. A finished video goes into the gallery (*Movies/Perlin* on Android, the photo library on iOS), and *Show* opens it.
+
 ## FFmpeg and platform encoders
 
 Every release target uses the pinned FFmpeg 7.1.6 library-only SDK. No `ffmpeg`, `ffmpeg.exe`, `ffprobe`, or `ffplay` is built or packaged. The build cache is keyed by target ABI, SDK, compiler, runtime and configuration. End users do not compile FFmpeg. Use a clean installation directory when replacing a release that previously bundled an executable. Windows builds use the matching MSVC developer environment plus MSYS2 (`make`, `diffutils` and optionally NASM; set `PERLIN_MSYS2_ROOT` if needed); a prebuilt matching static SDK can be supplied through `FFMPEG_ROOT`. Visual Studio multi-configuration builds also prepare a separate Debug CRT SDK (`FFMPEG_ROOT_DEBUG` if supplied manually). Use a Release Ninja preset to build just one SDK.
@@ -46,7 +50,7 @@ An export records the game sound along with the picture (Export > Output > *Game
 - Frames are captured without waiting: the renderer keeps drawing the next frame while finished frames are scaled and encoded on a separate thread (memory is capped, so a slow encoder just throttles the renderer).
 - VSync is switched off while exporting, and only the first frame waits for the world to be fully drawn; later frames wait one step.
 - The default x264/x265 preset is now `veryfast` (change it under Advanced > Encoder preset).
-- Progress is shown in its own small window ("Frame 12/300", a progress bar, percent, speed, time left, and a Cancel button; Esc also cancels) and in the main window's title. Nothing is drawn into the frames being captured, so there is no flicker and nothing can leak into the video. Platforms without that window fall back to an on-screen panel.
+- While the video is written the window of the game stands still. A small window of its own shows the percentage, the speed and the time left, with a Cancel button; Esc cancels too. On Android and iOS the same shows over the game.
 - Replay camera: WASD flies the free camera with smooth acceleration. Hold the right mouse button (or press Tab) to look with the mouse; then Space/Shift go up and down, arrow keys turn and scroll changes speed. The game HUD and HUD mods are hidden during replays unless *Hide HUD* is off. The crosshair belongs to the HUD and only shows in the view of the recorded player.
 
 ## Editing a film

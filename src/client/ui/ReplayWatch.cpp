@@ -196,16 +196,17 @@ namespace perlin::ui {
         void DrawStatus(SceneBuilder& d, const WatchModel& m, const WatchLayout& l, int guiW, int guiH) {
             if (m.status.empty())
                 return;
-            constexpr float folderWidth = 70;
+            const float grow = m.touch.on ? 6.0f : 0.0f, folderWidth = 70, high = 22 + grow;
             const float extra = m.folder ? folderWidth + 4 : 0;
             const float w = std::min(TextWidth(m.status) + 14 + extra, static_cast<float>(guiW) - 16);
             const float x = std::floor((static_cast<float>(guiW) - w) / 2);
-            const float y = m.shown ? l.y - 42 : static_cast<float>(guiH) - 40 - m.touch.bottom;
-            Panel(d, x, y, w, 22, 25);
-            Text(d, x + 7, y + 7, w - 13 - extra, m.status, kTextColor, "left", 26);
+            const float bottom = m.shown ? l.y - 20 : static_cast<float>(guiH) - 18 - m.touch.bottom;
+            const float y = bottom - high;
+            Panel(d, x, y, w, high, 25);
+            Text(d, x + 7, y + (high - 8) / 2, w - 13 - extra, m.status, kTextColor, "left", 26);
             if (m.folder)
-                Button(d, watch::kFolder, x + w - folderWidth - 3, y + 3, folderWidth, 16, "Open folder",
-                       {.z = 27});
+                Button(d, watch::kFolder, x + w - folderWidth - 3, y + 3, folderWidth, 16 + grow,
+                       m.gallery ? "Show" : "Open folder", {.z = 27});
         }
     }
 
