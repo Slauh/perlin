@@ -71,7 +71,7 @@ namespace perlin {
         input.pauseOnLostFocus = false;
         inputManager.SetControlTick(player.TickCount());
         for (const auto& c : control->TakeCommands()) {
-            if (c.op == "command" || c.op == "chat")
+            if (c.op == "command" || c.op == "chat" || c.op == "respawn")
                 state.commandError.clear();
             if (c.op == "input" || c.op == "release") {
                 std::bitset<kActionCount> actions;
@@ -109,6 +109,11 @@ namespace perlin {
                 if (!session || !session->Connection().InGame())
                     state.commandError = "Not connected";
                 else if (!(c.op == "command" ? session->SendCommand(c.text) : session->SendChat(c.text)))
+                    state.commandError = "Send failed";
+            } else if (c.op == "respawn") {
+                if (!session || !session->Connection().InGame())
+                    state.commandError = "Not connected";
+                else if (!session->Actions().RequestRespawn())
                     state.commandError = "Send failed";
             } else if (c.op == "probe") {
                 state.hasProbe = true;

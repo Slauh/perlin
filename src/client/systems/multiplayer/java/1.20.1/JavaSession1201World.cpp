@@ -535,6 +535,7 @@ namespace perlin {
             return false;
         }
         in.U64();
+        bool respawnScreen = true;
         if (respawn) {
             mode = in.U8();
             in.U8();
@@ -543,7 +544,7 @@ namespace perlin {
             game.Loading().grantedRadius = std::min(in.Var(), 32u);
             game.javaPlay.state1201.simulationDistance = in.Var();
             in.U8();
-            in.U8();
+            respawnScreen = in.U8() != 0;
         }
         in.U8();
         bool flat = in.U8() != 0;
@@ -567,8 +568,10 @@ namespace perlin {
             const bool changed = game.javaPlay.worldKey != key || game.javaPlay.wireDimension != wire;
             if (!RespawnWorld(mode, wire, difficulty, flat, changed))
                 return false;
-        } else if (!JoinWorld(eid, mode, wire, 0, flat)) {
-            return false;
+        } else {
+            if (!JoinWorld(eid, mode, wire, 0, flat))
+                return false;
+            game.World().settings.rules["doimmediaterespawn"] = respawnScreen ? 0 : 1;
         }
 
         game.javaPlay.predictions = {};

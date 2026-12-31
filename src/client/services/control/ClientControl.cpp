@@ -136,7 +136,8 @@ namespace perlin {
             auto& c = *command;
             bool valid = c.op == "input" || c.op == "look" || c.op == "command" || c.op == "chat" ||
                          c.op == "key" || c.op == "character" || c.op == "pointer" || c.op == "scroll" ||
-                         c.op == "mouse" || c.op == "release" || c.op == "shutdown" || c.op == "probe";
+                         c.op == "mouse" || c.op == "release" || c.op == "shutdown" || c.op == "probe" ||
+                         c.op == "respawn";
             const bool validKey =
                 c.op == "character" ? c.key > 0 && c.key <= 0x10ffff && !(c.key >= 0xd800 && c.key <= 0xdfff)
                                     : c.key >= 0 && c.key < 256;

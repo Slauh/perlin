@@ -429,6 +429,8 @@ namespace perlin {
                 r.pitch = 1;
                 r.serverInitiated = true;
                 game.Events().PushSound(std::move(r));
+            } else if (reason == 11) {
+                world.settings.rules["doimmediaterespawn"] = value != 0 ? 1 : 0; // since 1.15
             }
             return true;
         }
