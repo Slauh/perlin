@@ -1,3 +1,4 @@
+#include "client/ui/HudData.hpp"
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/WorldVolume.hpp"
 #include "client/ui/draw/SceneView.hpp"
