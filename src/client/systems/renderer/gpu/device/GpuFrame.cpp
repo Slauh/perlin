@@ -2,6 +2,7 @@
 #include "client/systems/renderer/gpu/passes/UiTexturePolicy.hpp"
 #include "render/UiPrimitives.hpp"
 #include "client/systems/renderer/gpu/device/GpuCore.hpp"
+#include "client/systems/renderer/gpu/device/DeviceRecovery.hpp"
 #if defined(__ANDROID__)
 #include "util/AndroidFramePacing.hpp"
 #endif
@@ -586,7 +587,7 @@ namespace perlin::gpu {
         sc.window = settings.window;
         sc.width = w;
         sc.height = h;
-        sc.image_count = std::max(2u, settings.framesInFlight + 1);
+        sc.image_count = SwapchainImages(settings.api, settings.present, settings.framesInFlight);
         sc.present = settings.present;
         sc.hdr = settings.hdr;
         sc.allow_sampling = true;

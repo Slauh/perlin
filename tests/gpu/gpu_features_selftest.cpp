@@ -195,6 +195,19 @@ TEST(SafeMode, D3D12RecoveryUsesDirectDrawsFromFirstReset) {
     EXPECT_FALSE(on[GpuFeatures::GpuCull]);
 }
 
+TEST(Presentation, AndroidDrawsFreelyWithoutVsync) {
+    using conduit::api;
+    using conduit::present_mode;
+    using perlin::gpu::SwapchainImages;
+    using perlin::platform::Os;
+    EXPECT_EQ(SwapchainImages(api::vulkan, present_mode::immediate, 2, Os::Android), 5u);
+    EXPECT_EQ(SwapchainImages(api::vulkan, present_mode::mailbox, 1, Os::Android), 4u);
+    EXPECT_EQ(SwapchainImages(api::vulkan, present_mode::fifo, 2, Os::Android), 3u)
+        << "more images would only queue older pictures";
+    EXPECT_EQ(SwapchainImages(api::vulkan, present_mode::immediate, 2, Os::Windows), 3u);
+    EXPECT_EQ(SwapchainImages(api::gles, present_mode::immediate, 2, Os::Android), 3u);
+}
+
 TEST(SafeMode, D3D12RecoveryHonorsVsync) {
     using conduit::present_mode;
     using perlin::gpu::InitialWindowPresentation;

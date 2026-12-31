@@ -1,6 +1,7 @@
 #pragma once
 
 #include "client/systems/renderer/gpu/device/SafeMode.hpp"
+#include "util/Platform.hpp"
 #include <conduit/render_profile.hpp>
 #include <algorithm>
 #include <fstream>
@@ -16,6 +17,18 @@ namespace perlin::gpu {
         if (vsync)
             return conduit::present_mode::fifo;
         return tearing ? conduit::present_mode::immediate : conduit::present_mode::mailbox;
+    }
+
+    // Without vsync Android swaps the waiting image for a newer one, but only while images are left to
+    // draw into. The compositor keeps two and one waits, so with three in all every frame waited for the
+    // screen.
+    inline uint32_t SwapchainImages(conduit::api api, conduit::present_mode mode, uint32_t framesInFlight,
+                                    platform::Os os = platform::kOs) {
+        constexpr uint32_t heldByCompositor = 2;
+        const uint32_t usual = std::max(2u, framesInFlight + 1);
+        const bool swapsFreely = os == platform::Os::Android && api == conduit::api::vulkan &&
+                                 mode != conduit::present_mode::fifo;
+        return swapsFreely ? usual + heldByCompositor : usual;
     }
 
     struct WindowPresentation {
