@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/session/BlockChanges.hpp"
+#include "util/SimClock.hpp"
 #include "world/level/Level.hpp"
 
 #include <algorithm>
@@ -16,7 +17,7 @@ namespace perlin::session {
         lastClearedCrack[0] = x;
         lastClearedCrack[1] = y;
         lastClearedCrack[2] = z;
-        lastClearedAt = std::chrono::steady_clock::now();
+        lastClearedAt = SimClock::Now();
     }
 
     std::vector<BlockCrack> BlockChanges::Cracks(const Level& level) {
@@ -24,7 +25,7 @@ namespace perlin::session {
         constexpr double kBedrockTimeoutSeconds = 15.0;
         constexpr double kExpiredProgress = 1.25;
         constexpr int kCrackStages = 10;
-        const auto now = std::chrono::steady_clock::now();
+        const auto now = SimClock::Now();
         std::vector<BlockCrack> out;
         for (auto it = crackStates.begin(); it != crackStates.end();) {
             const double ageSeconds = std::chrono::duration<double>(now - it->since).count();

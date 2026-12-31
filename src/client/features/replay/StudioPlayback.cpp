@@ -363,21 +363,26 @@ namespace perlin::replay {
         const double worldFrom = replayWorldFromMs;
         const bool java = replayCtl.Meta().Java();
         const auto version = static_cast<java::Version>(replayCtl.Meta().protocol);
-        replayCtl.SetClientSink([s, java](const replay::Record& r) {
-            if (java || bedrock::IsReplayClientPacket(r.id))
-                s->InjectClientPacket(r.id, r.body);
+        const auto enterEpoch = [s, worldFrom](const replay::Record& r) {
+            s->ReplayEpoch(std::max<int64_t>(r.timeMs / 1000, static_cast<int64_t>(worldFrom / 1000.0)));
+        };
+        replayCtl.SetClientSink([s, java, enterEpoch](const replay::Record& r) {
+            if (!java && !bedrock::IsReplayClientPacket(r.id))
+                return;
+            // The hands of the player change blocks too.
+            enterEpoch(r);
+            s->InjectClientPacket(r.id, r.body);
         });
         replaySeeking = replayCtl.CatchingUp();
         replayCtl.Advance(
             dtMs,
-            [s, worldFrom, java, version](const replay::Record& r) {
+            [s, worldFrom, java, version, enterEpoch](const replay::Record& r) {
                 const bool retained = static_cast<double>(r.timeMs) < worldFrom;
                 s->Observers().worldRetained = retained;
                 if (java ? IsJavaWorldPacket(version, r.id) : bedrock::IsReplayWorldPacket(r.id)) {
                     if (retained)
                         return;
-                    s->ReplayEpoch(
-                        std::max<int64_t>(r.timeMs / 1000, static_cast<int64_t>(worldFrom / 1000.0)));
+                    enterEpoch(r);
                 }
                 s->InjectIncoming(r.id, r.body);
             },

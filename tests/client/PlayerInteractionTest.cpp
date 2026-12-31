@@ -839,6 +839,15 @@ namespace perlin::test {
         const uint16_t stone = G().blockRegistry.Intern("minecraft:stone");
         session.NetLevel().EnsureChunk(0, 0);
         session.NetLevel().SetBlock(2, 64, 3, stone);
+        const auto serverCracks = [&] {
+            proto::LevelEventPacket packet;
+            packet.event = proto::LevelEventPacketEvent::BlockStartBreak;
+            packet.position = {2, 64, 3};
+            packet.data = 1000;
+            const net::context::ScopedSettings context({session.Connection().Protocol(), -1});
+            session.InjectIncoming(packet.kId, net::Encode(packet));
+            return session.BlockChanges().Cracks(session.NetLevel()).size();
+        };
         const auto frame = [&](bool seeking = false, float played = 0) {
             FrameContext f;
             f.live = &session;
@@ -895,16 +904,24 @@ namespace perlin::test {
         frame(true, 1);
         EXPECT_EQ(crack.progress, progress);
         EXPECT_EQ(swings, swung);
+        EXPECT_EQ(serverCracks(), 1);
         act(proto::Action::AbortBreak);
         EXPECT_FALSE(crack.active) << "an abandoned break leaves no crack";
+        EXPECT_TRUE(session.BlockChanges().Cracks(session.NetLevel()).empty())
+            << "nor the one that the server showed for it";
+        act(proto::Action::StartBreak, true);
+        act(proto::Action::PredictBreak, true);
+        bool loaded = false;
+        EXPECT_EQ(session.NetLevel().GetBlock(2, 64, 3, loaded), stone)
+            << "a seek leaves the world to the server's packets";
         act(proto::Action::StartBreak);
         act(proto::Action::PredictBreak);
-        bool loaded = false;
         EXPECT_FALSE(crack.active) << "a recorded break ends with its effects";
         EXPECT_EQ(r.interactionPlayer.lastLocalBreak.x, 2);
         EXPECT_GT(swings, swung);
-        EXPECT_EQ(session.NetLevel().GetBlock(2, 64, 3, loaded), stone)
-            << "only the server's packets change the replayed world";
+        EXPECT_EQ(session.NetLevel().GetBlock(2, 64, 3, loaded), 0)
+            << "the block goes with its last crack, not when the server answers";
+        EXPECT_TRUE(loaded);
     }
 
     TEST(PlayerInteraction, HeldBreaking) {

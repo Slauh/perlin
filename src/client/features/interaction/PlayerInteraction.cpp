@@ -27,6 +27,7 @@
 #include "world/level/block/PlacementState.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string_view>
 #include <utility>
@@ -461,14 +462,12 @@ namespace perlin::interaction {
             live.Movement().EndBlockActionTick();
     }
 
-    void Player::ShowBlockBreak(GameSession& live, int x, int y, int z, const std::string& blockName) {
-        if (!blockName.empty())
-            sounds.PlayLocalBreak(blockName, glm::dvec3(x + 0.5, y + 0.5, z + 0.5));
-        bool loaded = false;
-        const uint16_t id = live.NetLevel().GetBlock(x, y, z, loaded);
-        if (loaded && id != 0)
-            particles.Destroy(x, y, z, id);
-        lastLocalBreak = {x, y, z, SimClock::Now()};
+    void Player::ShowBlockBreak(glm::ivec3 cell, uint16_t block) {
+        if (block != 0) {
+            sounds.PlayLocalBreak(blockPalette.Registry().Name(block), glm::dvec3(cell) + 0.5);
+            particles.Destroy(cell.x, cell.y, cell.z, block);
+        }
+        lastLocalBreak = {cell.x, cell.y, cell.z, SimClock::Now()};
     }
 
     void Player::HitBlock(const BreakingBlock& target, const std::string& blockName) {
@@ -506,7 +505,7 @@ namespace perlin::interaction {
     }
 
     void Player::FinishBlockBreak(GameSession& live, int x, int y, int z, const std::string& blockName) {
-        ShowBlockBreak(live, x, y, z, blockName);
+        ShowBlockBreak({x, y, z}, live.NetLevel().GetBlock(x, y, z));
         if (auto& watch = mods::ActorWatch::Get(); watch.Wants<mods::note::Block>()) {
             const bool aimed = aimHit.kind == AimHit::Kind::Block &&
                                glm::ivec3(aimHit.bx, aimHit.by, aimHit.bz) == glm::ivec3(x, y, z);
@@ -517,6 +516,12 @@ namespace perlin::interaction {
             java::Of(live).javaWorld.PredictBreak(x, y, z);
             return; // Java server supplies changes to dependent blocks.
         }
+        RemoveBrokenBlock(live, {x, y, z});
+    }
+
+    // Bedrock clients also remove what the block held up.
+    void Player::RemoveBrokenBlock(GameSession& live, glm::ivec3 cell) {
+        const auto [x, y, z] = std::array{cell.x, cell.y, cell.z};
         auto& level = live.NetLevel();
         const auto otherHalf = OtherHalfOf(blockPalette.Registry(), level.GetBlock(x, y, z));
         level.SetBlock(x, y, z, 0);
@@ -544,7 +549,7 @@ namespace perlin::interaction {
                 break;
         }
         if (!gone.empty())
-            live.NoteBrokenSupport({x, y, z}, std::move(gone));
+            live.NoteBrokenSupport(cell, std::move(gone));
     }
 
     void Player::NoteAttack(GameSession& live, bool charged, bool sprintCrits) const {

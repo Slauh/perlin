@@ -176,7 +176,8 @@ namespace perlin::interaction {
         float BreakStep(GameSession& live, const ui::HudItem& held, const std::string& blockName,
                         bool onGround, bool inWater) const;
         void HitBlock(const BreakingBlock& target, const std::string& blockName);
-        void ShowBlockBreak(GameSession& live, int x, int y, int z, const std::string& blockName);
+        void ShowBlockBreak(glm::ivec3 cell, uint16_t block);
+        void RemoveBrokenBlock(GameSession& live, glm::ivec3 cell);
         void PlayRecordedActions(GameSession& live);
         void PlayRecordedBlockAction(GameSession& live, const session::ReplayClientEvent& event);
         float RecordedBreakStep(GameSession& live);

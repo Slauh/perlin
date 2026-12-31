@@ -59,17 +59,34 @@ namespace perlin::interaction {
         const bool java = live.gameEdition() == SessionEdition::Java;
         const glm::ivec3 cell{event.x, event.y, event.z};
         const bool same = recorded && recorded->cell == cell;
+        // The recording client dropped its crack at once, the server only takes its own back a ping later.
+        const auto forget = [&](glm::ivec3 at) {
+            if (!java)
+                live.BlockChanges().ClearCrack(at.x, at.y, at.z);
+        };
         const auto start = [&] {
-            recorded = BreakingBlock{.cell = cell, .face = event.face};
+            if (recorded && !same)
+                forget(recorded->cell);
+            recorded = BreakingBlock{
+                .cell = cell, .face = event.face, .block = live.NetLevel().GetBlock(cell.x, cell.y, cell.z)};
             recordedElapsed = 0.0;
         };
         const auto finish = [&] {
+            const uint16_t block = recorded->block;
             recorded.reset();
+            forget(cell);
             if (view.seeking)
                 return;
             if (!java)
                 SwingHand();
-            ShowBlockBreak(live, event.x, event.y, event.z, BlockNameAt(live, event.x, event.y, event.z));
+            ShowBlockBreak(cell, block);
+            // The server's answer can already be here, with another block in the hole.
+            if (block == 0 || live.NetLevel().GetBlock(cell.x, cell.y, cell.z) != block)
+                return;
+            if (java)
+                java::Of(live).javaWorld.PlaceNow(cell.x, cell.y, cell.z, 0);
+            else
+                RemoveBrokenBlock(live, cell);
         };
         switch (static_cast<proto::Action>(event.action)) {
         case proto::Action::StartBreak:
@@ -89,6 +106,7 @@ namespace perlin::interaction {
                 finish();
             break;
         case proto::Action::AbortBreak:
+            forget(cell);
             recorded.reset();
             break;
         default:

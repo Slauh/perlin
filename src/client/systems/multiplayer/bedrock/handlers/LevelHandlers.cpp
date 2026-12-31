@@ -1,6 +1,7 @@
 #include "client/systems/multiplayer/bedrock/handlers/Handlers.hpp"
 #include "client/systems/particle/BlockHitEvent.hpp"
 #include "util/Log.hpp"
+#include "util/SimClock.hpp"
 #include "util/Strings.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 
@@ -72,7 +73,7 @@ namespace perlin {
                 const int bx = static_cast<int>(std::floor(p.position.x)),
                           by = static_cast<int>(std::floor(p.position.y)),
                           bz = static_cast<int>(std::floor(p.position.z));
-                const auto now = std::chrono::steady_clock::now();
+                const auto now = SimClock::Now();
                 const auto it = std::ranges::find_if(changes.crackStates,
                                                      [&](const session::BlockChanges::CrackState& c) {
                                                          return c.x == bx && c.y == by && c.z == bz;

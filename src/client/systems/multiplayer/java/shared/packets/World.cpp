@@ -12,6 +12,7 @@
 #include "network/java/JavaWire.hpp"
 #include "util/JsonValue.hpp"
 #include "util/Log.hpp"
+#include "util/SimClock.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include <algorithm>
 #include <array>
@@ -151,7 +152,7 @@ namespace perlin {
                 c.z = animation.z;
                 c.javaBreaker = animation.entity;
                 c.javaStage = animation.stage;
-                c.since = std::chrono::steady_clock::now();
+                c.since = SimClock::Now();
                 changes.crackStates.push_back(c);
             }
             return true;
