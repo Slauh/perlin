@@ -349,6 +349,7 @@ namespace perlin::ui {
         itemTableLoaded = prepared.itemTableLoaded;
         itemTableGeneration = prepared.itemTableGeneration;
         stemIndex.swap(prepared.stemIndex);
+        packIcons.swap(prepared.packIcons);
         stemIndexBuilt = prepared.stemIndexBuilt;
     }
 

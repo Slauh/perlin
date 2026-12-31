@@ -52,10 +52,12 @@ namespace perlin::ui {
     void UiAssets::BuildStemIndex() {
         stemIndexBuilt = true;
         stemIndex.clear();
+        packIcons.clear();
         namespace fs = std::filesystem;
         const auto dirs = serverPacks.Directories();
         for (auto layer = dirs.rbegin(); layer != dirs.rend(); ++layer) {
             const auto& dir = *layer;
+            ReadPackIcons(dir);
             const size_t inside = texture_stems::InsideStart(dir);
             // Scan textures/items before textures/ so flat item icons win over block UV sheets
             // sharing the same stem (e.g. candles).
@@ -89,6 +91,34 @@ namespace perlin::ui {
             BuildStemIndex();
         const auto it = stemIndex.find(stem);
         return it == stemIndex.end() ? std::string() : it->second;
+    }
+
+    void UiAssets::ReadPackIcons(const std::string& pack) {
+        std::error_code ec;
+        for (fs::recursive_directory_iterator
+                 it(fs::path(pack) / "items", fs::directory_options::skip_permission_denied, ec),
+             end;
+             !ec && it != end; it.increment(ec)) {
+            std::string text, error;
+            json::Value document;
+            if (it->path().extension() != ".json" || !file::Read(it->path(), text) ||
+                !json::Value::Parse(text, document, error))
+                continue;
+            const json::Value* item = document.Find("minecraft:item");
+            const json::Value* description = item ? item->Find("description") : nullptr;
+            const json::Value* id = description ? description->Find("identifier") : nullptr;
+            const json::Value* components = item ? item->Find("components") : nullptr;
+            std::string icon = itemvisual::IconKey(components ? components->Find("minecraft:icon") : nullptr);
+            if (id && !icon.empty())
+                packIcons.emplace(id->StringOrEmpty(), std::move(icon));
+        }
+    }
+
+    std::string UiAssets::PackIcon(const std::string& id) {
+        if (!stemIndexBuilt)
+            BuildStemIndex();
+        const auto it = packIcons.find(id);
+        return it == packIcons.end() ? std::string() : it->second;
     }
 
     namespace {
@@ -232,6 +262,9 @@ namespace perlin::ui {
                     break;
                 }
             }
+            if (!flat && custom.icon.empty() && !CubeItem(id))
+                if (const std::string icon = PackIcon(id); !icon.empty())
+                    flat = FlatSprite(icon, aux, sprite, dye, icon);
         } else {
             flat = FlatSprite(name, aux, sprite, dye);
         }
@@ -413,6 +446,7 @@ namespace perlin::ui {
         sizeCache.clear();
         preparedImages.clear();
         stemIndex.clear();
+        packIcons.clear();
         stemIndexBuilt = false;
         itemTableLoaded = false;
         generation++;

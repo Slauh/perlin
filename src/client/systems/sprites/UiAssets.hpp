@@ -120,6 +120,9 @@ namespace perlin::ui {
         // The faces of a server block shown as a cube, unless its item has its own icon.
         const BlockAppearance* CubeItem(const std::string& id) const;
         std::string FindByStem(const std::string& stem);
+        // The icon that a pack gives an item whose definition the server does not send.
+        std::string PackIcon(const std::string& id);
+        void ReadPackIcons(const std::string& pack);
         void BuildStemIndex();
         void LoadLang();
         bool FlatSprite(const std::string& shortName, int aux, ItemSprite& out, int64_t dyeColor = -1,
@@ -154,6 +157,7 @@ namespace perlin::ui {
         uint64_t sidecarGeneration = 0, sizeGeneration = 0;
         std::unordered_map<std::string, std::pair<int, int>> sizeCache;
         std::unordered_map<std::string, std::string> stemIndex;
+        std::unordered_map<std::string, std::string> packIcons;
         bool stemIndexBuilt = false;
         uint32_t stemGeneration = 0;
     };

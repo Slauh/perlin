@@ -162,6 +162,25 @@ namespace perlin::test {
         EXPECT_FALSE(definitions.MiningHardness("test:shaped")) << "a block of the last server is gone";
     }
 
+    TEST(ServerBlockItems, ItemsWithoutComponentsTakeTheIconOfTheirPack) {
+        TempDataDir data;
+        const auto pack = data.Path() / "pack";
+        WritePack(pack);
+        std::filesystem::create_directories(pack / "items");
+        std::ofstream(pack / "items/ghost_red.json") << R"({"format_version":"1.10","minecraft:item":{
+            "description":{"identifier":"test:ghost_red"},"components":{"minecraft:icon":"test:badge"}}})";
+        G().serverPacks.AddDirectory(pack.string());
+        BlockLibrary blocks;
+        MesherTestAccess::MakeReady(blocks);
+        ui::UiAssets assets;
+        assets.Configure(data.Path().string(), &blocks);
+        const auto* icon = assets.Item("test:ghost_red");
+        ASSERT_TRUE(icon);
+        EXPECT_FALSE(icon->generic);
+        ASSERT_FALSE(icon->rgba.empty());
+        EXPECT_EQ(icon->rgba[0], 40) << "the pack names the picture, not the item";
+    }
+
     TEST(ServerBlockItems, BlocksWithGeometryHaveTheirModelAsIcon) {
         TempDataDir data;
         const auto pack = data.Path() / "pack";
