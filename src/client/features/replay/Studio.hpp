@@ -196,8 +196,10 @@ namespace perlin::replay {
         abi::ReplayStateInfo automationState;
         abi::ReplayTimelineData automationTimeline;
         abi::ReplayExportState automationExportState = abi::ReplayExportState::Idle;
+        bool recordedDeath = false;
         std::string lastRecordingPath, recordingError, lastExportError;
 
+        void MarkFights();
         void MakeSession();
         void MountPacks();
         bool PrepareJavaBiomes();

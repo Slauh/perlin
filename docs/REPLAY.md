@@ -15,6 +15,8 @@ The world fills the window. The controls lie at the bottom and go away after thr
 - **Edit** opens the Studio, for films with moving cameras, music and text.
 - **Keys**: Space plays and pauses, J/L or the arrow keys move five seconds (with Shift one second), I and O set the start and end of the clip, 1/2/3 or C change the view, H shows the HUD, comma and period change the speed, M adds a marker, E opens the Studio, Esc leaves.
 
+While recording, Perlin sets a *Kill* marker when another player dies within five seconds of a hit by the recorded player, and a *Death* marker when the recorded player dies. Servers that never tell the client about a death leave no marker.
+
 ## FFmpeg and platform encoders
 
 Every release target uses the pinned FFmpeg 7.1.6 library-only SDK. No `ffmpeg`, `ffmpeg.exe`, `ffprobe`, or `ffplay` is built or packaged. The build cache is keyed by target ABI, SDK, compiler, runtime and configuration. End users do not compile FFmpeg. Use a clean installation directory when replacing a release that previously bundled an executable. Windows builds use the matching MSVC developer environment plus MSYS2 (`make`, `diffutils` and optionally NASM; set `PERLIN_MSYS2_ROOT` if needed); a prebuilt matching static SDK can be supplied through `FFMPEG_ROOT`. Visual Studio multi-configuration builds also prepare a separate Debug CRT SDK (`FFMPEG_ROOT_DEBUG` if supplied manually). Use a Release Ninja preset to build just one SDK.

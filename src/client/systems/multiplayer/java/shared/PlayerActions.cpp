@@ -213,6 +213,7 @@ namespace perlin {
     }
 
     bool java::PlayerActions::SendAttack(uint64_t target) {
+        game.Player().NoteStruck(target);
         SyncHeldItem();
         java::Writer j;
         j.Var(static_cast<uint32_t>(target));

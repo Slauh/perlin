@@ -564,6 +564,7 @@ namespace perlin {
 
     bool bedrock::Interactions::SendAttackEntity(uint64_t targetRuntimeId, const float eye[3],
                                                  const float click[3]) {
+        game.Player().NoteStruck(targetRuntimeId);
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;

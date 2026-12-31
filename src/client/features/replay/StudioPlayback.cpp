@@ -26,6 +26,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <utility>
 #include "util/Log.hpp"
 
 namespace perlin::replay {
@@ -325,6 +326,7 @@ namespace perlin::replay {
     void Studio::Pump(float dt) {
         replayActorDelta = 0.0f;
         replayActorTicks = 0;
+        MarkFights();
         if (!replayCtl.Playing() || !session || !session->Observers().replayMode)
             return;
         if (replayCtl.NeedsRestart()) {
@@ -521,6 +523,29 @@ namespace perlin::replay {
         if (editorUi.open)
             return UpdateEditor(hud, fbW, fbH);
         return UpdateWatch(hud, fbW, fbH);
+    }
+
+    // Kills and deaths are what people look for in a recording.
+    void Studio::MarkFights() {
+        constexpr auto creditedFor = std::chrono::seconds(5);
+        if (!replayCtl.Recording() || !session || session->Observers().replayMode)
+            return;
+        auto& self = session->Player();
+        if (self.struckActor != 0) {
+            entity::Entity target;
+            if (Clock::now() - self.struckAt > creditedFor ||
+                !session->Entities().Find(self.struckActor, target)) {
+                self.struckActor = 0;
+            } else if (target.dying) {
+                if (target.isPlayer)
+                    replayCtl.AddMarker(kKillMarker);
+                self.struckActor = 0;
+            }
+        }
+        const bool dead = self.DeathPending() || (self.vitals.known && self.vitals.health <= 0);
+        if (dead && !std::exchange(recordedDeath, dead))
+            replayCtl.AddMarker(kDeathMarker);
+        recordedDeath = dead;
     }
 
     void Studio::ToggleRecording(bool start) {

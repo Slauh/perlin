@@ -111,6 +111,13 @@ namespace perlin::session {
         float lastHealth = -1.0f;
         std::chrono::steady_clock::time_point lastHurtAt;
 
+        uint64_t struckActor = 0; // the last one hit by hand
+        std::chrono::steady_clock::time_point struckAt;
+        void NoteStruck(uint64_t actor) {
+            struckActor = actor;
+            struckAt = std::chrono::steady_clock::now();
+        }
+
         HurtSource hurtSource;
         float knockX = 0, knockZ = 0;
         std::chrono::steady_clock::time_point knockAt;

@@ -45,6 +45,9 @@ namespace perlin::replay {
         std::span<const uint8_t> body;
     };
 
+    // The names of the markers that a recording sets by itself.
+    inline constexpr const char* kKillMarker = "Kill";
+    inline constexpr const char* kDeathMarker = "Death";
     struct Marker {
         uint32_t timeMs = 0;
         std::string name;
