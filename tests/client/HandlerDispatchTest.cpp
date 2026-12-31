@@ -1838,6 +1838,23 @@ namespace perlin::test {
             << "AnimateEntity with a nonfinite blend does not replace playback";
     }
 
+    TEST(HandlerDispatch, EffectsRideOnActors) {
+        using namespace perlin;
+        bedrock::GameSession session;
+        session.BeginReplayMode("effects", 7, kBedrockProtocol);
+        proto::SpawnParticleEffectPacket effect;
+        effect.particleName = "test:trail";
+        effect.position = {0, 1, 0};
+        effect.entityId = 90;
+        Inject(session, effect);
+        effect.entityId = -1;
+        Inject(session, effect);
+        const auto events = session.Events().TakeParticles();
+        ASSERT_EQ(events.size(), 2u);
+        EXPECT_EQ(events[0].carrier, 90);
+        EXPECT_FALSE(events[1].carrier) << "an effect of nobody stays at its place";
+    }
+
     TEST(HandlerDispatch, LevelEventSounds) {
         using namespace perlin;
         using Event = proto::LevelEventPacketEvent;

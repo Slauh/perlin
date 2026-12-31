@@ -15,6 +15,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <utility>
 
 #include "util/FileIo.hpp"
 #include "util/Strings.hpp"
@@ -64,6 +65,8 @@ namespace perlin::particle {
         };
         constexpr float kDeg = 0.017453292519943295f;
         constexpr size_t kMaxEmitters = 1024;
+        constexpr size_t kMaxBirths = kMaxEmitters / 4;
+        constexpr size_t kMaxSounds = 32;
         // Each block of an explosion takes two emitters.
         constexpr size_t kMaxExplosionBlocks = kMaxEmitters / 4;
 
@@ -236,6 +239,7 @@ namespace perlin::particle {
             defs = std::move(loaded.defs);
             emitters.clear();
             particles.clear();
+            births.clear();
             motionMask.fill(0);
         }
     }
@@ -366,6 +370,33 @@ namespace perlin::particle {
         }
     }
 
+    DataParticles::Event DataParticles::ReadEvent(const Json& from) {
+        Event event;
+        if (const Json* child = from.Find("particle_effect")) {
+            if (const Json* effect = child->Find("effect"))
+                event.effect = effect->StringOrEmpty();
+            if (const Json* setup = child->Find("pre_effect_expression"))
+                event.setup = setup->StringOrEmpty();
+            if (const Json* type = child->Find("type")) {
+                event.bound = type->StringOrEmpty() == "emitter_bound";
+                event.single = type->StringOrEmpty().starts_with("particle");
+            }
+        }
+        if (const Json* sound = from.Find("sound_effect"))
+            if (const Json* name = sound->Find("event_name"))
+                event.sound = name->StringOrEmpty();
+        event.expression = Ex(from.Find("expression"));
+        if (const Json* weight = from.Find("weight"))
+            event.weight = static_cast<float>(std::max(weight->NumberOr(1), 0.0));
+        if (const Json* parts = from.Find("sequence"))
+            for (const Json& part : parts->ArrayOrEmpty())
+                event.sequence.push_back(ReadEvent(part));
+        if (const Json* parts = from.Find("randomize"))
+            for (const Json& part : parts->ArrayOrEmpty())
+                event.randomize.push_back(ReadEvent(part));
+        return event;
+    }
+
     void DataParticles::LoadFile(const std::string& path, DefMap& defs) {
         std::string text;
         Json doc;
@@ -410,6 +441,40 @@ namespace perlin::particle {
         const auto comp = [&](const char* name) {
             return comps->Find(std::string("minecraft:") + name);
         };
+        std::unordered_map<std::string, std::shared_ptr<const Event>> events;
+        if (const Json* list = effect->Find("events"))
+            for (const auto& [name, event] : list->ObjectOrEmpty())
+                events.emplace(name, std::make_shared<const Event>(ReadEvent(event)));
+        const auto named = [&events](const Json* names) {
+            Events found;
+            const auto add = [&](const Json& name) {
+                if (const auto event = events.find(name.StringOrEmpty()); event != events.end())
+                    found.push_back(event->second);
+            };
+            if (names && names->IsArray())
+                std::ranges::for_each(names->ArrayOrEmpty(), add);
+            else if (names)
+                add(*names);
+            return found;
+        };
+        const auto moments = [&named](const Json* times) {
+            std::vector<Moment> found;
+            if (times)
+                for (const auto& [at, names] : times->ObjectOrEmpty())
+                    if (const auto seconds = str::ParseDouble(at, false))
+                        found.push_back({*seconds, named(&names)});
+            return found;
+        };
+        if (const Json* c = comp("emitter_lifetime_events")) {
+            d.created = named(c->Find("creation_event"));
+            d.expired = named(c->Find("expiration_event"));
+            d.timeline = moments(c->Find("timeline"));
+        }
+        if (const Json* c = comp("particle_lifetime_events")) {
+            d.particleCreated = named(c->Find("creation_event"));
+            d.particleExpired = named(c->Find("expiration_event"));
+            d.particleTimeline = moments(c->Find("timeline"));
+        }
         if (const Json* c = comp("emitter_rate_instant")) {
             d.rateKind = 0;
             d.instantCount = Ex(c->Find("num_particles"));
@@ -525,6 +590,17 @@ namespace perlin::particle {
                 d.collideDrag = static_cast<float>(r->NumberOr(0));
             if (const Json* r = c->Find("expire_on_contact"))
                 d.expireOnContact = r->BoolOr(false);
+            if (const Json* list = c->Find("events")) {
+                const auto add = [&](const Json& contact) {
+                    const Json* speed = contact.Find("min_speed");
+                    for (const auto& event : named(contact.Find("event")))
+                        d.contacts.push_back({speed ? speed->NumberOr() : 0.0, event});
+                };
+                if (list->IsArray())
+                    std::ranges::for_each(list->ArrayOrEmpty(), add);
+                else
+                    add(*list);
+            }
         }
         if (const Json* c = comp("particle_appearance_billboard")) {
             Vec(c->Find("size"), d.size, 2);
@@ -596,10 +672,10 @@ namespace perlin::particle {
             };
             d.fixedRadius = extent(d.size[0]) + extent(d.size[1]) + 0.125f;
         }
-        d.constantMotion = d.curves.empty() && !d.particleUpdate && constant(d.particleExpire) &&
-                           allConstant(d.relPos) && allConstant(d.accel) && constant(d.drag) &&
-                           constant(d.collideRadius) && constant(d.angle) && constant(d.collisionEnabled) &&
-                           constant(d.rotAccel) && constant(d.rotDrag);
+        d.constantMotion = d.curves.empty() && d.particleTimeline.empty() && !d.particleUpdate &&
+                           constant(d.particleExpire) && allConstant(d.relPos) && allConstant(d.accel) &&
+                           constant(d.drag) && constant(d.collideRadius) && constant(d.angle) &&
+                           constant(d.collisionEnabled) && constant(d.rotAccel) && constant(d.rotDrag);
         d.constantAppearance = d.curves.empty() && !d.particleUpdate && !d.particleRender &&
                                allConstant(d.size) && allConstant(d.uv) && allConstant(d.uvSize) &&
                                allConstant(d.baseUv) && allConstant(d.sizeUv) && constant(d.maxFrame) &&
@@ -748,6 +824,8 @@ namespace perlin::particle {
     void DataParticles::Clear() {
         emitters.clear();
         particles.clear();
+        births.clear();
+        sounds.clear();
         motionMask.fill(0);
     }
 
@@ -768,6 +846,13 @@ namespace perlin::particle {
             uint64_t bits;
             std::memcpy(&bits, &v, sizeof bits);
             return (h ^ bits) * 0x100000001b3ull;
+        }
+
+        // Whether a time lies in [from, to), in any round of a cycle.
+        bool Reached(double at, double from, double to, double cycle = 0.0) {
+            if (cycle > 0.0 && from > at)
+                at += std::ceil((from - at) / cycle) * cycle;
+            return at >= from && at < to;
         }
 
         // Curve evaluation shared by the scalar and batched paths.
@@ -1048,13 +1133,14 @@ namespace perlin::particle {
     }
 
     bool DataParticles::SpawnNamed(const std::string& identifier, const glm::dvec3& at,
-                                   const std::string& molangVariables) {
-        return SpawnEmitter(identifier, at, ServerVariables(molangVariables), {}, true);
+                                   const std::string& molangVariables,
+                                   const std::optional<ActorAnchor>& anchor) {
+        return SpawnEmitter(identifier, at, ServerVariables(molangVariables), {}, true, anchor);
     }
 
     bool DataParticles::SpawnEmitter(const std::string& identifier, const glm::dvec3& at,
                                      molang::VariableTable variables, const std::string& preScript,
-                                     bool reserve) {
+                                     bool reserve, const std::optional<ActorAnchor>& anchor) {
         const auto it = defs.find(identifier);
         if (it == defs.end() || (it->second.reserve && !reserve))
             return false;
@@ -1064,6 +1150,7 @@ namespace perlin::particle {
         live.id = nextEmitter++;
         live.e.def = &it->second;
         live.e.origin = at;
+        live.e.anchor = anchor;
         live.e.variables = std::move(variables);
         for (float& i : live.e.random) {
             i = static_cast<float>(Rand());
@@ -1085,7 +1172,65 @@ namespace perlin::particle {
         live.e.variables = scope.variables;
         live.e.lifetime = d.activeTime ? d.activeTime->Number(scope) : 10.0;
         emitters.push_back(std::move(live));
+        Fire(d.created, emitters.back().e, nullptr);
         return true;
+    }
+
+    void DataParticles::Fire(const Events& events, Emitter& e, const Particle* p) {
+        if (events.empty())
+            return;
+        molang::Scope scope;
+        Prepare(scope, e, p);
+        for (const auto& event : events)
+            Run(*event, scope, e, p ? p->pos : e.origin);
+    }
+
+    void DataParticles::Run(const Event& event, molang::Scope& scope, Emitter& e, const glm::dvec3& at) {
+        if (event.expression) {
+            event.expression->Eval(scope);
+            const auto& builtin = ParticleSymbols();
+            for (auto it = scope.variables.begin(); it != scope.variables.end(); ++it)
+                if (std::ranges::find(builtin, it.id()) == builtin.end())
+                    e.variables.Ref(it.id()) = it->second;
+        }
+        if (!event.effect.empty() && births.size() < kMaxBirths) {
+            Birth birth{event.effect, event.setup, at, std::nullopt, event.single};
+            if (event.bound && e.anchor)
+                birth.anchor = ActorAnchor{e.anchor->actor, e.anchor->offset + at - e.origin};
+            births.push_back(std::move(birth));
+        }
+        if (!event.sound.empty() && sounds.size() < kMaxSounds)
+            sounds.push_back({event.sound, at});
+        for (const Event& part : event.sequence)
+            Run(part, scope, e, at);
+        double roll = 0;
+        for (const Event& part : event.randomize)
+            roll += part.weight;
+        roll *= Rand();
+        for (const Event& part : event.randomize) {
+            roll -= part.weight;
+            if (roll < 0) {
+                Run(part, scope, e, at);
+                break;
+            }
+        }
+    }
+
+    void DataParticles::SpawnBirths() {
+        const auto due = std::exchange(births, {});
+        for (const Birth& birth : due) {
+            if (!SpawnEmitter(birth.effect, birth.at, {}, birth.setup, true, birth.anchor))
+                continue;
+            Live& live = emitters.back();
+            if (birth.single && live.e.def->rateKind == 2) {
+                SpawnOne(live);
+                live.e.done = true;
+            }
+        }
+    }
+
+    std::vector<EffectSound> DataParticles::TakeSounds() {
+        return std::exchange(sounds, {});
     }
 
     bool DataParticles::SpawnBedrockEvent(int event, const glm::dvec3& at, int data) {
@@ -1299,6 +1444,7 @@ namespace perlin::particle {
         if (!d.constantMotion)
             MarkMotion(particles.size() - 1, true);
         e.alive++;
+        Fire(d.particleCreated, e, &particles.back());
     }
 
     void DataParticles::MarkMotion(size_t index, bool active) {
@@ -1316,6 +1462,41 @@ namespace perlin::particle {
     }
 
     void DataParticles::Update(float dt, const DataWorld& world) {
+        FollowActors(world);
+        Advance(dt, world);
+        SpawnBirths();
+    }
+
+    void DataParticles::FollowActors(const DataWorld& world) {
+        if (!world.actor)
+            return;
+        bool carries = false;
+        for (Live& live : emitters) {
+            Emitter& e = live.e;
+            e.carried = glm::dvec3(0.0);
+            if (!e.anchor)
+                continue;
+            const auto at = world.actor(e.anchor->actor);
+            if (!at) {
+                e.anchor.reset();
+                e.done = true;
+                continue;
+            }
+            const glm::dvec3 origin = *at + e.anchor->offset;
+            if (e.def->localPosition) {
+                e.carried = origin - e.origin;
+                carries = true;
+            }
+            e.origin = origin;
+        }
+        if (!carries)
+            return;
+        for (Particle& p : particles)
+            if (p.emitter < emitters.size() && emitters[p.emitter].id == p.emitterId)
+                p.pos += emitters[p.emitter].e.carried;
+    }
+
+    void DataParticles::Advance(float dt, const DataWorld& world) {
         dt = std::min(dt, 0.1f);
         molang::Scope scope;
         bool simple = true;
@@ -1337,12 +1518,13 @@ namespace perlin::particle {
             const double before = e.age;
             e.age += dt;
             bool active = true;
+            double cycle = 0.0;
             if (d.lifeKind == 0) {
                 active = before < e.lifetime || e.eventBurst;
             } else if (d.lifeKind == 1) {
                 const double on = d.activeTime ? d.activeTime->Number(scope) : 10.0;
                 const double off = d.sleepTime ? d.sleepTime->Number(scope) : 0.0;
-                const double cycle = std::max(0.001, on + off);
+                cycle = std::max(0.001, on + off);
                 const double phase = std::fmod(before, cycle);
                 active = phase < on;
                 if (phase + dt >= cycle)
@@ -1351,9 +1533,13 @@ namespace perlin::particle {
                 active = !d.activation || d.activation->Number(scope) != 0.0;
                 if (d.expiration && d.expiration->Number(scope) != 0.0) {
                     e.done = true;
+                    Fire(d.expired, e, nullptr);
                     continue;
                 }
             }
+            for (const Moment& moment : d.timeline)
+                if (Reached(moment.at, before, e.age, cycle))
+                    Fire(moment.events, e, nullptr);
             if (active) {
                 if (d.rateKind == 0) {
                     if (!e.fired) {
@@ -1373,8 +1559,10 @@ namespace perlin::particle {
                     }
                 }
             }
-            if ((d.lifeKind == 0 || e.singleCycle) && e.age >= e.lifetime)
+            if ((d.lifeKind == 0 || e.singleCycle) && e.age >= e.lifetime) {
                 e.done = true;
+                Fire(d.expired, e, nullptr);
+            }
         }
         // No index scatter, scratch writes or expression dispatch on constant frames.
         // Keep the original swap removal order and integrate velocity before position.
@@ -1403,8 +1591,9 @@ namespace perlin::particle {
                 p.age += dt;
                 if (!valid || p.age >= p.lifetime || v[Expire] != 0) {
                     if (valid) {
-                        auto& alive = emitters[p.emitter].e.alive;
-                        alive = std::max(0, alive - 1);
+                        auto& owner = emitters[p.emitter].e;
+                        owner.alive = std::max(0, owner.alive - 1);
+                        Fire(d.particleExpired, owner, &p);
                     }
                     RemoveParticle(i);
                     continue;
@@ -1455,6 +1644,7 @@ namespace perlin::particle {
                     continue;
                 }
                 owner->e.alive = std::max(0, owner->e.alive - 1);
+                Fire(d.particleExpired, owner->e, &p);
                 RemoveParticle(i);
                 continue;
             }
@@ -1487,12 +1677,15 @@ namespace perlin::particle {
                     glm::dvec3 next = p.pos + p.vel * static_cast<double>(dt);
                     if (d.collide && world.solid && value(CollisionEnabled, d.collisionEnabled, 1) != 0) {
                         const double radius = value(CollideRadius, d.collideRadius, 0.01);
+                        const double speed = glm::length(p.vel);
+                        bool touches = false;
                         for (int axis = 0; axis < 3; axis++) {
                             glm::dvec3 probe = p.pos;
                             probe[axis] = next[axis] + (p.vel[axis] > 0 ? radius : -radius);
                             if (world.solid(static_cast<int>(std::floor(probe.x)),
                                             static_cast<int>(std::floor(probe.y)),
                                             static_cast<int>(std::floor(probe.z)))) {
+                                touches = true;
                                 next[axis] = p.pos[axis];
                                 p.vel[axis] *= -d.restitution;
                                 for (int other = 0; other < 3; other++)
@@ -1502,6 +1695,11 @@ namespace perlin::particle {
                                     dead = true;
                             }
                         }
+                        if (touches && !p.touching)
+                            for (const Contact& contact : d.contacts)
+                                if (speed >= contact.minSpeed)
+                                    Fire({contact.event}, owner->e, &p);
+                        p.touching = touches;
                     }
                     p.pos = next;
                     p.rotationRate += static_cast<float>(value(RotAccel, d.rotAccel, 0) * dt * kDeg);
@@ -1515,12 +1713,19 @@ namespace perlin::particle {
             } else {
                 dead = true;
             }
+            const double before = p.age;
             p.age += dt;
+            if (owner)
+                for (const Moment& moment : d.particleTimeline)
+                    if (Reached(moment.at, before, p.age))
+                        Fire(moment.events, owner->e, &p);
             if (p.age >= p.lifetime)
                 dead = true;
             if (dead) {
-                if (owner)
+                if (owner) {
                     owner->e.alive = std::max(0, owner->e.alive - 1);
+                    Fire(d.particleExpired, owner->e, &p);
+                }
                 RemoveParticle(i);
             } else {
                 i++;

@@ -166,6 +166,8 @@ namespace perlin::session {
         int32_t data = 0;
         std::string name;
         std::string molang;
+        // The unique ID of the entity that carries the effect. The position is then an offset from it.
+        std::optional<int64_t> carrier;
         std::optional<java::ParticleBurst> javaBurst;
         // The entity that took a critical hit. The name is the effect that shows it.
         std::optional<uint64_t> criticalTarget;

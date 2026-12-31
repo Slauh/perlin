@@ -9,6 +9,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -486,5 +490,73 @@ TEST_F(ParticleTest, ConstantsMatchExpressions) {
             EXPECT_EQ(a[j].blockLight, b[j].blockLight);
             EXPECT_EQ(a[j].skyLight, b[j].skyLight);
         }
+    }
+}
+
+TEST_F(ParticleTest, EventsStartOtherEffects) {
+    using namespace perlin::particle;
+    const auto write = [&](const char* name, const char* events, const char* components) {
+        std::ofstream(root / "particles" / (std::string(name) + ".json"))
+            << R"({"particle_effect":{"description":{"identifier":"test:)" << name << R"("},"events":)"
+            << events << R"(,"components":{"minecraft:emitter_lifetime_once":{"active_time":0.2},)"
+            << components << R"("minecraft:particle_appearance_billboard":{"size":[0.1,0.1]}}}})";
+    };
+    write("kill", R"({"star":{"sequence":[{"particle_effect":{"effect":"test:star","type":"emitter"}},
+            {"particle_effect":{"effect":"test:missing","type":"emitter"}}]},
+            "end":{"sound_effect":{"event_name":"test.end"}}})",
+          R"("minecraft:emitter_rate_instant":{"num_particles":0},"minecraft:emitter_lifetime_events":{
+            "creation_event":["star","star","unknown"],"expiration_event":"end"},)");
+    write("star", R"({"pop":{"particle_effect":{"effect":"test:spark","type":"emitter"}},
+            "tick":{"sound_effect":{"event_name":"test.tick"}}})",
+          R"("minecraft:emitter_rate_instant":{"num_particles":1},
+            "minecraft:particle_lifetime_expression":{"max_lifetime":0.3},"minecraft:particle_lifetime_events":{
+            "timeline":{"0.1":"tick"},"expiration_event":"pop"},)");
+    write("spark", "{}", R"("minecraft:emitter_rate_instant":{"num_particles":4},
+            "minecraft:particle_lifetime_expression":{"max_lifetime":0.3},)");
+    DataParticles particles;
+    particles.ConfigureNow({root.string()});
+    ASSERT_TRUE(particles.SpawnNamed("test:kill", {5, 64, 5}, {}));
+    size_t stars = 0, sparks = 0;
+    std::vector<std::string> heard;
+    for (int i = 0; i < 40; ++i) {
+        particles.Update(0.025f, {});
+        const size_t count = particles.Count();
+        (heard.size() < 3 ? stars : sparks) = std::max(heard.size() < 3 ? stars : sparks, count);
+        for (const EffectSound& sound : particles.TakeSounds()) {
+            EXPECT_EQ(sound.at, glm::dvec3(5, 64, 5));
+            heard.push_back(sound.name);
+        }
+    }
+    EXPECT_EQ(stars, 2u);
+    EXPECT_EQ(sparks, 8u);
+    std::ranges::sort(heard);
+    EXPECT_EQ(heard, (std::vector<std::string>{"test.end", "test.tick", "test.tick"}));
+    EXPECT_EQ(particles.Count(), 0u);
+}
+
+TEST_F(ParticleTest, EffectsFollowTheirActor) {
+    using namespace perlin::particle;
+    WriteTinted("free", "[1,1,1,1]");
+    WriteTinted("carried", "[1,1,1,1]", R"("minecraft:emitter_local_space":{"position":true},)");
+    std::optional<glm::dvec3> actor = glm::dvec3(10, 64, 0);
+    DataWorld world;
+    world.actor = [&](int64_t id) {
+        return id == 90 ? actor : std::nullopt;
+    };
+    for (const auto& [name, carried] : {std::pair{"test:free", false}, {"test:carried", true}}) {
+        DataParticles particles;
+        particles.ConfigureNow({root.string()});
+        actor = glm::dvec3(10, 64, 0);
+        ASSERT_TRUE(particles.SpawnNamed(name, {10, 65, 0}, {}, ActorAnchor{90, {0, 1, 0}}));
+        particles.Update(0.05f, world);
+        actor = glm::dvec3(13, 64, 0);
+        particles.Update(0.05f, world);
+        std::vector<CustomQuad> quads;
+        particles.Collect({}, {}, quads);
+        ASSERT_EQ(quads.size(), 1u);
+        EXPECT_EQ(quads[0].centre, glm::dvec3(carried ? 13 : 10, 65, 0)) << name;
+        actor.reset();
+        particles.Update(0.05f, world);
+        EXPECT_EQ(particles.Count(), 1u) << "what the actor left behind fades on its own";
     }
 }

@@ -357,6 +357,9 @@ namespace perlin {
             pe.name = p.particleName;
             if (p.molangVariables)
                 pe.molang = *p.molangVariables;
+            constexpr int64_t nobody = -1;
+            if (p.entityId != nobody)
+                pe.carrier = p.entityId;
             pe.x = p.position.x;
             pe.y = p.position.y;
             pe.z = p.position.z;

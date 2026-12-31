@@ -13,8 +13,10 @@
 #include "client/systems/entity/BlockEntityView.hpp"
 #include "client/systems/particle/TerrainTile.hpp"
 
+#include <algorithm>
 #include <array>
 #include <limits>
+#include <optional>
 #include "util/Clock.hpp"
 #include "util/Log.hpp"
 
@@ -518,6 +520,18 @@ namespace perlin::worldview {
         dataWorld.solid = pw.solid;
         dataWorld.light = pw.light;
         dataWorld.lightLevels = pw.lightLevels;
+        dataWorld.actor = [&](int64_t id) -> std::optional<glm::dvec3> {
+            const glm::dvec3 eyes(0, entity::kPlayerEye, 0);
+            if (live && id == live->Movement().uniqueId) {
+                const auto& state = player.State();
+                return (f.self ? f.self->pos : glm::dvec3(state.x, state.y, state.z)) + eyes;
+            }
+            const auto found = std::ranges::find(entities, id, &entity::Entity::uniqueId);
+            if (found == entities.end())
+                return std::nullopt;
+            const auto feet = found->InterpolatedPosition(ein.partialTick);
+            return found->isPlayer ? feet + eyes : feet;
+        };
         if (bedrockParticles != options.BedrockRendering() || bedrockTotem != options.BedrockAnimations() ||
             std::chrono::steady_clock::now() - dataParticleCheck > std::chrono::seconds(2)) {
             bedrockParticles = options.BedrockRendering();
@@ -574,11 +588,16 @@ namespace perlin::worldview {
                     particles.AddFirework(*pe.firework);
                     continue;
                 }
-                const glm::dvec3 at(pe.x, pe.y, pe.z);
+                glm::dvec3 at(pe.x, pe.y, pe.z);
                 if (pe.event == 0) {
                     if (player.Gliding() && pe.name.contains("firework"))
                         continue;
-                    if (!(options.packParticles ? dataParticles.SpawnNamed(pe.name, at, pe.molang)
+                    std::optional<particle::ActorAnchor> anchor;
+                    if (const auto where = pe.carrier ? dataWorld.actor(*pe.carrier) : std::nullopt) {
+                        anchor = particle::ActorAnchor{*pe.carrier, at};
+                        at += *where;
+                    }
+                    if (!(options.packParticles ? dataParticles.SpawnNamed(pe.name, at, pe.molang, anchor)
                                                 : dataParticles.Spawn(pe.name, at, pe.molang)))
                         particles.SpawnNamed(pe.name, at);
                 } else if (options.packParticles && dataParticles.SpawnBedrockEvent(pe.event, at, pe.data)) {
@@ -625,6 +644,8 @@ namespace perlin::worldview {
             particles.Tick(pw, glm::dvec3(camera.x, camera.y, camera.z));
         particles.UpdateDebris(f.localPaused ? 0.0f : std::min(dt, 0.1f), pw);
         dataParticles.Update(f.localPaused ? 0.0f : std::min(dt, 0.1f), dataWorld);
+        for (const particle::EffectSound& sound : dataParticles.TakeSounds())
+            sounds.PlayNamed(sound.name, sound.at, 1.0f, 1.0f);
         particleQuads.clear();
         pw.frustum = ein.frustum;
         particles.Collect(f.partial, pw, particleQuads, hidden);
@@ -661,6 +682,7 @@ namespace perlin::worldview {
             (amount && options.packParticles && look.show.particles) ? &dataParticles : nullptr;
         // Only lighting is needed after simulation. The collision cache is local to this pass.
         dataWorld.solid = {};
+        dataWorld.actor = {};
         ein.dataWorld = std::move(dataWorld);
         ein.tilePixels = [&blocks = stage.levelRenderer.Blocks()](int tile, std::vector<uint8_t>& rgba) {
             return blocks.TilePixels(tile, rgba);

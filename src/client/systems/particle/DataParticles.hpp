@@ -50,6 +50,19 @@ namespace perlin::particle {
         std::function<bool(int, int, int)> solid;
         std::function<glm::vec3(const glm::dvec3&)> light;
         std::function<glm::ivec2(const glm::dvec3&)> lightLevels;
+        // Where an actor is by its unique ID: the eyes of a player, the feet of any other.
+        std::function<std::optional<glm::dvec3>(int64_t)> actor;
+    };
+
+    // Keeps an emitter at an offset from an actor.
+    struct ActorAnchor {
+        int64_t actor = 0;
+        glm::dvec3 offset{0.0};
+    };
+
+    struct EffectSound {
+        std::string name;
+        glm::dvec3 at{0.0};
     };
 
     class DataParticles {
@@ -65,11 +78,13 @@ namespace perlin::particle {
         bool Spawn(const std::string& identifier, const glm::dvec3& at,
                    const std::string& molangVariables = {}, const std::string& preScript = {});
         bool SpawnNamed(const std::string& identifier, const glm::dvec3& at,
-                        const std::string& molangVariables);
+                        const std::string& molangVariables, const std::optional<ActorAnchor>& anchor = {});
         bool SpawnBedrockEvent(int event, const glm::dvec3& at, int data);
         // False when no loaded pack defines the explosion smoke.
         bool SpawnBlockExplosion(const BlockExplosion& explosion);
         void Update(float dt, const DataWorld& world);
+        // The sounds that the effects played since the last call.
+        std::vector<EffectSound> TakeSounds();
         void SetDensity(int percent) {
             density.percent = percent;
         }
@@ -113,6 +128,24 @@ namespace perlin::particle {
             uint32_t packed = 0xffffffffu;
         };
 
+        struct Event {
+            std::string effect, setup, sound;
+            // `bound` keeps the new emitter on the same actor, `single` asks for one particle of it.
+            bool bound = false, single = false;
+            ExprPtr expression;
+            float weight = 1.0f;
+            std::vector<Event> sequence, randomize;
+        };
+        using Events = std::vector<std::shared_ptr<const Event>>;
+        struct Moment {
+            double at = 0;
+            Events events;
+        };
+        struct Contact {
+            double minSpeed = 0;
+            std::shared_ptr<const Event> event;
+        };
+
         struct PreparedChannels {
             std::vector<ExprPtr> sources;
             std::shared_ptr<const molang::FloatProgram> graph;
@@ -152,6 +185,10 @@ namespace perlin::particle {
             ExprPtr collideRadius, collisionEnabled, angle;
             float restitution = 0.0f, collideDrag = 0.0f;
             bool expireOnContact = false;
+            std::vector<Contact> contacts;
+
+            Events created, expired, particleCreated, particleExpired;
+            std::vector<Moment> timeline, particleTimeline;
 
             ExprPtr size[2];
             enum class Facing { Camera, Upright, XY, XZ, YZ, Direction };
@@ -191,6 +228,9 @@ namespace perlin::particle {
         struct Emitter {
             const Def* def = nullptr;
             glm::dvec3 origin{0.0};
+            std::optional<ActorAnchor> anchor;
+            // How far the actor carried the particles in this update.
+            glm::dvec3 carried{0.0};
             double age = 0;
             double lifetime = 0;
             double spawnDebt = 0;
@@ -215,6 +255,7 @@ namespace perlin::particle {
             Tint gradientTint;
             uint16_t motionRow = 0;
             bool simpleMotion = false;
+            bool touching = false;
         };
 
         struct Live {
@@ -222,9 +263,18 @@ namespace perlin::particle {
             uint64_t id = 0;
         };
 
+        // An emitter that an event asked for. It starts after the update.
+        struct Birth {
+            std::string effect, setup;
+            glm::dvec3 at{0.0};
+            std::optional<ActorAnchor> anchor;
+            bool single = false;
+        };
+
         using DefMap = std::unordered_map<std::string, Def>;
         static void LoadFile(const std::string& path, DefMap& out);
         static void LoadTint(const json::Value& color, Def& d);
+        static Event ReadEvent(const json::Value& from);
         static void LoadDirectory(const std::string& dir, DefMap& out);
         static std::string PackKey(const std::vector<std::string>& dirs);
         // Scanning pack folders and parsing every particle file (seconds for a
@@ -270,7 +320,12 @@ namespace perlin::particle {
         Density density;
         bool SpawnEmitter(const std::string& identifier, const glm::dvec3& at,
                           molang::VariableTable variables, const std::string& preScript = {},
-                          bool reserve = false);
+                          bool reserve = false, const std::optional<ActorAnchor>& anchor = {});
+        void FollowActors(const DataWorld& world);
+        void Advance(float dt, const DataWorld& world);
+        void SpawnBirths();
+        void Fire(const Events& events, Emitter& e, const Particle* p);
+        void Run(const Event& event, molang::Scope& scope, Emitter& e, const glm::dvec3& at);
         void EvictOldestEmitters();
         glm::vec4 GradientColor(const Def& d, float t, molang::Scope& scope) const;
         void SpawnOne(Live& live, int limit = 4096);
@@ -282,6 +337,8 @@ namespace perlin::particle {
         std::unordered_map<std::string, Def> defs;
         std::vector<Live> emitters;
         std::vector<Particle> particles;
+        std::vector<Birth> births;
+        std::vector<EffectSound> sounds;
         static constexpr size_t particleLimit = 4096;
         // One bit per particle requiring expression evaluation. Follow swap removal.
         std::array<uint64_t, particleLimit / 64> motionMask{};
