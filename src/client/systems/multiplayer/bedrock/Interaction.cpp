@@ -875,6 +875,7 @@ namespace perlin {
             level.SetLiquid(x, y, z, 0);
         else if (liquid == 0 && isWaterSource(previous))
             level.SetLiquid(x, y, z, previous);
+        level.PrioritizeEdit(x, z);
         Log("place", "showing {} at ({},{},{}) in place of {}, afterAuthTick={}",
             game.Palette().Registry().Name(id), x, y, z, game.Palette().Registry().Name(previous),
             game.Movement().LastAuthTick());

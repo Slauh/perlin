@@ -407,6 +407,7 @@ namespace perlin {
 
     void java::WorldActions::PredictPlace(int x, int y, int z, uint16_t state) {
         (this->*game.javaPlay.actions->predictPlace)(x, y, z, state);
+        game.NetLevel().PrioritizeEdit(x, z);
     }
 
     void java::WorldActions::PlaceNow(int x, int y, int z, uint16_t state) {
@@ -701,7 +702,7 @@ namespace perlin {
         if (all || provider == static_cast<int>(OptiFine)) {
             const auto& players = game.ServerUi().tabPlayers;
             const auto found = std::ranges::find(players, uuid, &perlin::session::TabPlayer::uuid);
-            const auto name = found != players.end()                      ? found->name
+            const auto name = found != players.end()                 ? found->name
                               : uuid == game.Connection().playerUuid ? game.Connection().playerName
                                                                      : "";
             if (!name.empty() && name.size() <= 16 &&
@@ -720,7 +721,8 @@ namespace perlin {
             const auto retry = play.skinRetries.find(SkinCacheKey(textures));
             if (active != play.skinJobs.end() ||
                 (retry != play.skinRetries.end() && (retry->second.waiting || retry->second.tries >= 4)) ||
-                std::ranges::find(play.skinQueue, uuid, &PlayState::SkinRequest::uuid) != play.skinQueue.end())
+                std::ranges::find(play.skinQueue, uuid, &PlayState::SkinRequest::uuid) !=
+                    play.skinQueue.end())
                 return;
         }
         if (play.skinRequests.size() >= 4096 && !play.skinRequests.contains(uuid))
@@ -860,12 +862,15 @@ namespace perlin {
             std::promise<std::shared_ptr<const entity::SkinData>> skinReady;
             auto preview = skinReady.get_future();
             auto incomplete = std::make_shared<std::atomic<bool>>(false);
-            auto result = std::async(
-                std::launch::async,
-                [textures = request.textures, ready = std::move(skinReady), incomplete]() mutable {
-                    return java::DownloadTextures(textures, std::move(ready), *incomplete);
-                });
-            play.skinJobs.push_back({std::move(request.textures), std::move(preview), {}, std::move(result),
+            auto result =
+                std::async(std::launch::async,
+                           [textures = request.textures, ready = std::move(skinReady), incomplete]() mutable {
+                               return java::DownloadTextures(textures, std::move(ready), *incomplete);
+                           });
+            play.skinJobs.push_back({std::move(request.textures),
+                                     std::move(preview),
+                                     {},
+                                     std::move(result),
                                      std::move(incomplete)});
         }
     }

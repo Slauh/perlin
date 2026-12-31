@@ -30,7 +30,7 @@ namespace perlin {
         queueHead = 0;
         queueForce = true;
         remeshOutstanding.clear();
-        localBreaks.clear();
+        localEdits.clear();
         level.MarkAllDirty();
     }
 
@@ -118,13 +118,13 @@ namespace perlin {
         // A load ends when the columns under the camera are drawn. Mesh those with the neighbours that
         // have arrived; the others rebuild them later as usual.
         const bool awaited = fastBuild && !self->second.streaming && UnderCamera(pos) && !shown.contains(pos);
-        if (awaited || localBreaks.contains(pos))
+        if (awaited || localEdits.contains(pos))
             request.earliest = 0;
         const auto built = meshKey.find(pos);
         if (built != meshKey.end() && built->second == request.key) {
             wantKey.erase(pos);
             if (!inFlight.contains(pos))
-                localBreaks.erase(pos);
+                localEdits.erase(pos);
         } else {
             const auto [it, added] = wantKey.try_emplace(pos, request);
             if (!added && it->second.key == request.key && it->second.earliest == request.earliest)
@@ -137,8 +137,8 @@ namespace perlin {
     }
 
     bool LevelRenderer::BesidePlayer(const ChunkPos& pos) const {
-        return localBreaks.contains(pos) || (std::abs(pos.x - viewChunkX) <= 1 &&
-                                             std::abs(pos.z - viewChunkZ) <= 1 && shown.contains(pos));
+        return localEdits.contains(pos) || (std::abs(pos.x - viewChunkX) <= 1 &&
+                                            std::abs(pos.z - viewChunkZ) <= 1 && shown.contains(pos));
     }
 
     bool LevelRenderer::RebuildColumn(const ChunkPos& pos) {
@@ -171,10 +171,10 @@ namespace perlin {
         }
         for (const DirtyChunk& d : drained) {
             if (d.exists) {
-                // Discard work started before the break. Let subsequent rebuilds
-                // reach the screen even if mining continues faster than meshing.
-                if (d.localBreak && demandView.Contains(d.pos.x, d.pos.z) &&
-                    localBreaks.insert(d.pos).second && inFlight.contains(d.pos))
+                // Discard work started before the edit. Let subsequent rebuilds
+                // reach the screen even if edits continue faster than meshing.
+                if (d.localEdit && demandView.Contains(d.pos.x, d.pos.z) && localEdits.insert(d.pos).second &&
+                    inFlight.contains(d.pos))
                     meshKey.erase(d.pos);
                 auto [it, added] = info.try_emplace(d.pos);
                 auto& old = it->second;
@@ -194,7 +194,7 @@ namespace perlin {
                     continue;
                 }
             } else {
-                localBreaks.erase(d.pos);
+                localEdits.erase(d.pos);
                 info.erase(d.pos);
                 specials.erase(d.pos);
                 meshKey.erase(d.pos);
@@ -243,7 +243,7 @@ namespace perlin {
         evictionPending = true;
         // Retained network columns are not pending mesh work. A one-column
         // camera movement only visits the newly admitted row spans.
-        std::erase_if(localBreaks, [&](const ChunkPos& pos) {
+        std::erase_if(localEdits, [&](const ChunkPos& pos) {
             return !next.Contains(pos.x, pos.z);
         });
         std::erase_if(wantKey, [&](const auto& e) {

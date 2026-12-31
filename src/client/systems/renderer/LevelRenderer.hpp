@@ -250,7 +250,7 @@ namespace perlin {
         void RemeshWaiting();
         bool fastBuild = false;
         PosSet remeshOutstanding;
-        PosSet localBreaks;
+        PosSet localEdits;
         std::chrono::steady_clock::time_point lastCustomBuild{};
         std::chrono::steady_clock::time_point firstWaitAt;
         struct LightingAssets {

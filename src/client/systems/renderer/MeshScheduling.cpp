@@ -36,9 +36,9 @@ namespace perlin {
             const bool visible =
                 frustum.Visible(x0, static_cast<float>(Chunk::MIN_Y), z0, x0 + 16.0f,
                                 static_cast<float>(Chunk::MIN_Y + Chunk::HEIGHT), z0 + 16.0f);
-            const float priority = !localBreaks.empty() && localBreaks.contains(pos) ? -1.0f
-                                   : visible                                         ? d
-                                                                                     : d + 1e9f;
+            const float priority = !localEdits.empty() && localEdits.contains(pos) ? -1.0f
+                                   : visible                                       ? d
+                                                                                   : d + 1e9f;
             queue.push_back({priority, d, pos, request.key});
         }
         // An in-flight column cannot be submitted again until its result
@@ -70,7 +70,7 @@ namespace perlin {
         size_t freeSlots = async ? (maxInFlight > inFlight.size() ? maxInFlight - inFlight.size() : 0) : 64;
         bool urgentOnly = false;
         if (!freeSlots && async) {
-            if (localBreaks.empty() && (++urgentTick & 3) != 0)
+            if (localEdits.empty() && (++urgentTick & 3) != 0)
                 return;
             const size_t urgentLimit = maxInFlight + 3;
             if (inFlight.size() >= urgentLimit)
@@ -99,7 +99,7 @@ namespace perlin {
         const bool waking = drained && queueWakeMs && nowMs >= queueWakeMs;
         const bool smallQueue = wantKey.size() < 4096;
         if (waking || queueRadius != EffectiveDistance() ||
-            (queueForce && (smallQueue || !localBreaks.empty() || sinceBuild > 40.0)) ||
+            (queueForce && (smallQueue || !localEdits.empty() || sinceBuild > 40.0)) ||
             (drained && sinceBuild > (smallQueue ? 0.0 : 25.0)) ||
             (moved && sinceBuild > (smallQueue ? 0.0 : 120.0)) || sinceBuild > (smallQueue ? 60.0 : 250.0)) {
             if (urgentOnly && wantKey.size() > 128 && !HasUrgentMesh(camChunkX, camChunkZ, [&](int x, int z) {
@@ -146,7 +146,7 @@ namespace perlin {
                     OnMeshUploadFailure(std::chrono::steady_clock::now());
                     break;
                 }
-                localBreaks.erase(job.pos);
+                localEdits.erase(job.pos);
                 shown.insert(job.pos);
             }
             return;

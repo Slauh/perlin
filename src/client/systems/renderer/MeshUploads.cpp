@@ -35,11 +35,11 @@ namespace perlin {
         for (auto& result : drainedDone)
             pendingUploads.push_back(std::move(result));
         drainedDone.clear();
-        // A replacement for a broken block should get the first upload budget,
+        // The column of a block that the player broke or placed should get the first upload budget,
         // including when the previous mesh was already waiting for upload.
-        if (!localBreaks.empty()) {
+        if (!localEdits.empty()) {
             const auto next = std::ranges::find_if(pendingUploads, [&](const MeshResult& result) {
-                return localBreaks.contains(result.pos);
+                return localEdits.contains(result.pos);
             });
             if (next != pendingUploads.end())
                 std::iter_swap(next, pendingUploads.begin());
@@ -97,7 +97,7 @@ namespace perlin {
                 if (wantKey.contains(r.pos))
                     queueForce = true;
                 else
-                    localBreaks.erase(r.pos);
+                    localEdits.erase(r.pos);
             };
             if (r.upload.unchanged) {
                 finish();

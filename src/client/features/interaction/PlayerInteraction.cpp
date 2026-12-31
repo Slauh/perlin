@@ -515,13 +515,12 @@ namespace perlin::interaction {
         vibrateBlockBroken();
         if (live.gameEdition() == SessionEdition::Java) {
             java::Of(live).javaWorld.PredictBreak(x, y, z);
-            live.NetLevel().PrioritizeBreak(x, z);
             return; // Java server supplies changes to dependent blocks.
         }
         auto& level = live.NetLevel();
         const auto otherHalf = OtherHalfOf(blockPalette.Registry(), level.GetBlock(x, y, z));
         level.SetBlock(x, y, z, 0);
-        level.PrioritizeBreak(x, z);
+        level.PrioritizeEdit(x, z);
         std::vector<std::pair<glm::ivec3, uint16_t>> gone;
         const auto clear = [&](glm::ivec3 at, uint16_t block) {
             level.SetBlock(at.x, at.y, at.z, 0);
