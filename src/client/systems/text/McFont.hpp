@@ -43,7 +43,8 @@ namespace perlin::ui {
         bool HasUnihex() const {
             return !hex.empty();
         }
-        bool AddTtf(const std::string& path);
+        // Fonts of servers are not trusted and must have TrueType outlines.
+        bool AddTtf(const std::string& path, bool trusted = true);
 
         void AddGlyphPage(uint32_t page, std::vector<uint8_t> rgba, int width, int height);
         void ClearGlyphPages();

@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace perlin::mods {
-    // A TrueType or OpenType file of a plugin. Lengths are in the unit of its size.
+    // A TrueType file of a plugin. Lengths are in the unit of its size.
     class PluginFont {
     public:
         struct Glyph {

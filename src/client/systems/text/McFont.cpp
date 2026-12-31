@@ -17,6 +17,8 @@
 #ifndef PERLIN_UI_VISUAL_BITMAP_ONLY
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <stb_truetype.h>
+
+#include "client/systems/text/TrueTypeFile.hpp"
 #endif
 
 namespace perlin::ui {
@@ -365,11 +367,13 @@ namespace perlin::ui {
 
 #ifndef PERLIN_UI_VISUAL_BITMAP_ONLY
     struct McFont::TtfFont {
+        std::optional<text::TrueTypeFile> file;
+        // Only for outlines the reader above does not know, in fonts of this computer.
         std::vector<unsigned char> data;
         stbtt_fontinfo info{};
     };
 
-    bool McFont::AddTtf(const std::string& path) {
+    bool McFont::AddTtf(const std::string& path, bool trusted) {
         for (const std::string& known : ttfPaths)
             if (known == path)
                 return true;
@@ -380,9 +384,14 @@ namespace perlin::ui {
         file::ReadRest(in, font->data);
         if (font->data.size() < 1024)
             return false;
-        const int offset = stbtt_GetFontOffsetForIndex(font->data.data(), 0);
-        if (offset < 0 || !stbtt_InitFont(&font->info, font->data.data(), offset))
-            return false;
+        font->file = text::TrueTypeFile::Read(font->data);
+        if (font->file) {
+            font->data = {};
+        } else {
+            const int offset = trusted ? stbtt_GetFontOffsetForIndex(font->data.data(), 0) : -1;
+            if (offset < 0 || !stbtt_InitFont(&font->info, font->data.data(), offset))
+                return false;
+        }
         ttfs.push_back(std::move(font));
         ttfPaths.push_back(path);
         ResetDynamicAtlas();
@@ -391,28 +400,45 @@ namespace perlin::ui {
 
     bool McFont::RasterTtf(uint32_t cp, int cx, int cy, Glyph& out) const {
         for (const std::shared_ptr<TtfFont>& font : ttfs) {
-            const int index = stbtt_FindGlyphIndex(&font->info, static_cast<int>(cp));
+            const auto& file = font->file;
+            const int index =
+                file ? file->Glyph(cp) : stbtt_FindGlyphIndex(&font->info, static_cast<int>(cp));
             if (index == 0)
                 continue;
-            int ascent = 0, descent = 0, gap = 0;
-            stbtt_GetFontVMetrics(&font->info, &ascent, &descent, &gap);
-            const float total = static_cast<float>(ascent - descent);
-            const float scale = total > 0
-                                    ? std::min(stbtt_ScaleForPixelHeight(&font->info, 14.0f), 15.0f / total)
-                                    : stbtt_ScaleForPixelHeight(&font->info, 14.0f);
+            int ascent = 0, descent = 0, advance = 0;
+            if (file) {
+                ascent = file->ascent;
+                descent = file->descent;
+                advance = file->Advance(index);
+            } else {
+                int gap = 0, bearing = 0;
+                stbtt_GetFontVMetrics(&font->info, &ascent, &descent, &gap);
+                stbtt_GetGlyphHMetrics(&font->info, index, &advance, &bearing);
+            }
+            const float scale = ascent > descent ? 14.0f / static_cast<float>(ascent - descent) : 0.0f;
             const int baseline = static_cast<int>(std::lround(static_cast<float>(ascent) * scale)) + 1;
-            int x0, y0, x1, y1;
-            stbtt_GetGlyphBitmapBox(&font->info, index, scale, scale, &x0, &y0, &x1, &y1);
-            const int w = x1 - x0, h = y1 - y0;
-            int advance = 0, bearing = 0;
-            stbtt_GetGlyphHMetrics(&font->info, index, &advance, &bearing);
+            constexpr int largest = 32;
+            text::TrueTypeFile::Bitmap drawn;
+            if (file) {
+                drawn = file->Draw(index, scale, largest);
+            } else {
+                int right = 0, bottom = 0;
+                stbtt_GetGlyphBitmapBox(&font->info, index, scale, scale, &drawn.left, &drawn.top, &right,
+                                        &bottom);
+                drawn.width = right - drawn.left;
+                drawn.height = bottom - drawn.top;
+            }
+            const int w = drawn.width, h = drawn.height;
             int ink = 0;
-            if (w > 0 && h > 0 && w <= 32 && h <= 32) {
-                std::vector<unsigned char> bitmap(static_cast<size_t>(w) * static_cast<size_t>(h));
-                stbtt_MakeGlyphBitmap(&font->info, bitmap.data(), w, h, w, scale, scale, index);
+            if (w > 0 && h > 0 && w <= largest && h <= largest) {
+                auto& bitmap = drawn.coverage;
+                if (!file) {
+                    bitmap.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+                    stbtt_MakeGlyphBitmap(&font->info, bitmap.data(), w, h, w, scale, scale, index);
+                }
                 for (int row = 0; row < h; row++)
                     for (int col = 0; col < w; col++) {
-                        const int px = x0 + col, py = baseline + y0 + row;
+                        const int px = drawn.left + col, py = baseline + drawn.top + row;
                         if (px < 0 || px >= kFixedCellSize || py < 0 || py >= kFixedCellSize)
                             continue;
                         if (bitmap[static_cast<size_t>(row) * static_cast<size_t>(w) +
@@ -443,7 +469,7 @@ namespace perlin::ui {
     }
 
 #else
-    bool McFont::AddTtf(const std::string&) {
+    bool McFont::AddTtf(const std::string&, bool) {
         return false;
     }
     bool McFont::RasterTtf(uint32_t, int, int, Glyph&) const {

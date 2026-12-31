@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
+#include <set>
 #include <unordered_set>
 #include "util/Log.hpp"
 #include "util/Strings.hpp"
@@ -120,8 +121,10 @@ namespace perlin::ui {
         void LoadTtfFallbacks(McFont& font, const std::string& dataDir) {
             namespace fs = std::filesystem;
             std::vector<fs::path> dirs = {fs::path(dataDir) / "fonts", fs::path(dataDir) / "font"};
+            const size_t ours = dirs.size();
             for (const std::string& pack : ServerPacks::Instance().Directories())
                 dirs.push_back(fs::path(pack) / "font");
+            const size_t servers = dirs.size();
             std::error_code ec;
 #ifdef _WIN32
             for (const char* root : {"C:/XboxGames/Minecraft for Windows/Content/data",
@@ -141,15 +144,19 @@ namespace perlin::ui {
             }
 #endif
             std::vector<fs::path> found;
-            for (const fs::path& dir : dirs) {
+            std::set<fs::path> fromServers;
+            for (size_t i = 0; i < dirs.size(); ++i) {
                 std::error_code walk;
-                for (fs::directory_iterator it(dir, walk), end; !walk && it != end; it.increment(walk)) {
+                for (fs::directory_iterator it(dirs[i], walk), end; !walk && it != end; it.increment(walk)) {
                     std::string ext = it->path().extension().string();
                     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
                         return static_cast<char>(std::tolower(c));
                     });
-                    if (ext == ".ttf" || ext == ".otf")
+                    if (ext == ".ttf" || ext == ".otf") {
                         found.push_back(it->path());
+                        if (i >= ours && i < servers)
+                            fromServers.insert(it->path());
+                    }
                 }
             }
             const auto rank = [](const fs::path& path) {
@@ -169,7 +176,7 @@ namespace perlin::ui {
                 return rank(a) < rank(b);
             });
             for (const fs::path& path : found)
-                if (font.AddTtf(path.string()))
+                if (font.AddTtf(path.string(), !fromServers.contains(path)))
                     Log("font", "fallback font {}", path.string());
         }
     }

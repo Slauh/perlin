@@ -1,6 +1,11 @@
 #include "util/PackPath.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 
+// Formats no pack uses, and pictures of servers and mods should not reach.
+#define STBI_NO_PSD
+#define STBI_NO_PIC
+#define STBI_NO_PNM
+#define STBI_NO_HDR
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
