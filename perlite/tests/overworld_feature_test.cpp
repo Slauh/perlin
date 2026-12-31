@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <variant>
 
 using namespace perlin::server;
 using perlin::kMinY;
@@ -123,6 +124,25 @@ namespace {
         writes.PlaceIn(east, 1, 0);
         CHECK(Blocks::Get().SameKind(east.Get(0, 66, 8), Block("birch_log")));
         CHECK(Blocks::Get().SameKind(east.Get(0, 67, 8), Block("oak_leaves")));
+    }
+
+    void TestPumpkins() {
+        Ground ground;
+        ground.Fill(0, 15, 63, 63, 0, 7, Block("grass_block"));
+        ground.Place(PumpkinPatch{}, {8, 64, 7});
+        CHECK(ground.Count("pumpkin") > 0);
+        for (int x = 0; x < 16; ++x) {
+            for (int z = 8; z < 16; ++z) {
+                CHECK(!ground.Is(x, 64, z, "pumpkin"));
+            }
+        }
+        for (const bool java : {false, true}) {
+            const OverworldFeatures features(42, java);
+            const auto patches = std::ranges::count_if(features.Rules(), [](const auto& rule) {
+                return std::holds_alternative<PumpkinPatch>(rule.feature) && rule.denominator == 300;
+            });
+            CHECK(patches == 1);
+        }
     }
 
     void TestSediment() {
@@ -301,6 +321,7 @@ int main(int argc, char** argv) {
     TestExposureDraws();
     TestOre();
     TestTree();
+    TestPumpkins();
     TestSediment();
     TestWaterPlants();
     TestCoral();

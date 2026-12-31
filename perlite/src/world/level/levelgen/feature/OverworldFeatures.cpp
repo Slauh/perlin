@@ -162,8 +162,6 @@ namespace perlin::server::bedrock {
                 OnSurface("perlite:oak_grassland", "grassland", 1, oak, 0.12),
                 OnSurface("perlite:oak_tree_oak_woods", "oak_woods", 5, oak),
                 OnSurface("perlite:pickle_warm_ocean", "warm_ocean", 8, SeaPickles()),
-                OnSurface("perlite:pumpkin_grassland", "grassland", 3,
-                          PlantPatch(Plant("pumpkin"), 32, Soil::Fertile), 0.08),
                 OnSurface("perlite:red_mushroom_dark_forest", "dark_forest", 3,
                           PlantPatch(Plant("red_mushroom"), 1, Soil::Any), 0.25),
                 OnSurface("perlite:reeds_river", "river", 6, reeds),
@@ -315,7 +313,7 @@ namespace perlin::server::bedrock {
                 const IVec3 p{x, view.Surface(x,z), z};
                 MersenneTwister shape(ruleSeed);
                 if (single || BiomeAt(rule,p) == biome)
-                    std::get<PlantPatch>(rule.feature).Place(view,p,shape);
+                    std::get<PumpkinPatch>(rule.feature).Place(view, p, shape);
                 return;
             }
             if (rule.draw == Rule::Draw::GrassPatch || rule.draw == Rule::Draw::DoubleGrass ||
@@ -467,8 +465,7 @@ namespace perlin::server::bedrock {
         auto surface = SurfaceRules();
         if (!java)
             std::erase_if(surface, [](const Rule& rule) {
-                return rule.salt == FeatureRuleHash("perlite:pumpkin_grassland") ||
-                       rule.salt == FeatureRuleHash("perlite:oak_grassland") ||
+                return rule.salt == FeatureRuleHash("perlite:oak_grassland") ||
                        std::holds_alternative<SedimentDisk>(rule.feature) ||
                        std::holds_alternative<Kelp>(rule.feature) ||
                        std::holds_alternative<Seagrass>(rule.feature);
@@ -551,12 +548,6 @@ namespace perlin::server::bedrock {
             bloom.denominator = 8;
             bloom.draw = Rule::Draw::PlainsFlowers;
             rules.push_back(std::move(bloom));
-            auto pumpkin = OnSurface("minecraft:overworld_after_surface_pumpkin_feature_rules", "overworld", 1,
-                                     PlantPatch(Plant("pumpkin"), 32, PlantPatch::Soil::Fertile));
-            pumpkin.biomes &= ~BiomesTagged("dappled_forest");
-            pumpkin.draw = Rule::Draw::Pumpkin;
-            pumpkin.denominator = 300;
-            rules.push_back(std::move(pumpkin));
             const auto grass = [&](std::string biome, auto mask, int count) {
                 auto rule = OnSurface("minecraft:" + biome + "_after_surface_tall_grass_feature_rules",
                                       biome, count, Flower("short_grass"));
@@ -582,6 +573,12 @@ namespace perlin::server::bedrock {
                 BiomesTagged("mangrove_swamp")), 1);
         }
         std::ranges::move(flowers, std::back_inserter(rules));
+        auto pumpkins = OnSurface("minecraft:overworld_after_surface_pumpkin_feature_rules", "overworld", 1,
+                                  PumpkinPatch{});
+        pumpkins.biomes &= ~BiomesTagged("dappled_forest");
+        pumpkins.draw = Rule::Draw::Pumpkin;
+        pumpkins.denominator = 300;
+        rules.push_back(std::move(pumpkins));
         passEnds[3] = rules.size();
     }
 

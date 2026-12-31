@@ -60,6 +60,10 @@ namespace perlin::server::bedrock {
         Soil soil;
     };
 
+    struct PumpkinPatch {
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+    };
+
     // Plants that stand on top of themselves.
     struct StackedPlant {
         StackedPlant(std::string_view block, int attempts, int minHeight, int heightRange, bool needsSoil);
@@ -143,6 +147,6 @@ namespace perlin::server::bedrock {
         void Place(RegionView&, const IVec3&, MersenneTwister&) const;
     };
     using Feature = std::variant<Ore, WinterIce, ForestRock, Tree, Flower, SedimentDisk, PlantPatch,
-                                 StackedPlant, Kelp, Seagrass, SeaPickles, CoralReef, HugeMushroom,
-                                 LeafLitter, MossVegetation, PointedDripstone, Geode>;
+                                 PumpkinPatch, StackedPlant, Kelp, Seagrass, SeaPickles, CoralReef,
+                                 HugeMushroom, LeafLitter, MossVegetation, PointedDripstone, Geode>;
 }

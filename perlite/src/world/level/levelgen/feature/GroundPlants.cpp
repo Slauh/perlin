@@ -49,6 +49,19 @@ namespace perlin::server::bedrock {
         }
     }
 
+    void PumpkinPatch::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
+        static const BlockKinds grass{"grass_block"};
+        const BlockId pumpkin = view.blocks.Id("pumpkin");
+        for (int n = 0; n < 96; ++n) {
+            const IVec3 q = Attempt(n, p, random);
+            if (RegionView::Contains(q) && view.Air(q) && grass.Contains(view.Get(q.Down()))) {
+                const Direction front = FromLegacyDirection(random.NextInt(4));
+                view.Set(q, view.blocks.With(pumpkin, "minecraft:cardinal_direction",
+                                             std::string(DirectionName(front))));
+            }
+        }
+    }
+
     StackedPlant::StackedPlant(std::string_view name, int tries, int shortest, int range, bool fertile)
         : block(Blocks::Get().Id(name)), attempts(tries), minHeight(shortest), heightRange(range),
           needsSoil(fertile) {}
