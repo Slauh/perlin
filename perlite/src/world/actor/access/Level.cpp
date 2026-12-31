@@ -11,6 +11,35 @@
 #include <vector>
 
 namespace perlin::server::actor {
+    namespace {
+        // The height above the first block from the sky that covers, or below the world.
+        template <class Covers> int above(const ChunkManager& world, int x, int z, Covers covers) {
+            const ChunkColumn* column = world.Column(x >> 4, z >> 4);
+            if (!column) {
+                return kMinY - 1;
+            }
+            for (int index = kSections - 1; index >= 0; --index) {
+                const auto& section = column->SectionAt(index);
+                const int base = kMinY + index * 16;
+                if (section.Uniform()) {
+                    if (covers(section.uniform)) {
+                        return base + 16;
+                    }
+                    continue;
+                }
+                for (int y = base + 15; y >= base; --y) {
+                    if (y <= kMinY) {
+                        return kMinY - 1;
+                    }
+                    if (covers(section.Block(CellIndex(x & 15, y, z & 15)))) {
+                        return y + 1;
+                    }
+                }
+            }
+            return kMinY - 1;
+        }
+    }
+
     Block blockAt(double x, double y, double z) {
         return {static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)),
                 static_cast<int>(std::floor(z))};
@@ -114,32 +143,15 @@ namespace perlin::server::actor {
     }
 
     int Level::surfaceY(int x, int z) const {
-        const ChunkColumn* column = blocks().Column(x >> 4, z >> 4);
-        if (!column) {
-            return kMinY - 1;
-        }
-        const auto covers = [](uint16_t id) {
+        return above(blocks(), x, z, [](uint16_t id) {
             return BlockSolid(id) || BlockLiquid(id);
-        };
-        for (int index = kSections - 1; index >= 0; --index) {
-            const auto& section = column->SectionAt(index);
-            const int base = kMinY + index * 16;
-            if (section.Uniform()) {
-                if (covers(section.uniform)) {
-                    return base + 16;
-                }
-                continue;
-            }
-            for (int y = base + 15; y >= base; --y) {
-                if (y <= kMinY) {
-                    return kMinY - 1;
-                }
-                if (covers(section.Block(CellIndex(x & 15, y, z & 15)))) {
-                    return y + 1;
-                }
-            }
-        }
-        return kMinY - 1;
+        });
+    }
+
+    int Level::groundY(int x, int z) const {
+        return above(blocks(), x, z, [](uint16_t id) {
+            return (BlockSolid(id) && !BlockLeaves(id)) || BlockLiquid(id);
+        });
     }
 
     bool Level::day() const {
@@ -148,8 +160,8 @@ namespace perlin::server::actor {
     }
 
     bool Level::dark(int x, int y, int z) const {
-        const int surface = surfaceY(x, z);
-        return surface <= y ? !day() || server.weather.Thundering() : y < surface - 4;
+        const int ground = groundY(x, z);
+        return ground <= y ? !day() || server.weather.Thundering() : y < ground - 4;
     }
 
     void Level::sound(const char* sound, double x, double y, double z) const {

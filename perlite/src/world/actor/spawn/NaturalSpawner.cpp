@@ -2,6 +2,7 @@
 #include "server/level/WorldLight.hpp"
 #include "world/actor/spawn/AnimalAppearance.hpp"
 #include "world/actor/spawn/SpawnDistance.hpp"
+#include "world/actor/spawn/SpawnGround.hpp"
 #include "world/actor/spawn/NaturalSpawner.hpp"
 
 #include "network/session/Session.hpp"
@@ -80,6 +81,22 @@ namespace perlin::server::actor {
             return lighting::measure<1>(level.blocks(), server.blockRules, {level.dimension, x, y, z}, sky);
         }
 
+        bool carries(const Level& level, uint16_t block) {
+            return carriesSpawns(block, level.server.blockRules[block].emission);
+        }
+
+        // Where the first mob below the sky stands: under the crown of a tree, but not on its trunk.
+        int openGround(const Level& level, int x, int z) {
+            const int ground = level.groundY(x, z);
+            if (ground <= kMinY) {
+                return kMinY - 1;
+            }
+            const uint16_t below = level.block(x, ground - 1, z);
+            const bool free =
+                BlockLiquid(below) || (carries(level, below) && !BlockLeaves(level.block(x, ground, z)));
+            return free ? ground : kMinY - 1;
+        }
+
         std::optional<Candidate> candidateAt(const Level& level, int x, int y, int z, bool aquatic,
                                              bool newLand) {
             const auto* column = level.blocks().Column(x >> 4, z >> 4);
@@ -87,12 +104,11 @@ namespace perlin::server::actor {
                 return std::nullopt;
             }
             const auto& blocks = BlockRegistry::Instance();
-            const int surface = level.surfaceY(x, z);
             const uint16_t here = level.block(x, y, z), below = level.block(x, y - 1, z);
             const std::string name = blocks.Name(here);
             const bool water = name.ends_with(":water") || name.ends_with(":flowing_water");
             if (aquatic != water ||
-                (!water && (BlockSolid(here) || BlockLiquid(here) || !BlockSolid(below)))) {
+                (!water && (BlockSolid(here) || BlockLiquid(here) || !carries(level, below)))) {
                 return std::nullopt;
             }
             if (!newLand) {
@@ -102,7 +118,7 @@ namespace perlin::server::actor {
                 if (bedrock ? !spawnDistance::allowed(distance, config.tickDistance) : distance < 24 * 24)
                     return std::nullopt;
             }
-            const bool onSurface = water ? y >= surface - 12 : y >= surface;
+            const bool onSurface = water ? y >= level.surfaceY(x, z) - 12 : y == openGround(level, x, z);
             const int light = spawnLight(level, x, y, z, water && y <= 30);
             const int biome = column->BlockNetBiome(x & 15, y, z & 15);
             return Candidate{
@@ -205,7 +221,7 @@ namespace perlin::server::actor {
             const int x = at.x + random.pick(-4, 4), z = at.z + random.pick(-4, 4);
             if (!level.loaded(x, z))
                 continue;
-            const int y = animal ? level.surfaceY(x, z) : water ? level.surfaceY(x, z) - 2 : at.y;
+            const int y = animal ? openGround(level, x, z) : water ? level.surfaceY(x, z) - 2 : at.y;
             if (y <= 0 || y >= 127)
                 continue;
             const auto candidate = candidateAt(level, x, y, z, water, newLand);
@@ -235,7 +251,7 @@ namespace perlin::server::actor {
         const auto anyDepth = [&] {
             return kMinY + 2 + random.below(surface - kMinY - 2);
         };
-        int y = aquatic ? surface - 2 : newLand ? surface : at.y;
+        int y = aquatic ? surface - 2 : newLand ? openGround(level, at.x, at.z) : at.y;
         if (aquatic && surface > kMinY + 8 && random.oneIn(3)) {
             y = anyDepth();
         }
@@ -288,7 +304,7 @@ namespace perlin::server::actor {
             }
             const bool onLand = newLand && group == Rules::Category::Creature && !aquatic;
             auto place =
-                candidateAt(level, x, onLand ? level.surfaceY(x, z) : center->y, z, aquatic, newLand);
+                candidateAt(level, x, onLand ? openGround(level, x, z) : center->y, z, aquatic, newLand);
             if (!place) {
                 continue;
             }
@@ -395,7 +411,8 @@ namespace perlin::server::actor {
     void NaturalSpawner::spawnMonsters(int x, int z, int surface) const {
         const auto& level = world->ctx().get<Level>();
         auto& random = world->ctx().get<Random>();
-        int y = surface;
+        const int ground = openGround(level, x, z);
+        int y = ground;
         const int floor = level.server.config.Beta() ? 0 : kMinY;
         if (random.oneIn(3)) {
             y = floor + 8 + random.below(std::max(1, surface - floor - 8));
@@ -403,10 +420,13 @@ namespace perlin::server::actor {
                 --y;
             }
             if (BlockSolid(level.block(x, y, z)) || BlockSolid(level.block(x, y + 1, z))) {
-                y = surface;
+                y = ground;
             }
         }
-        if (level.dark(x, y, z) && !BlockLiquid(level.block(x, y - 1, z))) {
+        // The rules of Bedrock worlds measure the light themselves.
+        const auto& config = level.server.config;
+        const bool measured = !config.Beta() && config.generator != "java";
+        if (y > floor && (measured || level.dark(x, y, z)) && !BlockLiquid(level.block(x, y - 1, z))) {
             pack("monster", {x, y, z}, false);
         }
     }
@@ -437,7 +457,7 @@ namespace perlin::server::actor {
             pack("water_monster", {at.x, surface - 2, at.z}, false);
         }
         if ((byRules || level.server.config.Beta()) && census.animals < 10 * players && random.oneIn(8)) {
-            pack("creature", {at.x, surface, at.z}, false);
+            pack("creature", {at.x, openGround(level, at.x, at.z), at.z}, false);
         }
         if (census.flyers < 8 * players && random.oneIn(8) && (!level.day() || byRules)) {
             pack("ambient", {at.x, surface, at.z}, false);

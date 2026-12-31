@@ -2,6 +2,7 @@
 // full face.
 #include "test_util.hpp"
 
+#include "world/actor/spawn/SpawnGround.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
 
@@ -50,6 +51,19 @@ int main(int argc, char** argv) {
     CHECK(b.Entry(stone).full && b.Entry(stone).solid);
     CHECK(!b.Entry(b.Id("minecraft:air")).solid || b.IsAir(b.Id("minecraft:air")));
     CHECK(b.Is(b.Id("minecraft:oak_leaves"), Tag::Leaves));
+
+    for (const char* ground : {"minecraft:grass_block", "minecraft:sand", "minecraft:oak_log",
+                               "minecraft:ice", "minecraft:soul_sand"})
+        CHECK(actor::carriesSpawns(b.Id(ground), 0));
+    for (const char* other :
+         {"minecraft:oak_leaves", "minecraft:cherry_leaves", "minecraft:glass", "minecraft:oak_fence",
+          "minecraft:chest", "minecraft:short_grass", "minecraft:bedrock"})
+        CHECK(!actor::carriesSpawns(b.Id(other), 0));
+    CHECK(!actor::carriesSpawns(b.Id("minecraft:glowstone"), 15));
+    CHECK(actor::carriesSpawns(
+        b.IdWith("minecraft:oak_slab", {{"minecraft:vertical_half", StateValue(std::string("top"))}}), 0));
+    CHECK(!actor::carriesSpawns(
+        b.IdWith("minecraft:oak_slab", {{"minecraft:vertical_half", StateValue(std::string("bottom"))}}), 0));
 
     // A vine hanging on the south face keeps it only while that block is there.
     const BlockId vine = b.IdWith("minecraft:vine", {{"vine_direction_bits", StateValue(int32_t(1))}});

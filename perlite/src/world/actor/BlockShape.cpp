@@ -17,7 +17,8 @@ namespace perlin::server {
             kHarmful = 8,
             kSeenThrough = 16,
             kFalls = 32,
-            kFallingFree = 64
+            kFallingFree = 64,
+            kLeaves = 128
         };
 
         bool containsAny(const std::string& name, std::initializer_list<const char*> parts) {
@@ -38,6 +39,8 @@ namespace perlin::server {
                 shape |= kHarmful;
             if (containsAny(n, {"glass", "leaves", "fence", "bars", "slab", "stairs"}))
                 shape |= kSeenThrough;
+            if (n.contains("leaves"))
+                shape |= kLeaves;
             if (n == "minecraft:water" || n == "minecraft:flowing_water" ||
                 n == "minecraft:lava" || n == "minecraft:flowing_lava") {
                 shape |= kLiquid;
@@ -100,6 +103,10 @@ namespace perlin::server {
 
     bool BlockSeenThrough(uint16_t id) {
         return shapeOf(id) & kSeenThrough;
+    }
+
+    bool BlockLeaves(uint16_t id) {
+        return shapeOf(id) & kLeaves;
     }
 
     bool FallsWithGravity(uint16_t id) {

@@ -84,7 +84,10 @@ namespace perlin::server::actor {
         bool collides(const Body& body, double x, double y, double z) const;
         // Whether something with its feet here sees a point.
         bool sees(const Position& from, float height, double x, double y, double z) const;
+        // Above the highest full or liquid block of the column.
         int surfaceY(int x, int z) const;
+        // The same below the crowns of trees.
+        int groundY(int x, int z) const;
         bool dark(int x, int y, int z) const;
         bool day() const;
 

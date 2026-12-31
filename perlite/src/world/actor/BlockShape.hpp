@@ -9,6 +9,7 @@ namespace perlin::server {
     bool BlockHarmful(uint16_t id);
     // Glass, leaves and other solid blocks that hide nobody.
     bool BlockSeenThrough(uint16_t id);
+    bool BlockLeaves(uint16_t id);
     bool FallsWithGravity(uint16_t id);
     // Whether a falling block falls on through this one.
     bool FallingFree(uint16_t id);
