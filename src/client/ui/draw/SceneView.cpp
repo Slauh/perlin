@@ -444,8 +444,8 @@ namespace perlin::ui::draw {
                     return false;
                 constexpr float tolerance = .5f;
                 const auto covers = [&](float x, float y, float right, float bottom) {
-                    return x <= tolerance && y <= tolerance &&
-                           right >= viewportW - tolerance && bottom >= viewportH - tolerance;
+                    return x <= tolerance && y <= tolerance && right >= viewportW - tolerance &&
+                           bottom >= viewportH - tolerance;
                 };
                 return covers(c.ax, c.ay, c.ax + c.w, c.ay + c.h) &&
                        (!clipDepth || covers(clipRect[0], clipRect[1], clipRect[2], clipRect[3]));
@@ -539,25 +539,35 @@ namespace perlin::ui::draw {
 
             // The four solid regions reproduce the supplied 16x16 button slices at
             // any width, sharing the white atlas texel and the same draw batch.
+            struct BevelTone {
+                uint32_t rim, raisedRim, face, raisedFace, pressedFace, shadow;
+            };
+            static const BevelTone* ToneOf(const SceneNode& n) {
+                static constexpr BevelTone danger{0xe3615f, 0xff9995, 0xc33636, 0xe34b48, 0x9f2426, 0x831c1e};
+                static constexpr BevelTone primary{0x6fae4b, 0x96d670, 0x4c7a2f,
+                                                   0x5c9239, 0x3b6123, 0x2e4d1b};
+                return HasClass(n, "danger") ? &danger : HasClass(n, "primary") ? &primary : nullptr;
+            }
+
             void Bevel(float x, float y, float w, float h, bool hot, bool down, bool off,
-                       bool danger = false) {
+                       const BevelTone* tone = nullptr) {
                 const auto border = Rgb(button::border);
                 const bool raised = hot && !down;
                 const auto rim = Rgb(off      ? button::disabledRim
-                                     : danger ? (raised ? 0xff9995 : 0xe3615f)
+                                     : tone   ? (raised ? tone->raisedRim : tone->rim)
                                      : down   ? button::pressedRim
                                      : raised ? button::hoverRim
                                               : button::rim);
                 const auto face = Rgb(off      ? button::disabledFace
-                                      : danger ? (down     ? 0x9f2426
-                                                  : raised ? 0xe34b48
-                                                           : 0xc33636)
+                                      : tone   ? (down     ? tone->pressedFace
+                                                  : raised ? tone->raisedFace
+                                                           : tone->face)
                                       : down   ? button::pressedFace
                                       : raised ? button::hoverFace
                                                : button::face);
-                const auto shadow = Rgb(danger && !off ? 0x831c1e
-                                        : hot && !off  ? button::hoverShadow
-                                                       : button::shadow);
+                const auto shadow = Rgb(tone && !off  ? tone->shadow
+                                        : hot && !off ? button::hoverShadow
+                                                      : button::shadow);
                 if (down) {
                     canvas.Solid(x, y + 2, w, h - 2, border);
                     canvas.Solid(x + 1, y + 3, w - 2, h - 4, rim);
@@ -899,7 +909,7 @@ namespace perlin::ui::draw {
                         canvas.Solid(x + 1, y + 1, w - 2, h - 2, Rgb(button::shadow));
                         Bevel(x + n.knob, y, 8, h, hot, down, off);
                     } else {
-                        Bevel(x, y, w, h, hot, down, off, HasClass(n, "danger"));
+                        Bevel(x, y, w, h, hot, down, off, ToneOf(n));
                         if (on && !off) {
                             canvas.Solid(x + 2, y + (down ? 4 : 2), w - 4, 1, Rgb(0x80c65a));
                             label.color = Rgb(0xbaff94);

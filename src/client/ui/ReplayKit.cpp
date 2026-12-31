@@ -1,0 +1,106 @@
+#include "client/ui/ReplayKit.hpp"
+#include "util/TextMetrics.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace perlin::ui::studio {
+    namespace {
+        constexpr float kIconSide = 12.0f, kGlyphHeight = 8.0f;
+
+        // Pictures take their tint as three fractions.
+        std::string TintOf(const char* color) {
+            const unsigned rgb = static_cast<unsigned>(std::strtoul(color + 1, nullptr, 16));
+            char text[40];
+            std::snprintf(text, sizeof text, "%.3f %.3f %.3f", static_cast<double>(rgb >> 16 & 255u) / 255.0,
+                          static_cast<double>(rgb >> 8 & 255u) / 255.0,
+                          static_cast<double>(rgb & 255u) / 255.0);
+            return text;
+        }
+    }
+
+    void Fill(SceneBuilder& d, float x, float y, float w, float h, const std::string& color, int z) {
+        if (w > 0 && h > 0)
+            kit::Rect(d, x, y, w, h, color, std::to_string(z));
+    }
+
+    void Panel(SceneBuilder& d, float x, float y, float w, float h, int z, bool seeThrough) {
+        const std::string alpha = seeThrough ? "ee" : "ff";
+        Fill(d, x, y, w, h, kEdgeColor + alpha, z);
+        Fill(d, x + 1, y + 1, w - 2, h - 2, kLineColor + alpha, z);
+        Fill(d, x + 2, y + 2, w - 4, h - 4, kPanelColor + alpha, z);
+    }
+
+    void Text(SceneBuilder& d, float x, float y, float w, const std::string& text, const char* color,
+              const char* align, int z) {
+        if (w > 1 && !text.empty())
+            kit::Label(d, x, y, w, std::string("txt studio_text ") + align, kit::Plain(text, color),
+                       std::to_string(z));
+    }
+
+    void Icon(SceneBuilder& d, float x, float y, const char* name, const char* color, int z) {
+        kit::Image(d, x, y, kIconSide, kIconSide, std::string("mcres:ui/replay/") + name + ".png",
+                   std::to_string(z))
+            .tint = TintOf(color);
+    }
+
+    SceneNode& Button(SceneBuilder& d, const std::string& id, float x, float y, float w, float h,
+                      const std::string& label, const ButtonLook& look) {
+        SceneNode& node = kit::Button(d, id, x, y, w, kit::Plain(look.icon ? "" : label), look.off);
+        node.h = h;
+        if (look.on)
+            node.cls += " on";
+        if (look.primary)
+            node.cls += " primary";
+        if (look.icon) {
+            constexpr float gap = 2;
+            const float textWidth = static_cast<float>(text::DefaultTextWidth(label));
+            const float all = kIconSide + (label.empty() ? 0 : gap + textWidth);
+            const float left = std::floor((w - all) / 2);
+            const char* color = look.off ? "#6d7078" : look.on ? kLightGreen : kTextColor;
+            SceneBuilder inside(node.children);
+            Icon(inside, left, std::floor((h - kIconSide) / 2), look.icon, color, 3);
+            if (!label.empty())
+                Text(inside, left + kIconSide + gap, std::floor((h - kGlyphHeight) / 2), textWidth + 4, label,
+                     color, "left", 3);
+        }
+        return node;
+    }
+
+    float ChoiceWidth(std::span<const Segment> segments) {
+        float w = 1;
+        for (const Segment& segment : segments)
+            w += segment.w - 1;
+        return w;
+    }
+
+    float Choice(SceneBuilder& d, const std::string& id, float x, float y, float h,
+                 std::span<const Segment> segments, int chosen) {
+        for (size_t i = 0; i < segments.size(); ++i) {
+            const int index = static_cast<int>(i);
+            Button(d, id + ":" + std::to_string(index), x, y, segments[i].w, h, segments[i].label,
+                   {.on = index == chosen});
+            x += segments[i].w - 1; // neighbours share their border
+        }
+        return x + 1;
+    }
+
+    void Checkbox(SceneBuilder& d, const std::string& id, float x, float y, float w, const std::string& label,
+                  bool on) {
+        constexpr float side = 12;
+        Button(d, id, x, y, side, side, "", {.primary = on});
+        if (on)
+            Icon(d, x, y - 1, "check");
+        Text(d, x + side + 5, y + 2, w - side - 5, label);
+        kit::Box(d, x + side, y, w - side, side, "", id, "12");
+    }
+
+    int ChosenOf(const std::string& pressed, const std::string& id) {
+        if (pressed.size() != id.size() + 2 || !pressed.starts_with(id) || pressed[id.size()] != ':')
+            return -1;
+        const int index = pressed.back() - '0';
+        return index >= 0 && index <= 9 ? index : -1;
+    }
+}
