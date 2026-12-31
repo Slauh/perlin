@@ -23,10 +23,12 @@
 #include "util/Platform.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <functional>
 #include <iterator>
+#include <utility>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
 
@@ -246,6 +248,7 @@ namespace perlin::ui {
     }
 
     ChestUi::~ChestUi() {
+        DropPendingTree();
         if (worker.joinable())
             worker.join();
     }
@@ -382,6 +385,7 @@ namespace perlin::ui {
     }
 
     void ChestUi::DropLayouts() {
+        DropPendingTree();
         recentLayouts.clear();
         evalCache.Reset();
         layout = nullptr;
@@ -394,44 +398,68 @@ namespace perlin::ui {
         prewarmed = 0;
     }
 
-    void ChestUi::SelectLayout(const std::string& screen, const std::string& title) {
+    void ChestUi::DropPendingTree() {
+        if (pendingTree.valid())
+            pendingTree.wait();
+        pendingTree = {};
+        pendingKey.clear();
+    }
+
+    void ChestUi::ShowLayout(std::string wanted, Layout shown) {
         constexpr size_t maxRecent = 4;
-        const std::string wanted = screen + '\n' + title;
-        if (contextualKey == wanted)
-            return;
         if (contextualTree) {
             if (recentLayouts.size() == maxRecent)
                 recentLayouts.erase(recentLayouts.begin());
             recentLayouts.push_back({std::move(contextualKey), std::move(contextualTree),
                                      std::move(evalCache), std::move(animations.host)});
         }
-        contextualTree.reset();
-        evalCache = {};
+        contextualKey = std::move(wanted);
+        contextualTree = std::move(shown.tree);
+        evalCache = std::move(shown.cache);
+        animations.host = std::move(shown.animations);
         layout = nullptr;
         drawnMenu.reset();
-        animations.host = {};
-        contextualKey = wanted;
+        ResetInteraction();
+    }
+
+    bool ChestUi::SelectLayout(const std::string& screen, const std::string& title) {
+        const std::string wanted = screen + '\n' + title;
+        if (contextualKey == wanted)
+            return true;
         if (const auto kept = std::ranges::find(recentLayouts, wanted, &Layout::key);
             kept != recentLayouts.end()) {
-            contextualTree = std::move(kept->tree);
-            evalCache = std::move(kept->cache);
-            animations.host = std::move(kept->animations);
+            Layout shown = std::move(*kept);
             recentLayouts.erase(kept);
-        } else {
-            BuildReport report;
-            const std::string reference = screen.contains('.') ? screen : "chest." + screen;
-            auto vars = ChestTitleVariables(title);
-            if (platform::kMobile && reference.starts_with("virtual_container.")) {
-                vars["$desktop_screen"] = json::Value(false);
-                vars["$pocket_screen"] = json::Value(true);
-                vars["$touch"] = json::Value(true);
-                vars["$touch_supported"] = json::Value(true);
-            }
-            contextualTree = BuildTree(library, reference, vars, report, true);
-            if (contextualTree)
-                PrepareMenu(library, animations.definitions, *contextualTree);
+            ShowLayout(wanted, std::move(shown));
+            return true;
         }
-        ResetInteraction();
+        if (pendingTree.valid()) {
+            if (pendingTree.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return false;
+            Layout shown;
+            shown.tree = pendingTree.get();
+            if (std::exchange(pendingKey, {}) == wanted) {
+                if (shown.tree)
+                    PrepareMenu(library, animations.definitions, *shown.tree);
+                ShowLayout(wanted, std::move(shown));
+                return true;
+            }
+        }
+        const std::string reference = screen.contains('.') ? screen : "chest." + screen;
+        auto vars = ChestTitleVariables(title);
+        if (platform::kMobile && reference.starts_with("virtual_container.")) {
+            vars["$desktop_screen"] = json::Value(false);
+            vars["$pocket_screen"] = json::Value(true);
+            vars["$touch"] = json::Value(true);
+            vars["$touch_supported"] = json::Value(true);
+        }
+        pendingKey = wanted;
+        // The largest shops take 40 ms on a fast computer.
+        pendingTree = std::async(std::launch::async, [this, reference, vars = std::move(vars)] {
+            BuildReport report;
+            return BuildTree(library, reference, vars, report, true);
+        });
+        return false;
     }
 
     void ChestUi::Prewarm(int guiW, int guiH) {
@@ -443,12 +471,15 @@ namespace perlin::ui {
                                            {"large_chest_screen", "container.chestDouble", 6}};
         if (prewarmed >= std::size(common) || !CanBuild(common[prewarmed].screen))
             return;
-        const Chest& chest = common[prewarmed++];
+        const Chest& chest = common[prewarmed];
         InventoryView view;
         view.chestRows = chest.rows;
         view.window = &chestWindow;
         view.chestItems.resize(static_cast<size_t>(chest.rows) * 9);
         view.title = i18n::Tr(chest.title);
+        if (!Prepare(chest.screen, view.title))
+            return;
+        ++prewarmed;
         Evaluate(view, chest.screen, guiW, guiH);
     }
 
@@ -521,7 +552,8 @@ namespace perlin::ui {
     }
 
     const LNode* ChestUi::Evaluate(const InventoryView& view, const std::string& screen, int guiW, int guiH) {
-        SelectLayout(screen, view.title);
+        while (!SelectLayout(screen, view.title))
+            pendingTree.wait();
         const Node* tree = contextualTree.get();
         if (!tree && !screen.contains('.')) {
             const auto fallback =

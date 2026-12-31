@@ -8,6 +8,7 @@
 #include "client/ui/UiAnimation.hpp"
 
 #include <atomic>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -66,6 +67,10 @@ namespace perlin::ui {
             animations.screenFades = enabled;
         }
         bool CanBuild(std::string_view screen) const;
+        // Compiles the layout of a menu without stopping the game. False while that takes.
+        bool Prepare(const std::string& screen, const std::string& title) {
+            return SelectLayout(screen, title);
+        }
         bool Build(const InventoryView& view, const std::string& screen, glm::vec2 pointer, int guiW,
                    int guiH, SceneDoc& doc, float (&panel)[4]);
         const std::string& Problem() const {
@@ -83,7 +88,9 @@ namespace perlin::ui {
         void ShowWidgets();
         void ScrollTo(const LNode& view, float offset);
         void DropLayouts();
-        void SelectLayout(const std::string& screen, const std::string& title);
+        bool SelectLayout(const std::string& screen, const std::string& title);
+        void ShowLayout(std::string wanted, Layout layout);
+        void DropPendingTree();
         const LNode* Evaluate(const InventoryView& view, const std::string& screen, int guiW, int guiH);
         uint64_t ContentGeneration() const;
 
@@ -112,6 +119,9 @@ namespace perlin::ui {
         UiServices services;
         EvaluationCache evalCache;
         std::vector<Layout> recentLayouts;
+        // A layout that another thread compiles. It alone uses the library meanwhile.
+        std::string pendingKey;
+        std::future<std::unique_ptr<Node>> pendingTree;
         size_t prewarmed = 0;
         HudState hudState;
         const InventoryView* current = nullptr;
