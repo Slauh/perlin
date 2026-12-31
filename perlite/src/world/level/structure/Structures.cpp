@@ -470,6 +470,9 @@ namespace perlin::server::structure {
                             }
                     return;
                 }
+                if (name.starts_with("mineshaft") && TouchesLiquid(piece.box)) {
+                    return;
+                }
                 if (levelsGround && !street && !piece.attachment) {
                     LevelGround(piece);
                 }
@@ -477,6 +480,7 @@ namespace perlin::server::structure {
                     PropOnSandstone(piece);
                 }
                 PlaceSupports(piece);
+                PlaceBridge(piece);
                 PlaceBlocks(piece, street);
                 PlaceExtras(piece);
             }
@@ -492,6 +496,42 @@ namespace perlin::server::structure {
             }
             void Set(int x, int y, int z, uint16_t block) {
                 waterlog::SetGenerated(out, x, y, z, block);
+            }
+
+            // Whether water or lava lies against the box, as far as this chunk goes.
+            bool TouchesLiquid(const Box& box) const {
+                const auto& blocks = bedrock::Blocks::Get();
+                const Box around{std::max(box.x0 - 1, baseX),      std::max(box.y0 - 1, probe.minY),
+                                 std::max(box.z0 - 1, baseZ),      std::min(box.x1 + 1, baseX + 15),
+                                 std::min(box.y1 + 1, probe.maxY), std::min(box.z1 + 1, baseZ + 15)};
+                for (int x = around.x0; x <= around.x1; ++x) {
+                    for (int y = around.y0; y <= around.y1; ++y) {
+                        for (int z = around.z0; z <= around.z1; ++z) {
+                            const bool side = x == around.x0 || x == around.x1 || y == around.y0 ||
+                                              y == around.y1 || z == around.z0 || z == around.z1;
+                            if (side && (blocks.Entry(out.Get(x - baseX, y, z - baseZ)).liquid ||
+                                         out.GetLiquid(x - baseX, y, z - baseZ) != BlockRegistry::kAir)) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
+            void PlaceBridge(const Piece& piece) {
+                const std::string& name = piece.blueprint->BridgeBlock();
+                const int y = piece.y - 1;
+                if (name.empty() || y <= probe.minY) {
+                    return;
+                }
+                const auto& blocks = bedrock::Blocks::Get();
+                const uint16_t floor = blocks.Id(name);
+                ForColumns(piece.box, [&](int x, int z) {
+                    if (!blocks.Entry(out.Get(x, y, z)).full) {
+                        Set(x, y, z, floor);
+                    }
+                });
             }
 
             // Cuts the ground away above the piece's floor and builds it up below.

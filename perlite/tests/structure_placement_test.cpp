@@ -1,5 +1,6 @@
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/levelgen/GeneratorBiomes.hpp"
+#include "world/level/levelgen/bedrock/BlockTraits.hpp"
 #include "world/level/structure/Structures.hpp"
 #include "world/level/structure/kinds/Kinds.hpp"
 
@@ -10,6 +11,7 @@
 
 using namespace perlin::server;
 using namespace perlin::server::structure;
+using perlin::BlockRegistry;
 
 namespace {
     WorldProbe FlatWorld(const char* biome) {
@@ -191,6 +193,50 @@ int main(int argc, char** argv) {
     if (hut.pieces.size() != 1 || hut.pieces[0].y != 71 || hut.pieces[0].turns != 0 ||
         hut.pieces[0].blueprint->Supports().size() != 4 || hut.pieces[0].blueprint->Mobs().size() != 2)
         return Fail("swamp hut height, orientation, supports or inhabitants");
+
+    if (!plains.Locate("mineshaft", 0, 0, 100, x, z))
+        return Fail("no mineshaft in a flat world");
+    std::shared_ptr<const Start> shaft;
+    for (const auto& start : plains.StartsNear(x >> 4, z >> 4))
+        if (start->type == "mineshaft")
+            shaft = start;
+    if (!shaft)
+        return Fail("the located mineshaft must start there");
+    const auto kindOf = [](const ChunkColumn& column, int u, int h, int v) {
+        return BlockRegistry::Instance().Name(column.Get(u, h, v));
+    };
+    const auto count = [&](const ChunkColumn& column, std::string_view name) {
+        int found = 0;
+        for (int u = 0; u < 16; ++u)
+            for (int v = 0; v < 16; ++v)
+                for (int h = 0; h < 64; ++h)
+                    found += kindOf(column, u, h, v) == name;
+        return found;
+    };
+    int rails = 0, bridges = 0;
+    for (int u = shaft->box.x0 >> 4; u <= shaft->box.x1 >> 4; ++u) {
+        for (int v = shaft->box.z0 >> 4; v <= shaft->box.z1 >> 4; ++v) {
+            ChunkColumn ground = FlatChunk(), sea, cave;
+            for (int section = 0; section < 8; ++section)
+                sea.FillSection(section, id("water"));
+            plains.Place(u, v, ground);
+            plains.Place(u, v, sea);
+            plains.Place(u, v, cave);
+            rails += count(ground, "minecraft:rail");
+            bridges += count(cave, "minecraft:oak_planks") - count(ground, "minecraft:oak_planks");
+            if (count(sea, "minecraft:rail") != 0 || count(sea, "minecraft:oak_planks") != 0)
+                return Fail("a mineshaft must not open into the sea");
+            for (int a = 0; a < 16; ++a)
+                for (int b = 0; b < 16; ++b)
+                    for (int h = 0; h < 64; ++h)
+                        if (kindOf(ground, a, h, b) == "minecraft:torch" &&
+                            *bedrock::Blocks::Get().Text(ground.Get(a, h, b), "torch_facing_direction") ==
+                                "top")
+                            return Fail("torches of a mineshaft hang at the beams");
+        }
+    }
+    if (rails == 0 || bridges <= 0)
+        return Fail("a mineshaft has rails, and planks under them in caves");
     std::printf("Turned blueprints, whole villages in any chunk order and temples by biome passed\n");
     return 0;
 }

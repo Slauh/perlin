@@ -30,6 +30,13 @@ namespace perlin::server::structure {
         void Chest(int x, int y, int z, std::string_view facing, std::string_view lootTable);
         void Loot(int x, int y, int z, std::string_view table);
         void Mob(int x, int y, int z, std::string_view id);
+        // A floor of this block goes under the piece where there is no ground.
+        void Bridge(std::string_view state) {
+            bridge = state;
+        }
+        const std::string& BridgeBlock() const {
+            return bridge;
+        }
         // A column of nether brick goes from here down to the ground.
         void Support(int x, int z);
         void AbandonVillage() {
@@ -105,6 +112,7 @@ namespace perlin::server::structure {
         std::vector<Extra> chests, mobs;
         std::vector<Bed> beds;
         std::vector<std::pair<int, int>> supports;
+        std::string bridge;
     };
 
     // Turns a position clockwise by quarters around the origin.

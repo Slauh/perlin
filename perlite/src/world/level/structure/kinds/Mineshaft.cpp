@@ -11,6 +11,8 @@ namespace perlin::server::structure {
         const int y0 = 10 + r.NextInt(30);
         const bool mesa =
             start.world.BiomeIn(x0, y0 + 40, z0, {"badlands", "eroded_badlands", "wooded_badlands"});
+        // Its own random: worlds may hold a part of the shaft already.
+        LegacyRandom torches(bedrock::WrapAdd(bedrock::WrapMul(x0, 341873128712ll), z0));
         const char* planks = mesa ? "dark_oak_planks" : "oak_planks";
         const char* fence = mesa ? "dark_oak_fence" : "oak_fence";
         // The room the shaft starts from: a dirt-floored cave.
@@ -45,22 +47,35 @@ namespace perlin::server::structure {
                 continue;
             Blueprint b("mineshaft_corridor", sx, 3, sz);
             b.Fill(0, 0, 0, sx - 1, 2, sz - 1, "air");
+            b.Bridge(planks);
             for (int i = 0; i < length; i++) {
                 const int lx = alongX ? i : 1, lz = alongX ? 1 : i;
                 if (r.NextFloat() < 0.7f)
                     b.Set(lx, 0, lz, alongX ? "rail[rail_direction=1]" : "rail");
-                if (i % 5 == 2) {
-                    // A support: two posts and a beam.
+                const int inBay = i % 5;
+                if (inBay == 2) {
+                    // A support: two posts and a beam, sometimes broken, with a rare torch at its sides.
                     const int ax = alongX ? i : 0, az = alongX ? 0 : i, cx = alongX ? i : 2,
                               cz = alongX ? 2 : i;
                     b.Fill(ax, 0, az, ax, 1, az, fence);
                     b.Fill(cx, 0, cz, cx, 1, cz, fence);
-                    b.Fill(ax, 2, az, cx, 2, cz, planks);
-                    if (r.NextInt(4) == 0)
-                        b.Set(alongX ? i : 1, 1, alongX ? 1 : i, "torch[torch_facing_direction=top]");
+                    b.Set(ax, 2, az, planks);
+                    b.Set(cx, 2, cz, planks);
+                    if (r.NextInt(4) != 0) {
+                        b.Set(lx, 2, lz, planks);
+                        if (torches.NextFloat() < 0.05f)
+                            b.Set(alongX ? i - 1 : 1, 2, alongX ? 1 : i - 1,
+                                  alongX ? "torch[torch_facing_direction=east]"
+                                         : "torch[torch_facing_direction=south]");
+                        if (torches.NextFloat() < 0.05f)
+                            b.Set(alongX ? i + 1 : 1, 2, alongX ? 1 : i + 1,
+                                  alongX ? "torch[torch_facing_direction=west]"
+                                         : "torch[torch_facing_direction=north]");
+                    }
                 }
+                const float webbed = inBay == 1 || inBay == 3 ? 0.1f : inBay == 2 ? 0.0f : 0.05f;
                 for (int w = 0; w < 3; w++)
-                    if (r.NextFloat() < 0.05f)
+                    if (r.NextFloat() < webbed && w != 1)
                         b.Set(alongX ? i : w, 2, alongX ? w : i, "web");
             }
             if (r.NextInt(23) == 0) {
