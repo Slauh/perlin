@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <string_view>
 #include <unordered_map>
@@ -865,6 +866,83 @@ namespace perlin::javapack {
                         static_cast<size_t>(result.width) * 4,
                         result.pixels.begin() + static_cast<size_t>(y) * result.width * 4);
         out = std::move(result);
+        return true;
+    }
+
+    namespace {
+        struct EntitySheet {
+            std::string_view path;
+            int width, height;
+            // The Java picture holds the Bedrock one in its corner.
+            bool corner;
+        };
+        constexpr EntitySheet kEntitySheets[] = {
+            {"zombie/zombie", 64, 32, true},       {"zombie/husk", 64, 32, true},
+            {"cow/brown_mooshroom", 64, 32, true}, {"sheep/sheep_baby", 32, 32, true},
+            {"slime/magmacube", 64, 32, false},    {"fox/fox", 64, 32, false}};
+
+        // Bedrock keeps the wool below the skin, and a faint alpha marks what no dye colours.
+        bool StackWool(const SheetLoader& load, Texture& picture) {
+            constexpr unsigned char kUndyed = 3, kDyed = 255;
+            const auto isWide = [](const Texture& sheet) {
+                return sheet.height > 0 && sheet.width == sheet.height * 2;
+            };
+            if (!isWide(picture))
+                return picture.width == picture.height;
+            Texture wool;
+            if (!(load("textures/entity/sheep/sheep_wool.png", wool) && isWide(wool)) &&
+                !(load("textures/entity/sheep/sheep_fur.png", wool) && isWide(wool)))
+                return false;
+            Texture result;
+            result.width = result.height = picture.width;
+            result.pixels.assign(static_cast<size_t>(result.width) * result.height * 4, 0);
+            const auto lay = [&](const Texture& from, int top, unsigned char alpha) {
+                for (int y = 0; y < picture.height; y++)
+                    for (int x = 0; x < picture.width; x++) {
+                        const int fromX = x * from.width / picture.width,
+                                  fromY = y * from.height / picture.height;
+                        const auto* pixel =
+                            &from.pixels[(static_cast<size_t>(fromY) * from.width + fromX) * 4];
+                        if (pixel[3] < 128)
+                            continue;
+                        auto* to = &result.pixels[(static_cast<size_t>(top + y) * result.width + x) * 4];
+                        std::copy_n(pixel, 3, to);
+                        to[3] = alpha;
+                    }
+            };
+            lay(picture, 0, kUndyed);
+            if (Texture undercoat;
+                load("textures/entity/sheep/sheep_wool_undercoat.png", undercoat) && isWide(undercoat))
+                lay(undercoat, 0, kDyed);
+            lay(wool, picture.height, kDyed);
+            picture = std::move(result);
+            return true;
+        }
+    }
+
+    bool FitEntity(const std::string& bedrockPath, const SheetLoader& load, Texture& picture) {
+        constexpr std::string_view kFolder = "textures/entity/";
+        const std::string path = StripExtension(str::Lower(bedrockPath));
+        if (!path.starts_with(kFolder))
+            return true;
+        const auto mob = std::string_view(path).substr(kFolder.size());
+        if (mob == "sheep/sheep")
+            return StackWool(load, picture);
+        const auto sheet = std::ranges::find(kEntitySheets, mob, &EntitySheet::path);
+        if (sheet == std::end(kEntitySheets) ||
+            picture.width * sheet->height == picture.height * sheet->width)
+            return true;
+        if (!sheet->corner)
+            return false;
+        const int width = std::min(picture.width, picture.height * sheet->width / sheet->height);
+        const int height = std::min(picture.height, picture.width * sheet->height / sheet->width);
+        Texture cut;
+        if (!Crop(picture,
+                  {path, 0, 0, static_cast<float>(width) / static_cast<float>(picture.width),
+                   static_cast<float>(height) / static_cast<float>(picture.height)},
+                  cut))
+            return false;
+        picture = std::move(cut);
         return true;
     }
 }

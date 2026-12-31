@@ -674,8 +674,17 @@ namespace perlin {
             ReleaseUnusedSheet(*l);
         for (size_t i = 0; i < impl->layers.size(); ++i) {
             const auto& l = impl->layers[i];
+            const auto fits = [&](const std::string& rel) {
+                return !l->java || l->beta ||
+                       javapack::FitEntity(
+                           rel,
+                           [&](const std::string& path, Texture& sheet) {
+                               return LoadJavaFile(*l, path, sheet);
+                           },
+                           out);
+            };
             for (const auto& rel : paths)
-                if (LoadDirect(l.get(), rel, out)) {
+                if (LoadDirect(l.get(), rel, out) && fits(rel)) {
                     out.animation.reset();
                     if (std::string mcmeta; ReadLayerText(l.get(), rel + ".mcmeta", mcmeta))
                         out.animation = ParseTextureAnimation(mcmeta, out.width, out.height);

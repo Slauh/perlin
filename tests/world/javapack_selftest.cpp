@@ -313,6 +313,55 @@ TEST(JavaPack, ReadsASheetOnceForAllItsPieces) {
     EXPECT_TRUE(Pixel(tabs, 26 * 7 - 1, 32 * 4 - 1, 77, 77, 77));
 }
 
+TEST(JavaPack, StacksTheWoolBelowTheSkinOfASheep) {
+    Image skin(64, 32), wool(64, 32);
+    skin.fill(0, 0, 64, 32, 150, 100, 50);
+    wool.fill(0, 0, 64, 32, 200, 210, 220);
+    const auto fit = [&](const char* woolPath, Texture& picture) {
+        picture = {64, 32, skin.px};
+        return javapack::FitEntity(
+            "textures/entity/sheep/sheep.png",
+            [&](const std::string& path, Texture& sheet) {
+                sheet = {64, 32, wool.px};
+                return path == woolPath;
+            },
+            picture);
+    };
+    Texture sheep;
+    for (const char* name : {"textures/entity/sheep/sheep_wool.png", "textures/entity/sheep/sheep_fur.png"}) {
+        ASSERT_TRUE(fit(name, sheep));
+        EXPECT_EQ(sheep.width, 64);
+        EXPECT_EQ(sheep.height, 64);
+        EXPECT_TRUE(Pixel(sheep, 5, 31, 150, 100, 50));
+        EXPECT_TRUE(Pixel(sheep, 5, 32, 200, 210, 220));
+        EXPECT_LT(sheep.pixels[3], 128);
+        EXPECT_EQ(sheep.pixels.back(), 255);
+    }
+    EXPECT_FALSE(fit("textures/entity/sheep/other.png", sheep));
+}
+
+TEST(JavaPack, CutsTallMobPicturesToTheBedrockLayout) {
+    const auto none = [](const std::string&, Texture&) {
+        return false;
+    };
+    Image tall(64, 64);
+    tall.fill(0, 0, 64, 32, 10, 20, 30);
+    Texture zombie{64, 64, tall.px};
+    ASSERT_TRUE(javapack::FitEntity("textures/entity/zombie/zombie.png", none, zombie));
+    EXPECT_EQ(zombie.width, 64);
+    EXPECT_EQ(zombie.height, 32);
+    EXPECT_TRUE(Pixel(zombie, 63, 31, 10, 20, 30));
+
+    Texture classic{64, 32, std::vector<unsigned char>(64 * 32 * 4, 9)};
+    ASSERT_TRUE(javapack::FitEntity("textures/entity/zombie/zombie.png", none, classic));
+    EXPECT_EQ(classic.height, 32);
+
+    Texture cube{64, 64, tall.px}, cow{64, 64, tall.px};
+    EXPECT_FALSE(javapack::FitEntity("textures/entity/slime/magmacube.png", none, cube));
+    EXPECT_TRUE(javapack::FitEntity("textures/entity/cow/cow.png", none, cow));
+    EXPECT_EQ(cow.height, 64);
+}
+
 TEST_F(JavaPackTest, HybridPacksUseBothLayouts) {
     const auto roots = packroots::Discover(
         {"manifest.json", "textures/blocks/stone.png", "assets/minecraft/textures/block/oak_planks.png",

@@ -52,4 +52,7 @@ namespace perlin::javapack {
     bool Compose(const std::string& bedrockPath, const SheetLoader& load, Texture& out);
 
     bool Crop(const Texture& sheet, const Source& source, Texture& out);
+
+    // Lays the picture of a Java mob out for the Bedrock model. False when they have too little in common.
+    bool FitEntity(const std::string& bedrockPath, const SheetLoader& load, Texture& picture);
 }
