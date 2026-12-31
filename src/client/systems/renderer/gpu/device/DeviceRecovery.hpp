@@ -26,8 +26,8 @@ namespace perlin::gpu {
                                     platform::Os os = platform::kOs) {
         constexpr uint32_t heldByCompositor = 2;
         const uint32_t usual = std::max(2u, framesInFlight + 1);
-        const bool swapsFreely = os == platform::Os::Android && api == conduit::api::vulkan &&
-                                 mode != conduit::present_mode::fifo;
+        const bool swapsFreely =
+            os == platform::Os::Android && api == conduit::api::vulkan && mode != conduit::present_mode::fifo;
         return swapsFreely ? usual + heldByCompositor : usual;
     }
 
