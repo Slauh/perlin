@@ -7,7 +7,6 @@
 #include "client/systems/player/component/bedrock/interaction/StartUseRequest.hpp"
 #include "client/systems/player/component/bedrock/interaction/StartsOnPress.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseClock.hpp"
-#include "client/systems/player/component/bedrock/interaction/UseFinished.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseInput.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseNeedsRelease.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseRequest.hpp"
@@ -35,7 +34,7 @@ namespace {
         uint64_t tick = 100;
         int duration = 32;
         bool oncePerPress = false;
-        bool throwable = false;
+        bool throwable = false, stays = true;
         std::vector<EndUseRequest> ends;
         int airUses = 0, clicks = 0;
 
@@ -65,13 +64,12 @@ namespace {
             }
             const UseRequest taken = *request;
             player.remove<UseRequest>();
-            if (taken.inAir) {
+            if (taken.inAir && !player.get<HeldItem>().empty()) {
                 ++airUses;
-                player.remove<RepeatingUse>();
                 player.get<UseClock>().delayAirUse();
                 if (throwable) {
-                    player.emplace<RepeatingUse>();
-                } else {
+                    player.emplace_or_replace<RepeatingUse>();
+                } else if (stays) {
                     start();
                 }
             }
@@ -140,7 +138,7 @@ namespace {
         EXPECT_EQ(hands.ends.back(), EndUseRequest::Release);
         hands.frame(false);
         EXPECT_EQ(hands.ends.size(), 2) << "a use is released once";
-        EXPECT_FALSE((hands.player.any_of<UseFinished, UseNeedsRelease, RepeatingUse>()))
+        EXPECT_FALSE((hands.player.any_of<UseNeedsRelease, RepeatingUse>()))
             << "nothing is remembered after the release";
     }
 
@@ -151,8 +149,19 @@ namespace {
         hands.frame(true);
         EXPECT_FALSE(hands.isUsing()) << "another slot cancels the use without a release";
         EXPECT_EQ(hands.ends, std::vector{EndUseRequest::Cancel});
-        hands.holdFor(10);
-        EXPECT_EQ(hands.airUses, 1) << "a held button does not continue in another slot";
+        hands.holdFor(3);
+        EXPECT_TRUE(hands.isUsing()) << "the held button uses the item of the new slot";
+        EXPECT_EQ(hands.airUses, 2);
+        hands.hold("minecraft:bow", 2);
+        hands.duration = kUseUntilReleased;
+        hands.holdFor(5);
+        EXPECT_EQ(hands.player.get<UsingItem>().item.name, "minecraft:bow")
+            << "every slot is used, whatever it holds";
+        EXPECT_EQ(hands.airUses, 3);
+        hands.frame(false);
+        hands.hold("minecraft:apple", 1);
+        hands.holdFor(8);
+        EXPECT_EQ(hands.airUses, 3) << "a use that was let go does not continue in another slot";
 
         Hands offhand;
         offhand.hold("minecraft:shield", 0, Hand::Off);
@@ -162,16 +171,15 @@ namespace {
         offhand.holdFor(100);
         EXPECT_TRUE(offhand.isUsing()) << "the hotbar selection does not lower a shield in the other hand";
 
-        Hands finished;
-        finished.duration = 1;
-        finished.player.remove<StartsOnPress>();
-        finished.frame(true, true);
-        finished.holdFor(2);
-        EXPECT_TRUE(finished.player.all_of<UseFinished>()) << "a finished use waits for the held button";
-        finished.hold("");
-        finished.holdFor(10);
-        EXPECT_EQ(finished.airUses, 1) << "an empty hand forgets the finished use";
-        EXPECT_FALSE(finished.player.all_of<UseFinished>());
+        Hands emptied;
+        emptied.duration = 1;
+        emptied.frame(true, true);
+        emptied.hold("", 1);
+        emptied.holdFor(10);
+        EXPECT_EQ(emptied.airUses, 1) << "an empty slot has nothing to use";
+        emptied.hold("minecraft:apple", 2);
+        emptied.frame(true);
+        EXPECT_EQ(emptied.airUses, 2) << "the held button goes on after an empty slot";
     }
 
     TEST(ItemUse, ServerStop) {
@@ -201,13 +209,19 @@ namespace {
         spear.holdFor(10);
         EXPECT_FALSE(spear.isUsing()) << "a stopped spear waits for a new press";
         EXPECT_EQ(spear.airUses, 1);
+        spear.hold("minecraft:bread", 1);
+        spear.frame(true);
+        EXPECT_TRUE(spear.isUsing()) << "only the stopped spear waits";
+        spear.hold("minecraft:apple");
         spear.frame(false);
+        spear.holdFor(4);
         spear.frame(true, true);
         EXPECT_TRUE(spear.isUsing()) << "a new press raises the spear again";
     }
 
     TEST(ItemUse, Crossbow) {
         Hands hands;
+        hands.hold("minecraft:crossbow");
         hands.player.remove<StartsOnPress>();
         hands.duration = 25;
         hands.frame(true, true);
@@ -219,6 +233,10 @@ namespace {
         hands.holdFor(40);
         EXPECT_FALSE(hands.isUsing()) << "the press that loaded a crossbow does not fire it";
         EXPECT_EQ(hands.airUses, 1);
+        hands.hold("minecraft:apple", 1);
+        hands.holdFor(8);
+        EXPECT_EQ(hands.airUses, 1) << "a loaded crossbow ends what the held button does";
+        hands.hold("minecraft:crossbow");
         hands.frame(false);
         hands.frame(true, true);
         EXPECT_EQ(hands.airUses, 2) << "a new press fires it";
@@ -249,21 +267,18 @@ namespace {
         EXPECT_EQ(hands.airUses, 2) << "a held button keeps throwing";
         hands.player.get<UseTarget>().use = blockuse::Use::Interact;
         hands.holdFor(8);
-        EXPECT_EQ(hands.airUses, 2) << "a held throw does not click the block in front";
-        EXPECT_EQ(hands.clicks, 1);
+        EXPECT_EQ(hands.airUses, 4) << "a held throw goes on in front of a block";
+        EXPECT_EQ(hands.clicks, 1) << "and does not click it";
         hands.frame(false);
         EXPECT_FALSE(hands.player.all_of<RepeatingUse>()) << "letting go ends the throwing";
         hands.player.get<UseTarget>().use = blockuse::Use::Nothing;
-        hands.frame(true, true);
-        hands.hold("");
-        hands.holdFor(8);
-        EXPECT_EQ(hands.airUses, 3) << "an empty hand ends the throwing";
+        hands.holdFor(4);
+        EXPECT_EQ(hands.airUses, 4) << "only a press throws again";
     }
 
     TEST(ItemUse, Clicking) {
         Hands hands;
         hands.player.remove<StartsOnPress>();
-        hands.throwable = true;
         hands.player.get<UseTarget>().use = blockuse::Use::Interact;
         hands.frame(true, true);
         hands.holdFor(20);
@@ -272,7 +287,7 @@ namespace {
 
         Hands builder;
         builder.player.remove<StartsOnPress>();
-        builder.throwable = true; // a block or a crystal does not stay in use
+        builder.stays = false;
         builder.player.get<UseTarget>() = {.use = blockuse::Use::Place, .buildDue = false};
         builder.frame(true, true);
         builder.holdFor(20);
@@ -284,7 +299,7 @@ namespace {
 
         Hands crystals;
         crystals.player.remove<StartsOnPress>();
-        crystals.throwable = true;
+        crystals.stays = false;
         crystals.player.get<UseTarget>() = {.use = blockuse::Use::Spawn, .buildDue = false};
         crystals.frame(true, true);
         EXPECT_EQ(crystals.airUses, 1) << "servers hear of a crystal by the use that follows the click";

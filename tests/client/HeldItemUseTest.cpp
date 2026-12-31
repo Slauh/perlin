@@ -678,12 +678,33 @@ namespace perlin::test {
         r.Held(EnchantedUseItem(18, 0, 0), "minecraft:snowball");
         r.input.OnMouseDown(Mouse::Right);
         r.Frame();
-        r.input.OnMouseWheel(-1);
+        r.input.OnKeyDown(r.options.GetKey(Action::Hotbar2).code);
         for (int i = 0; i < 10; ++i)
             r.Frame();
-        EXPECT_EQ(r.player.Equipped().selected, 1)
-            << "the retained snowball input uses the newly selected item once, then stops";
+        EXPECT_EQ(r.player.Equipped().selected, 1);
+        EXPECT_EQ(r.attempts, 3) << "the held button uses the item of the new slot every 200 ms";
+    }
+
+    TEST(HeldItemUse, ABowIsDrawnAfterAPearl) {
+        UseRig r;
+        r.player.Equipped().selected = 1;
+        r.Held(EnchantedUseItem(17, 0, 0), "minecraft:bow");
+        r.player.Equipped().selected = 0;
+        auto pearls = EnchantedUseItem(15, 0, 0);
+        pearls.count = 3;
+        r.Held(pearls, "minecraft:ender_pearl");
+        r.input.OnMouseDown(Mouse::Right);
+        r.Frame();
+        r.input.OnKeyDown(r.options.GetKey(Action::Hotbar2).code);
+        for (int i = 0; i < 6; ++i)
+            r.Frame();
+        ASSERT_TRUE(r.interactionPlayer.ItemInUse()) << "the held button draws the bow of the new slot";
+        EXPECT_EQ(r.interactionPlayer.ItemInUse()->item.name, "minecraft:bow");
         EXPECT_EQ(r.attempts, 2);
+        EXPECT_EQ(r.starts, 1);
+        r.input.OnMouseUp(Mouse::Right);
+        r.Frame();
+        EXPECT_EQ(r.releases, 1) << "letting go shoots it";
     }
 
     TEST(HeldItemUse, WindChargeWaitsAfterAPearl) {

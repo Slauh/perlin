@@ -2,18 +2,14 @@
 
 namespace perlin::interaction {
     void applyUseEnd(Query<Read<EndUseRequest>, Maybe<UsingItem>> ending, Change<EndUseRequest> requests,
-                     Change<UsingItem> users, Change<UseFinished> finished,
-                     Change<UseNeedsRelease> needsRelease, Change<RepeatingUse> repeating) {
+                     Change<UsingItem> users, Change<UseNeedsRelease> needsRelease,
+                     Change<RepeatingUse> repeating) {
         for (const auto [actor, reason] : ending.each()) {
             const auto* use = ending.find<UsingItem>(actor);
-            if (use && (reason == EndUseRequest::ServerStop || reason == EndUseRequest::Complete)) {
-                finished.put(actor, {use->item});
-                if (reason == EndUseRequest::ServerStop && use->oncePerPress) {
-                    needsRelease.put(actor);
-                }
-            } else {
-                finished.remove(actor);
-                needsRelease.remove(actor);
+            if (use && use->oncePerPress && reason == EndUseRequest::ServerStop) {
+                needsRelease.put(actor, {use->item});
+            }
+            if (reason == EndUseRequest::Release) {
                 repeating.remove(actor);
             }
             users.remove(actor);

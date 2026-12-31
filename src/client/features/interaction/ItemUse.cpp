@@ -545,7 +545,9 @@ namespace perlin::interaction {
     void Player::UseHeldInAir(GameSession& live, const ui::HudItem& held) {
         if (dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0))
             return;
-        player.Actor().remove<RepeatingUse>();
+        const bool pressed = player.Actor().get<UseInput>().pressed;
+        if (pressed)
+            player.Actor().remove<RepeatingUse>();
         const bool wet =
             held.name == "minecraft:trident" && (player.State().inWater || RainingOnPlayer(live));
         // Food that nobody can eat now is still used, only not eaten: servers open menus with it.
@@ -576,6 +578,8 @@ namespace perlin::interaction {
             selfSwing++;
             live.Actions().SendSwingArm(held.name == "minecraft:fishing_rod" ? "useitem" : "throwitem");
         }
+        if (!pressed)
+            return;
         const bool throwable = RepeatsAirUse(held.name) || (known && custom.repeatsAirUse);
         const auto& inventory = live.Carried().inventory;
         const auto& remaining = player.Actor().get<HeldItem>().hand == Hand::Off

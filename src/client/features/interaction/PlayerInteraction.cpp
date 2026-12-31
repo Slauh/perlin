@@ -17,7 +17,6 @@
 #include "client/systems/player/component/bedrock/interaction/BlockReplaced.hpp"
 #include "client/systems/player/component/bedrock/interaction/BreakClock.hpp"
 #include "client/systems/player/component/bedrock/interaction/BreakDelay.hpp"
-#include "client/systems/player/component/bedrock/interaction/RepeatingUse.hpp"
 #include "client/systems/player/component/bedrock/interaction/ReportedBreak.hpp"
 #include "client/systems/player/component/bedrock/interaction/StopBreakRequest.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseClock.hpp"
@@ -105,8 +104,6 @@ namespace perlin::interaction {
         if (newSlot >= 0 && newSlot != player.Equipped().selected) {
             // A selection change cancels ItemInUse; it is not a manual release
             // of a charged weapon and must not trigger a Riptide launch.
-            const bool keepsThrowing = player.Actor().all_of<RepeatingUse>() &&
-                                       inputManager.IsDown(Action::Use) && !inputManager.Pressed(Action::Use);
             StopItemUse();
             player.Equipped().selected = newSlot;
             if (!live)
@@ -114,10 +111,6 @@ namespace perlin::interaction {
             // The jab belongs to the previous slot. Server attack cooldowns remain in the inventory.
             handRenderer.CancelSpearJab();
             live->Inventory().SelectHotbarSlot(newSlot);
-
-            // The retained input belongs to the hand, not the stack that started it.
-            if (keepsThrowing)
-                player.Actor().emplace_or_replace<RepeatingUse>();
         }
     }
 

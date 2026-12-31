@@ -2,16 +2,18 @@
 
 namespace perlin::interaction {
     void requestUse(Query<Read<UseInput>, Read<UseTarget>, ReadWrite<UseClock>, Without<UsingItem>,
-                          Maybe<PressAnswered, UseFinished, UseNeedsRelease, RepeatingUse>>
+                          Maybe<PressAnswered, UseNeedsRelease, RepeatingUse>>
                         ready,
                     Change<PressAnswered> answered, Change<UseRequest> requests) {
         for (const auto [actor, input, target, clock] : ready.each()) {
             const bool aimsAtAir = target.use == blockuse::Use::Nothing;
-            const bool due =
-                input.held && (clock.beta ? clock.repeatDue() : target.buildDue.value_or(clock.repeatDue()));
-            const bool throws = input.held && !clock.beta && aimsAtAir && ready.has<RepeatingUse>(actor) &&
-                                clock.airUseReady();
-            if (!input.pressed && !due && !throws) {
+            const bool usable = clock.airUseReady() && !ready.has<UseNeedsRelease>(actor);
+            // Once the button used an item in the air, holding it uses items and clicks no blocks.
+            const bool usesItems =
+                input.held && !input.pressed && !clock.beta && ready.has<RepeatingUse>(actor);
+            const bool due = input.held && !usesItems &&
+                             (clock.beta ? clock.repeatDue() : target.buildDue.value_or(clock.repeatDue()));
+            if (!input.pressed && !due && !(usesItems && usable)) {
                 continue;
             }
             clock.lastUseTick = clock.tick;
@@ -19,7 +21,6 @@ namespace perlin::interaction {
             if (ready.has<PressAnswered>(actor)) {
                 continue;
             }
-            const bool again = throws || (due && (clock.beta || ready.has<UseFinished>(actor)));
             const bool clicksAgain = target.use == blockuse::Use::Place ||
                                      target.use == blockuse::Use::Brush ||
                                      target.use == blockuse::Use::Spawn ||
@@ -28,10 +29,9 @@ namespace perlin::interaction {
             // block answered it. Servers hear the use of an item by that.
             const bool usesItem =
                 input.pressed ? target.use != blockuse::Use::Interact && target.use != blockuse::Use::Brush
-                              : again && aimsAtAir;
-            requests.put(actor,
-                         {.click = input.pressed || clicksAgain || (clock.beta && due),
-                          .inAir = usesItem && clock.airUseReady() && !ready.has<UseNeedsRelease>(actor)});
+                              : usesItems || (clock.beta && aimsAtAir);
+            requests.put(actor, {.click = input.pressed || (due && (clock.beta || clicksAgain)),
+                                 .inAir = usesItem && usable});
         }
         answered.clear();
     }
