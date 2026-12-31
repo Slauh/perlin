@@ -161,7 +161,10 @@ namespace perlin::entity {
                 Conduit,
                 Sign,
                 ShulkerBox,
-                DecoratedPot
+                DecoratedPot,
+                Piston,
+                PistonHead,
+                MovingBlock
             };
             Kind kind = Kind::Sign;
             Model model = Model::Chest;
@@ -182,6 +185,11 @@ namespace perlin::entity {
             {"wall_banner", {.kind = Kind::Banner, .model = Model::WallBanner, .wall = true}},
             {"conduit", {.kind = Kind::Conduit, .model = Model::Conduit}},
             {"decorated_pot", {.kind = Kind::DecoratedPot}},
+            {"piston", {.kind = Kind::Piston, .model = Model::PistonArm}},
+            {"sticky_piston", {.kind = Kind::Piston, .model = Model::StickyPistonArm}},
+            {"piston_arm_collision", {.kind = Kind::PistonHead}},
+            {"sticky_piston_arm_collision", {.kind = Kind::PistonHead}},
+            {"moving_block", {.kind = Kind::MovingBlock}},
             {"skeleton_skull", {.kind = Kind::Skull, .model = Model::SkeletonSkull}},
             {"wither_skeleton_skull", {.kind = Kind::Skull, .model = Model::WitherSkeletonSkull}},
             {"zombie_head", {.kind = Kind::Skull, .model = Model::ZombieHead}},
@@ -400,8 +408,69 @@ namespace perlin::entity {
                     return true;
                 case Kind::Sign:
                     return Sign(s, look, d);
+                case Kind::Piston:
+                    pistons.push_back({s, look.model});
+                    return false;
+                case Kind::PistonHead:
+                    heads.emplace(s.x, s.y, s.z);
+                    return false;
+                case Kind::MovingBlock:
+                    moving.push_back(s);
+                    return false;
                 }
                 return false;
+            }
+
+            struct PistonPlace {
+                SpecialBlock at;
+                Model arm;
+            };
+            std::vector<PistonPlace> pistons{};
+            std::set<std::tuple<int, int, int>> heads{};
+            std::vector<SpecialBlock> moving{};
+
+            float ArmOut(const SpecialBlock& s) const {
+                if (const auto told = store.PistonArm(s.x, s.y, s.z, partialTick))
+                    return *told;
+                // Java says it with the block in front of the piston.
+                const glm::ivec3 front =
+                    glm::ivec3(s.x, s.y, s.z) + PistonWay(blocks.StateInt(s.id, "facing_direction", 1));
+                return heads.contains({front.x, front.y, front.z}) ? 1.0f : 0.0f;
+            }
+
+            void MovedBlock(const SpecialBlock& s, std::vector<BlockEntityDraw>& out) {
+                if (!store.Get(s.x, s.y, s.z, be) || !be.moving)
+                    return;
+                const BlockEntity::Moving& moved = *be.moving;
+                BlockEntityDraw d;
+                d.kind = BlockEntityDraw::Kind::MovingBlock;
+                d.block = blocks.FindMatching(moved.name, moved.states);
+                if (d.block == BlockRegistry::kAir)
+                    return;
+                d.origin = glm::dvec3(s.x, s.y, s.z);
+                const auto piston = std::ranges::find_if(pistons, [&](const PistonPlace& p) {
+                    return std::array{p.at.x, p.at.y, p.at.z} == moved.piston;
+                });
+                if (piston != pistons.end()) {
+                    const glm::dvec3 way(PistonWay(blocks.StateInt(piston->at.id, "facing_direction", 1)));
+                    d.origin += way * static_cast<double>(ArmOut(piston->at) - (moved.pushed ? 1.0f : 0.0f));
+                }
+                out.push_back(std::move(d));
+            }
+
+            // The arms and the blocks that they move need all the other blocks first.
+            void Pistons(std::vector<BlockEntityDraw>& out) {
+                for (const auto& [at, arm] : pistons) {
+                    BlockEntityDraw d;
+                    d.kind = BlockEntityDraw::Kind::Model;
+                    d.model = arm;
+                    d.origin = glm::dvec3(at.x, at.y, at.z);
+                    d.face = blocks.StateInt(at.id, "facing_direction", 1);
+                    d.lid = ArmOut(at);
+                    out.push_back(std::move(d));
+                }
+                for (const SpecialBlock& s : moving)
+                    MovedBlock(s, out);
             }
         };
     }
@@ -425,5 +494,6 @@ namespace perlin::entity {
             if (placer.Place(s, look, d))
                 out.push_back(std::move(d));
         }
+        placer.Pistons(out);
     }
 }

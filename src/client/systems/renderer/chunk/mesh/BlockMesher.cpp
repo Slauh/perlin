@@ -523,7 +523,8 @@ namespace perlin::mesh_detail {
                 return;
             if (special) {
                 tess.AddSpecial(baseX + x, y, baseZ + z, id);
-                return;
+                if (special != kPistonKind)
+                    return;
             }
         }
         KnownBlock* known = &Known(id);

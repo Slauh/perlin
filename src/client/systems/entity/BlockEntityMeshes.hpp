@@ -49,16 +49,27 @@ namespace perlin::entity {
         DoubleExposedCopperChest,
         DoubleWeatheredCopperChest,
         DoubleOxidizedCopperChest,
-        ShulkerBox
+        ShulkerBox,
+        PistonArm,
+        StickyPistonArm
     };
 
+    // The way a piston points. Its sideways states are numbered the other way round than the usual faces.
+    inline glm::ivec3 PistonWay(int facing) {
+        static constexpr int kWays[6][3] = {{0, -1, 0}, {0, 1, 0}, {0, 0, 1},
+                                            {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}};
+        const auto& way = kWays[facing >= 0 && facing < 6 ? facing : 0];
+        return {way[0], way[1], way[2]};
+    }
+
     struct BlockEntityDraw {
-        enum class Kind { Bed, Sign, Model, DecoratedPot };
+        enum class Kind { Bed, Sign, Model, DecoratedPot, MovingBlock };
         BlockEntityModel model = BlockEntityModel::SkeletonSkull;
         std::vector<std::pair<std::string, int>> patterns;
         bool onWall = false;
         int face = 1;
-        float lid = 0.0f;
+        float lid = 0.0f; // or how far the arm of a piston is out
+        uint16_t block = 0;
         Kind kind = Kind::Bed;
         glm::dvec3 origin{0.0};
         float yaw = 0.0f;
@@ -75,6 +86,17 @@ namespace perlin::entity {
         std::array<std::string, 4> sherds;
         bool operator==(const BlockEntityDraw&) const = default;
     };
+
+    inline bool IsPistonArm(const BlockEntityDraw& d) {
+        return d.kind == BlockEntityDraw::Kind::Model &&
+               (d.model == BlockEntityModel::PistonArm || d.model == BlockEntityModel::StickyPistonArm);
+    }
+
+    // The place whose light a block entity has. The arm of a piston has the light around its plate.
+    inline glm::dvec3 BlockEntityCentre(const BlockEntityDraw& d) {
+        const glm::dvec3 centre = d.origin + 0.5;
+        return IsPistonArm(d) ? centre + glm::dvec3(PistonWay(d.face)) * (d.lid + 0.375) : centre;
+    }
 
     // Sign text is drawn up to 32 blocks away and other block entities up to 64.
     // Sign boards follow the same visibility range as the terrain.

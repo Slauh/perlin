@@ -474,6 +474,7 @@ namespace perlin::entity {
         void QueueNameTag(const Entity& e, const ActorLook& look, const View& v,
                           const FrameIn::ModStyle* style, double distanceSquared, const FrameIn& in);
         void SetPackLightAt(const glm::dvec3& at, const FrameIn& in);
+        void DrawMovingBlock(const BlockEntityDraw& d, const FrameIn& in);
         void DrawBlockEntity(const Entity& e, const ActorLook& look, const View& v, const FrameIn& in);
         void DrawCargo(const Entity& e, const ActorLook& look, const View& v, const FrameIn& in);
         void DrawDroppedItem(const Entity& e, View& v, const FrameIn& in);

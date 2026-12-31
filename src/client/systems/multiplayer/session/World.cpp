@@ -6,6 +6,7 @@
 
 namespace perlin {
     void GameSession::TickLids() {
+        BlockEntities().TickPistons();
         const auto& rules = Rules().shulkerLid;
         std::vector<physics::ShulkerLid> open;
         for (const auto& [cell, facing] : BlockEntities().OpenLids()) {

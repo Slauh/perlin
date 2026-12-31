@@ -8,7 +8,10 @@ TEXTURES = {
 
 
 PILLARS = {"basalt", "polished_basalt"}
-NATIVE_BLOCKS = {"bell", "heavy_core"} | PILLARS
+PISTONS = {"piston", "sticky_piston"}
+# The turns around x and y for each facing_direction. Sideways, 2 to 5 are south, north, east and west.
+PISTON_TURNS = ((180, 0), (0, 0), (90, 180), (90, 0), (90, 90), (90, 270))
+NATIVE_BLOCKS = {"bell", "heavy_core"} | PILLARS | PISTONS
 
 
 def cuboid(lo, hi, faces):
@@ -63,6 +66,18 @@ def native_model(name, state, aliases):
                 d: face("core", rects.get(d, (0, 8, 8, 16)))
                 for d in ("down", "up", "west", "east", "north", "south")
             })]}
+
+    if name in PISTONS:
+        # Only the body: the plate on top belongs to the arm, which is a block entity.
+        textures = {}
+        for kind in ("inner", "side", "bottom"):
+            aliases[f"native/piston_{kind}"] = f"textures/blocks/piston_{kind}"
+            textures[kind] = f"native/piston_{kind}"
+        faces = {"up": face("inner", (0, 0, 16, 16)),
+                 "down": {**face("bottom", (0, 0, 16, 16)), "cullface": "down"}}
+        for direction in ("north", "south", "west", "east"):
+            faces[direction] = {**face("side", (0, 4, 16, 16)), "cullface": direction}
+        return {"textures": textures, "elements": [cuboid((0, 0, 0), (16, 12, 16), faces)]}
 
     if name in PILLARS:
         textures = {}

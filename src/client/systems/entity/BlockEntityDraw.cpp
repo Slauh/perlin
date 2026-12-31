@@ -10,6 +10,8 @@
 #include "client/systems/actor/ClassicVisuals.hpp"
 #include "client/systems/text/FontTexture.hpp"
 #include "client/systems/entity/EntityColor.hpp"
+#include "client/systems/gfx/Frustum.hpp"
+#include "world/level/block/BlockPalette.hpp"
 #include "world/level/block/Blocks.hpp"
 #include "client/systems/entity/CapeGeometry.hpp"
 #include "client/systems/entity/CapePhysics.hpp"
@@ -403,6 +405,21 @@ namespace perlin::entity {
         return cache.texture;
     }
 
+    void EntityRenderer::DrawMovingBlock(const BlockEntityDraw& d, const FrameIn& in) {
+        const glm::dvec3 centre = BlockEntityCentre(d);
+        const glm::vec3 lo(d.origin), hi(d.origin + 1.0);
+        if (!itemRenderer || (in.frustum && !in.frustum->Visible(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)))
+            return;
+        ui::HudItem item;
+        item.name = palette.Name(d.block);
+        item.blockRuntimeId = static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(d.block));
+        item.count = 1;
+        SetPackLightAt(centre, in);
+        itemRenderer->DrawWorldBlock(item, glm::translate(glm::mat4(1.0f), glm::vec3(d.origin)),
+                                     in.light ? in.light(centre) : glm::vec3(1.0f));
+        itemRenderer->SetPackLight(-1, -1);
+    }
+
     void EntityRenderer::RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in) {
         if (in.pluginCull)
             in.pluginCull->blocks.clear();
@@ -428,6 +445,9 @@ namespace perlin::entity {
         scene.font = &font;
         scene.signTextAvailable = fontTexture != 0 && !(in.pluginCull && !in.pluginCull->signText);
         scene.pluginCull = in.pluginCull;
+        for (const BlockEntityDraw& d : draws)
+            if (d.kind == BlockEntityDraw::Kind::MovingBlock)
+                DrawMovingBlock(d, in);
         const BlockEntityBatches& batches = BuildBlockEntityBatches(draws, scene, blockEntityPieces);
         // Signs may have drawn glyphs for the first time.
         ui::SyncFontTexture(*renderer, font, fontSync);

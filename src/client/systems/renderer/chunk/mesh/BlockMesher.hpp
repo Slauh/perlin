@@ -233,6 +233,8 @@ namespace perlin::mesh_detail {
     int BambooKind(uint16_t id);
     uint16_t ResolveDoor(uint16_t self, uint16_t other, bool selfUpper);
     uint16_t ResolveWall(uint16_t id, BlockRegistry& palette);
+    // Block entities draw blocks of this kind too, but only their arm.
+    inline constexpr int kPistonKind = 6;
     int SpecialKind(uint16_t id);
     bool IsDoorId(uint16_t id);
     const ModelEntry* ModelFor(BlockLibrary* library, uint16_t id);

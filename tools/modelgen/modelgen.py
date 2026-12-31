@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 from javamodels import Models, DIRS, block_rotation
 from blockstates import load_all
 from translate import translate
-from native_models import NATIVE_BLOCKS, PILLARS, native_model
+from native_models import NATIVE_BLOCKS, PILLARS, PISTONS, PISTON_TURNS, native_model
 from merge_inventory_models import pack, unpack
 
 JAVA_ASSETS = os.environ.get("JAVA_ASSETS", "")
@@ -230,6 +230,8 @@ class Gen:
         x, y = (0, 0)
         if name in PILLARS:
             x, y = {"x": (90, 90), "y": (0, 0), "z": (90, 0)}[state["pillar_axis"]]
+        elif name in PISTONS:
+            x, y = PISTON_TURNS[state["facing_direction"]]
         return self.entry_of_variants([self.bake_variant(model, x, y, False)])
 
     def build_native_items(self):

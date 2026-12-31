@@ -117,6 +117,16 @@ namespace perlin {
                 props = {{"facing_direction", std::to_string(face < 2 ? face : (face ^ 1))}};
                 return true;
             }
+            // extended, facing (6) and facing (6), short, type
+            const bool pistonHead = java == "minecraft:piston_head" && count == 24;
+            if (pistonHead ||
+                ((java == "minecraft:piston" || java == "minecraft:sticky_piston") && count == 12)) {
+                const int face = kFacing6[pistonHead ? off / 4 : off % 6];
+                if (pistonHead && off % 2 == 1)
+                    name = "minecraft:sticky_piston_arm_collision";
+                props = {{"facing_direction", std::to_string(face < 2 ? face : (face ^ 1))}};
+                return true;
+            }
             const bool pillarName = EndsWith(java, "_log") || EndsWith(java, "_wood") ||
                                     EndsWith(java, "_stem") || EndsWith(java, "_hyphae") ||
                                     java == "minecraft:basalt" || java == "minecraft:polished_basalt" ||
