@@ -211,8 +211,7 @@ namespace perlin::entity::bedrock {
         return std::lerp(previous, current, partialTick);
     }
 
-    molang::Scope PlayerRenderScope(const QueryContext& c, float attackTime, bool paperDoll,
-                                    molang::VariableTable memory) {
+    molang::Scope PlayerRenderScope(const QueryContext& c, float attackTime, molang::VariableTable memory) {
         // Interned once; setting variables by symbol avoids string hashing per frame.
         static const std::array names{
             molang::Intern("is_first_person"),      molang::Intern("is_paperdoll"),
@@ -236,7 +235,7 @@ namespace perlin::entity::bedrock {
                                     : 0.0f;
         const std::array<double, names.size()> values{
             double(c.firstPerson),
-            double(paperDoll),
+            0,
             attackTime,
             c.pitch,
             c.swimAmount,

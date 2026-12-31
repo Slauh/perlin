@@ -837,12 +837,12 @@ namespace perlin::entity {
             v.yaw = e.yaw;
             v.gait.Face(e.yaw);
         }
-        if (bedrockPlayer && paperDoll && (e.flags & flag::Swimming))
+        if (e.isPlayer && paperDoll && (e.flags & flag::Swimming))
             feetY -= 0.8f * pxPerBlock;
         auto& layers = previewLayers;
         layers.clear();
         float scale = 1.0f;
-        if (Build(e, v, in, layers, scale, paperDoll, true)) {
+        if (Build(e, v, in, layers, scale, true)) {
             glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(cx, feetY, 0.0f)) *
                           glm::scale(glm::mat4(1.0f), glm::vec3(pxPerBlock, -pxPerBlock, pxPerBlock));
             dollModel = &m;

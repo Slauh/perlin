@@ -30,7 +30,7 @@ namespace perlin::entity::bedrock {
     };
 
     // The scope takes over the memory of the table.
-    molang::Scope PlayerRenderScope(const QueryContext& context, float attackTime, bool paperDoll,
+    molang::Scope PlayerRenderScope(const QueryContext& context, float attackTime,
                                     molang::VariableTable memory = {});
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
     struct FlightRotation {

@@ -221,7 +221,7 @@ namespace {
         const auto build = [&] {
             in.time += in.dt;
             (renderer.*reach(Advance{}))(player, view, in);
-            return (renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false) &&
+            return (renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false) &&
                    layers.size() == 1 && layers.front().bones.size() == 1;
         };
         ASSERT_TRUE(build());
@@ -280,7 +280,7 @@ namespace {
             float scale = 0;
             std::vector<Layer> layers;
             (renderer.*reach(Advance{}))(player, view, in);
-            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, inMenu, inMenu));
+            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, inMenu));
             return layers;
         };
         const auto bodies = [&] {
@@ -403,7 +403,7 @@ namespace {
             float scale = 0;
             std::vector<Layer> layers;
             (renderer.*reach(Advance{}))(player, view, in);
-            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false));
+            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false));
             return std::pair(assets.PackMovesPlayer(), layers.at(0).bones);
         };
         ServerPacks none, local, same, moved;
@@ -470,7 +470,7 @@ namespace {
             (renderer.*reach(Advance{}))(player, view, in);
             view.fp = firstPerson;
             view.pitch = pitch;
-            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false));
+            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false));
             return layers.at(0).bones;
         };
         EXPECT_GT(distance(pose(false, 0), pose(false, 80)), 1) << "others see where the player looks";
@@ -536,7 +536,7 @@ namespace {
                 layers.clear();
                 in.time += 0.05;
                 (renderer.*reach(Advance{}))(player, view, in);
-                EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false, false));
+                EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, false));
             }
             return layers.at(0).bones;
         };
@@ -566,6 +566,37 @@ TEST(ActorView, KeepsItsAgeWhileNobodyLooks) {
     EXPECT_EQ(stage.view.born, born);
     stage.frame(-1);
     EXPECT_GT(stage.view.born, born) << "a replay that goes back starts again";
+}
+
+TEST(ActorView, ADollLiesDownWithItsPlayer) {
+    if (vanillaPack().empty())
+        GTEST_SKIP() << "no vanilla pack";
+    auto& renderer = Pack::instance().renderer;
+    const auto pose = [&](bool bedrock, bool crawling) {
+        EntityRenderer::FrameIn in;
+        in.playerModel = PlayerModel::Bedrock;
+        in.bedrockAnimations = bedrock;
+        in.firstPerson = false;
+        in.time = 100;
+        in.dt = 0.05f;
+        (renderer.*reach(Choose{}))(in);
+        Entity player;
+        player.type = "minecraft:player";
+        player.isPlayer = player.onGround = true;
+        player.crawling = crawling;
+        View view;
+        float scale = 0;
+        std::vector<Layer> layers;
+        for (int frame = 0; frame < 40; ++frame) {
+            in.time += 0.05;
+            (renderer.*reach(Advance{}))(player, view, in);
+            layers.clear();
+            EXPECT_TRUE((renderer.*reach(BuildLayers{}))(player, view, in, layers, scale, true));
+        }
+        return layers.at(0).bones;
+    };
+    for (const bool bedrock : {true, false})
+        EXPECT_GT(distance(pose(bedrock, false), pose(bedrock, true)), 5) << bedrock;
 }
 
 TEST(ActorView, KeepsItsBodyTurnedWhileNobodyLooks) {

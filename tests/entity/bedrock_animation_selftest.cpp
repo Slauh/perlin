@@ -192,7 +192,7 @@ TEST_F(BedrockAnimationTest, RenderScopeFollowsTheLiveView) {
     QueryContext view;
     view.e = &renderPlayer;
     view.firstPerson = true;
-    auto render = bedrock::PlayerRenderScope(view, 0.25f, false);
+    auto render = bedrock::PlayerRenderScope(view, 0.25f);
     EXPECT_EQ(render.NumberVariable("is_first_person"), 1)
         << "native rendering starts with live view variables and ignores the entity's Molang overrides";
     EXPECT_EQ(render.NumberVariable("is_paperdoll"), 0);
@@ -221,15 +221,14 @@ TEST_F(BedrockAnimationTest, RenderScopeFollowsTheLiveView) {
     view.using_ = true;
     view.usedTicks = 5;
     view.maxUseTicks = 20;
-    render = bedrock::PlayerRenderScope(view, 0, true);
-    EXPECT_EQ(render.NumberVariable("is_paperdoll"), 1)
+    render = bedrock::PlayerRenderScope(view, 0);
+    EXPECT_EQ(render.NumberVariable("offhand_map_or_photo"), 1)
         << "the native render scope follows current equipment and use progress";
-    EXPECT_EQ(render.NumberVariable("offhand_map_or_photo"), 1);
     EXPECT_EQ(render.NumberVariable("two_handed_map"), 0);
     EXPECT_EQ(render.NumberVariable("helmet_layer_visible"), 0);
     EXPECT_EQ(render.NumberVariable("item_use_normalized"), 0.75);
     view.useOffhand = true;
-    EXPECT_EQ(bedrock::PlayerRenderScope(view, 0, false).NumberVariable("item_use_normalized"), 0)
+    EXPECT_EQ(bedrock::PlayerRenderScope(view, 0).NumberVariable("item_use_normalized"), 0)
         << "offhand use does not raise the main-hand render progress";
 }
 

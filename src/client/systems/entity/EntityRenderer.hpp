@@ -407,7 +407,7 @@ namespace perlin::entity {
         std::vector<Layer> previewLayers;
         void ResolveRig(const Entity& e, View& v, bool builtinPlayer);
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale,
-                   bool paperDoll = false, bool inUi = false);
+                   bool inUi = false);
         // `poseBody` runs after the clips of the actor itself and before those a server plays over them.
         bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
                            const attachable::Geometry* bindGeometry, bool nativePlayer, bool ownRig = false,

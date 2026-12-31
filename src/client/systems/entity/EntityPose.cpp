@@ -234,7 +234,7 @@ namespace perlin::entity {
     }
 
     bool EntityRenderer::Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers,
-                               float& outScale, bool paperDoll, bool inUi) {
+                               float& outScale, bool inUi) {
         thread_local Scratch scratch;
         // The last pose has been consumed. Recycle its matrix storage on this
         // worker, keeping the new layers independent until the next rebuild.
@@ -353,7 +353,7 @@ namespace perlin::entity {
         // and script initialization in the persistent scope for the other mode.
         if (builtinPlayer)
             scratch.player = bedrock::PlayerRenderScope(host, v.fp && fp ? fp->attackTime : v.attackTime,
-                                                        paperDoll, std::move(scratch.player.variables));
+                                                        std::move(scratch.player.variables));
         molang::Scope& scope = builtinPlayer ? scratch.player : v.scope;
         struct HostGuard {
             molang::Scope& sc;
@@ -444,7 +444,8 @@ namespace perlin::entity {
             }
             vars.SetNumber(kMapFace, 0);
             vars.SetNumber(kXRotation, v.pitch);
-            vars.SetNumber(kPaperDoll, paperDoll);
+            // The dolls of the HUD and the inventory are the player itself, not a skin on display.
+            vars.SetNumber(kPaperDoll, 0);
             vars.SetNumber(kSpear, 0);
             if (bedrockMob)
                 SetMobVariables(host, vars);
@@ -1273,11 +1274,11 @@ namespace perlin::entity {
                     continue;
                 Layer layer;
                 layer.glint = e.armorEnchanted[slot];
-                layer.texture = (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0 &&
-                                 !e.skin->plainElytra &&
-                                 (!e.skin->providerCape || in.providerElytra))
-                                    ? std::string("#cape")
-                                    : texture;
+                layer.texture =
+                    (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0 &&
+                     !e.skin->plainElytra && (!e.skin->providerCape || in.providerElytra))
+                        ? std::string("#cape")
+                        : texture;
                 layer.material = assets.Material("entity_alphatest", nativeArmor);
                 // Leather armour textures are grey and coloured by the dye, as Bedrock's
                 // entity_alphatest_change_color does; undyed leather is the default brown (#A06540).
