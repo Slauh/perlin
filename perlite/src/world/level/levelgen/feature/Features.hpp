@@ -3,7 +3,7 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
+#include <initializer_list>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -24,15 +24,45 @@ namespace perlin::server::bedrock {
     // Only fractional chances use a random word.
     bool OreRequiresExposureCheck(MersenneTwister& random, double discardChance);
 
-    struct Tree {
-        Tree(std::string_view wood, int minHeight, int maxHeight, bool conifer = false);
+    // The trees of one chunk. `corner` is the chunk's corner with the lowest x and z.
+    struct Grove {
+        enum class Mix : uint8_t {
+            Forest,
+            FlowerForest,
+            Birch,
+            OldBirch,
+            Taiga,
+            PineTaiga,
+            SpruceTaiga,
+            SnowyPlains,
+            WindsweptForest,
+            Plains,
+            Meadow,
+            WoodedBadlands,
+            Savanna,
+            Swamp,
+            Jungle,
+            JungleEdge,
+            BambooJungle
+        };
+        void Place(RegionView& view, const IVec3& corner, MersenneTwister& random) const;
+        Mix mix;
+        float density;
+    };
+
+    // One tree and what grows around it.
+    struct ForestTree {
+        enum class Kind : uint8_t {
+            DarkForest,
+            PaleGarden,
+            Cherry,
+            MountainPine,
+            MountainSpruce,
+            Mangrove,
+            DappledForest
+        };
         void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
-        int minHeight, maxHeight;
-        bool conifer;
-        std::string species;
-        bool bedrockShape = true;
-        BlockId log, leaves, grass, dirt;
-        BlockKinds soil, replaceable;
+        Kind kind;
     };
 
     struct Flower {
@@ -58,6 +88,14 @@ namespace perlin::server::bedrock {
         BlockId block;
         int attempts;
         Soil soil;
+    };
+
+    // Plants of several blocks, each drawn from `choices`, around the position.
+    struct MixedPatch {
+        MixedPatch(std::initializer_list<std::string_view> names, int attempts, int side, int height);
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+        std::vector<BlockId> choices;
+        int attempts, side, height;
     };
 
     struct PumpkinPatch {
@@ -104,15 +142,31 @@ namespace perlin::server::bedrock {
     };
 
     struct HugeMushroom {
-        HugeMushroom();
-        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
-        BlockId brownCap, redCap, stem;
+        bool Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
     };
     struct LeafLitter {
         LeafLitter();
         void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
         std::array<std::array<BlockId, 4>, 4> blocks; // by growth, then direction
     };
+    struct Bamboo {
+        bool podzol; // around some of the stalks
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+    };
+    // Vines on whatever stands beside a column, from the sea up.
+    struct JungleVines {
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+    };
+    struct PaleMoss {
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+    };
+    struct Eyeblossoms {
+        void Place(RegionView& view, const IVec3& corner, MersenneTwister& random) const;
+    };
+    // What hangs in and hides in a pale oak that grew at `p`.
+    void HangPaleMoss(RegionView& view, const IVec3& p, MersenneTwister& random);
+    void PutCreakingHeart(RegionView& view, const IVec3& p);
+
     struct MossVegetation {
         MossVegetation();
         void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
@@ -146,7 +200,8 @@ namespace perlin::server::bedrock {
         bool lava;
         void Place(RegionView&, const IVec3&, MersenneTwister&) const;
     };
-    using Feature = std::variant<Ore, WinterIce, ForestRock, Tree, Flower, SedimentDisk, PlantPatch,
-                                 PumpkinPatch, StackedPlant, Kelp, Seagrass, SeaPickles, CoralReef,
-                                 HugeMushroom, LeafLitter, MossVegetation, PointedDripstone, Geode>;
+    using Feature = std::variant<Ore, WinterIce, ForestRock, Grove, ForestTree, Flower, SedimentDisk,
+                                 PlantPatch, MixedPatch, PumpkinPatch, StackedPlant, Kelp, Seagrass,
+                                 SeaPickles, CoralReef, HugeMushroom, Bamboo, JungleVines, PaleMoss,
+                                 Eyeblossoms, MossVegetation, PointedDripstone, Geode>;
 }

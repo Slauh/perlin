@@ -27,7 +27,21 @@ namespace perlin::server::bedrock {
             // Heights to pick from, or the surface.
             std::optional<std::pair<int, int>> heights;
             Feature feature;
-            enum class Draw { Default, Uniform, Triangle, KelpNoise, SeagrassPatch, GrassPatch, DoubleGrass, PlainsFlowers, PlainsTree, Pumpkin, ChunkCorner };
+            enum class Draw {
+                Default,
+                Uniform,
+                Triangle,
+                Terrain,     // on the terrain, below what other features put there
+                Corner,      // once, at the corner of the chunk
+                ChunkCorner, // the same between two heights
+                KelpNoise,
+                BambooNoise,
+                SeagrassPatch,
+                GrassPatch,
+                DoubleGrass,
+                PlainsFlowers,
+                Pumpkin
+            };
             Draw draw = Draw::Default;
             int denominator = 1;
         };

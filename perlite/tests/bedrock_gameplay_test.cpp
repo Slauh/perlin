@@ -5,14 +5,14 @@
 #include "world/actor/access/BodySize.hpp"
 #include "world/actor/mob/NativeMobRules.hpp"
 #include "world/level/end/EndFightRules.hpp"
-#include "world/level/levelgen/feature/TreeShape.hpp"
 
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <set>
 
 using namespace perlin::server;
 using namespace perlin::server::theend;
-using bedrock::TreeShape;
 
 #define VERIFY(expr)                                                                                         \
     do {                                                                                                     \
@@ -220,47 +220,5 @@ int main() {
         }
     }
     VERIFY(rebuilt == 10 && ritualAction(602) == RitualAction::Finish);
-    int ox, oz;
-    VERIFY(!TreeShape::square(
-        [](int x, int z) {
-            return !x && !z;
-        },
-        ox, oz));
-    for (int a : {-1, 0})
-        for (int b : {-1, 0}) {
-            VERIFY(TreeShape::square(
-                [&](int x, int z) {
-                    return x >= a && x <= a + 1 && z >= b && z <= b + 1;
-                },
-                ox, oz));
-            VERIFY(ox == a && oz == b);
-        }
-    std::mt19937 rng(41);
-    for (const auto wood : {"oak", "dark_oak", "pale_oak", "spruce", "cherry", "acacia", "birch", "jungle"})
-        for (int i = 0; i < 100; ++i) {
-            const bool mega =
-                TreeShape::needsSquare(wood) ||
-                ((std::string_view(wood) == "spruce" || std::string_view(wood) == "jungle") && i % 2);
-            const int height = 5 + (i % 6);
-            const auto tree = TreeShape::make(wood, height, mega, [&](int n) {
-                return int(rng() % n);
-            });
-            const auto soil = [](int, int) {
-                return true;
-            };
-            VERIFY(tree.fits(soil, [](int, int, int) {
-                return true;
-            }));
-            VERIFY(!tree.fits(soil, [](int x, int y, int z) {
-                return x || y != 3 || z;
-            }));
-            VERIFY(!tree.leaves.empty());
-            VERIFY(tree.width == (mega ? 2 : 1));
-            for (auto leaf : tree.leaves)
-                VERIFY(std::ranges::any_of(tree.logs, [&](auto log) {
-                    return std::abs(leaf.x - log.x) + std::abs(leaf.y - log.y) + std::abs(leaf.z - log.z) <=
-                           4;
-                }));
-        }
     std::puts("Bedrock gameplay checks passed");
 }

@@ -25,7 +25,13 @@ namespace perlin::server::bedrock {
         const Blocks& catalog = Blocks::Get();
         const uint16_t water = catalog.Id("water");
         for (const auto& [y, x, z, block, expected] : chunks[Slot(dx, dz)]) {
-            if (checkSource && expected != Write::kAnything && chunk.Get(x, y, z) != expected)
+            const uint16_t current = chunk.Get(x, y, z);
+            const BlockEntry& there = catalog.Entry(current);
+            // A trunk grows through the crowns and plants that other sources put in its way.
+            const bool grows =
+                catalog.Is(block, Tag::Logs) &&
+                (catalog.Is(current, Tag::Leaves) || (there.replaceable && there.fluid == Fluid::None));
+            if (checkSource && !grows && expected != Write::kAnything && current != expected)
                 continue;
             // Adjacent decoration sources are generated independently. Never cut a trunk
             // when a later source extends its canopy across the chunk boundary.
@@ -106,6 +112,7 @@ namespace perlin::server::bedrock {
         changed.insert_or_assign(Key(p), block);
         int16_t& top = changedTop[Column(p.x, p.z)];
         top = std::max(top, static_cast<int16_t>(p.y + 1));
+        highest = std::max(highest, p.y);
         const int dx = (p.x >> 4) - source.x, dz = (p.z >> 4) - source.z;
         if (std::abs(dx) <= 1 && std::abs(dz) <= 1) {
             written.chunks[SourceBlocks::Slot(dx, dz)].push_back(
@@ -139,6 +146,15 @@ namespace perlin::server::bedrock {
             --y;
         }
         return y + 1;
+    }
+
+    int RegionView::Terrain(int x, int z) const {
+        const ChunkColumn& column = Raw(x, z);
+        int y = rawSurface.At(x, z);
+        while (Reaches(y) && !blocks.IsAir(column.Get(x & 15, y, z & 15))) {
+            ++y;
+        }
+        return y;
     }
 
     BlockKinds::BlockKinds(std::initializer_list<std::string_view> names) {

@@ -16,11 +16,12 @@
 #include "world/level/block/Waterlog.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
 
-#include "world/level/levelgen/feature/TreeShape.hpp"
+#include "world/level/levelgen/feature/Trees.hpp"
 
 #include <algorithm>
 #include <array>
 #include <deque>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -46,6 +47,83 @@ namespace perlin::server {
                                      : n == "copper_block"       ? "exposed_copper"
                                                                  : "exposed_" + n;
             return BlockCatalog::Instance().Knows("minecraft:" + next) ? "minecraft:" + next : std::string();
+        }
+
+        // The world around a sapling. The changes stay here until the whole tree has found its place.
+        class GrowingTree final : public bedrock::BlockEditor {
+        public:
+            GrowingTree(LevelBlocks& levelBlocks, int inDimension)
+                : blocks(levelBlocks), dimension(inDimension) {}
+
+            uint16_t Get(const bedrock::IVec3& p) const override {
+                const BlockPos at{dimension, p.x, p.y, p.z};
+                if (const auto change = changes.find(at); change != changes.end())
+                    return change->second;
+                return blocks.Read(at).value_or(outside);
+            }
+            void Set(const bedrock::IVec3& p, uint16_t block) override {
+                const BlockPos at{dimension, p.x, p.y, p.z};
+                if (!blocks.Read(at))
+                    return;
+                if (changes.insert_or_assign(at, block).second)
+                    order.push_back(at);
+            }
+            bool Reaches(int y) const override {
+                const DimensionRange range = RangeOf(dimension);
+                return y >= range.minY && y <= range.MaxY();
+            }
+            void Write() const {
+                for (const BlockPos& at : order) {
+                    const uint16_t block = changes.at(at);
+                    blocks.Write(at, bedrock::Blocks::Runtime(block));
+                    if (block & bedrock::kFloodedBit)
+                        blocks.WriteLiquid(at, Named("minecraft:water"));
+                }
+            }
+
+        private:
+            LevelBlocks& blocks;
+            int dimension;
+            uint16_t outside = Named("minecraft:bedrock");
+            std::unordered_map<BlockPos, uint16_t, BlockPosHash> changes;
+            std::vector<BlockPos> order;
+        };
+
+        bool NeedsFourSaplings(std::string_view wood) {
+            return wood == "dark_oak" || wood == "pale_oak";
+        }
+
+        std::optional<bedrock::TreeKind> TreeOf(std::string_view wood, bool square,
+                                                bedrock::MersenneTwister& random) {
+            using Kind = bedrock::TreeKind;
+            if (wood == "oak")
+                return random.NextInt(10) == 9   ? Kind::FancyOak
+                       : random.NextInt(12) == 0 ? Kind::OakWithVines
+                                                 : Kind::Oak;
+            if (wood == "birch")
+                return Kind::Birch;
+            if (wood == "spruce")
+                return square                    ? Kind::GiantSpruce
+                       : random.NextInt(12) == 0 ? Kind::SpruceWithVines
+                                                 : Kind::Spruce;
+            if (wood == "jungle")
+                return square                    ? Kind::GiantJungle
+                       : random.NextInt(12) == 0 ? Kind::PlantedJungleWithVines
+                                                 : Kind::PlantedJungle;
+            if (wood == "acacia")
+                return Kind::Acacia;
+            if (wood == "cherry")
+                return Kind::Cherry;
+            if (wood == "mangrove")
+                return random.NextInt(100) < 85 ? Kind::TallMangrove : Kind::Mangrove;
+            if (wood == "poplar")
+                return std::array{Kind::OrangePoplar, Kind::RedPoplar,
+                                  Kind::YellowPoplar}[static_cast<size_t>(random.NextInt(3))];
+            if (wood == "dark_oak" && square)
+                return random.NextInt(6) == 0 ? Kind::DarkOakWithVines : Kind::DarkOak;
+            if (wood == "pale_oak" && square)
+                return Kind::PaleOak;
+            return std::nullopt;
         }
     }
 
@@ -363,14 +441,8 @@ namespace perlin::server {
         const auto& name = all.NameOf(*block);
         const size_t start = name.find(':') + 1;
         const auto wood = name.substr(start, name.rfind("_sapling") - start);
-        if (bedrock::TreeShape::needsSquare(wood)) {
-            int x, z;
-            if (!bedrock::TreeShape::square([&](int dx, int dz) {
-                    const auto other = blocks.Read(at.Offset(dx, 0, dz));
-                    return other && all.SameKind(*block, *other);
-                }, x, z))
-                return false;
-        }
+        if (NeedsFourSaplings(wood) && !SaplingSquare(at, *block))
+            return false;
         if (creative)
             GrowTree(at, wood);
         else if (rng() % 100 < 45) {
@@ -605,69 +677,46 @@ namespace perlin::server {
                                {{"minecraft:block_face", std::string(kFaceNames[face])}}));
     }
 
+    std::optional<BlockPos> RandomTicks::SaplingSquare(const BlockPos& at, uint16_t sapling) const {
+        const auto same = [&](const BlockPos& p) {
+            const auto other = blocks.Read(p);
+            return other && bedrock::Blocks::Get().SameKind(sapling, *other);
+        };
+        for (const int dx : {0, -1})
+            for (const int dz : {0, -1}) {
+                const BlockPos corner = at.Offset(dx, 0, dz);
+                if (same(corner) && same(corner.Offset(1, 0, 0)) && same(corner.Offset(0, 0, 1)) &&
+                    same(corner.Offset(1, 0, 1)))
+                    return corner;
+            }
+        return std::nullopt;
+    }
+
     bool RandomTicks::GrowTree(const BlockPos& at, std::string wood) {
-        const auto& catalog = BlockCatalog::Instance();
-        const DimensionRange range = RangeOf(at.dimension);
-        if (!catalog.Knows("minecraft:" + wood + "_log") || !catalog.Knows("minecraft:" + wood + "_leaves")) {
-            if (!config.Beta() && config.generator != "java")
-                return false;
-            wood = "oak";
-        }
-        if (!config.Beta() && config.generator != "java") {
-            const auto& all = bedrock::Blocks::Get();
+        if (!config.Beta()) {
             const auto sapling = blocks.Read(at);
             if (!sapling)
                 return false;
-            int ox = 0, oz = 0;
-            const bool requiresFour = bedrock::TreeShape::needsSquare(wood);
-            const bool mega = (requiresFour || wood == "jungle" || wood == "spruce") &&
-                              bedrock::TreeShape::square([&](int dx, int dz) {
-                                  const auto other = blocks.Read(at.Offset(dx, 0, dz));
-                                  return other && all.SameKind(*sapling, *other);
-                              }, ox, oz);
-            if (requiresFour && !mega)
+            const bool joins = NeedsFourSaplings(wood) || wood == "spruce" || wood == "jungle";
+            const auto square = joins ? SaplingSquare(at, *sapling) : std::nullopt;
+            bedrock::MersenneTwister random(static_cast<uint32_t>(rng()));
+            const auto kind = TreeOf(wood, square.has_value(), random);
+            if (!kind)
                 return false;
-            const auto base = at.Offset(ox, 0, oz);
-            const auto draw = [&](int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
-            int height = 4 + draw(3);
-            if (requiresFour)
-                height = 6 + draw(3);
-            else if (mega)
-                height = 13 + draw(12);
-            else if (wood == "spruce" || wood == "jungle")
-                height = 6 + draw(6);
-            else if (wood != "oak")
-                ++height;
-            const auto shape = bedrock::TreeShape::make(wood, height, mega, draw);
-            const auto log = all.Id("minecraft:" + wood + "_log");
-            const auto leaves = all.Id("minecraft:" + wood + "_leaves");
-            if (!log || !leaves || base.y + height + 1 > range.MaxY())
+            const BlockPos corner = square.value_or(at);
+            GrowingTree tree(blocks, at.dimension);
+            for (int x = 0; x < (square ? 2 : 1); ++x)
+                for (int z = 0; z < (square ? 2 : 1); ++z)
+                    tree.Set({corner.x + x, corner.y, corner.z + z}, BlockRegistry::kAir);
+            if (!bedrock::GrowTree(*kind, tree, {corner.x, corner.y, corner.z}, random))
                 return false;
-            const auto clear = [&](int x, int y, int z) {
-                const auto cell = blocks.Read(base.Offset(x, y, z));
-                return cell && (y == 0 ? all.SameKind(*sapling, *cell) :
-                    table[*cell].Is(BlockRules::TreeRoom) && table[*cell].growth != Growth::Sapling);
-            };
-            if (!shape.fits([&](int x, int z) {
-                    return RulesAt(base.Offset(x, -1, z)).Is(BlockRules::TreeGround);
-                }, clear))
-                return false;
-            for (const auto [x, y, z] : shape.leaves)
-                if (!blocks.Read(base.Offset(x, y, z)))
-                    return false;
-            for (int x = 0; x < shape.width; ++x)
-                for (int z = 0; z < shape.width; ++z) {
-                    const auto soil = base.Offset(x, -1, z);
-                    if (RulesAt(soil).Is(BlockRules::TurnsToDirt))
-                        blocks.Write(soil, Named("minecraft:dirt"));
-                }
-            for (auto [x, y, z] : shape.logs)
-                blocks.Write(base.Offset(x, y, z), log);
-            for (auto [x, y, z] : shape.leaves)
-                if (clear(x, y, z))
-                    blocks.Write(base.Offset(x, y, z), leaves);
+            tree.Write();
             return true;
         }
+        const auto& catalog = BlockCatalog::Instance();
+        const DimensionRange range = RangeOf(at.dimension);
+        if (!catalog.Knows("minecraft:" + wood + "_log") || !catalog.Knows("minecraft:" + wood + "_leaves"))
+            wood = "oak";
         const bool spruce = wood == "spruce";
         const bool tall = spruce || wood == "jungle" || wood == "dark_oak" || wood == "pale_oak";
         const int height = (tall ? 6 : wood == "birch" ? 5 : 4) + static_cast<int>(rng() % 3);

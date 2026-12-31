@@ -2,6 +2,7 @@
 #include "world/level/chunk/Chunk.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
 #include "world/level/levelgen/bedrock/Random.hpp"
+#include "world/level/levelgen/feature/BlockEditor.hpp"
 
 #include <array>
 #include <cstdint>
@@ -45,12 +46,15 @@ namespace perlin::server::bedrock {
     };
 
     // The world as one source chunk decorates it: undecorated terrain under the source's own blocks.
-    class RegionView final : public BlockView {
+    class RegionView final : public BlockEditor {
     public:
         // `region` holds the undecorated chunks around `center`.
         RegionView(ChunkPos center, ChunkPos source, const ChunkColumn* const* region, RawSurface& surface);
         BlockId Get(const IVec3& p) const override;
-        void Set(const IVec3& p, BlockId block);
+        void Set(const IVec3& p, BlockId block) override;
+        bool Reaches(int y) const override {
+            return y >= kMinY && y < kMinY + kHeight;
+        }
         // Also over what the chunks around have put there.
         void Replace(const IVec3& p, BlockId block);
         void SetSpring(const IVec3& p, BlockId block);
@@ -59,6 +63,16 @@ namespace perlin::server::bedrock {
         }
         // One above the highest solid block.
         int Surface(int x, int z) const;
+        // One above the terrain and its water, whatever the source has put there.
+        int Terrain(int x, int z) const;
+        // One above the ground of the terrain, under its water.
+        int TerrainFloor(int x, int z) const {
+            return rawSurface.At(x, z);
+        }
+        // The height that no change of the source goes above.
+        int HighestChange() const {
+            return highest;
+        }
         const ChunkColumn& Raw(int x, int z) const;
 
         SourceBlocks TakeBlocks();
@@ -93,6 +107,7 @@ namespace perlin::server::bedrock {
         SourceBlocks written;
         std::unordered_map<uint32_t, BlockId> changed;
         std::array<int16_t, kSide * kSide> changedTop; // one above the highest change of a column
+        int highest = kMinY;
         BlockId bedrock;
     };
 
@@ -118,5 +133,11 @@ namespace perlin::server::bedrock {
     inline int Spread(MersenneTwister& random, int bound) {
         const int first = random.NextInt(bound);
         return first - random.NextInt(bound);
+    }
+
+    // The sum of two draws, from `-reach` to `reach`.
+    inline int Triangle(MersenneTwister& random, int reach) {
+        const int first = random.NextInt(reach + 1);
+        return first + random.NextInt(reach + 1) - reach;
     }
 }

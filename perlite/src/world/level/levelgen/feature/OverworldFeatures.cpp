@@ -26,6 +26,28 @@ namespace perlin::server::bedrock {
                     std::nullopt,          std::move(feature)};
         }
 
+        Rule OnTerrain(std::string_view name, std::string_view biomes, int count, Feature feature,
+                       int denominator = 1) {
+            Rule rule = OnSurface(name, biomes, count, std::move(feature));
+            rule.draw = Rule::Draw::Terrain;
+            rule.denominator = denominator;
+            return rule;
+        }
+        Rule InChunk(std::string_view name, std::string_view biomes, Feature feature) {
+            Rule rule = OnSurface(name, biomes, 1, std::move(feature));
+            rule.draw = Rule::Draw::Corner;
+            return rule;
+        }
+
+        // The noise that the game's placement rules ask for.
+        float PlacementNoise(float x, float z) {
+            static const PerlinSimplex noise = [] {
+                MersenneTwister rng(2345);
+                return PerlinSimplex(rng, 1, false);
+            }();
+            return noise.Sum2d(x, z);
+        }
+
         BlockId Plant(std::string_view name) {
             return Blocks::Get().Id(name);
         }
@@ -132,7 +154,6 @@ namespace perlin::server::bedrock {
 
         std::vector<Rule> SurfaceRules() {
             using Soil = PlantPatch::Soil;
-            const Tree oak("oak", 4, 7);
             const StackedPlant reeds("reeds", 12, 1, 3, false);
             const Blocks& blocks = Blocks::Get();
             const BlockId ripeBerries = blocks.With(blocks.Id("sweet_berry_bush"), "growth", int32_t{3});
@@ -140,27 +161,15 @@ namespace perlin::server::bedrock {
                 OnSurface("perlite:gravel_ocean", "ocean", 2, SedimentDisk("gravel", 6, 2)),
                 OnSurface("perlite:clay_river", "river", 2, SedimentDisk("clay", 4, 1)),
                 OnSurface("perlite:sand_ocean", "ocean", 2, SedimentDisk("sand", 7, 2)),
-                OnSurface("perlite:acacia_tree_savanna", "savanna", 2, Tree("acacia", 5, 8)),
-                OnSurface("perlite:bamboo_bamboo_jungle", "bamboo_jungle", 18,
-                          StackedPlant("bamboo", 1, 3, 9, true)),
-                OnSurface("perlite:birch_tree_birch", "birch", 6, Tree("birch", 5, 7)),
                 OnSurface("perlite:brown_mushroom_conifer", "conifer", 3,
                           PlantPatch(Plant("brown_mushroom"), 1, Soil::Any), 0.3),
                 OnSurface("perlite:cactus_desert", "desert", 7, StackedPlant("cactus", 8, 1, 3, false)),
-                OnSurface("perlite:cherry_tree_cherry_grove", "cherry_grove", 5, Tree("cherry", 5, 8)),
-                OnSurface("perlite:dark_oak_tree_dark_forest", "dark_forest", 7, Tree("dark_oak", 5, 8)),
                 OnSurface("perlite:dead_bush_desert", "desert", 5,
                           PlantPatch(Plant("deadbush"), 1, Soil::Dry)),
                 OnSurface("perlite:firefly_bush_cluster_swamp", "swamp", 4,
                           PlantPatch(Plant("firefly_bush"), 12, Soil::Fertile), 0.4),
-                OnSurface("perlite:huge_mushroom_mushroom_fields", "mushroom_fields", 8, HugeMushroom()),
-                OnSurface("perlite:jungle_tree_jungle", "jungle", 8, Tree("jungle", 7, 13)),
+                OnSurface("perlite:huge_mushroom_mushroom_fields", "mushroom_fields", 1, HugeMushroom()),
                 OnSurface("perlite:kelp_ocean", "ocean", 12, Kelp()),
-                OnSurface("perlite:leaf_litter_oak_woods", "oak_woods", 12, LeafLitter()),
-                OnSurface("perlite:melon_jungle", "jungle", 3,
-                          PlantPatch(Plant("melon_block"), 32, Soil::Fertile), 0.25),
-                OnSurface("perlite:oak_grassland", "grassland", 1, oak, 0.12),
-                OnSurface("perlite:oak_tree_oak_woods", "oak_woods", 5, oak),
                 OnSurface("perlite:pickle_warm_ocean", "warm_ocean", 8, SeaPickles()),
                 OnSurface("perlite:red_mushroom_dark_forest", "dark_forest", 3,
                           PlantPatch(Plant("red_mushroom"), 1, Soil::Any), 0.25),
@@ -168,9 +177,90 @@ namespace perlin::server::bedrock {
                 OnSurface("perlite:reeds_swamp", "swamp", 6, reeds),
                 OnSurface("perlite:seagrass_ocean", "ocean", 30, Seagrass()),
                 OnSurface("perlite:seagrass_river", "river", 10, Seagrass()),
-                OnSurface("perlite:spruce_tree_conifer", "conifer", 8, Tree("spruce", 6, 12, true)),
                 OnSurface("perlite:sweet_berry_bush_conifer", "conifer", 6,
                           PlantPatch(ripeBerries, 1, Soil::Fertile), 0.3),
+            };
+        }
+
+        // The trees of every biome, and what the ground of jungles and pale gardens grows with them.
+        std::vector<Rule> ForestRules() {
+            using Mix = Grove::Mix;
+            using Kind = ForestTree::Kind;
+            const auto grove = [](std::string_view name, std::string_view biomes, Mix mix, float density) {
+                return InChunk(name, biomes, Grove{mix, density});
+            };
+            auto bamboo = OnTerrain("minecraft:bamboo_jungle_before_surface_bamboo_feature_rules",
+                                    "bamboo_jungle", 160, Bamboo{true});
+            bamboo.draw = Rule::Draw::BambooNoise;
+            auto paleGrass = OnSurface("minecraft:pale_garden_surface_tall_grass_feature_rules",
+                                       "pale_garden", 2, Flower("short_grass"));
+            paleGrass.draw = Rule::Draw::GrassPatch;
+            return {
+                std::move(bamboo),
+                grove("minecraft:bamboo_jungle_surface_trees_feature", "bamboo_jungle", Mix::BambooJungle,
+                      30.0f),
+                grove("minecraft:birch_forest_mutated_surface_trees_feature", "birch_forest_mutated",
+                      Mix::OldBirch, 10.0f),
+                grove("minecraft:birch_forest_surface_trees_feature", "birch_forest", Mix::Birch, 10.0f),
+                OnTerrain("minecraft:cherry_grove_after_surface_cherry_tree_feature_rules", "cherry_grove", 5,
+                          ForestTree{Kind::Cherry}),
+                grove("minecraft:extreme_hills_plus_trees_surface_trees_feature", "extreme_hills_plus_trees",
+                      Mix::WindsweptForest, 3.0f),
+                grove("minecraft:flower_forest_surface_trees_feature", "flower_forest", Mix::FlowerForest,
+                      6.0f),
+                grove("minecraft:forest_surface_trees_feature", "oak_forest", Mix::Forest, 10.0f),
+                OnTerrain("minecraft:grove_pine_tree_feature", "grove", 3, ForestTree{Kind::MountainPine}),
+                OnTerrain("minecraft:grove_spruce_tree_feature", "grove", 10,
+                          ForestTree{Kind::MountainSpruce}),
+                grove("minecraft:ice_surface_trees_feature", "ice_plains", Mix::SnowyPlains, 0.1f),
+                grove("minecraft:jungle_edge_surface_trees_feature", "jungle_edge", Mix::JungleEdge, 2.0f),
+                grove("minecraft:jungle_surface_trees_feature", "tall_jungle", Mix::Jungle, 50.0f),
+                OnTerrain("minecraft:mangrove_swamp_mangrove_tree_feature", "mangrove_swamp", 25,
+                          ForestTree{Kind::Mangrove}),
+                grove("minecraft:meadow_surface_trees_feature", "meadow", Mix::Meadow, 0.01f),
+                grove("minecraft:mega_taiga_surface_trees_feature", "mega_taiga", Mix::PineTaiga, 10.0f),
+                grove("minecraft:mesa_plateau_stone_surface_trees_feature", "mesa_plateau_stone",
+                      Mix::WoodedBadlands, 5.0f),
+                OnTerrain("minecraft:pale_garden_pale_oak_tree_feature_rules", "pale_garden", 16,
+                          ForestTree{Kind::PaleGarden}),
+                OnTerrain("minecraft:pale_garden_surface_pale_moss_patch_feature_rules", "pale_garden", 1,
+                          PaleMoss{}),
+                InChunk("minecraft:eyeblossom_feature_rules", "pale_garden", Eyeblossoms{}),
+                std::move(paleGrass),
+                grove("minecraft:plains_surface_trees_feature", "open_plains", Mix::Plains, 0.05f),
+                grove("minecraft:redwood_taiga_mutated_surface_trees_feature", "redwood_taiga_mutated",
+                      Mix::SpruceTaiga, 10.0f),
+                OnTerrain("minecraft:roofed_forest_surface_roofed_tree_feature_rules", "roofed_forest", 16,
+                          ForestTree{Kind::DarkForest}),
+                grove("minecraft:savanna_mutated_surface_trees_feature", "savanna_mutated", Mix::Savanna,
+                      2.0f),
+                grove("minecraft:savanna_surface_trees_feature", "flat_savanna", Mix::Savanna, 1.0f),
+                OnTerrain("minecraft:scatter_tree_dappled_forest_feature_rules", "dappled_forest", 6,
+                          ForestTree{Kind::DappledForest}),
+                grove("minecraft:swamp_surface_swamp_foliage_feature", "swampland", Mix::Swamp, 2.0f),
+                grove("minecraft:taiga_surface_trees_feature", "small_taiga", Mix::Taiga, 10.0f),
+            };
+        }
+
+        // What grows in the jungle and in every biome once the trees stand.
+        std::vector<Rule> UndergrowthRules() {
+            const MixedPatch melons({"melon_block"}, 64, 7, 3);
+            auto pumpkins = OnSurface("minecraft:overworld_after_surface_pumpkin_feature_rules", "overworld",
+                                      1, PumpkinPatch{});
+            pumpkins.biomes &= ~BiomesTagged("dappled_forest");
+            pumpkins.draw = Rule::Draw::Pumpkin;
+            pumpkins.denominator = 300;
+            return {
+                OnTerrain("minecraft:jungle_after_surface_bamboo_feature", "tall_jungle", 1, Bamboo{false},
+                          4),
+                OnTerrain("minecraft:jungle_after_surface_flowers_feature_rules", "jungle", 1,
+                          MixedPatch({"dandelion", "poppy", "poppy"}, 64, 7, 3), 16),
+                OnTerrain("minecraft:jungle_after_surface_melon_feature", "dense_jungle", 1, melons, 6),
+                OnTerrain("minecraft:jungle_edge_after_surface_melon_feature", "jungle_edge", 1, melons, 64),
+                OnTerrain("minecraft:jungle_after_surface_tall_grass_feature_rules", "jungle", 25,
+                          MixedPatch({"fern", "short_grass", "short_grass", "short_grass"}, 32, 7, 3)),
+                OnTerrain("minecraft:jungle_after_surface_vines_feature", "jungle", 50, JungleVines{}),
+                std::move(pumpkins),
             };
         }
 
@@ -239,16 +329,17 @@ namespace perlin::server::bedrock {
 
         std::vector<Rule> FlowerRules() {
             return {
-                OnSurface("perlite:allium_flower_forest", "flower_forest", 4, Flower("allium")),
-                OnSurface("perlite:azure_bluet_flowers", "flowers", 4, Flower("azure_bluet")),
-                OnSurface("perlite:blue_orchid_swamp", "swamp", 5, Flower("blue_orchid")),
-                OnSurface("perlite:cornflower_flowers", "flowers", 3, Flower("cornflower")),
-                OnSurface("perlite:dandelion_grassland", "grassland", 4, Flower("dandelion")),
-                OnSurface("perlite:fern_conifer", "conifer", 8, Flower("fern")),
-                OnSurface("perlite:lily_of_the_valley_forest", "forest", 2, Flower("lily_of_the_valley")),
-                OnSurface("perlite:oxeye_daisy_flowers", "flowers", 4, Flower("oxeye_daisy")),
-                OnSurface("perlite:poppy_temperate_land", "temperate_land", 3, Flower("poppy")),
-                OnSurface("perlite:short_grass_temperate_land", "temperate_land", 22, Flower("short_grass")),
+                OnTerrain("perlite:allium_flower_forest", "flower_forest", 4, Flower("allium")),
+                OnTerrain("perlite:azure_bluet_flowers", "flowers", 4, Flower("azure_bluet")),
+                OnTerrain("perlite:blue_orchid_swamp", "swamp", 5, Flower("blue_orchid")),
+                OnTerrain("perlite:cornflower_flowers", "flowers", 3, Flower("cornflower")),
+                OnTerrain("perlite:dandelion_grassland", "grassland", 4, Flower("dandelion")),
+                OnTerrain("perlite:fern_conifer", "conifer", 8, Flower("fern")),
+                OnTerrain("perlite:lily_of_the_valley_forest", "leafy_forest", 2,
+                          Flower("lily_of_the_valley")),
+                OnTerrain("perlite:oxeye_daisy_flowers", "flowers", 4, Flower("oxeye_daisy")),
+                OnTerrain("perlite:poppy_temperate_land", "temperate_land", 3, Flower("poppy")),
+                OnTerrain("perlite:short_grass_temperate_land", "temperate_land", 22, Flower("short_grass")),
             };
         }
     }
@@ -294,25 +385,24 @@ namespace perlin::server::bedrock {
                 }
                 return;
             }
-            if (rule.draw == Rule::Draw::PlainsTree) {
-                if (scatter.NextInt(10) == 0 || scatter.NextFloat() >= .05f)
-                    return;
-                const bool large = scatter.NextInt(3) == 0;
-                const int z = source.z * 16 + 1 + scatter.NextInt(14);
-                const int x = source.x * 16 + 1 + scatter.NextInt(14);
-                const IVec3 p{x, view.Surface(x,z), z};
-                if (single || BiomeAt(rule,p) == biome) {
-                    static const Tree tall("oak", 6, 10);
-                    (large ? tall : std::get<Tree>(rule.feature)).Place(view,p,scatter);
+            if (rule.draw == Rule::Draw::Corner) {
+                const IVec3 p{source.x * 16, view.Terrain(source.x * 16, source.z * 16), source.z * 16};
+                if (single || BiomeAt(rule, p) == biome) {
+                    MersenneTwister shape(ruleSeed);
+                    std::visit(
+                        [&](const auto& feature) {
+                            feature.Place(view, p, shape);
+                        },
+                        rule.feature);
                 }
                 return;
             }
             if (rule.draw == Rule::Draw::Pumpkin) {
                 const int z = source.z * 16 + scatter.NextInt(16);
                 const int x = source.x * 16 + scatter.NextInt(16);
-                const IVec3 p{x, view.Surface(x,z), z};
+                const IVec3 p{x, view.Terrain(x, z), z};
                 MersenneTwister shape(ruleSeed);
-                if (single || BiomeAt(rule,p) == biome)
+                if (single || BiomeAt(rule, p) == biome)
                     std::get<PumpkinPatch>(rule.feature).Place(view, p, shape);
                 return;
             }
@@ -321,31 +411,22 @@ namespace perlin::server::bedrock {
                 const bool floral = rule.draw == Rule::Draw::PlainsFlowers;
                 const bool tall = rule.draw == Rule::Draw::DoubleGrass;
                 int patches = rule.count;
-                if (patches == 10 || floral) {
-                    static const PerlinSimplex noise = [] {
-                        MersenneTwister rng(2345);
-                        return PerlinSimplex(rng, 1, false);
-                    }();
-                    if (noise.Sum2d((source.x * 16 + 8) / 200.f, (source.z * 16 + 8) / 200.f) < -.8f)
-                        patches = floral ? 4 : 5;
-                }
+                if ((patches == 10 || floral) &&
+                    PlacementNoise((source.x * 16 + 8) / 200.f, (source.z * 16 + 8) / 200.f) < -.8f)
+                    patches = floral ? 4 : 5;
                 MersenneTwister shape(ruleSeed);
                 const auto& plant = std::get<Flower>(rule.feature);
-                const auto triangular = [&](int radius) {
-                    const int first = shape.NextInt(radius + 1);
-                    return first + shape.NextInt(radius + 1) - radius;
-                };
                 for (int i = 0; i < patches; ++i) {
                     const int x = source.x * 16 + scatter.NextInt(16);
                     const int z = source.z * 16 + scatter.NextInt(16);
-                    const int y = view.Surface(x,z);
+                    const int y = view.Terrain(x, z);
                     if (!single && BiomeAt(rule, {x,y,z}) != biome)
                         continue;
                     // The inner scatter uses Z, Y, X and keeps the original patch height.
                     for (int attempt = 0; attempt < (floral ? 64 : 32); ++attempt) {
-                        const int pz = z + triangular(floral ? 6 : 7);
-                        const int py = y + triangular(floral ? 2 : 3);
-                        const int px = x + triangular(floral ? 6 : 7);
+                        const int pz = z + Triangle(shape, floral ? 6 : 7);
+                        const int py = y + Triangle(shape, floral ? 2 : 3);
+                        const int px = x + Triangle(shape, floral ? 6 : 7);
                         const IVec3 p{px,py,pz};
                         if (py <= kMinY || py >= kMinY + kHeight)
                             continue;
@@ -387,12 +468,8 @@ namespace perlin::server::bedrock {
                 return;
             }
             if (rule.draw == Rule::Draw::KelpNoise) {
-                static const PerlinSimplex noise = [] {
-                    MersenneTwister rng(2345);
-                    return PerlinSimplex(rng, 1, false);
-                }();
                 const int count = static_cast<int>(
-                    std::ceil(noise.Sum2d(source.x * 16 / 80.f, source.z * 16 / 80.f) * rule.count));
+                    std::ceil(PlacementNoise(source.x * 16 / 80.f, source.z * 16 / 80.f) * rule.count));
                 MersenneTwister shape(ruleSeed);
                 const auto& kelp = std::get<Kelp>(rule.feature);
                 for (int i = 0; i < count; ++i) {
@@ -404,10 +481,20 @@ namespace perlin::server::bedrock {
                 }
                 return;
             }
+            const bool bamboo = rule.draw == Rule::Draw::BambooNoise;
+            const int count =
+                bamboo
+                    ? static_cast<int>(std::ceil(
+                          (PlacementNoise(source.x * 16 / 80.f, source.z * 16 / 80.f) + 0.3f) * rule.count))
+                    : rule.count;
             std::optional<MersenneTwister> shape;
-            for (int i = 0; i < rule.count; ++i) {
+            for (int i = 0; i < count; ++i) {
                 IVec3 p;
-                if (rule.draw != Rule::Draw::Default) {
+                if (bamboo || rule.draw == Rule::Draw::Terrain) {
+                    p.x = source.x * 16 + scatter.NextInt(16);
+                    p.z = source.z * 16 + scatter.NextInt(16);
+                    p.y = view.Terrain(p.x, p.z);
+                } else if (rule.draw != Rule::Draw::Default) {
                     p.z = source.z * 16 + scatter.NextInt(16);
                     auto [low, high] = *rule.heights;
                     const int range = high - low;
@@ -465,8 +552,7 @@ namespace perlin::server::bedrock {
         auto surface = SurfaceRules();
         if (!java)
             std::erase_if(surface, [](const Rule& rule) {
-                return rule.salt == FeatureRuleHash("perlite:oak_grassland") ||
-                       std::holds_alternative<SedimentDisk>(rule.feature) ||
+                return std::holds_alternative<SedimentDisk>(rule.feature) ||
                        std::holds_alternative<Kelp>(rule.feature) ||
                        std::holds_alternative<Seagrass>(rule.feature);
             });
@@ -482,19 +568,7 @@ namespace perlin::server::bedrock {
             disk("minecraft:minecraft:overworld_surface_sand_feature", "sand", 3, 7, 2);
         }
         std::ranges::move(surface, std::back_inserter(rules));
-        if (java) {
-            for (auto& rule : rules)
-                if (auto* tree = std::get_if<Tree>(&rule.feature))
-                    tree->bedrockShape = false;
-        } else {
-            auto oak = OnSurface("minecraft:plains_surface_trees_feature", "plains", 1, Tree("oak", 4, 7));
-            oak.draw = Rule::Draw::PlainsTree;
-            rules.push_back(std::move(oak));
-            rules.push_back(OnSurface("perlite:pale_oak", "pale_garden", 7, Tree("pale_oak", 6, 9)));
-            rules.push_back(OnSurface("perlite:forest_birch", "forest", 1, Tree("birch", 5, 8)));
-            rules.push_back(OnSurface("perlite:swamp_oak", "swampland", 3, Tree("oak", 5, 9)));
-            rules.push_back(OnSurface("perlite:badlands_oak", "wooded_badlands", 2, Tree("oak", 4, 7)));
-        }
+        std::ranges::move(ForestRules(), std::back_inserter(rules));
         passEnds[2] = rules.size();
         auto geode =
             Underground("minecraft:overworld_amethyst_geode_feature", "overworld", 1, -58, 30, Geode(java));
@@ -536,6 +610,8 @@ namespace perlin::server::bedrock {
             patch("warm_ocean", BiomesTagged("warm_ocean") | BiomesTagged("lukewarm_ocean"), 80, .3f);
         }
         auto flowers = FlowerRules();
+        for (auto& flower : flowers)
+            flower.biomes &= ~BiomesTagged("jungle");
         if (!java) {
             // Replace the uniform short-grass rule only on the Bedrock backend.
             std::erase_if(flowers, [](const Rule& r) {
@@ -560,8 +636,7 @@ namespace perlin::server::bedrock {
             const auto mutated = BiomesTagged("mutated");
             grass("plains", BiomesTagged("plains"), 10);
             grass("meadow", BiomesTagged("meadow"), 10);
-            grass("forest", forest & ~taiga, 2);
-            grass("jungle", BiomesTagged("jungle"), 25);
+            grass("forest", forest & ~(taiga | BiomesTagged("jungle") | BiomesTagged("pale_garden")), 2);
             grass("swamp", BiomesTagged("swamp"), 5);
             grass("mangrove_swamp", BiomesTagged("mangrove_swamp"), 5);
             grass("savanna", savanna & ~mutated, 20);
@@ -573,12 +648,7 @@ namespace perlin::server::bedrock {
                 BiomesTagged("mangrove_swamp")), 1);
         }
         std::ranges::move(flowers, std::back_inserter(rules));
-        auto pumpkins = OnSurface("minecraft:overworld_after_surface_pumpkin_feature_rules", "overworld", 1,
-                                  PumpkinPatch{});
-        pumpkins.biomes &= ~BiomesTagged("dappled_forest");
-        pumpkins.draw = Rule::Draw::Pumpkin;
-        pumpkins.denominator = 300;
-        rules.push_back(std::move(pumpkins));
+        std::ranges::move(UndergrowthRules(), std::back_inserter(rules));
         passEnds[3] = rules.size();
     }
 

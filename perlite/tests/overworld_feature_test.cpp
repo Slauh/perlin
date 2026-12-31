@@ -4,6 +4,7 @@
 #include "world/level/block/Waterlog.hpp"
 #include "world/level/levelgen/Generator.hpp"
 #include "world/level/levelgen/feature/OverworldFeatures.hpp"
+#include "world/level/levelgen/feature/Trees.hpp"
 
 #include <algorithm>
 #include <array>
@@ -99,31 +100,120 @@ namespace {
         }
     }
 
+    struct GrownTree {
+        TreeKind kind;
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
+            GrowTree(kind, view, p, random);
+        }
+    };
+
     void TestTree() {
         Ground ground;
         ground.Fill(8, 8, 63, 63, 8, 8, Block("grass_block"));
-        ground.Place(Tree("oak", 4, 5), {8, 64, 8});
-        for (int y = 64; y < 68; ++y) {
+        ground.Place(GrownTree{TreeKind::Oak}, {8, 64, 8});
+        const int height = ground.Count("oak_log");
+        CHECK(height >= 4 && height <= 6);
+        for (int y = 64; y < 64 + height; ++y) {
             CHECK(ground.Is(8, y, 8, "oak_log"));
         }
-        CHECK(ground.Is(8, 63, 8, "dirt") && ground.Is(8, 68, 8, "oak_leaves"));
-        ground.Place(Tree("oak", 4, 5), {4, 64, 4});
+        CHECK(ground.Is(8, 63, 8, "dirt") && ground.Is(8, 64 + height, 8, "oak_leaves"));
+        ground.Place(GrownTree{TreeKind::Oak}, {4, 64, 4});
         CHECK(ground.Count("oak_log") == 0);
         ground.Fill(9, 9, 66, 66, 8, 8, Block("stone"));
-        ground.Place(Tree("oak", 4, 5), {8, 64, 8});
+        ground.Place(GrownTree{TreeKind::Oak}, {8, 64, 8});
         CHECK(ground.Count("oak_log") == 0 && ground.Count("oak_leaves") == 0);
         CHECK(ground.Is(8, 63, 8, "grass_block"));
+    }
+
+    void TestTreesOfNeighbours() {
+        Ground ground;
         ground.Fill(15, 15, 63, 63, 8, 8, Block("grass_block"));
         RawSurface surface({0, 0}, ground.region.data());
         RegionView view({0, 0}, {0, 0}, ground.region.data(), surface);
         MersenneTwister random(5);
-        Tree("oak", 4, 5).Place(view, {15, 64, 8}, random);
+        CHECK(GrowTree(TreeKind::Oak, view, {15, 64, 8}, random).has_value());
         const auto writes = view.TakeBlocks();
         auto& east = ground.raw[DecorationSlot(1, 0)];
         east.Set(0, 66, 8, Block("birch_log"));
         writes.PlaceIn(east, 1, 0);
         CHECK(Blocks::Get().SameKind(east.Get(0, 66, 8), Block("birch_log")));
         CHECK(Blocks::Get().SameKind(east.Get(0, 67, 8), Block("oak_leaves")));
+        // Leaves of another tree do not cut the trunk.
+        auto home = ground.Center().Clone();
+        home.Set(15, 65, 8, Block("birch_leaves"));
+        writes.PlaceIn(home, 0, 0, true);
+        CHECK(Blocks::Get().SameKind(home.Get(15, 65, 8), Block("oak_log")));
+    }
+
+    void TestTreeTops() {
+        Ground ground;
+        ground.Fill(0, 15, 63, 63, 0, 15, Block("grass_block"));
+        for (const TreeKind kind : {TreeKind::Oak, TreeKind::Birch, TreeKind::TallBirch, TreeKind::Spruce,
+                                    TreeKind::Pine, TreeKind::GiantSpruce, TreeKind::GiantPine,
+                                    TreeKind::Jungle, TreeKind::DarkOak, TreeKind::PaleOak}) {
+            for (uint32_t seed = 1; seed <= 20; ++seed) {
+                ground.Place(GrownTree{kind}, {7, 64, 7}, seed);
+                IVec3 top{0, 0, 0};
+                for (int x = 0; x < 16; ++x) {
+                    for (int z = 0; z < 16; ++z) {
+                        for (int y = 64; y < 127; ++y) {
+                            if (y > top.y && Blocks::Get().Is(ground.out->Get(x, y, z), Tag::Logs)) {
+                                top = {x, y, z};
+                            }
+                        }
+                    }
+                }
+                CHECK(top.y >= 67);
+                CHECK(Blocks::Get().Is(ground.out->Get(top.x, top.y + 1, top.z), Tag::Leaves));
+            }
+        }
+    }
+
+    void TestEveryTreeGrows() {
+        Ground ground;
+        ground.Fill(0, 15, 63, 63, 0, 15, Block("grass_block"));
+        for (int kind = 0; kind <= static_cast<int>(TreeKind::FallenPoplar); ++kind) {
+            bool grown = false;
+            for (uint32_t seed = 1; seed <= 20; ++seed) {
+                ground.Place(GrownTree{static_cast<TreeKind>(kind)}, {7, 64, 7}, seed);
+                bool wood = false;
+                for (int y = 64; y < 100; ++y) {
+                    wood = wood || Blocks::Get().Is(ground.out->Get(7, y, 7), Tag::Logs);
+                }
+                grown = grown || wood;
+            }
+            CHECK(grown);
+        }
+    }
+
+    void TestJungle() {
+        Ground ground;
+        ground.Fill(0, 15, 63, 63, 0, 15, Block("grass_block"));
+        int leaves = 0, cocoa = 0, vines = 0, bushes = 0;
+        for (uint32_t seed = 1; seed <= 20; ++seed) {
+            ground.Place(Grove{Grove::Mix::Jungle, 50.0f}, {0, 64, 0}, seed);
+            leaves += ground.Count("jungle_leaves");
+            cocoa += ground.Count("cocoa");
+            vines += ground.Count("vine");
+            bushes += ground.Count("oak_leaves");
+        }
+        CHECK(leaves > 2000 && cocoa > 0 && vines > 100 && bushes > 100);
+        ground.Place(Bamboo{true}, {8, 64, 8});
+        CHECK(ground.Count("bamboo") >= 6 && ground.Is(8, 64, 8, "bamboo"));
+    }
+
+    void TestPaleGarden() {
+        Ground ground;
+        ground.Fill(0, 15, 63, 63, 0, 15, Block("grass_block"));
+        int hanging = 0, moss = 0, hearts = 0;
+        for (uint32_t seed = 1; seed <= 60; ++seed) {
+            ground.Place(ForestTree{ForestTree::Kind::PaleGarden}, {7, 64, 7}, seed);
+            CHECK(ground.Count("pale_oak_log") > 20);
+            hanging += ground.Count("pale_hanging_moss");
+            moss += ground.Count("pale_moss_block");
+            hearts += ground.Count("creaking_heart");
+        }
+        CHECK(hanging > 60 && moss > 600 && hearts > 0 && hearts < 20);
     }
 
     void TestPumpkins() {
@@ -277,8 +367,8 @@ namespace {
 
     void TestRules() {
         const OverworldFeatures features(42);
-        CHECK(features.Rules().size() == 98);
-        CHECK(OverworldFeatures(42, true).Rules().size() == 51);
+        CHECK(features.Rules().size() == 117);
+        CHECK(OverworldFeatures(42, true).Rules().size() == 75);
         Ground ground;
         for (ChunkColumn& column : ground.raw) {
             for (int x = 0; x < 16; ++x) {
@@ -321,6 +411,11 @@ int main(int argc, char** argv) {
     TestExposureDraws();
     TestOre();
     TestTree();
+    TestTreesOfNeighbours();
+    TestTreeTops();
+    TestEveryTreeGrows();
+    TestJungle();
+    TestPaleGarden();
     TestPumpkins();
     TestSediment();
     TestWaterPlants();

@@ -49,6 +49,26 @@ namespace perlin::server::bedrock {
         }
     }
 
+    MixedPatch::MixedPatch(std::initializer_list<std::string_view> names, int tries, int sideways, int up)
+        : attempts(tries), side(sideways), height(up) {
+        for (const std::string_view name : names) {
+            choices.push_back(Blocks::Get().Id(name));
+        }
+    }
+
+    void MixedPatch::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
+        for (int n = 0; n < attempts; ++n) {
+            const int z = Triangle(random, side), y = Triangle(random, height), x = Triangle(random, side);
+            const IVec3 q = p + IVec3{x, y, z};
+            const BlockId plant =
+                choices[static_cast<size_t>(random.NextInt(static_cast<int>(choices.size())))];
+            if (RegionView::Contains(q) && view.Air(q) && Fertile(view, q.Down()) &&
+                CanSurvive(view, plant, q)) {
+                view.Set(q, plant);
+            }
+        }
+    }
+
     void PumpkinPatch::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
         static const BlockKinds grass{"grass_block"};
         const BlockId pumpkin = view.blocks.Id("pumpkin");
@@ -83,35 +103,6 @@ namespace perlin::server::bedrock {
         }
     }
 
-    HugeMushroom::HugeMushroom()
-        : brownCap(Blocks::Get().Id("brown_mushroom_block")), redCap(Blocks::Get().Id("red_mushroom_block")),
-          stem(Blocks::Get().Id("mushroom_stem")) {}
-
-    void HugeMushroom::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
-        const int height = 4 + random.NextInt(3);
-        const bool red = random.NextBoolean();
-        if (!view.Solid(p.Down())) {
-            return;
-        }
-        for (int y = 0; y < height; ++y) {
-            if (!view.Air(p.Up(y))) {
-                return;
-            }
-        }
-        for (int y = 0; y < height; ++y) {
-            view.Set(p.Up(y), stem);
-        }
-        const int radius = red ? 2 : 3;
-        for (int dx = -radius; dx <= radius; ++dx) {
-            for (int dz = -radius; dz <= radius; ++dz) {
-                const IVec3 q = p + IVec3{dx, height, dz};
-                if ((std::abs(dx) != radius || std::abs(dz) != radius) && view.Air(q)) {
-                    view.Set(q, red ? redCap : brownCap);
-                }
-            }
-        }
-    }
-
     LeafLitter::LeafLitter() {
         const Blocks& all = Blocks::Get();
         const BlockId litter = all.Id("leaf_litter");
@@ -126,12 +117,9 @@ namespace perlin::server::bedrock {
     }
 
     void LeafLitter::Place(RegionView& view, const IVec3& p, MersenneTwister& random) const {
-        static const BlockKinds soil{"grass_block", "podzol"};
         const auto growth = static_cast<size_t>(random.NextInt(4));
         const BlockId litter = blocks[growth][static_cast<size_t>(random.NextInt(4))];
-        const BlockId below = view.Get(p.Down());
-        if ((view.Air(p) || view.blocks.SameKind(view.Get(p), litter)) &&
-            (view.blocks.Is(below, Tag::Dirt) || soil.Contains(below))) {
+        if (view.Air(p) && CanSurvive(view, litter, p)) {
             view.Set(p, litter);
         }
     }

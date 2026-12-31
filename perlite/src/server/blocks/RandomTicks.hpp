@@ -3,6 +3,7 @@
 #include "server/blocks/LevelBlocks.hpp"
 #include "world/level/block/Blocks.hpp"
 
+#include <optional>
 #include <random>
 #include <string>
 
@@ -51,6 +52,8 @@ namespace perlin::server {
         // Adds one to a number state below `limit`, one time in `oneIn`.
         void Raise(const BlockPos& at, uint16_t block, const char* state, int limit, int oneIn);
         bool GrowTree(const BlockPos& at, std::string wood);
+        // The low corner of four such saplings that stand together.
+        std::optional<BlockPos> SaplingSquare(const BlockPos& at, uint16_t sapling) const;
 
         bool Chance(int oneIn);
         // A block outside the loaded world counts as one that nothing passes.

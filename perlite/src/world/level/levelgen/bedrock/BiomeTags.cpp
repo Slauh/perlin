@@ -136,6 +136,35 @@ namespace perlin::server::bedrock {
                  return OneOf(
                      b, {"forest", "flower_forest", "windswept_forest", "dappled_forest", "sparse_jungle"});
              }},
+            {"oak_forest",
+             [](const BiomeTraits& b) {
+                 return b.name == "forest";
+             }},
+            {"leafy_forest",
+             [](const BiomeTraits& b) {
+                 return OneOf(b, {"forest", "flower_forest", "birch_forest", "old_growth_birch_forest",
+                                  "dark_forest"});
+             }},
+            {"small_taiga",
+             [](const BiomeTraits& b) {
+                 return OneOf(b, {"taiga", "snowy_taiga"});
+             }},
+            {"open_plains",
+             [](const BiomeTraits& b) {
+                 return OneOf(b, {"plains", "sunflower_plains"});
+             }},
+            {"flat_savanna",
+             [](const BiomeTraits& b) {
+                 return OneOf(b, {"savanna", "savanna_plateau"});
+             }},
+            {"tall_jungle",
+             [](const BiomeTraits& b) {
+                 return b.name == "jungle";
+             }},
+            {"dense_jungle",
+             [](const BiomeTraits& b) {
+                 return OneOf(b, {"jungle", "bamboo_jungle"});
+             }},
             {"flowers", [](const BiomeTraits& b) {
                  return OneOf(b, {"plains", "sunflower_plains", "flower_forest", "meadow", "cherry_grove"});
              }}};
