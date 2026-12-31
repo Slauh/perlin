@@ -484,7 +484,7 @@ namespace perlin {
             }
         }
         auto sampleTime = frameStart;
-#if defined(__ANDROID__)
+#ifndef __EMSCRIPTEN__
         if (!args.headless && !replayStudio.Exporting()) {
             renderer->WaitForInputSlot();
             // Charge the wait to this frame, but integrate motion between input samples.

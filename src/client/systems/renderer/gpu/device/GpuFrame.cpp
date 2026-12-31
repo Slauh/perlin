@@ -9,6 +9,7 @@
 #if defined(__APPLE__) && !defined(PERLIN_IOS)
 #include "client/systems/renderer/gpu/device/MetalPresentation.hpp"
 #endif
+#include "util/GamePerformance.hpp"
 #include "util/GraphicsDebugger.hpp"
 #include "util/FrameIdSet.hpp"
 #include "client/systems/renderer/gpu/device/SubmissionPlanning.hpp"
@@ -23,6 +24,7 @@
 #include <unordered_set>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 #include <tuple>
 #include <numeric>
 #include <limits>
@@ -251,6 +253,22 @@ namespace perlin::gpu {
         frame::ProfileScope slot(frame::Profiler::DeviceBegin);
         constexpr uint64_t budgetNs = 16'000'000;
         (void)device->wait_fence(swapCompletion, oldest, budgetNs);
+#elif !defined(__EMSCRIPTEN__)
+        // begin_frame waits for the display as well, but by then the input of the frame is already read
+        // and up to a frame old.
+        using WaitClock = std::chrono::steady_clock;
+        const auto unready = [this] {
+            return !device->lost() && device->next_frame_ready() == std::optional(false);
+        };
+        if (!unready())
+            return;
+        frame::ProfileScope slot(frame::Profiler::DeviceBegin);
+        const auto giveUp = WaitClock::now() + std::chrono::milliseconds(50);
+        while (unready() && WaitClock::now() < giveUp) {
+            const auto due = WaitClock::now() + std::chrono::microseconds(250);
+            if (!performance::TryWaitUntil(due))
+                std::this_thread::sleep_until(due);
+        }
 #endif
     }
 
