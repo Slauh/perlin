@@ -17,6 +17,10 @@ namespace perlin::audio {
                 blockEvent;
         };
 
+        // The next place is not a step away from the last one.
+        void Forget() {
+            haveLast = false;
+        }
         void Update(const physics::State& state, bool sneaking, bool spectator, float dt, const Port& port);
 
     private:

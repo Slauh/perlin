@@ -407,6 +407,14 @@ namespace perlin::replay {
         const bool follow = replayCtl.cameraMode == replay::CameraMode::Follow;
         auto& recorded = replayUi.player;
         recorded.reset();
+        if (rec.known) {
+            // The sounds of the player come from here.
+            auto& own = s->Movement().pose;
+            own.x = rec.x;
+            own.y = rec.y - kPlayerEyeHeight;
+            own.z = rec.z;
+            own.known = true;
+        }
         if (rec.known)
             recorded = CamPose{rec.x, rec.y, rec.z, rec.yaw + 90.0f, std::clamp(-rec.pitch, -89.0f, 89.0f)};
         else if (const auto pose = s->Movement().Pose(); pose.known)
