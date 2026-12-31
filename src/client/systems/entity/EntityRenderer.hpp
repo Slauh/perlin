@@ -452,9 +452,14 @@ namespace perlin::entity {
         uint32_t TextureFor(const Entity& e, const std::string& key);
         void Track(const Entity& e, View& v, const FrameIn& in);
         bool BeginFrame();
+        // How far a model reaches from the position of its actor, whatever way it faces.
+        struct ActorReach {
+            float around = 0.0f, below = 0.0f, above = 0.0f;
+        };
         struct ActorVisibility {
             double distanceSquared = 0.0;
             bool tooFar = false, outsideFrustum = false;
+            ActorReach reach{};
         };
         struct PreparedActor {
             View* view = nullptr;
@@ -480,8 +485,11 @@ namespace perlin::entity {
         mutable std::atomic<uint32_t> posesBuilt{0}, posesKept{0};
         BlockEntityPieces blockEntityPieces, menuBlockEntityPieces;
         uint64_t trackingBatch = 0;
-        ActorVisibility CheckActorVisibility(const Entity& e, const View& v, const FrameIn& in) const;
-        static bool InUnreachedSection(const Entity& e, const ActorLook& look, const View& v,
+        ActorReach ReachOf(const Entity& e, const PreparedActor& actor, bool measure) const;
+        ActorReach DrawnReach(const Entity& e, const PreparedActor& actor) const;
+        ActorVisibility CheckActorVisibility(const Entity& e, const PreparedActor& actor,
+                                             const FrameIn& in) const;
+        static bool InUnreachedSection(const Entity& e, const PreparedActor& actor, const ActorReach& reach,
                                        const FrameIn& in);
         void QueueBlobShadow(const Entity& e, const ActorLook& look, const View& v, bool modelHidden,
                              const FrameIn& in);
