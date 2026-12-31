@@ -182,6 +182,7 @@ namespace perlin::mods {
             actor.armor[slot].clear();
             actor.armorEnchanted[slot] = false;
             actor.armorColor[slot] = -1;
+            actor.armorTrim[slot] = {};
         }
         if (hides(kMainHandSlot)) {
             actor.mainHand.clear();

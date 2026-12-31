@@ -213,6 +213,7 @@ namespace perlin {
                 }
                 info.chargedItemName = std::move(parsed.chargedItemName);
                 info.customName = std::move(parsed.customName);
+                info.trim = std::move(parsed.trim);
                 info.damage = parsed.hasDamage ? std::max(0, parsed.damage) : 0;
             } else {
                 // The byte searches cannot tell the item's own tags from those of a nested item.

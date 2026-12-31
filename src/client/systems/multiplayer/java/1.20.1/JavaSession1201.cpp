@@ -959,7 +959,7 @@ namespace perlin {
                 else if (slot == 1)
                     game.Entities().SetOffHand(eid, view.name, view.damage, view.headTexture);
                 else if (slot >= 2 && slot <= 5)
-                    game.Entities().SetArmor(eid, 5 - slot, view.name, view.color, view.enchanted);
+                    game.Entities().SetArmor(eid, 5 - slot, view.name, view.color, view.enchanted, view.trim);
             } while (more);
 
             return true;

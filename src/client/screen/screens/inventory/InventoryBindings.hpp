@@ -40,6 +40,8 @@ namespace perlin::ui {
         for (const auto& [id, level] : item.enchants)
             if (const std::string label = EnchantmentLabel(id, level, false); !label.empty())
                 text += "\n§r§7" + label + "§r";
+        if (!item.trim.Empty())
+            text += "\n" + TrimLine(item.trim) + "§r";
         for (const auto& line : item.lore) {
             text += "\n§5§o";
             text += FormatLoreLine(line);

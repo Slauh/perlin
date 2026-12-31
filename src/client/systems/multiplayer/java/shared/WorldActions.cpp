@@ -603,8 +603,9 @@ namespace perlin {
                 if (field.item.id <= rules.lastBlockItem)
                     block = static_cast<uint32_t>(game.Palette().RuntimeId(ResolveBlock(
                         static_cast<uint16_t>((field.item.id << 4) | (field.item.damage & 15)))));
+                const auto look = game.javaInventory.DescribeItem(field.item);
                 entities.AddItem(eid, eid, e.pos, name, field.item.count, field.item.damage, block, false,
-                                 game.javaInventory.DescribeItem(field.item).headTexture);
+                                 look.headTexture, look.trim);
                 game.javaInventory.KeepActorItem(eid, perlin::session::ActorItems::Dropped, field.item);
                 break;
             }

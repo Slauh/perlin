@@ -126,6 +126,7 @@ namespace perlin::worldview {
             self.armor[i] = piece.name;
             self.armorEnchanted[i] = piece.enchanted;
             self.armorColor[i] = piece.hasColor ? static_cast<uint32_t>(piece.color) & 0xFFFFFFu : -1ll;
+            self.armorTrim[i] = piece.trim;
         }
         if (!live || !deps.options.BedrockAnimations()) {
             return;

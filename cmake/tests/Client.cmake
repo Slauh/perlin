@@ -7,6 +7,7 @@ endif()
 perlin_test_program(perlin_client_tests SOURCES
     tests/client/ArmSwingTest.cpp
     tests/client/ArmorPacketsTest.cpp
+    tests/client/ArmorTrimTest.cpp
     tests/client/AttributeReplayTest.cpp
     tests/client/AudioDirectorTest.cpp
     tests/client/AudioPacketsTest.cpp

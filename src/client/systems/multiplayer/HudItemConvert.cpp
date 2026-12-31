@@ -27,6 +27,7 @@ namespace perlin {
         item.enchants = info.enchants;
         item.crossbow = info.crossbow;
         item.mapId = info.mapId;
+        item.trim = info.trim;
         item.lore = info.lore;
         item.contents = info.contents;
         item.canDestroy = info.canDestroy;

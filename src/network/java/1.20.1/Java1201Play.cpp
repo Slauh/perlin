@@ -130,6 +130,15 @@ namespace perlin::java::v763 {
             }
         }
 
+        if (const auto* trim = root.Find("Trim")) {
+            const auto part = [&](const char* key) {
+                const auto* id = trim->Find(key);
+                return id && id->IsString() ? id->StringOrEmpty() : std::string();
+            };
+            details.trimMaterial = part("material");
+            details.trimPattern = part("pattern");
+        }
+
         if (const auto* blocks = root.Find("CanDestroy"); blocks && blocks->IsArray()) {
             for (const auto& block : blocks->ArrayOrEmpty()) {
                 if (block.IsString() && details.canDestroy.size() < 256)

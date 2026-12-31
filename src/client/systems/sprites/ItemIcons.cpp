@@ -5,6 +5,7 @@
 #include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/sprites/ItemDisplay.hpp"
 #include "client/systems/sprites/SpecialItemModels.hpp"
+#include "client/systems/sprites/TrimTexture.hpp"
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
@@ -268,6 +269,20 @@ namespace perlin::ui {
         } else {
             flat = FlatSprite(name, aux, sprite, dye);
         }
+        constexpr std::string_view trimTag = "!trim=";
+        if (const size_t trimAt = key.find(trimTag); flat && trimAt != std::string::npos)
+            if (const std::string mark = IconTrim(id); !mark.empty()) {
+                const size_t from = trimAt + trimTag.size();
+                Texture icon{.width = sprite.w, .height = sprite.h, .pixels = std::move(sprite.rgba)};
+                PaintTrim(icon, mark, std::string_view(key).substr(from, key.find('!', from) - from),
+                          [&](const std::string& path, Texture& out) {
+                              return FindImage(path, out);
+                          });
+                sprite.w = icon.width;
+                sprite.h = icon.height;
+                sprite.rgba = std::move(icon.pixels);
+                sprite.frames.reset();
+            }
         if (!flat && !customItem && (!id.contains(':') || id.starts_with("minecraft:"))) {
             const char* path = ui::FlatBlockItemTexture(name);
             Texture texture;

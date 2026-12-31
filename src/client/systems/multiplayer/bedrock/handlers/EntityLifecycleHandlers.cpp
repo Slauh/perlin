@@ -126,7 +126,8 @@ namespace perlin {
             game.inventoryState.KeepActorItem(p.runtimeEntityId, session::ActorItems::Dropped, p.item);
             game.Entities().AddItem(p.runtimeEntityId, p.entityIdSelf,
                                     {p.position.x, p.position.y, p.position.z}, it->second, p.item.count,
-                                    static_cast<int>(p.item.metadata), p.item.blockRuntimeId, false);
+                                    static_cast<int>(p.item.metadata), p.item.blockRuntimeId, false, {},
+                                    items.ConvertItemStack(p.item).trim);
             game.Entities().SetMotion(p.runtimeEntityId, {p.velocity.x, p.velocity.y, p.velocity.z});
         });
         game.On<SetEntityMotionPacket>([&game](const SetEntityMotionPacket& p) {

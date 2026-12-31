@@ -135,6 +135,19 @@ TEST(JavaPack, KnowsBothTextureNames) {
     EXPECT_EQ(crystal[0].path, "textures/entity/end_crystal/end_crystal.png");
 }
 
+TEST(JavaPack, KnowsArmorTrims) {
+    const auto first = [](const char* path, size_t index = 0) {
+        const auto sources = javapack::Sources(path);
+        return index < sources.size() ? sources[index].path : std::string();
+    };
+    EXPECT_EQ(first("textures/trims/coast"), "textures/trims/models/armor/coast.png");
+    EXPECT_EQ(first("textures/trims/coast", 1), "textures/trims/entity/humanoid/coast.png");
+    EXPECT_EQ(first("textures/trims/coast_leggings"), "textures/trims/models/armor/coast_leggings.png");
+    EXPECT_EQ(first("textures/trims/coast_leggings", 1), "textures/trims/entity/humanoid_leggings/coast.png");
+    EXPECT_EQ(first("textures/trims/items/helmet_trim"), "textures/trims/items/helmet_trim.png");
+    EXPECT_EQ(first("textures/trims/color_palettes/gold"), "textures/trims/color_palettes/gold.png");
+}
+
 TEST_F(JavaPackTest, ServerOverlayStaysUnderThePacks) {
     std::string error;
     pack.SetServerOverlay((tmp / "packs/Java.zip").string());

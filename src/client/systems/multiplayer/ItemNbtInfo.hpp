@@ -1,5 +1,6 @@
 #pragma once
 
+#include "world/item/ArmorTrim.hpp"
 #include "world/item/CrossbowState.hpp"
 #include "client/systems/hud/StoredItem.hpp"
 #include "client/systems/multiplayer/BookDocument.hpp"
@@ -29,6 +30,7 @@ namespace perlin {
         std::vector<StoredItem> contents;
         std::vector<book::Page> bookPages;
         std::string bookTitle, bookAuthor;
+        ArmorTrim trim;
 
         CrossbowState Crossbow(bool registeredProjectile) const;
     };
@@ -38,4 +40,6 @@ namespace perlin {
     // Item-stack NBT uses little-endian tags. Keep unrelated tags byte-for-byte
     // when an authoritative armor update replaces the root Damage int tag.
     bool SetItemNbtDamage(std::vector<uint8_t>& bytes, int16_t damage);
+    // Trims the armour and keeps every other tag.
+    bool SetItemNbtTrim(std::vector<uint8_t>& bytes, const ArmorTrim& trim);
 }

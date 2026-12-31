@@ -253,7 +253,7 @@ namespace perlin::entity {
 
     void EntityTracker::AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count,
                                 int aux, uint32_t blockRuntimeId, bool enchanted,
-                                const std::string& headTexture) {
+                                const std::string& headTexture, const ArmorTrim& trim) {
         auto& world = actors->world;
         const auto actor = actors->spawn(rid, uid, "minecraft:item");
         Actor& e = world.get<Actor>(actor);
@@ -265,6 +265,7 @@ namespace perlin::entity {
         e.itemAux = aux;
         e.itemBlock = blockRuntimeId;
         e.itemEnchanted = enchanted;
+        e.itemTrim = trim;
         e.scale = 1.0f;
         ++world.get<MoveSerial>(actor).moveSerial;
         actors->byUnique[uid] = rid;
@@ -626,11 +627,12 @@ namespace perlin::entity {
     }
 
     void EntityTracker::SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color,
-                                 bool enchanted) {
+                                 bool enchanted, const ArmorTrim& trim) {
         if (auto* entity = FindActor(rid)) {
             if (slot >= 0 && slot < 4) {
                 entity->armor[slot] = item;
                 entity->armorColor[slot] = color;
+                entity->armorTrim[slot] = trim;
                 entity->armorEnchanted[slot] = !item.empty() && enchanted;
             }
         }

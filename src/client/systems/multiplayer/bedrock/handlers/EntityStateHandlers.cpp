@@ -129,7 +129,8 @@ namespace perlin {
                 game.inventoryState.KeepActorItem(p.runtimeEntityId, session::ActorItems::Head + slot,
                                                   *items[slot]);
                 const int64_t color = item.hasColor ? static_cast<int64_t>(item.color & 0xFFFFFFu) : -1;
-                game.Entities().SetArmor(p.runtimeEntityId, slot, item.name, color, item.enchanted);
+                game.Entities().SetArmor(p.runtimeEntityId, slot, item.name, color, item.enchanted,
+                                         item.trim);
             }
         });
 

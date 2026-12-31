@@ -148,6 +148,7 @@ namespace perlin::java {
         int32_t color = -1;
         std::string headTexture;
         std::vector<StoredStack> contents;
+        std::string trimMaterial, trimPattern;
     };
     inline SlotDetails DescribeSlot(const Slot& slot) {
         SlotDetails result;

@@ -726,6 +726,7 @@ namespace perlin::entity {
         item.blockRuntimeId = e.itemBlock;
         item.maxDamage = ui::MaxDurability(e.itemName);
         item.enchanted = e.itemEnchanted;
+        item.trim = e.itemTrim;
         const glm::dvec3 centre = v.pos + glm::dvec3(0.0, 0.5, 0.0);
         glm::vec3 light(1.0f);
         if (in.light)

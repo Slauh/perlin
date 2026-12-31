@@ -388,6 +388,8 @@ namespace perlin::entity {
             mutable glm::vec3 skinLo{0.0f}, skinHi{0.0f};
             void MeasureSkin() const;
             std::string texture;
+            // The picture and the palette of an armour trim.
+            std::string trim, trimPalette;
             bool translucent = false;
             float tint[4] = {1, 1, 1, 1};
             bool ignoreLighting = false;

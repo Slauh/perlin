@@ -398,6 +398,13 @@ namespace perlin {
                         Display();
                     else if (type == nbt::Compound && name == "chargedItem")
                         ChargedItem();
+                    else if (type == nbt::Compound && name == "Trim")
+                        Tags([&](uint8_t type, const std::string& name) {
+                            if (type != nbt::String || (name != "Material" && name != "Pattern"))
+                                return false;
+                            (name == "Material" ? info.trim.material : info.trim.pattern) = reader.Str();
+                            return true;
+                        });
                     else
                         SkipPayload(type);
                 }
@@ -490,36 +497,66 @@ namespace perlin {
         return false;
     }
 
-    bool SetItemDamage(proto::ItemV4& item, int16_t damage) {
-        if (item.networkId == 0 || item.count == 0)
+    bool SetItemNbtTrim(std::vector<uint8_t>& bytes, const ArmorTrim& trim) {
+        nbt::Value root = nbt::Value::Make(nbt::Compound);
+        size_t read = 0;
+        if (!bytes.empty() &&
+            (!nbt::Read(bytes, nbt::Encoding::LittleEndian, root, nullptr, &read) || read != bytes.size()))
             return false;
-        const auto update = [&](auto& extra) {
-            std::vector<uint8_t> bytes = extra.nbt ? extra.nbt->nbt.bytes : std::vector<uint8_t>{};
-            if (!SetItemNbtDamage(bytes, damage))
-                return false;
-            if (!extra.nbt) {
-                extra.nbt.emplace();
-                extra.nbt->version = 1;
-            }
-            extra.nbt->nbt.bytes = std::move(bytes);
-            extra.hasNbt = decltype(extra.hasNbt)::True;
-            return true;
-        };
-        if (auto* extra = std::get_if<proto::ItemExtraDataWithBlockingTick>(&item.extra))
-            return update(*extra);
-        if (auto* extra = std::get_if<proto::ItemExtraDataWithoutBlockingTick>(&item.extra))
-            return update(*extra);
-        if (item.networkId == net::context::ShieldItemID()) {
-            proto::ItemExtraDataWithBlockingTick extra;
-            if (!update(extra))
-                return false;
-            item.extra = std::move(extra);
-        } else {
-            proto::ItemExtraDataWithoutBlockingTick extra;
-            if (!update(extra))
-                return false;
-            item.extra = std::move(extra);
-        }
+        nbt::Value tag = nbt::Value::Make(nbt::Compound);
+        tag.SetString("Material", trim.material);
+        tag.SetString("Pattern", trim.pattern);
+        root.Set("Trim", std::move(tag));
+        bytes.clear();
+        nbt::Write(root, nbt::Encoding::LittleEndian, bytes);
         return true;
+    }
+
+    namespace {
+        // Gives `edit` the bytes of the item's tag, which it may change or refuse.
+        template <class Edit> bool EditItemNbt(proto::ItemV4& item, Edit edit) {
+            if (item.networkId == 0 || item.count == 0)
+                return false;
+            const auto update = [&](auto& extra) {
+                std::vector<uint8_t> bytes = extra.nbt ? extra.nbt->nbt.bytes : std::vector<uint8_t>{};
+                if (!edit(bytes))
+                    return false;
+                if (!extra.nbt) {
+                    extra.nbt.emplace();
+                    extra.nbt->version = 1;
+                }
+                extra.nbt->nbt.bytes = std::move(bytes);
+                extra.hasNbt = decltype(extra.hasNbt)::True;
+                return true;
+            };
+            if (auto* extra = std::get_if<proto::ItemExtraDataWithBlockingTick>(&item.extra))
+                return update(*extra);
+            if (auto* extra = std::get_if<proto::ItemExtraDataWithoutBlockingTick>(&item.extra))
+                return update(*extra);
+            if (item.networkId == net::context::ShieldItemID()) {
+                proto::ItemExtraDataWithBlockingTick extra;
+                if (!update(extra))
+                    return false;
+                item.extra = std::move(extra);
+            } else {
+                proto::ItemExtraDataWithoutBlockingTick extra;
+                if (!update(extra))
+                    return false;
+                item.extra = std::move(extra);
+            }
+            return true;
+        }
+    }
+
+    bool SetItemDamage(proto::ItemV4& item, int16_t damage) {
+        return EditItemNbt(item, [&](std::vector<uint8_t>& bytes) {
+            return SetItemNbtDamage(bytes, damage);
+        });
+    }
+
+    bool SetItemTrim(proto::ItemV4& item, const ArmorTrim& trim) {
+        return EditItemNbt(item, [&](std::vector<uint8_t>& bytes) {
+            return SetItemNbtTrim(bytes, trim);
+        });
     }
 }

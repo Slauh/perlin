@@ -1741,6 +1741,9 @@ namespace {
         EXPECT_EQ(trim->Find("Trim")->Find("material")->s, "example:pink");
         EXPECT_EQ(trim->Find("Trim")->Find("pattern")->s, "example:lines");
         EXPECT_EQ(trim->Find("Damage")->i, 9);
+        const auto shown = v763::DescribeItem(decorated).display;
+        EXPECT_EQ(shown.trimMaterial, "example:pink");
+        EXPECT_EQ(shown.trimPattern, "example:lines");
         inputs[1] = decorated;
         EXPECT_TRUE(Empty(book.SmithingResult(inputs, trims, trimmable))) << "duplicate trim has no result";
     }

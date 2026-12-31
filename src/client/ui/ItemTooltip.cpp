@@ -44,7 +44,30 @@ namespace perlin::ui {
         return name;
     }
 
+    std::string TrimLine(const ArmorTrim& trim) {
+        const auto name = [](const std::string& key, const std::string& id) {
+            return i18n::Lang::Get().Has(key) ? i18n::Tr(key) : PrettyItemName(id);
+        };
+        const auto* material = FindTrimMaterial(trim.material);
+        return std::string("§") + (material ? material->formatCode : '7') +
+               name("trim_material." + trim.material + ".name", trim.material) + " " +
+               name("trim_pattern." + trim.pattern + ".name", trim.pattern);
+    }
+
     namespace {
+        void AddJavaTrim(std::vector<TooltipLine>& lines, const ArmorTrim& trim) {
+            const auto name = [](const std::string& kind, const std::string& id, const char* suffix) {
+                const std::string key = kind + ".minecraft." + id;
+                return " " + (i18n::Lang::Get().Has(key) ? i18n::Tr(key) : PrettyItemName(id) + suffix);
+            };
+            const auto* material = FindTrimMaterial(trim.material);
+            const uint32_t color = material ? material->javaColor : 0xAAAAAA;
+            lines.push_back(
+                {i18n::TrOr("item.minecraft.smithing_template.upgrade", "Upgrade:"), 0xAAAAAA, false});
+            lines.push_back({name("trim_pattern", trim.pattern, " Armor Trim"), color, false});
+            lines.push_back({name("trim_material", trim.material, " Material"), color, false});
+        }
+
         struct Enchant {
             const char* name;
             int maxLevel;
@@ -423,6 +446,8 @@ namespace perlin::ui {
         // A Java preview can have no negotiated protocol yet. Its lore is already formatted.
         const auto javaProtocol = javaEdition ? std::optional{TooltipProtocol()} : std::nullopt;
         AddContents(lines, item.contents, javaProtocol.value_or(0));
+        if (!item.trim.Empty() && javaProtocol)
+            AddJavaTrim(lines, item.trim);
         // Sweeping Edge is exclusive to the Java tooltip list.
         const int count = static_cast<int>(std::size(kEnchants)) - (javaProtocol ? 0 : 1);
         for (const auto& [id, level] : item.enchants) {
@@ -435,6 +460,8 @@ namespace perlin::ui {
                 text += " " + Roman(level);
             lines.push_back({text, e.curse ? 0xFF5555u : 0xAAAAAAu, false});
         }
+        if (!item.trim.Empty() && !javaProtocol)
+            lines.push_back({TrimLine(item.trim), 0xAAAAAA, false});
         for (const auto& line : item.lore) {
             auto text = javaProtocol ? line : FormatLoreLine(line);
             const bool italic = !explicitStyle(text);

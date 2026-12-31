@@ -48,6 +48,8 @@ namespace perlin::ui {
 
     int ItemRarity(const HudItem& item);
 
+    // How Bedrock names the trim of a piece, in the colour of its material.
+    std::string TrimLine(const ArmorTrim& trim);
     std::string PrettyItemName(const std::string& id);
 
     // Java protocol (47, 340 or 763) whose ItemStack tooltip layout to follow; 0 for Bedrock.

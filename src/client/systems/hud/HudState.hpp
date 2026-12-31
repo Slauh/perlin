@@ -1,6 +1,7 @@
 #pragma once
 #include "client/systems/hud/Motion.hpp"
 #include "world/level/GameMode.hpp"
+#include "world/item/ArmorTrim.hpp"
 #include "world/item/CrossbowState.hpp"
 #include "client/systems/hud/DialFrames.hpp"
 #include "client/systems/hud/EffectData.hpp"
@@ -46,6 +47,7 @@ namespace perlin::ui {
         CrossbowState crossbow;
         std::optional<int64_t> mapId;
         std::vector<std::string> canPlaceOn;
+        ArmorTrim trim;
         bool Empty() const {
             return name.empty() || count <= 0;
         }
@@ -62,6 +64,8 @@ namespace perlin::ui {
                 k.append("@").append(std::to_string(static_cast<uint32_t>(color) & 0xFFFFFFu));
             if (const int dial = DialFrame(name); dial >= 0)
                 k.append("!d").append(std::to_string(dial));
+            if (!trim.Empty())
+                k.append("!trim=").append(TrimPalette(name, trim.material));
             if (!headTexture.empty())
                 k.append("!head=").append(headTexture);
         }
@@ -71,7 +75,7 @@ namespace perlin::ui {
                    hasColor == o.hasColor && color == o.color && nbtTags == o.nbtTags &&
                    enchants == o.enchants && lore == o.lore && contents == o.contents &&
                    canDestroy == o.canDestroy && canPlaceOn == o.canPlaceOn && headTexture == o.headTexture &&
-                   crossbow == o.crossbow && mapId == o.mapId;
+                   crossbow == o.crossbow && mapId == o.mapId && trim == o.trim;
         }
     };
 

@@ -52,6 +52,7 @@
 #include <utility>
 #include <stdexcept>
 #include <unordered_map>
+#include "world/item/ArmorTrim.hpp"
 #include "world/item/CrossbowState.hpp"
 #include "client/systems/actor/SpearRecoil.hpp"
 #include "client/systems/actor/Emote.hpp"
@@ -279,6 +280,7 @@ namespace perlin::entity {
         int itemCount = 0, itemAux = 0;
         uint32_t itemBlock = 0;
         bool itemEnchanted = false;
+        ArmorTrim itemTrim;
         double born = -1.0;
         int64_t targetUid = 0;
         std::optional<glm::dvec3> targetEye; // of a mob whose own eye follows its target
@@ -298,6 +300,7 @@ namespace perlin::entity {
         // Dye colour (0xRRGGBB) of each armour piece, -1 when it has none (leather then takes its
         // default brown).
         int64_t armorColor[4] = {-1, -1, -1, -1};
+        ArmorTrim armorTrim[4];
         std::shared_ptr<const SkinData> skin;
         struct Attribute {
             float min = 0, value = 0, max = 0;
@@ -438,7 +441,8 @@ namespace perlin::entity {
                        float yaw, float headYaw, uint64_t flags, float scale, int variant, int markVariant,
                        int color, bool javaEdition = false, bool betaWorld = false);
         void AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count, int aux,
-                     uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture = {});
+                     uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture = {},
+                     const ArmorTrim& trim = {});
         void Remove(int64_t uid);
         void RemoveRuntime(uint64_t rid);
         bool UpsertLocalActor(uint64_t rid, const LocalActor& actor);
@@ -523,7 +527,7 @@ namespace perlin::entity {
         void SetOffHand(uint64_t rid, const std::string& item, int aux = 0,
                         const std::string& headTexture = {}, CrossbowState crossbow = {});
         void SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color = -1,
-                      bool enchanted = false);
+                      bool enchanted = false, const ArmorTrim& trim = {});
         void SetVehicle(int64_t riderUid, int64_t vehicleUid,
                         std::optional<JavaPassengerSeat> seat = std::nullopt);
         void SetBedrockVehicle(int64_t riderUid, int64_t vehicleUid);

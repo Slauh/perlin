@@ -27,6 +27,7 @@
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/sprites/Glint.hpp"
+#include "client/systems/sprites/TrimTexture.hpp"
 
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/FormatCodes.hpp"
@@ -329,9 +330,12 @@ namespace perlin::entity {
                     std::snprintf(maskKey, sizeof(maskKey), "#mask%06x", layer.maskRgb & 0xFFFFFFu);
 
                 static thread_local std::string variant, eyesKey;
-                const bool decorated = layer.material.colorMask || layer.uvAnim || packSplit;
+                const bool trimmed = !layer.trim.empty();
+                const bool decorated = layer.material.colorMask || layer.uvAnim || packSplit || trimmed;
                 if (decorated) {
                     variant.assign(texturePath).append(maskKey).append(layer.uvAnim ? "#repeat" : "");
+                    if (trimmed)
+                        variant.append("#").append(layer.trim).append("#").append(layer.trimPalette);
                     if (packSplit) {
                         eyesKey.assign(variant).append("#eyes");
                         variant.append("#body");
@@ -350,17 +354,22 @@ namespace perlin::entity {
                     const bool ready = decoding.Poll(
                         key,
                         [path = texturePath, root = uiAssets.VanillaRoot(), mask = layer.material.colorMask,
-                         rgb = layer.maskRgb, packSplit] {
+                         rgb = layer.maskRgb, packSplit, trim = layer.trim, palette = layer.trimPalette] {
                             DecodedTexture result;
                             auto& t = result.body;
                             result.found = ui::UiAssets::DecodeDetached(root, path, t) && t.width > 0;
                             if (result.found) {
                                 if (t.animation)
                                     TakeFirstFrame(t);
-                                if (mask || packSplit)
+                                if (mask || packSplit || !trim.empty())
                                     t.frames.reset();
                                 if (mask)
                                     BakeColorMask(t, rgb);
+                                if (!trim.empty())
+                                    ui::PaintTrim(t, trim, palette,
+                                                  [&](const std::string& file, Texture& out) {
+                                                      return ui::UiAssets::DecodeDetached(root, file, out);
+                                                  });
                                 if (packSplit)
                                     result.SplitEmissive();
                             }

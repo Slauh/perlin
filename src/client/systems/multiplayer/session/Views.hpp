@@ -12,6 +12,7 @@
 #include "network/java/JavaWindows.hpp"
 #include "network/java/JavaWorldEvents.hpp"
 #include "protocol/Packets.hpp"
+#include "world/item/ArmorTrim.hpp"
 
 #include <array>
 #include <chrono>
@@ -270,6 +271,7 @@ namespace perlin::session {
         std::string headTexture;
         std::optional<int64_t> mapId;
         std::vector<std::string> canPlaceOn;
+        ArmorTrim trim;
         bool operator==(const ItemStackInfo&) const = default;
         bool Empty() const {
             return name.empty() || count <= 0;

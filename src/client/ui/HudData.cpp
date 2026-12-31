@@ -841,6 +841,7 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(static_cast<uint32_t>(it.color)));
             mixs(it.customName);
             mixs(it.headTexture);
+            mixs(it.trim.material);
         };
         for (const auto& item : s.hotbar)
             mixIcon(item);

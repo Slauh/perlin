@@ -29,6 +29,7 @@
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/sprites/Glint.hpp"
+#include "client/systems/sprites/TrimTexture.hpp"
 
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/FormatCodes.hpp"
@@ -1279,6 +1280,10 @@ namespace perlin::entity {
                      !e.skin->plainElytra && (!e.skin->providerCape || in.providerElytra))
                         ? std::string("#cape")
                         : texture;
+                if (const ArmorTrim& trim = e.armorTrim[slot]; !trim.Empty() && !baby) {
+                    layer.trim = ui::WornTrim(trim.pattern, slot);
+                    layer.trimPalette = WornTrimPalette(item, trim.material, rules.java);
+                }
                 layer.material = assets.Material("entity_alphatest", nativeArmor);
                 // Leather armour textures are grey and coloured by the dye, as Bedrock's
                 // entity_alphatest_change_color does; undyed leather is the default brown (#A06540).

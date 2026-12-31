@@ -527,6 +527,8 @@ namespace perlin {
         view.canDestroy = std::move(details.canDestroy);
         view.hasColor = details.color >= 0;
         view.color = details.color;
+        view.trim = {std::string(WithoutMinecraft(details.trimMaterial)),
+                     std::string(WithoutMinecraft(details.trimPattern))};
         return view;
     }
 

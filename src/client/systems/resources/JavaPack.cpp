@@ -516,8 +516,9 @@ namespace perlin::javapack {
 
         bool Hud(const std::string& name, std::vector<Source>& out) {
             if (name.starts_with("boss_bar_")) {
-                constexpr std::string_view rows[] = {"pink", "blue", "red", "green", "yellow", "purple",
-                                                      "white", "notched_6", "notched_10", "notched_12", "notched_20"};
+                constexpr std::string_view rows[] = {"pink",       "blue",       "red",       "green",
+                                                     "yellow",     "purple",     "white",     "notched_6",
+                                                     "notched_10", "notched_12", "notched_20"};
                 const auto sprite = name.substr(9);
                 const auto row = std::ranges::find(rows, sprite.substr(0, sprite.rfind('_')));
                 if (row == std::end(rows))
@@ -693,6 +694,16 @@ namespace perlin::javapack {
                 Add(out, "textures/models/armor/" + material + "_layer_" + n4.back() + ".png");
                 Add(out, std::string("textures/entity/equipment/") +
                              (n4.back() == '1' ? "humanoid/" : "humanoid_leggings/") + material + ".png");
+            }
+        } else if (const std::string trim = after("textures/trims/"); !trim.empty()) {
+            constexpr std::string_view leggings = "_leggings";
+            if (trim.contains('/')) { // the icons and the palettes
+                Add(out, path + ".png");
+            } else {
+                Add(out, "textures/trims/models/armor/" + trim + ".png");
+                Add(out, trim.ends_with(leggings) ? "textures/trims/entity/humanoid_leggings/" +
+                                                        trim.substr(0, trim.size() - leggings.size()) + ".png"
+                                                  : "textures/trims/entity/humanoid/" + trim + ".png");
             }
         } else if (const std::string n5 = after("textures/entity/"); n5 == "sign") {
             Add(out, "textures/entity/signs/oak.png");
