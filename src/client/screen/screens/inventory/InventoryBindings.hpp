@@ -1,7 +1,10 @@
 #pragma once
 #include "client/systems/hud/HudState.hpp"
 #include "client/systems/text/ChatFormat.hpp"
+#include "client/ui/ItemTooltip.hpp"
 
+#include <algorithm>
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,10 +28,15 @@ namespace perlin::ui {
         return std::nullopt;
     }
 
+    // Packs of servers cut this text at fixed places, so the codes around the name have to be there.
     inline std::string InventoryHoverText(const HudItem& item, std::string_view defaultName) {
         if (item.Empty())
             return {};
-        std::string text(item.customName.empty() ? defaultName : std::string_view(item.customName));
+        constexpr std::array<std::string_view, 4> rarityColors{"§f", "§e", "§b", "§d"};
+        std::string text = item.customName.empty() ? "" : "§o";
+        text += rarityColors[static_cast<size_t>(std::clamp(ItemRarity(item), 0, 3))];
+        text += item.customName.empty() ? defaultName : std::string_view(item.customName);
+        text += "§r";
         for (const auto& line : item.lore) {
             text += "\n§5§o";
             text += FormatLoreLine(line);

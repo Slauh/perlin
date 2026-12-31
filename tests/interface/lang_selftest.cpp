@@ -91,12 +91,12 @@ TEST(Lang, InventoryHoverText) {
     item.name = "minecraft:stick";
     EXPECT_TRUE(InventoryHoverText(item, "Stick").empty());
     item.count = 1;
-    EXPECT_EQ(InventoryHoverText(item, "Stick"), "Stick");
+    EXPECT_EQ(InventoryHoverText(item, "Stick"), "§fStick§r");
     item.customName = "§6Wand";
     item.lore = {"§rFirst", "", R"({"rawtext":[{"translate":"name"},{"text":"!"}]})"};
-    EXPECT_EQ(InventoryHoverText(item, "Stick"), "§6Wand\n§5§o§rFirst\n§5§o\n§5§oPlayer!");
+    EXPECT_EQ(InventoryHoverText(item, "Stick"), "§o§f§6Wand§r\n§5§o§rFirst\n§5§o\n§5§oPlayer!");
     item.lore = {"{not JSON", R"({"text":"literal"})"};
-    EXPECT_EQ(InventoryHoverText(item, "Stick"), "§6Wand\n§5§o{not JSON\n§5§o{\"text\":\"literal\"}");
+    EXPECT_EQ(InventoryHoverText(item, "Stick"), "§o§f§6Wand§r\n§5§o{not JSON\n§5§o{\"text\":\"literal\"}");
 
     HudItem other = item;
     other.lore[0] = "{new data";
