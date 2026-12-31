@@ -328,9 +328,15 @@ namespace perlin::interaction {
                                live && held.name == "minecraft:brush" && !live->HeldItemUseOnCooldown());
         click.target.use = result.use;
         click.target.cell = {result.dest[0], result.dest[1], result.dest[2]};
+        const auto roomToSpawn = [&] {
+            const glm::dvec3 low(cell);
+            if (blockuse::RidesOnRails(held.name))
+                return !EntityInside(live, {low.x, low.y, low.z, low.x + 1, low.y + 1, low.z + 1}, false);
+            return airAt(cell + glm::ivec3{0, 1, 0}) && airAt(cell + glm::ivec3{0, 2, 0}) &&
+                   !EntityInside(live, {low.x, low.y + 1, low.z, low.x + 1, low.y + 3, low.z + 1}, true);
+        };
         if (result.use == blockuse::Use::Nothing && blockuse::SpawnsEntityOn(held.name, clickedName) &&
-            airAt(cell + glm::ivec3{0, 1, 0}) && airAt(cell + glm::ivec3{0, 2, 0}) &&
-            !EntityStandsOn(live, cell)) {
+            roomToSpawn()) {
             click.target.use = blockuse::Use::Spawn;
             click.target.buildDue = buildDue;
         }
@@ -422,15 +428,12 @@ namespace perlin::interaction {
                });
     }
 
-    // An end crystal needs two free cells, which no entity may touch.
-    bool Player::EntityStandsOn(const GameSession* live, glm::ivec3 cell) const {
-        const glm::dvec3 low = glm::dvec3(cell) + glm::dvec3(0, 1, 0);
-        const physics::Box room{low.x, low.y, low.z, low.x + 1, low.y + 2, low.z + 1};
+    bool Player::EntityInside(const GameSession* live, const physics::Box& room, bool countItems) const {
         if (physics::BoundingBox(player.State(), player.Sneaking()).Intersects(room))
             return true;
         const uint64_t self = live ? live->Movement().RuntimeId() : 0;
         return view.entities && std::ranges::any_of(*view.entities, [&](const entity::Entity& e) {
-                   if (e.runtimeId == self || e.localOnly || e.spectator)
+                   if (e.runtimeId == self || e.localOnly || e.spectator || (e.isItem && !countItems))
                        return false;
                    const auto [width, height] = entityRenderer.HitBox(e);
                    const double half = width / 2;

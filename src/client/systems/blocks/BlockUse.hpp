@@ -35,6 +35,7 @@ namespace perlin::blockuse {
     // Whether the item puts an entity on blocks of some kind, and whether this block is one of them.
     bool SpawnsEntity(std::string_view heldName);
     bool SpawnsEntityOn(std::string_view heldName, std::string_view blockName);
+    bool RidesOnRails(std::string_view heldName);
 
     struct Result {
         Use use = Use::Nothing;

@@ -5,9 +5,9 @@
 #include "world/level/block/BlockDefinition.hpp"
 #include "world/level/block/Blocks.hpp"
 
-#include <array>
 #include <algorithm>
 #include <initializer_list>
+#include <span>
 
 namespace perlin::blockuse {
     bool IsReplaceable(std::string_view name) {
@@ -200,11 +200,21 @@ namespace perlin::blockuse {
     namespace {
         struct EntityItem {
             std::string_view item;
-            std::array<std::string_view, 2> blocks;
+            std::span<const std::string_view> blocks;
         };
+        constexpr std::string_view kCrystalBases[] = {"minecraft:obsidian", "minecraft:bedrock"};
+        constexpr std::string_view kRails[] = {"minecraft:rail", "minecraft:golden_rail",
+                                               "minecraft:detector_rail", "minecraft:activator_rail"};
         constexpr EntityItem kEntityItems[] = {
-            {"minecraft:end_crystal", {"minecraft:obsidian", "minecraft:bedrock"}},
+            {"minecraft:end_crystal", kCrystalBases}, {"minecraft:minecart", kRails},
+            {"minecraft:chest_minecart", kRails},     {"minecraft:hopper_minecart", kRails},
+            {"minecraft:tnt_minecart", kRails},       {"minecraft:command_block_minecart", kRails},
         };
+    }
+
+    bool RidesOnRails(std::string_view heldName) {
+        const auto* entry = std::ranges::find(kEntityItems, heldName, &EntityItem::item);
+        return entry != std::ranges::end(kEntityItems) && entry->blocks.data() == kRails;
     }
 
     bool SpawnsEntity(std::string_view heldName) {

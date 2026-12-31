@@ -1611,6 +1611,7 @@ namespace perlin::test {
         define(glowstoneName, 71);
         define(anchorName, 72);
         define("minecraft:end_crystal", 73);
+        define("minecraft:tnt_minecart", 74);
         session.InjectIncoming(registry.kId, net::Encode(registry));
         const auto hold = [&](const std::string& name, int16_t id, int32_t block) {
             proto::InventorySlotPacket slot;
@@ -1726,6 +1727,15 @@ namespace perlin::test {
         EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "an anchor takes no crystal";
         EXPECT_EQ(uses, std::vector{ClickBlock}) << "a block that answers the click leaves the item alone";
         session.Observers().SetSentTap({});
+
+        const int32_t rail = BlockNetworkHash("minecraft:rail", {});
+        G().blockRegistry.LearnName(rail, "minecraft:rail");
+        level.SetBlock(12, 64, 2, G().blockRegistry.Intern(rail));
+        hold("minecraft:tnt_minecart", 74, 0);
+        click(12);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "a minecart goes on a rail";
+        click(8);
+        EXPECT_EQ(session.Carried().inventory.hotbar[0].count, 63) << "and nowhere else";
         palette.SetSequential(sequential);
     }
 
