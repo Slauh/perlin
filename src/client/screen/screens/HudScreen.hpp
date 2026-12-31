@@ -15,7 +15,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/ui/Hud.hpp"
 #include "client/ui/HudAnimation.hpp"
-#include "client/ui/Motion.hpp"
+#include "client/systems/hud/Motion.hpp"
 
 namespace perlin {
     struct AimHit;

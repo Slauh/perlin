@@ -1,5 +1,5 @@
 #pragma once
-#include "client/ui/Motion.hpp"
+#include "client/systems/hud/Motion.hpp"
 #include "client/ui/Notifications.hpp"
 #include "client/ui/Scene.hpp"
 #include "client/ui/ScreenPlace.hpp"

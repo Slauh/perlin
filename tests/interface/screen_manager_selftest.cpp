@@ -2,7 +2,7 @@
 #include "client/screen/OverlayScreen.hpp"
 #include "client/features/mods/ScreenReplacements.hpp"
 #include "client/ui/OverlayTransition.hpp"
-#include "client/ui/Motion.hpp"
+#include "client/systems/hud/Motion.hpp"
 #include "client/screen/ScreenManager.hpp"
 
 #include <gtest/gtest.h>

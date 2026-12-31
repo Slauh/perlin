@@ -3,7 +3,7 @@
 #include "client/screen/OverlayScreen.hpp"
 #include "client/screen/ScreenHost.hpp"
 #include "client/screen/screens/EmoteWheel.hpp"
-#include "client/ui/Motion.hpp"
+#include "client/systems/hud/Motion.hpp"
 
 #include <functional>
 #include <utility>

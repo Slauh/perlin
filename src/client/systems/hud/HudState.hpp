@@ -1,5 +1,5 @@
 #pragma once
-#include "client/ui/Motion.hpp"
+#include "client/systems/hud/Motion.hpp"
 #include "world/level/GameMode.hpp"
 #include "world/item/CrossbowState.hpp"
 #include "client/systems/hud/DialFrames.hpp"
