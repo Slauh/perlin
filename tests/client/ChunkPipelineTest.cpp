@@ -935,5 +935,13 @@ namespace perlin::test {
         rig.Send(cracking);
         EXPECT_FALSE(rig.session.BlockChanges().Cracks(rig.session.NetLevel()).empty())
             << "a fresh break can target the replacement";
+        rig.session.NetLevel().SetBlock(113, 0, 0, Local(131));
+        rig.session.BlockChanges().ClearCrack(112, 0, 0);
+        rig.session.BlockChanges().ClearCrack(113, 0, 0);
+        rig.Send(cracking);
+        cracking.position = {113, 0, 0};
+        rig.Send(cracking);
+        EXPECT_TRUE(rig.session.BlockChanges().Cracks(rig.session.NetLevel()).empty())
+            << "no block that the player has just left cracks again when the server reports it";
     }
 }

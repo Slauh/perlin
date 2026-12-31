@@ -96,12 +96,8 @@ namespace perlin {
                             changes.crackStates.erase(it);
                         return;
                     }
-                    if (fresh) {
-                        if (bx == changes.lastClearedCrack[0] && by == changes.lastClearedCrack[1] &&
-                            bz == changes.lastClearedCrack[2] &&
-                            now - changes.lastClearedAt < std::chrono::milliseconds(750))
-                            return;
-                    }
+                    if (fresh && changes.LeftCrack({bx, by, bz}))
+                        return;
                     session::BlockChanges::CrackState* c = fresh ? &changes.crackStates.emplace_back() : &*it;
                     if (fresh || c->targetBlock != cur || p.event == LevelEventPacketEvent::BlockStartBreak) {
                         c->targetBlock = cur;

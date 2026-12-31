@@ -6,6 +6,10 @@
 #include <utility>
 
 namespace perlin::session {
+    namespace {
+        constexpr std::chrono::milliseconds kLateReport{750};
+    }
+
     bool BlockChanges::TakeNamesLearned() {
         return std::exchange(namesLearned, false);
     }
@@ -14,10 +18,17 @@ namespace perlin::session {
         std::erase_if(crackStates, [&](const CrackState& c) {
             return c.x == x && c.y == y && c.z == z;
         });
-        lastClearedCrack[0] = x;
-        lastClearedCrack[1] = y;
-        lastClearedCrack[2] = z;
-        lastClearedAt = SimClock::Now();
+        const auto now = SimClock::Now();
+        const glm::ivec3 cell{x, y, z};
+        std::erase_if(clearedCracks, [&](const ClearedCrack& c) {
+            return c.cell == cell || now - c.at >= kLateReport;
+        });
+        clearedCracks.push_back({cell, now});
+    }
+
+    bool BlockChanges::LeftCrack(glm::ivec3 cell) const {
+        const auto left = std::ranges::find(clearedCracks, cell, &ClearedCrack::cell);
+        return left != clearedCracks.end() && SimClock::Now() - left->at < kLateReport;
     }
 
     std::vector<BlockCrack> BlockChanges::Cracks(const Level& level) {

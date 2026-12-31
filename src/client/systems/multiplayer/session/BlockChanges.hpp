@@ -13,6 +13,8 @@ namespace perlin::session {
     struct BlockChanges {
         std::vector<BlockCrack> Cracks(const Level& level);
         void ClearCrack(int x, int y, int z);
+        // The server's own report of a break that the player has just left is late.
+        bool LeftCrack(glm::ivec3 cell) const;
         bool TakeNamesLearned();
 
         bool namesLearned = false;
@@ -38,8 +40,11 @@ namespace perlin::session {
             int javaStage = 0;
         };
         std::vector<CrackState> crackStates;
-        int lastClearedCrack[3] = {0, 0, 0};
-        std::chrono::steady_clock::time_point lastClearedAt;
+        struct ClearedCrack {
+            glm::ivec3 cell;
+            std::chrono::steady_clock::time_point at;
+        };
+        std::vector<ClearedCrack> clearedCracks;
 
         // The blocks that went with a broken one. They come back when the server keeps that one.
         struct BrokenSupport {
