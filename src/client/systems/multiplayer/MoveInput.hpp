@@ -21,7 +21,6 @@ namespace perlin::movement {
     struct BlockActionData {
         uint32_t action = 0;
         int x = 0, y = 0, z = 0, face = 0;
-        uint32_t group = 0;
     };
 
     struct MoveInput {

@@ -102,7 +102,6 @@ namespace perlin::session {
     void MovementState::ResetProtocol() {
         pendingInputFlags.clear();
         pendingBlockActions.clear();
-        blockActionGroup = 0;
         pendingTeleportAck = false;
         authTick = 0;
         haveLastAuthPos = false;
@@ -110,10 +109,6 @@ namespace perlin::session {
         movePacketsSent = 0;
         armSwing = {};
         predictionSyncCountdown = -1;
-    }
-
-    void MovementState::EndBlockActionTick() {
-        blockActionGroup++;
     }
 
     void MovementState::ArmPredictionSync() {

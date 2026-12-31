@@ -18,6 +18,7 @@
 #include "client/systems/player/component/bedrock/interaction/BreakClock.hpp"
 #include "client/systems/player/component/bedrock/interaction/BreakDelay.hpp"
 #include "client/systems/player/component/bedrock/interaction/RepeatingUse.hpp"
+#include "client/systems/player/component/bedrock/interaction/ReportedBreak.hpp"
 #include "client/systems/player/component/bedrock/interaction/StopBreakRequest.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseClock.hpp"
 #include "client/systems/player/system/bedrock/interaction/BlockBreakTick.hpp"
@@ -354,17 +355,34 @@ namespace perlin::interaction {
     }
 
     void Player::StopBreaking(GameSession* live) {
+        LeaveBlock(live);
+        AbortReportedBreak(live);
+    }
+
+    void Player::LeaveBlock(GameSession* live) {
         const auto actor = player.Actor();
         const bool java = live && live->gameEdition() == SessionEdition::Java;
         if (const auto* breaking = actor.try_get<BreakingBlock>(); breaking && live && !java) {
             const glm::ivec3 cell = breaking->cell;
-            live->Actions().SendBreakAction(1, cell.x, cell.y, cell.z, breaking->face);
             live->BlockChanges().ClearCrack(cell.x, cell.y, cell.z);
         }
         (void)actor.get_or_emplace<StopBreakRequest>(StopBreakRequest::Abort);
         Run(stopBreak);
         if (!java)
             localCrack.active = false;
+    }
+
+    void Player::AbortReportedBreak(GameSession* live) {
+        const auto actor = player.Actor();
+        const auto* reported = actor.try_get<ReportedBreak>();
+        if (!reported)
+            return;
+        // An abort carries the progress in place of the face.
+        if (live)
+            live->Actions().SendBreakAction(static_cast<uint32_t>(proto::Action::AbortBreak),
+                                            reported->cell.x, reported->cell.y, reported->cell.z,
+                                            reported->percent);
+        actor.remove<ReportedBreak>();
     }
 
     void Player::SwingHand() {
@@ -456,10 +474,9 @@ namespace perlin::interaction {
             heldDestroy.Reset();
             return;
         }
-        if (heldDestroy.Tick(player.TickCount() + 1, [&](helddestroy::Target target) {
-                return BreakCreativeTarget(live, target);
-            }))
-            live.Movement().EndBlockActionTick();
+        heldDestroy.Tick(player.TickCount() + 1, [&](helddestroy::Target target) {
+            return BreakCreativeTarget(live, target);
+        });
     }
 
     void Player::ShowBlockBreak(glm::ivec3 cell, uint16_t block) {
@@ -679,10 +696,8 @@ namespace perlin::interaction {
             return;
         }
         heldDestroy.Reset();
-        if (target && BreakCreativeTarget(*live, *target)) {
+        if (target && BreakCreativeTarget(*live, *target))
             heldDestroy.BrokeOnPress(player.TickCount(), player.TravelDistance());
-            live->Movement().EndBlockActionTick();
-        }
     }
 
     void Player::BreakSurvival(GameSession& live, const ui::HudItem& held) {
@@ -695,6 +710,8 @@ namespace perlin::interaction {
             actor.remove<AimedBlock>();
         if (StopSurvivalBreak(live))
             return;
+        if (!aims || !actor.get<AttackInput>().held)
+            AbortReportedBreak(&live);
         Run(bedrockBlockBreaking.start);
         StartSurvivalBreak(live, held);
         const auto& clock = actor.get<BreakClock>();
@@ -721,9 +738,12 @@ namespace perlin::interaction {
         const auto* request = actor.try_get<StopBreakRequest>();
         if (!request)
             return false;
-        const bool endsFrame = *request == StopBreakRequest::Replaced;
-        StopBreaking(&live);
-        return endsFrame;
+        if (*request == StopBreakRequest::Replaced) {
+            StopBreaking(&live);
+            return true;
+        }
+        LeaveBlock(&live);
+        return false;
     }
 
     void Player::StartSurvivalBreak(GameSession& live, const ui::HudItem& held) {
@@ -733,13 +753,19 @@ namespace perlin::interaction {
             return;
         if (!AcceptBreak(live, held, *request)) {
             actor.remove<StartBreakRequest>();
+            AbortReportedBreak(&live);
             return;
         }
         const auto [cell, face, block, startsAtZero] = *request;
         Run(startBreak);
-        live.Actions().SendBreakAction(0, cell.x, cell.y, cell.z, face);
-        if (startsAtZero)
-            live.Movement().EndBlockActionTick();
+        // A held button reaches the next block with one report where the server counts the ticks.
+        const bool movesOn = startsAtZero && actor.all_of<ReportedBreak>();
+        if (!movesOn)
+            AbortReportedBreak(&live);
+        live.Actions().SendBreakAction(
+            static_cast<uint32_t>(movesOn ? proto::Action::ContinueBreak : proto::Action::StartBreak), cell.x,
+            cell.y, cell.z, face);
+        actor.emplace_or_replace<ReportedBreak>(cell);
     }
 
     bool Player::AcceptBreak(GameSession& live, const ui::HudItem& held, StartBreakRequest& request) {
@@ -748,7 +774,6 @@ namespace perlin::interaction {
         if (dispatchModInteract(abi::InteractKind::StartBreak, cell.x, cell.y, cell.z, request.face, 0))
             return false;
         if (ExtinguishTargetFire(live, cell.x, cell.y, cell.z, request.face)) {
-            live.Movement().EndBlockActionTick();
             actor.get<BreakClock>().elapsed = 0.0;
             actor.emplace_or_replace<BreakDelay>();
             return false;
@@ -787,6 +812,8 @@ namespace perlin::interaction {
         if (!authoritative)
             report(proto::Action::CrackBreak);
         HitBlock(step.target, name);
+        player.Actor().emplace_or_replace<ReportedBreak>(
+            cell, step.finished ? 0 : static_cast<int>(progress * 100.0f));
         if (step.finished) {
             // Servers count a continued break as a click, so it is sent once, at the end.
             if (authoritative && hits > 1)
@@ -797,7 +824,6 @@ namespace perlin::interaction {
             if (!live.World().betaWorld)
                 SwingAtBlock(live);
         }
-        live.Movement().EndBlockActionTick();
     }
 
     void Player::ShowCrack() {

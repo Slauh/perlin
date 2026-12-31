@@ -37,16 +37,8 @@ namespace perlin {
             add(id);
         if (motion.pendingTeleportAck)
             add(InputFlag::HandledTeleport);
-        size_t pendingActionCount = 0;
-        if (!motion.pendingBlockActions.empty()) {
-            const uint32_t group = motion.pendingBlockActions.front().group;
-            for (const auto& action : motion.pendingBlockActions) {
-                if (action.group != group)
-                    break;
-                actions.push_back(action);
-                ++pendingActionCount;
-            }
-        }
+        const size_t pendingActionCount = motion.pendingBlockActions.size();
+        actions.insert(actions.end(), motion.pendingBlockActions.begin(), motion.pendingBlockActions.end());
         const bool hasAction = !actions.empty();
         if (hasAction)
             add(InputFlag::PerformBlockActions);
@@ -224,7 +216,7 @@ namespace perlin {
             return ok;
         }
         if (motion.pendingBlockActions.size() < 64)
-            motion.pendingBlockActions.push_back({action, bx, by, bz, face, motion.blockActionGroup});
+            motion.pendingBlockActions.push_back({action, bx, by, bz, face});
         return true;
     }
 

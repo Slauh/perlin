@@ -19,6 +19,7 @@ namespace perlin::interaction {
             // Blocks that break in one tick chain while the button is held.
             if (target.hits > 1 || speed.instant) {
                 delays.put(actor);
+                clock.elapsed = 0.0;
             }
             breaking.remove(actor);
         }

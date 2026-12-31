@@ -30,7 +30,7 @@ namespace perlin {
             struct Dig {
                 size_t tick;
                 proto::Action action;
-                int x;
+                int x, face;
                 bool operator==(const Dig&) const = default;
             };
             std::vector<Dig> digs;
@@ -60,7 +60,7 @@ namespace perlin {
                         EXPECT_TRUE(proto::Read(in, input));
                         if (input.blockAction) {
                             for (const auto& entry : *input.blockAction) {
-                                digs.push_back({ticks.size(), entry.action, entry.position.x});
+                                digs.push_back({ticks.size(), entry.action, entry.position.x, entry.face});
                             }
                         }
                         ticks.emplace_back();
@@ -220,7 +220,8 @@ namespace perlin {
             ASSERT_TRUE(broken());
             draw(false);
             draw(false);
-            ASSERT_EQ(digs.size(), 3);
+            draw(false);
+            ASSERT_EQ(digs.size(), 4);
             EXPECT_EQ(digs[0].action, proto::Action::StartBreak);
             EXPECT_EQ(digs[1].action, proto::Action::ContinueBreak);
             EXPECT_EQ(digs[2].action, proto::Action::PredictBreak);
@@ -228,7 +229,52 @@ namespace perlin {
             const size_t took = digs[2].tick - digs[0].tick;
             EXPECT_GE(took, 15) << "a server that counts the ticks accepts the break";
             EXPECT_LE(took, 18);
+            // Without this a server goes on, and breaks the block that is placed there next.
+            EXPECT_EQ(digs[3].action, proto::Action::AbortBreak);
+            EXPECT_EQ(digs[3].x, 2);
+            EXPECT_EQ(digs[3].face, 0) << "nothing is left of the progress";
         }
+    }
+
+    TEST_F(ArmSwing, AHeldButtonMovesOnWithOneReport) {
+        place(2, "minecraft:dirt");
+        place(3, "minecraft:dirt");
+        begin();
+        aim(AimHit::Kind::Block);
+        for (int i = 0; i < 4; ++i) {
+            draw(true);
+        }
+        aim(AimHit::Kind::Block, 3);
+        for (int i = 0; i < 4; ++i) {
+            draw(true);
+        }
+        draw(false);
+        draw(false);
+        ASSERT_EQ(digs.size(), 3);
+        EXPECT_EQ(digs[0].action, proto::Action::StartBreak);
+        EXPECT_EQ(digs[1].action, proto::Action::ContinueBreak);
+        EXPECT_EQ(digs[1].x, 3);
+        EXPECT_EQ(digs[2].action, proto::Action::AbortBreak);
+        EXPECT_EQ(digs[2].x, 3);
+        EXPECT_NEAR(digs[2].face, 20, 1) << "an abort tells how far the block was, in percent";
+    }
+
+    TEST_F(ArmSwing, AFastTurnDoesNotDelayTheAbort) {
+        for (int x = 1; x <= 8; ++x) {
+            place(x, "minecraft:dirt");
+        }
+        begin();
+        for (int x = 1; x <= 8; ++x) {
+            aim(AimHit::Kind::Block, x);
+            draw(true, 0.005);
+        }
+        draw(false, 0.005);
+        draw(false);
+        ASSERT_EQ(digs.size(), 9);
+        EXPECT_EQ(digs.front().action, proto::Action::StartBreak);
+        EXPECT_EQ(digs.back().action, proto::Action::AbortBreak);
+        EXPECT_EQ(digs.back().x, 8);
+        EXPECT_EQ(digs.back().tick, digs.front().tick) << "the next movement packet takes them all";
     }
 
     TEST_F(ArmSwing, AHitBeforeMiningAddsNoReports) {

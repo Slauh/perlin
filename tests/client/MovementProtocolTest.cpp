@@ -420,7 +420,6 @@ namespace perlin::test {
             rig.Teleport(4);
             rig.session.Movement().QueueInputFlag(InputFlag::StartUsingItem);
             rig.BlockAction(proto::Action::StartBreak, 1);
-            rig.session.Movement().EndBlockActionTick();
             // AbortBreak carries coordinates in all three formats; the older
             // StopBreak action has no position payload.
             rig.BlockAction(proto::Action::AbortBreak, 2);
@@ -465,19 +464,17 @@ namespace perlin::test {
                 EXPECT_TRUE(Has(retry, proto::InputData::HandledTeleport));
                 EXPECT_TRUE(Has(retry, proto::InputData::StartUsingItem));
                 ASSERT_TRUE(retry.blockAction)
-                    << "the first pending action group survives failed encoding and transmission";
-                EXPECT_EQ(retry.blockAction->size(), 1);
+                    << "the pending actions survive failed encoding and transmission";
+                ASSERT_EQ(retry.blockAction->size(), 2) << "one packet takes all of them, in their order";
                 EXPECT_EQ(retry.blockAction->front().action, proto::Action::StartBreak);
                 EXPECT_EQ(retry.blockAction->front().position.x, 1);
+                EXPECT_EQ(retry.blockAction->back().action, proto::Action::AbortBreak);
+                EXPECT_EQ(retry.blockAction->back().position.x, 2);
             }
-            EXPECT_TRUE(rig.session.Actions().SendMove(rig.move)) << "the following action group can be sent";
+            EXPECT_TRUE(rig.session.Actions().SendMove(rig.move));
             if (!rig.attempts.empty()) {
                 const auto& next = rig.attempts.back();
-                ASSERT_TRUE(next.blockAction)
-                    << "accepted state is consumed once and block-action groups retain their order";
-                EXPECT_EQ(next.blockAction->size(), 1);
-                EXPECT_EQ(next.blockAction->front().action, proto::Action::AbortBreak);
-                EXPECT_EQ(next.blockAction->front().position.x, 2);
+                EXPECT_FALSE(next.blockAction) << "accepted state is consumed once";
                 EXPECT_FALSE(Has(next, proto::InputData::HandledTeleport));
                 EXPECT_FALSE(Has(next, proto::InputData::StartUsingItem));
             }
@@ -492,7 +489,6 @@ namespace perlin::test {
         rig.afterAttempt = [&] {
             rig.Teleport(2);
             rig.session.Movement().QueueInputFlag(InputFlag::MissedSwing);
-            rig.session.Movement().EndBlockActionTick();
             rig.BlockAction(proto::Action::StopBreak, 2);
         };
         EXPECT_TRUE(rig.session.Actions().SendMove(rig.move))

@@ -30,7 +30,6 @@ namespace perlin::session {
         bool TakeServerMotion(ServerMotion& out);
         bool TakeVehicleCorrection(VehicleCorrection& out);
         void QueueInputFlag(uint32_t flag);
-        void EndBlockActionTick();
         void ArmPredictionSync();
         void DismountJava();
         void ResetSeat();
@@ -53,7 +52,6 @@ namespace perlin::session {
 
         hand::SwingClock armSwing;
         std::deque<movement::BlockActionData> pendingBlockActions;
-        uint32_t blockActionGroup = 0;
         std::deque<ServerMotion> serverMotions;
 
         uint64_t movePacketsSent = 0;

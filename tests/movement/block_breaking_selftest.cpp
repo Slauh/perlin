@@ -98,6 +98,19 @@ namespace {
         EXPECT_EQ(miner.starts, 2) << "the held button starts on the next block";
     }
 
+    // A server counts whole movement packets, so the rest of a long frame does not shorten the pause.
+    TEST(BlockBreaking, ThePauseStartsWithTheFrameOfTheBreak) {
+        Miner miner(0.5f);
+        miner.hold(2);
+        miner.frame(true, 0.09);
+        EXPECT_EQ(miner.broken, 1);
+        miner.hold(4);
+        miner.frame(true, 0.045);
+        EXPECT_EQ(miner.starts, 1);
+        miner.frame(true, 0.01);
+        EXPECT_EQ(miner.starts, 2);
+    }
+
     TEST(BlockBreaking, FirstTickCountsWithoutServerCounting) {
         Miner miner(0.1f);
         miner.serverCounts = false;

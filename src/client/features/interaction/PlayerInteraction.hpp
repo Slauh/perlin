@@ -166,6 +166,9 @@ namespace perlin::interaction {
         void BreakCreative(GameSession* live, const ui::HudItem& held);
         void BreakSurvival(GameSession& live, const ui::HudItem& held);
         bool StopSurvivalBreak(GameSession& live);
+        // Gives up the block without a report: the held button may reach the next one in the same frame.
+        void LeaveBlock(GameSession* live);
+        void AbortReportedBreak(GameSession* live);
         void StartSurvivalBreak(GameSession& live, const ui::HudItem& held);
         bool AcceptBreak(GameSession& live, const ui::HudItem& held, StartBreakRequest& request);
         MiningSpeed SpeedOf(GameSession& live, const ui::HudItem& held, uint16_t block) const;
