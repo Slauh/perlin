@@ -131,6 +131,7 @@ private:
     std::optional<perlin::platform::CursorPosition> cursorReturn;
 #endif
     bool textActive = false;
+    bool padUiClick = false;
     bool keyboardShown = false;
 #ifdef PERLIN_MOBILE
     int tvClick = 0;
@@ -138,7 +139,6 @@ private:
 #if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
     bool keyboardRequested = false;
     bool softKeyboard = false;
-    bool padUiClick = false;
 #endif
 #ifdef PERLIN_UWP
     std::atomic<bool> uwpCaptureRequested{false};

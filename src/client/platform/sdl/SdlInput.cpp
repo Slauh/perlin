@@ -254,9 +254,9 @@ void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
         input->TakeTouchTaps();
         touch.Cancel(*input);
     }
+    padUiClick = false;
 #if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
     padLast = {};
-    padUiClick = false;
     std::fill(std::begin(padState), std::end(padState), false);
     padScroll = 0.0f;
     pointerShown = false;
@@ -296,12 +296,10 @@ void AppPlatform_SDL::OnGamepadRemoved(const SDL_Event& e, perlin::Input* input)
     gamepad = nullptr;
     if (!input)
         return;
-#if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
     if (padUiClick) {
         input->OnMouseUp(perlin::Mouse::Left, false);
         padUiClick = false;
     }
-#endif
     input->SetPadConnected(false);
     input->SetPadMove(0, 0);
     input->SetPadLook(0, 0);
@@ -340,13 +338,11 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
         input->NoteDevice(perlin::InputDevice::Gamepad);
     if (pressed && touchMode)
         SetTouchMode(false);
-#if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
     if (!pressed && code == perlin::Pad::A && padUiClick) {
         padUiClick = false;
         input->OnMouseUp(perlin::Mouse::Left, false);
         return;
     }
-#endif
     if (input->TextMode() && !input->PadCapture()) {
         if (virtualPointer && pressed && code >= perlin::Pad::DpadUp && code <= perlin::Pad::DpadRight) {
             const float step = PointerStep();
@@ -362,13 +358,11 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
 #if defined(PERLIN_UWP) || defined(PERLIN_MOBILE)
             if (pressed && virtualPointer && !pointerShown)
                 MovePointer(0, 0);
-            if (pressed)
-                padUiClick = true;
 #endif
-            if (pressed)
+            if (pressed) {
+                padUiClick = true;
                 input->OnMouseDown(perlin::Mouse::Left, false);
-            else
-                input->OnMouseUp(perlin::Mouse::Left, false);
+            }
         } else if ((code == perlin::Pad::B || code == perlin::Pad::Start) && pressed) {
             input->OnKeyDown(perlin::Key::Escape);
             input->OnKeyUp(perlin::Key::Escape);
