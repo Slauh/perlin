@@ -133,6 +133,7 @@ namespace perlin::mods {
         boolean("zoom.resetOnPress", options.zoom.resetOnPress);
         boolean("zoom.cinematic", options.zoom.cinematic);
         boolean("zoom.scaleSensitivity", options.zoom.scaleSensitivity);
+        boolean("zoom.hideHand", options.zoom.hideHand);
         integer("hudPreferences.notificationSeconds", options.hudPreferences.notificationSeconds, 2, 15);
         integer("hudPreferences.opacity", options.hudPreferences.opacity, 0, 100);
         integer("hudPreferences.backgroundOpacity", options.hudPreferences.backgroundOpacity, 0, 100);

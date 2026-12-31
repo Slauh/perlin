@@ -226,6 +226,7 @@ namespace perlin::screen {
             m.Toggle("Cinematic Camera", options.zoom.cinematic);
             m.Group(settings::Page::Animations, "Zoom");
             m.Toggle("Scale Sensitivity", options.zoom.scaleSensitivity);
+            m.Toggle("Hide Hand While Zooming", options.zoom.hideHand);
         }
 
         void AddVideoPerformance(OptionsModel& m, Options& options) {

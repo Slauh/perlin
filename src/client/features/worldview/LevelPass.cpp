@@ -179,7 +179,9 @@ namespace perlin::worldview {
                 handFrame.leftSleeve = options.skinParts.leftSleeve;
                 handFrame.rightSleeve = options.skinParts.rightSleeve;
             }
-            const auto& settings = modHost.ModHand();
+            HandSettings settings = modHost.ModHand();
+            if (options.zoom.hideHand && stage.loop.zoom.Active())
+                settings.show = false;
             if (settings.viewBobbing && settings.bobHand)
                 handFrame.breathingBob =
                     settings.handBob * 0.5f *
