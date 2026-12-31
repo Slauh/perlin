@@ -200,6 +200,12 @@ namespace perlin {
         bool Keyboard() const {
             return keyboard;
         }
+        void SetScreenKeyboardShown(bool on) {
+            screenKeyboardShown = on;
+        }
+        bool ScreenKeyboardShown() const {
+            return screenKeyboardShown;
+        }
         void ReleaseAll();
 
         // A plugin took this press: it reads as released until the next one.
@@ -368,7 +374,7 @@ namespace perlin {
         std::atomic<bool> freeCursor{false};
         std::atomic<bool> centerRequested{false};
         std::atomic<bool> textMode{false};
-        std::atomic<bool> keyboard{false};
+        std::atomic<bool> keyboard{false}, screenKeyboardShown{false};
         std::atomic<float> touchAimX{0.5f}, touchAimY{0.5f};
         std::atomic<int64_t> touchAimUntil{0};
         std::atomic<bool> touchHold{false};

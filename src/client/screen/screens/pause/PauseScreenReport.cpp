@@ -38,7 +38,8 @@ namespace perlin::screen {
         report::Status status = services.reports.Update();
         reportForm.Follow(status);
 
-        const auto raised = platform::kMobile ? reportForm.Focused() : report_form::Field::None;
+        const bool covered = platform::kMobile && host.input.ScreenKeyboardShown();
+        const auto raised = covered ? reportForm.Focused() : report_form::Field::None;
         const auto arrange = [&] {
             return report_form::Arrange(f.guiW, f.guiH, services.reportSetup,
                                         status.state == report::State::Sent, raised,

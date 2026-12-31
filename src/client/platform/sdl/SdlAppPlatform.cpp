@@ -861,6 +861,7 @@ void AppPlatform_SDL::PumpFrame() {
             }
         }
 #endif
+        in.SetScreenKeyboardShown(keyboardShown);
     }
 
 #ifdef PERLIN_UWP
