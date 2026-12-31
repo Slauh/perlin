@@ -175,6 +175,7 @@ namespace perlin::ui {
                                      bool inheritedClip, std::string_view animatedWidgetPath) {
         Place(ax, ay, w, h);
         count++;
+        boxes++;
         SceneNode& n = Builder().Begin();
         n.kind = SceneNode::Box;
         n.cls = cls;
@@ -199,6 +200,7 @@ namespace perlin::ui {
 
     void SceneWriter::BeginLayer(int z, const std::string& layer) {
         count++;
+        boxes++;
         SceneNode& n = Builder().Begin();
         n.kind = SceneNode::Box;
         n.layer = layer;
@@ -1577,7 +1579,7 @@ namespace perlin::ui {
                 parent = outer;
                 return;
             }
-            followsPointer = true;
+            const size_t painted = out.Painted();
             const float px = outer->ax + shiftX, py = outer->ay + shiftY;
             float dx = pointerX - (px + outer->w * fx);
             float dy = pointerY - (py + outer->h * fy);
@@ -1591,6 +1593,8 @@ namespace perlin::ui {
             out.Translate(dx, dy);
             VisitProjected(n, out);
             out.Translate(-dx, -dy);
+            // Most containers have a control for the picked item, which shows nothing here.
+            followsPointer |= out.Painted() != painted;
             shiftX = oldX;
             shiftY = oldY;
         } else {

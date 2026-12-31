@@ -10,6 +10,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -84,7 +85,22 @@ namespace perlin::ui {
         void DropLayouts();
         void SelectLayout(const std::string& screen, const std::string& title);
         const LNode* Evaluate(const InventoryView& view, const std::string& screen, int guiW, int guiH);
+        uint64_t ContentGeneration() const;
 
+        // The menu as it was drawn, without cursor and tooltip. Only the slot under the pointer may differ.
+        struct DrawnMenu {
+            InventoryView view;
+            std::string screen;
+            int guiW = 0, guiH = 0;
+            unsigned revision = 0;
+            uint64_t generation = 0;
+            SceneDoc doc;
+            bool operator==(const DrawnMenu& other) const {
+                return screen == other.screen && guiW == other.guiW && guiH == other.guiH &&
+                       revision == other.revision && generation == other.generation && view == other.view;
+            }
+        };
+        std::optional<DrawnMenu> drawnMenu;
         UiAssets& assets;
         UiLibrary library;
         std::map<std::string, std::unique_ptr<Node>> trees;

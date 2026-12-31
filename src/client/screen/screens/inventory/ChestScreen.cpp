@@ -385,6 +385,7 @@ namespace perlin::ui {
         recentLayouts.clear();
         evalCache.Reset();
         layout = nullptr;
+        drawnMenu.reset();
         const bool fades = animations.screenFades;
         animations = ContainerAnimations{};
         animations.screenFades = fades;
@@ -407,6 +408,7 @@ namespace perlin::ui {
         contextualTree.reset();
         evalCache = {};
         layout = nullptr;
+        drawnMenu.reset();
         animations.host = {};
         contextualKey = wanted;
         if (const auto kept = std::ranges::find(recentLayouts, wanted, &Layout::key);
@@ -511,6 +513,13 @@ namespace perlin::ui {
         });
     }
 
+    uint64_t ChestUi::ContentGeneration() const {
+        return (i18n::Lang::Get().Version() << 32) ^ assets.Generation() ^
+               ((uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
+                 (uint64_t(TextTokenRevision() + patches::BindingRevision()) << 20))
+                << 8);
+    }
+
     const LNode* ChestUi::Evaluate(const InventoryView& view, const std::string& screen, int guiW, int guiH) {
         SelectLayout(screen, view.title);
         const Node* tree = contextualTree.get();
@@ -525,10 +534,7 @@ namespace perlin::ui {
             return nullptr;
         ChestData data(view, assets);
         // Reuse unchanged slot controls. Item artwork, cursor and tooltip still read the live view.
-        services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ assets.Generation() ^
-                                     ((uint64_t(McFont::Instance().Version()) + TenFont::Revision() +
-                                       (uint64_t(TextTokenRevision() + patches::BindingRevision()) << 20))
-                                      << 8);
+        services.contentGeneration = ContentGeneration();
         animations.Sample();
         layout = EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW),
                               static_cast<float>(guiH));
@@ -537,13 +543,24 @@ namespace perlin::ui {
 
     bool ChestUi::Build(const InventoryView& view, const std::string& screen, glm::vec2 pointer, int guiW,
                         int guiH, SceneDoc& doc, float (&panel)[4]) {
-        const LNode* root = CanBuild(screen) ? Evaluate(view, screen, guiW, guiH) : nullptr;
+        if (!CanBuild(screen))
+            return false;
+        // The pointer mostly moves from one slot to the next. Then only the tooltip is another.
+        DrawnMenu menu{view, screen, guiW, guiH, InteractionRevision(), ContentGeneration(), {}};
+        menu.view.hovered = {};
+        const bool known = layout && drawnMenu && *drawnMenu == menu && !animations.Active() &&
+                           !emitter.PointerMoved(pointer.x, pointer.y);
+        const LNode* root = known ? layout : Evaluate(view, screen, guiW, guiH);
         if (!root)
             return false;
-        current = &view;
-        emitter.SetPointer(pointer.x, pointer.y);
-        doc = emitter.Emit(*root, static_cast<float>(guiW), static_cast<float>(guiH), EmitLayout::Chest);
-        current = nullptr;
+        if (known) {
+            doc = drawnMenu->doc;
+        } else {
+            current = &view;
+            emitter.SetPointer(pointer.x, pointer.y);
+            doc = emitter.Emit(*root, static_cast<float>(guiW), static_cast<float>(guiH), EmitLayout::Chest);
+            current = nullptr;
+        }
         const bool empty = std::ranges::all_of(view.chestItems, &HudItem::Empty);
         // A fade-in can hide every slot on its first frame. Validate once controls settle.
         if (!HasContainerControl(doc.scene.nodes) && !SceneHasId(doc, "radio:", true) &&
@@ -554,7 +571,14 @@ namespace perlin::ui {
             if (PERLIN_ENV("PERLIN_UI_DUMP"))
                 file::Write(std::filesystem::path(paths::DataDir()) / "ui_generated" / (screen + ".txt"),
                             DumpScene(doc));
+            drawnMenu.reset();
             return false;
+        }
+        if (!known) {
+            // The layout can open another revision, for example by scrolling to its start.
+            menu.revision = InteractionRevision();
+            menu.doc = doc;
+            drawnMenu = std::move(menu);
         }
         SceneBuilder cursor(doc.scene.lists["cursor"]);
         AddInventoryCursor(cursor, view.cursor, pointer);

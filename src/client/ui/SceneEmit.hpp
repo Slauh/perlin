@@ -121,6 +121,10 @@ namespace perlin::ui {
         size_t Elements() const {
             return count;
         }
+        // Without the boxes that only hold others.
+        size_t Painted() const {
+            return count - boxes;
+        }
         // What was drawn since the last call.
         SceneBounds TakeDrawn() {
             return std::exchange(drawn, {});
@@ -137,7 +141,7 @@ namespace perlin::ui {
         std::vector<SceneNode> pending;
         std::unique_ptr<SceneBuilder> sectionBuilder;
         std::map<std::string, std::vector<SceneNode>> sections;
-        size_t count = 0;
+        size_t count = 0, boxes = 0;
         SceneBounds drawn;
         SceneTransform transform;
         float ox = 0, oy = 0;
