@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/player/component/bedrock/interaction/HeldUseEnded.hpp"
 #include "client/systems/player/component/bedrock/interaction/PressAnswered.hpp"
 #include "client/systems/player/component/bedrock/interaction/RepeatingUse.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseClock.hpp"
@@ -13,7 +14,7 @@ namespace perlin::interaction {
     using namespace ecs;
 
     void requestUse(Query<Read<UseInput>, Read<UseTarget>, ReadWrite<UseClock>, Without<UsingItem>,
-                          Maybe<PressAnswered, UseNeedsRelease, RepeatingUse>>
+                          Maybe<PressAnswered, UseNeedsRelease, RepeatingUse, HeldUseEnded>>
                         ready,
                     Change<PressAnswered> answered, Change<UseRequest> requests);
 }

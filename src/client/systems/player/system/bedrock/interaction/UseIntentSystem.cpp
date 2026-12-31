@@ -2,10 +2,13 @@
 
 namespace perlin::interaction {
     void requestUse(Query<Read<UseInput>, Read<UseTarget>, ReadWrite<UseClock>, Without<UsingItem>,
-                          Maybe<PressAnswered, UseNeedsRelease, RepeatingUse>>
+                          Maybe<PressAnswered, UseNeedsRelease, RepeatingUse, HeldUseEnded>>
                         ready,
                     Change<PressAnswered> answered, Change<UseRequest> requests) {
         for (const auto [actor, input, target, clock] : ready.each()) {
+            if (!input.pressed && !clock.beta && ready.has<HeldUseEnded>(actor)) {
+                continue;
+            }
             const bool aimsAtAir = target.use == blockuse::Use::Nothing;
             const bool usable = clock.airUseReady() && !ready.has<UseNeedsRelease>(actor);
             // Once the button used an item in the air, holding it uses items and clicks no blocks.

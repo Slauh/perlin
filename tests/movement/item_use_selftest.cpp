@@ -1,6 +1,7 @@
 #include "client/systems/player/component/bedrock/interaction/CrossbowCharged.hpp"
 #include "client/systems/player/component/bedrock/interaction/EndUseRequest.hpp"
 #include "client/systems/player/component/bedrock/interaction/HeldItem.hpp"
+#include "client/systems/player/component/bedrock/interaction/HeldUseEnded.hpp"
 #include "client/systems/player/component/bedrock/interaction/PressAnswered.hpp"
 #include "client/systems/player/component/bedrock/interaction/RepeatingUse.hpp"
 #include "client/systems/player/component/bedrock/interaction/ServerStoppedUse.hpp"
@@ -274,6 +275,30 @@ namespace {
         hands.player.get<UseTarget>().use = blockuse::Use::Nothing;
         hands.holdFor(4);
         EXPECT_EQ(hands.airUses, 4) << "only a press throws again";
+    }
+
+    TEST(ItemUse, WheelEndsWhatTheButtonDoes) {
+        Hands hands;
+        hands.throwable = true;
+        hands.frame(true, true);
+        hands.player.emplace<HeldUseEnded>();
+        hands.hold("minecraft:snowball", 1);
+        hands.holdFor(10);
+        EXPECT_EQ(hands.airUses, 1) << "the held button does nothing after the wheel turned";
+        hands.frame(false);
+        hands.frame(true, true);
+        EXPECT_EQ(hands.airUses, 2) << "the next press works again";
+        hands.holdFor(4);
+        EXPECT_EQ(hands.airUses, 3);
+
+        Hands builder;
+        builder.player.remove<StartsOnPress>();
+        builder.stays = false;
+        builder.player.get<UseTarget>() = {.use = blockuse::Use::Place, .buildDue = true};
+        builder.frame(true, true);
+        builder.player.emplace<HeldUseEnded>();
+        builder.holdFor(5);
+        EXPECT_EQ(builder.clicks, 1) << "building stops as well";
     }
 
     TEST(ItemUse, Clicking) {

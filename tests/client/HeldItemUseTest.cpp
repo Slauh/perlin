@@ -708,51 +708,67 @@ namespace perlin::test {
     }
 
     TEST(HeldItemUse, WindChargeWaitsAfterAPearl) {
-        for (bool wheel : {true, false}) {
-            UseRig r;
-            auto charges = EnchantedUseItem(16, 0, 0);
-            charges.count = 3;
-            r.player.Equipped().selected = 1;
-            r.Held(charges, "minecraft:wind_charge");
-            r.player.Equipped().selected = 0;
-            auto pearls = EnchantedUseItem(15, 0, 0);
-            pearls.count = 3;
-            r.Held(pearls, "minecraft:ender_pearl");
-            r.input.OnMouseDown(Mouse::Right);
+        UseRig r;
+        auto charges = EnchantedUseItem(16, 0, 0);
+        charges.count = 3;
+        r.player.Equipped().selected = 1;
+        r.Held(charges, "minecraft:wind_charge");
+        r.player.Equipped().selected = 0;
+        auto pearls = EnchantedUseItem(15, 0, 0);
+        pearls.count = 3;
+        r.Held(pearls, "minecraft:ender_pearl");
+        r.input.OnMouseDown(Mouse::Right);
+        r.Frame();
+        const int secondSlot = r.options.GetKey(Action::Hotbar2).code;
+        r.input.OnKeyDown(secondSlot);
+        r.Frame();
+        r.input.OnKeyUp(secondSlot);
+        r.Frame();
+        r.Frame();
+        EXPECT_EQ(r.player.Equipped().selected, 1)
+            << "switching from a pearl to a wind charge respects the air-use delay";
+        EXPECT_EQ(r.attempts, 1);
+        EXPECT_EQ(r.session.Carried().inventory.hotbar[0].count, 2);
+        interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
+        r.Frame();
+        EXPECT_TRUE(r.decoded)
+            << "holding right click throws from the new slot while the pearl is cooling down";
+        EXPECT_EQ(r.attempts, 2);
+        EXPECT_EQ(r.session.Carried().inventory.hotbar[1].count, 2);
+        EXPECT_GT(r.session.Cooldowns().Ticks("minecraft:ender_pearl"), 0);
+        EXPECT_EQ(r.session.Cooldowns().Ticks("minecraft:wind_charge"), 10);
+        r.input.OnMouseWheel(1);
+        r.Frame();
+        r.input.OnMouseUp(Mouse::Right);
+        interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
+        r.Frame();
+        EXPECT_EQ(r.player.Equipped().selected, 0)
+            << "release cancels a pending hotbar throw without sending an item release";
+        EXPECT_EQ(r.attempts, 2);
+        EXPECT_EQ(r.releases, 0);
+        EXPECT_EQ(r.starts, 0);
+    }
+
+    TEST(HeldItemUse, TheWheelEndsTheHeldThrow) {
+        UseRig r;
+        auto snowballs = EnchantedUseItem(18, 0, 0);
+        snowballs.count = 16;
+        r.player.Equipped().selected = 1;
+        r.Held(snowballs, "minecraft:snowball");
+        r.player.Equipped().selected = 0;
+        r.Held(snowballs, "minecraft:snowball");
+        r.input.OnMouseDown(Mouse::Right);
+        r.Frame();
+        r.input.OnMouseWheel(-1);
+        for (int i = 0; i < 10; ++i)
             r.Frame();
-            const int secondSlot = r.options.GetKey(Action::Hotbar2).code;
-            if (wheel)
-                r.input.OnMouseWheel(-1);
-            else
-                r.input.OnKeyDown(secondSlot);
-            r.Frame();
-            if (!wheel)
-                r.input.OnKeyUp(secondSlot);
-            r.Frame();
-            r.Frame();
-            EXPECT_EQ(r.player.Equipped().selected, 1)
-                << "switching from a pearl to a wind charge respects the air-use delay";
-            EXPECT_EQ(r.attempts, 1);
-            EXPECT_EQ(r.session.Carried().inventory.hotbar[0].count, 2);
-            interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
-            r.Frame();
-            EXPECT_TRUE(r.decoded)
-                << "holding right click throws from the new slot while the pearl is cooling down";
-            EXPECT_EQ(r.attempts, 2);
-            EXPECT_EQ(r.session.Carried().inventory.hotbar[1].count, 2);
-            EXPECT_GT(r.session.Cooldowns().Ticks("minecraft:ender_pearl"), 0);
-            EXPECT_EQ(r.session.Cooldowns().Ticks("minecraft:wind_charge"), 10);
-            r.input.OnMouseWheel(1);
-            r.Frame();
-            r.input.OnMouseUp(Mouse::Right);
-            interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
-            r.Frame();
-            EXPECT_EQ(r.player.Equipped().selected, 0)
-                << "release cancels a pending hotbar throw without sending an item release";
-            EXPECT_EQ(r.attempts, 2);
-            EXPECT_EQ(r.releases, 0);
-            EXPECT_EQ(r.starts, 0);
-        }
+        EXPECT_EQ(r.player.Equipped().selected, 1);
+        EXPECT_EQ(r.attempts, 1) << "the button has to be pressed again after the wheel turned";
+        r.input.OnMouseUp(Mouse::Right);
+        r.Frame();
+        r.input.OnMouseDown(Mouse::Right);
+        r.Frame();
+        EXPECT_EQ(r.attempts, 2);
     }
 
     TEST(HeldItemUse, ThrownItemsPredictTheirCooldown) {

@@ -17,6 +17,7 @@
 #include "client/systems/player/component/bedrock/interaction/BlockReplaced.hpp"
 #include "client/systems/player/component/bedrock/interaction/BreakClock.hpp"
 #include "client/systems/player/component/bedrock/interaction/BreakDelay.hpp"
+#include "client/systems/player/component/bedrock/interaction/HeldUseEnded.hpp"
 #include "client/systems/player/component/bedrock/interaction/ReportedBreak.hpp"
 #include "client/systems/player/component/bedrock/interaction/StopBreakRequest.hpp"
 #include "client/systems/player/component/bedrock/interaction/UseClock.hpp"
@@ -76,6 +77,7 @@ namespace perlin::interaction {
             previousWheelHotbar = options.mouseWheelHotbar;
             previousSpectatorWheel = wheelFliesFaster;
         }
+        bool wheelMoved = false;
         if (!inputManager.IsDown(Action::Zoom)) {
             scrollAccum += wheelFliesFaster ? inputManager.Scroll() : inputManager.HotbarScroll();
             while (scrollAccum >= 1.0f || scrollAccum <= -1.0f) {
@@ -93,6 +95,7 @@ namespace perlin::interaction {
                 const int queued = javaClicks ? javaClicks->presses.hotbarSlot.value_or(selected) : selected;
                 const int from = newSlot >= 0 ? newSlot : queued;
                 newSlot = ((from - step) % 9 + 9) % 9;
+                wheelMoved = true;
             }
         }
         if (live && live->gameEdition() == SessionEdition::Java) {
@@ -101,6 +104,8 @@ namespace perlin::interaction {
                 Java(*live).presses.hotbarSlot = newSlot;
             return;
         }
+        if (wheelMoved && inputManager.IsDown(Action::Use) && !inputManager.Pressed(Action::Use))
+            player.Actor().emplace_or_replace<HeldUseEnded>();
         if (newSlot >= 0 && newSlot != player.Equipped().selected) {
             // A selection change cancels ItemInUse; it is not a manual release
             // of a charged weapon and must not trigger a Riptide launch.
