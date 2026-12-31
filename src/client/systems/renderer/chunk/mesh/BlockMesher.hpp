@@ -82,6 +82,7 @@ namespace perlin::mesh_detail {
         int cakeBites = -1;
         int vineBits = -1; // vine_direction_bits: 1 south, 2 west, 4 north, 8 east
         bool fire = false;
+        bool dust = false;
         Portal portal = Portal::None;
         bool scaffolding = false;
         bool hangingScaffolding = false;
@@ -376,6 +377,7 @@ namespace perlin::mesh_detail {
         void EmitModel(BlockCtx& blk);
         void EmitChorusPlant(BlockCtx& blk);
         void EmitFlat(BlockCtx& blk);
+        void EmitDust(BlockCtx& blk);
         void EmitWall(BlockCtx& blk);
         void EmitFire(BlockCtx& blk);
         void EmitCross(BlockCtx& blk);

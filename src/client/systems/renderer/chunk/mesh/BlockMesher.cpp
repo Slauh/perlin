@@ -612,6 +612,10 @@ namespace perlin::mesh_detail {
             EmitStairLike(blk);
             return;
         }
+        if (app && gi.dust) {
+            EmitDust(blk);
+            return;
+        }
         if (app && app->shape == BlockAppearance::Shape::Flat) {
             EmitFlat(blk);
             return;

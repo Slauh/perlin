@@ -33,6 +33,7 @@ namespace perlin::mesh_detail {
                 const std::string nm = pal.Name(id);
                 g.stoneStairs = nm == "minecraft:stone_stairs";
                 g.fire = nm == "minecraft:fire" || nm == "minecraft:soul_fire";
+                g.dust = nm == "minecraft:redstone_wire";
                 if (nm == "minecraft:end_portal")
                     g.portal = Portal::End;
                 else if (nm.ends_with(":end_gateway"))
