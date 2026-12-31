@@ -10,6 +10,17 @@ int main() {
     WorldProbe w;
     w.seed = 42;
     w.ground = w.surface = [](int, int){ return 72; };
+    w.biome = [](int, int, int) { return GeneratorBiomeIndex("stony_shore"); };
+    Start treasure(w, -2, 3);
+    BuildBuriedTreasure(treasure);
+    if (treasure.pieces.size() != 1)
+        return 12;
+    const auto& chest = treasure.pieces.front();
+    if (chest.x != -24 || chest.z != 56 || chest.y < 67 || chest.y > 68 ||
+        chest.blueprint->sizeX != 1 || chest.blueprint->sizeY != 1 || chest.blueprint->sizeZ != 1 ||
+        chest.blueprint->Chests().size() != 1 ||
+        chest.blueprint->Chests().front().text != "chests/buriedtreasure")
+        return 13;
     int checked = 0;
     auto check = [&](const char* biome, void (*build)(Start&), std::string_view prefix) {
         w.biome = [id = GeneratorBiomeIndex(biome)](int,int,int){ return id; };
@@ -22,8 +33,11 @@ int main() {
             }
             for (const auto& p : start.pieces) {
                 const auto& b = *p.blueprint;
-                if (p.box.y0 < w.minY || p.box.y1 > w.maxY || p.blocks.empty())
+                if (p.box.y0 < w.minY || p.box.y1 > w.maxY ||
+                    (p.blocks.empty() && (!p.attachment || b.Mobs().empty()))) {
+                    std::fprintf(stderr, "Invalid template %s at y=%d\n", b.name.c_str(), p.box.y0);
                     return false;
+                }
                 for (int x = 0; x < b.sizeX; ++x)
                     for (int z = 0; z < b.sizeZ; ++z) {
                         auto [u,v] = p.WorldXZ(x,z);
@@ -55,7 +69,7 @@ int main() {
     if (ridge.pieces.size() < 2)
         return 2;
     for (const auto& piece : ridge.pieces) {
-        if (piece.blueprint->name.contains("/streets/") || piece.blueprint->name.contains("/terminators/"))
+        if (piece.attachment || piece.blueprint->name.contains("/streets/") || piece.blueprint->name.contains("/terminators/"))
             continue; // These are projected onto each individual surface column.
         for (int x = piece.box.x0; x <= piece.box.x1; ++x)
             for (int z = piece.box.z0; z <= piece.box.z1; ++z)
@@ -74,6 +88,8 @@ int main() {
         for (const auto& p : flat.pieces) {
             path |= p.blueprint->name.contains("/streets/");
             house |= p.blueprint->name.find("/houses/") != std::string::npos;
+            if (p.attachment)
+                continue; // Vertical connections share an X/Z column with the parent.
             // A street's reservation contains its houses. Actual paving cannot
             // intersect another piece's foundation.
             const auto& b = *p.blueprint;
@@ -89,6 +105,27 @@ int main() {
             return 8;
         }
     }
+    w.biome = [](int, int, int) { return GeneratorBiomeIndex("plains"); };
+    w.seed = 48;
+    Start abandoned(w, 0, 0);
+    BuildVillage(abandoned, VillageStyle::Plains);
+    bool zombie = false;
+    for (const auto& piece : abandoned.pieces)
+        for (const auto& mob : piece.blueprint->Mobs()) {
+            if (mob.text == "minecraft:villager_v2" || mob.text == "minecraft:iron_golem")
+                return 9;
+            zombie |= mob.text == "minecraft:zombie_villager_v2";
+        }
+    if (!zombie)
+        return 10;
+    w.seed = 42;
+    w.biome = [](int x, int, int z) {
+        return GeneratorBiomeIndex(x == 6 && z == 10 ? "forest" : "plains");
+    };
+    Start boundary(w, 0, 0);
+    BuildVillage(boundary, VillageStyle::Plains);
+    if (!boundary.pieces.empty())
+        return 11;
     w.biome = [](int, int, int) { return GeneratorBiomeIndex("plains"); };
     w.villageFloor = [](int x, int) { return x & 1 ? 91 : 70; };
     Start cliff(w, 0, 0);

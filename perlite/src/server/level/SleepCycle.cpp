@@ -8,6 +8,7 @@
 #include "server/player/component/Sleeping.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace perlin::server {
     SleepCycle::SleepCycle(const GameRules& rules, const PlayerList& players, WorldClock& clock,
@@ -40,22 +41,30 @@ namespace perlin::server {
             WakeUp(*s);
     }
 
-    void SleepCycle::LieDown(Session& who, int x, int y, int z) {
+    void SleepCycle::LieDown(Session& who, int x, int y, int z, bool setSpawn) {
         if (who.Sleeping() || who.Dead() || who.Spectator() || who.DimensionId() != kOverworld)
             return;
-        const int64_t time = clock.TimeOfDay();
-        if ((time < 12542 || time > 23459) && !weather.Thundering()) {
-            who.SendActionBar("You can only sleep at night or during thunderstorms");
-            who.SetSpawnPoint(x, y + 1, z);
-            return;
+        const BlockPos head{who.DimensionId(), x, y, z};
+        for (Session* player : players.In(kOverworld)) {
+            const auto* sleeper = player->Find<player::Sleeping>();
+            if (sleeper && sleeper->bed == head) {
+                who.SendActionBar("This bed is occupied");
+                return;
+            }
         }
-        const double dx = who.X() - (x + 0.5), dz = who.Z() - (z + 0.5);
-        if (dx * dx + dz * dz > 9.0) {
+        if (std::abs(who.X() - x) > 3 || std::abs(who.Y() - Session::kEyeHeight - y) > 4 ||
+            std::abs(who.Z() - z) > 3) {
             who.SendActionBar("You may not rest now; the bed is too far away");
             return;
         }
+        if (setSpawn)
+            who.SetSpawnPoint(x, y + 1, z);
+        const int64_t time = clock.TimeOfDay();
+        if ((time < 12542 || time > 23459) && !weather.Thundering()) {
+            who.SendActionBar("You can only sleep at night or during thunderstorms");
+            return;
+        }
         who.Put(player::Sleeping{{who.DimensionId(), x, y, z}});
-        who.SetSpawnPoint(x, y + 1, z);
         who.ShowLook();
         players.Say(who.Name() + " is sleeping in a bed");
     }

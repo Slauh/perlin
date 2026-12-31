@@ -56,6 +56,8 @@ namespace perlin::server {
         bool DropPacked(const BlockPos& at, uint16_t block, bool evenEmpty = true);
         std::optional<int> Reading(const BlockPos& at);
 
+        void SetBedColor(const BlockPos& at, uint8_t color);
+        uint8_t BedColor(const BlockPos& at) const;
         void SendActor(Session& to, const BlockPos& at) const;
         void SendActors(Session& to, ChunkPos chunk) const;
 
@@ -88,6 +90,7 @@ namespace perlin::server {
         ContainerWindows& windows;
         std::array<std::unique_ptr<ContainerBehaviour>, container::KindCount> behaviours;
         std::unordered_map<BlockPos, BlockContainer, BlockPosHash> containers;
+        std::unordered_map<BlockPos, uint8_t, BlockPosHash> bedColors;
         std::set<ChunkKey> chunksWithActors;
         std::set<ChunkKey> onlyContainers; // chunks without other block actors on disk
         std::set<BlockPos> changed;

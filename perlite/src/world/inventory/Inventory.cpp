@@ -1,3 +1,4 @@
+#include "world/actor/projectile/FireworkRules.hpp"
 #include "world/container/ContainerKind.hpp"
 #include "world/inventory/Inventory.hpp"
 
@@ -147,6 +148,8 @@ namespace perlin::server {
             return {};
         ItemStack stack = MakeStack(entry->networkId, MaxStack(entry->networkId));
         stack.meta = entry->meta;
+        if (const auto* item = BlockCatalog::Instance().ItemById(stack.networkId))
+            stack.extraNbt = fireworks::CreativeTag(item->name);
         return stack;
     }
 

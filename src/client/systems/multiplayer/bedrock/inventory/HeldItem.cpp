@@ -62,7 +62,7 @@ namespace perlin {
         const bool filterLocked = inventoryState.RecipeBookUsesUnlocks();
         std::vector<session::RecipeEntry> out;
         std::vector<bool> unlocked;
-        std::map<std::tuple<std::string_view, int, uint32_t, int>, size_t> byOutput;
+        std::map<std::tuple<std::string_view, int, uint32_t, int, std::string_view>, size_t> byOutput;
         std::vector<const session::ItemStackInfo*> stacks;
         std::array<int, inventory::kInventoryCount> stackCounts{};
         const auto carry = [&](const session::ItemStackInfo& item) {
@@ -90,8 +90,10 @@ namespace perlin {
             const auto& r = inventoryState.recipes[ri];
             if (r.shaped ? (r.w > side || r.h > side) : (static_cast<int>(r.in.size()) > side * side))
                 continue;
+            // Distinct NBT results can share an item ID, aux and count (rocket durations).
+            const std::string_view variant = actions::NbtOf(r.out) ? std::string_view(r.id) : std::string_view{};
             const auto [seen, first] = byOutput.try_emplace(
-                {r.outInfo.name, r.outInfo.aux, r.outInfo.blockRuntimeId, r.outInfo.count}, out.size());
+                {r.outInfo.name, r.outInfo.aux, r.outInfo.blockRuntimeId, r.outInfo.count, variant}, out.size());
             if (!first) {
                 unlocked[seen->second] =
                     unlocked[seen->second] || inventoryState.recipeUnlocks.Allows(r.id, r.alwaysUnlocked);

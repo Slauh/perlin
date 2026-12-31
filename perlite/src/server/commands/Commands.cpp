@@ -1,3 +1,4 @@
+#include "world/level/EducationContent.hpp"
 #include "world/level/BetaContent.hpp"
 #include "server/commands/Commands.hpp"
 #include "server/Config.hpp"
@@ -716,7 +717,9 @@ namespace perlin::server {
                 const bool air = p.kind == ArgKind::Block &&
                     (full == "minecraft:air" || full == "minecraft:cave_air" || full == "minecraft:void_air");
                 const auto* item = catalog.ItemByName(full);
-                if (p.kind == ArgKind::Item ? !item : !air && (!item || !item->block) && !catalog.Knows(full)) {
+                if (EducationItem(full) ||
+                    (p.kind == ArgKind::Item ? !item
+                                             : !air && (!item || !item->block) && !catalog.Knows(full))) {
                     st.status = 1;
                     st.error = std::string(p.kind == ArgKind::Block ? "Unknown block type '" : "Unknown item '") +
                                full + "'";
@@ -911,7 +914,7 @@ namespace perlin::server {
                     list.emplace_back("air");
                 }
                 for (const CatalogItem& item : BlockCatalog::Instance().Items()) {
-                    if (blocks && !item.block)
+                    if (EducationItem(item.name) || (blocks && !item.block))
                         continue;
                     std::string n = item.name;
                     if (n.starts_with("minecraft:"))

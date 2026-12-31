@@ -3,13 +3,18 @@
 namespace perlin::server::structure {
     void BuildJunglePyramid(Start& start) {
         const int x = start.chunkX * 16, z = start.chunkZ * 16;
-        const int ground = start.world.surface(x + 6, z + 7);
-        if (!start.world.BiomeIn(x + 6, ground, z + 7, {"jungle", "bamboo_jungle"})) {
+        const bool bedrock = start.world.bedrockProfile;
+        if (bedrock ? !start.CenterIn({"jungle"})
+                    : !start.world.BiomeIn(x + 6, start.world.surface(x + 6, z + 7), z + 7,
+                                           {"jungle", "bamboo_jungle"}))
             return;
-        }
+        const int ground = bedrock ? ScatteredHeight(start, 12, 15) : start.world.surface(x + 6, z + 7);
+        auto population = start.PopulationRandom();
         Blueprint b("jungle_pyramid", 12, 14, 15);
         const auto stone = [&] {
-            return start.random.NextFloat() < 0.4f ? "mossy_cobblestone" : "cobblestone";
+            return (bedrock ? population.NextFloat() >= 0.4f : start.random.NextFloat() < 0.4f)
+                       ? "mossy_cobblestone"
+                       : "cobblestone";
         };
         const auto box = [&](int x0, int y0, int z0, int x1, int y1, int z1, bool hollow) {
             for (int bx = x0; bx <= x1; ++bx) {
@@ -42,6 +47,6 @@ namespace perlin::server::structure {
         b.Fill(7, 2, 13, 9, 2, 13, "lever[lever_direction=north]");
         b.Chest(9, 1, 11, "west", "chests/jungle_temple");
         b.Set(7, 1, 11, "sticky_piston[facing_direction=1]");
-        start.Add(std::move(b), start.random.NextInt(4), x, ground - 4, z);
+        start.Add(std::move(b), bedrock ? 0 : start.random.NextInt(4), x, ground - 4, z);
     }
 }

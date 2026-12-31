@@ -31,6 +31,7 @@ namespace perlin::server {
         int outputCount = 1;
         int outputData = 0;
         std::vector<RecipeOutput> byproducts;
+        std::vector<uint8_t> outputNbt;
         std::string block = "crafting_table"; // the station: crafting_table, stonecutter, smithing_table
         bool smithing = false;
         bool dyesBox = false; // the result is the shulker box that went in, in another colour
@@ -78,7 +79,7 @@ namespace perlin::server {
         void RebuildBody();
         std::string packDir;
         void LoadPackRecipes(bool builtin);
-        void AddBoxDyeing();
+        void AddSpecialRecipes();
         std::vector<CraftRecipe> crafting;
         std::vector<SmeltRecipe> smelting;
         std::vector<uint8_t> body;

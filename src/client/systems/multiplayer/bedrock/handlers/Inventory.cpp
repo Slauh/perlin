@@ -407,24 +407,13 @@ namespace perlin {
                 return r;
             };
             std::vector<bedrock::InventoryState::RecipeInfo> list;
-            const auto outInfo = [&game](const ItemLegacy& o) {
-                session::ItemStackInfo info;
-                const auto it = game.inventoryState.itemNames.find(o.networkId);
-                if (o.networkId != 0 && o.count > 0) {
-                    info.name = it == game.inventoryState.itemNames.end() ? std::string("minecraft:unknown")
-                                                                          : it->second;
-                    info.count = o.count;
-                    info.aux = static_cast<int>(o.metadata);
-                    info.blockRuntimeId = static_cast<uint32_t>(o.blockRuntimeId);
-                }
-                return info;
-            };
             const auto outRaw = [](const ItemLegacy& o) {
                 ItemV4 raw;
                 raw.networkId = static_cast<int16_t>(o.networkId);
                 raw.count = o.count;
                 raw.metadata = o.metadata;
                 raw.blockRuntimeId = static_cast<uint32_t>(o.blockRuntimeId);
+                raw.extra = o.extra;
                 return raw;
             };
             for (const ShapedRecipe& r : p.shapedRecipes) {
@@ -441,7 +430,7 @@ namespace perlin {
                 for (const auto& in : r.input)
                     ri.in.push_back(ingredient(in));
                 ri.out = outRaw(r.output[0]);
-                ri.outInfo = outInfo(r.output[0]);
+                ri.outInfo = items.ConvertItemStack(ri.out);
                 ri.netId = r.networkId;
                 list.push_back(std::move(ri));
             }
@@ -456,7 +445,7 @@ namespace perlin {
                 for (const auto& in : r.input)
                     ri.in.push_back(ingredient(in));
                 ri.out = outRaw(r.output[0]);
-                ri.outInfo = outInfo(r.output[0]);
+                ri.outInfo = items.ConvertItemStack(ri.out);
                 ri.netId = r.networkId;
                 list.push_back(std::move(ri));
             }

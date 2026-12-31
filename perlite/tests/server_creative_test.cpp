@@ -1,3 +1,4 @@
+#include "world/level/EducationContent.hpp"
 #include "test_util.hpp"
 
 #include "server/vanilla/CreativeCatalog.hpp"
@@ -47,7 +48,7 @@ int main(int argc, char** argv) {
     net::context::SetShieldItemID(shield->networkId);
     auto built = BuildCreativeContent(catalog);
     CHECK(built.missing.empty());
-    CHECK(built.packet.items.size() == 1805);
+    CHECK(built.packet.items.size() == 1842);
     CHECK(built.packet.groups.size() == 120);
     CHECK(built.entries.size() == built.packet.items.size());
     if (built.packet.items.size() != std::size(creative_data::kItems) ||
@@ -60,7 +61,7 @@ int main(int argc, char** argv) {
     net::ReadStream reader(body.data(), body.size());
     proto::CreativeContentPacket decoded;
     CHECK(Read(reader, decoded) && reader.remaining() == 0);
-    CHECK(decoded.items.size() == 1805);
+    CHECK(decoded.items.size() == 1842);
     CHECK(decoded.groups.size() == 120);
     if (decoded.items.size() != std::size(creative_data::kItems) ||
         decoded.groups.size() != std::size(creative_data::kGroups))
@@ -94,11 +95,11 @@ int main(int argc, char** argv) {
         }
     }
     CHECK(unnamed == 36);
-    CHECK(categories[1] == 567 && categories[2] == 439 && categories[3] == 367 && categories[4] == 432);
+    CHECK(categories[1] == 587 && categories[2] == 444 && categories[3] == 378 && categories[4] == 433);
     CHECK(std::string_view(creative_data::kItems[0].name) == "minecraft:oak_planks");
-    CHECK(std::string_view(creative_data::kItems[1804].name) == "minecraft:ominous_trial_key");
+    CHECK(std::string_view(creative_data::kItems[1841].name) == "minecraft:ominous_trial_key");
     CHECK(catalog.CreativeEntryOf(catalog.ItemByName("minecraft:barrier")->networkId) == 0);
-    CHECK(!catalog.CreativeEntry(0) && !catalog.CreativeEntry(1806) && !catalog.CreativeEntry(UINT32_MAX));
+    CHECK(!catalog.CreativeEntry(0) && !catalog.CreativeEntry(1843) && !catalog.CreativeEntry(UINT32_MAX));
 
     PlayerInventory inventory;
     const auto verifyVariant = [&](const char* name, uint16_t meta, int32_t expectedBlockHash = 0) {
@@ -113,12 +114,27 @@ int main(int argc, char** argv) {
         const ItemStack selected = inventory.MakeCreativeStack(id);
         CHECK(!selected.Empty() && selected.networkId == item->networkId && selected.meta == meta);
         CHECK(ToWire(selected).metadata == meta);
+        if (item->name == "minecraft:firework_rocket" || item->name == "minecraft:firework_star") {
+            const auto* extra =
+                std::get_if<proto::ItemExtraDataWithoutBlockingTick>(&decoded.items[id - 1].item.extra);
+            CHECK(extra && extra->nbt && extra->nbt->nbt.bytes == selected.extraNbt &&
+                  !selected.extraNbt.empty());
+        }
         CHECK(static_cast<int32_t>(ToWire(selected).blockRuntimeId) ==
               decoded.items[id - 1].item.blockRuntimeId);
         if (expectedBlockHash) {
             CHECK(decoded.items[id - 1].item.blockRuntimeId == expectedBlockHash);
         }
     };
+    verifyVariant("minecraft:firework_rocket", 0);
+    verifyVariant("minecraft:firework_star", 0);
+    for (int i = 0; i <= 118; ++i)
+        CHECK(EducationItem("minecraft:element_" + std::to_string(i)));
+    CHECK(EducationItem("hard_light_blue_stained_glass_pane"));
+    CHECK(!EducationItem("minecraft:hardened_clay"));
+    CHECK(!EducationItem("mod:element_1"));
+    for (const auto& spec : creative_data::kItems)
+        CHECK(!EducationItem(spec.name));
     verifyVariant("minecraft:potion", 42);
     verifyVariant("minecraft:arrow", 47);
     verifyVariant("minecraft:bed", 15);
@@ -142,16 +158,16 @@ int main(int argc, char** argv) {
     });
     catalog.UseVanillaItems(registry);
     auto reduced = BuildCreativeContent(catalog);
-    CHECK(reduced.packet.items.size() == 1804 && reduced.packet.groups.size() == 120);
+    CHECK(reduced.packet.items.size() == 1841 && reduced.packet.groups.size() == 120);
     CHECK(reduced.missing.size() == 2); // absent item and its group icon
     CHECK(reduced.packet.items.front().entryId == 1 && reduced.packet.items.front().groupIndex == 0);
     CHECK(reduced.packet.groups.front().iconItem.networkId == reduced.packet.items.front().item.networkId);
     catalog.SetCreativeEntries(std::move(reduced.entries));
-    CHECK(!catalog.CreativeEntry(1805));
+    CHECK(!catalog.CreativeEntry(1842));
     catalog.SetCreativeEntries({});
     CHECK(!catalog.CreativeEntry(1)); // an empty packet must not allow arbitrary registry IDs
     if (!g_failed)
         std::puts(
-            "BDS creative catalog: all 1805 entries and 120 groups, wire round-trip, variants and reduced registry passed");
+            "BDS creative catalog: all 1842 entries and 120 groups, wire round-trip, variants and reduced registry passed");
     return g_failed ? 1 : 0;
 }

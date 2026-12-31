@@ -94,6 +94,15 @@ def parse_catalog(data):
         raise ValueError(f"unparsed MCB bytes: {len(reader.data) - reader.pos}")
     if set(categories) != set(CATEGORIES):
         raise ValueError("vanilla catalog does not contain all four categories")
+    # The runtime adds fireworks separately from the pack's static item list.
+    present = {name for _, _, _, entries in groups for name, _ in entries}
+    for category, key, _, entries in groups:
+        anchor = ("minecraft:crossbow", 0)
+        if category == "equipment" and not key and anchor in entries:
+            position = entries.index(anchor) + 1
+            entries[position:position] = [(name, 0) for name in
+                ("minecraft:firework_rocket", "minecraft:firework_star") if name not in present]
+            break
     return groups
 
 

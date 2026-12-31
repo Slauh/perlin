@@ -1,5 +1,7 @@
+#include "world/level/EducationContent.hpp"
 #include "world/crafting/Recipes.hpp"
 #include "world/inventory/Inventory.hpp"
+#include "world/actor/projectile/FireworkRules.hpp"
 #include "util/Log.hpp"
 #include "util/Json.hpp"
 #include <fstream>
@@ -203,6 +205,8 @@ namespace perlin::server {
             return -1;
         }
         int16_t ItemId(const std::string& name) {
+            if (EducationItem(name))
+                return 0;
             const CatalogItem* item = BlockCatalog::Instance().ItemByName("minecraft:" + name);
             return item ? item->networkId : 0;
         }
@@ -223,6 +227,12 @@ namespace perlin::server {
         if (ingredient[0] != '#')
             return Short(ingredient) == n;
         const std::string_view t = ingredient.substr(1);
+        if (t == "dyes")
+            return n.ends_with("_dye");
+        if (t == "mob_heads")
+            return n == "skeleton_skull" || n == "wither_skeleton_skull" || n == "zombie_head" ||
+                   n == "creeper_head" || n == "player_head" || n == "dragon_head" || n == "piglin_head" ||
+                   n == "skull";
         if (t == "planks")
             return Ends(n, "_planks");
         if (t == "logs")
@@ -356,7 +366,7 @@ namespace perlin::server {
             r.input = {{"#trim_templates", 1}, {"#trimmable_armors", 1}, {"#trim_materials", 1}};
             crafting.push_back(std::move(r));
         }
-        AddBoxDyeing();
+        AddSpecialRecipes();
         // Network recipe ids are session-local and must match the advertised catalog.
         for (size_t i = 0; i < crafting.size(); ++i)
             crafting[i].netId = static_cast<uint32_t>(i + 1);
@@ -364,11 +374,98 @@ namespace perlin::server {
         RebuildBody();
     }
 
-    // A shulker box and a dye give the box of that colour. The game lists every pair of boxes.
-    void Recipes::AddBoxDyeing() {
+    void Recipes::AddSpecialRecipes() {
         static constexpr const char* kColours[] = {
             "white",      "orange", "magenta", "light_blue", "yellow", "lime",  "pink", "gray",
             "light_gray", "cyan",   "purple",  "blue",       "brown",  "green", "red",  "black"};
+        // These combinations are absent from the static pack recipes. Let pack overrides win.
+        std::unordered_set<std::string> known;
+        for (const auto& recipe : crafting)
+            known.insert(recipe.identifier);
+        const auto add = [&](CraftRecipe recipe) {
+            recipe.outputId = ItemId(recipe.output);
+            if (recipe.outputId && !known.contains(recipe.identifier) &&
+                std::ranges::all_of(recipe.input, [](const auto& in) {
+                    return in.item.starts_with('#') || ItemId(in.item);
+                }))
+                crafting.push_back(std::move(recipe));
+        };
+        for (int color = 0; color < 16; ++color) {
+            const std::string name = kColours[color];
+            CraftRecipe bed;
+            bed.identifier = "minecraft:" + name + "_bed";
+            bed.shaped = true;
+            bed.width = 3;
+            bed.height = 2;
+            bed.input.assign(3, RecipeIngredient{name + "_wool"});
+            bed.input.resize(6, RecipeIngredient{"#planks"});
+            bed.output = "bed";
+            bed.outputData = color;
+            add(std::move(bed));
+
+            CraftRecipe star;
+            star.identifier = "minecraft:" + name + "_firework_star";
+            star.input = {{"gunpowder"}, {name + "_dye"}};
+            star.output = "firework_star";
+            star.outputData = 15 - color;
+            star.outputNbt = fireworks::Star(static_cast<uint8_t>(star.outputData));
+            add(std::move(star));
+
+            if (color != 0) {
+                CraftRecipe dye;
+                dye.identifier = "minecraft:" + name + "_bed_from_white_bed";
+                dye.input = {{"bed", 1, 0}, {name + "_dye"}};
+                dye.output = "bed";
+                dye.outputData = color;
+                add(std::move(dye));
+            }
+        }
+        // Use dye slots instead of enumerating every colour permutation.
+        constexpr std::string_view shapes[] = {"", "fire_charge", "gold_nugget", "feather", "#mob_heads"};
+        for (int dyes = 1; dyes <= 8; ++dyes) {
+            CraftRecipe fade;
+            fade.identifier = "minecraft:firework_star_fade_" + std::to_string(dyes);
+            fade.input = {{"firework_star"}};
+            fade.input.resize(1 + dyes, RecipeIngredient{"#dyes"});
+            fade.output = "firework_star";
+            add(std::move(fade));
+            for (auto shape : shapes)
+                for (int flags = 0; flags < 4; ++flags) {
+                    if (dyes == 1 && shape.empty() && !flags)
+                        continue;
+                    CraftRecipe star;
+                    star.identifier = "minecraft:firework_star_" + std::to_string(dyes) + "_" +
+                                      std::string(shape == "#mob_heads" ? "head" : shape) + "_" +
+                                      std::to_string(flags);
+                    star.input = {{"gunpowder"}};
+                    star.input.resize(1 + dyes, RecipeIngredient{"#dyes"});
+                    if (!shape.empty())
+                        star.input.push_back({std::string(shape)});
+                    if (flags & 1)
+                        star.input.push_back({"diamond"});
+                    if (flags & 2)
+                        star.input.push_back({"glowstone_dust"});
+                    star.output = "firework_star";
+                    if (star.input.size() <= 9)
+                        add(std::move(star));
+                }
+        }
+        for (int flight = 1; flight <= 3; ++flight) {
+            CraftRecipe rocket;
+            rocket.identifier = "minecraft:firework_rocket_" + std::to_string(flight);
+            rocket.input = {{"paper"}};
+            rocket.input.resize(flight + 1, RecipeIngredient{"gunpowder"});
+            rocket.output = "firework_rocket";
+            rocket.outputCount = 3;
+            rocket.outputNbt = fireworks::PlainRocket(flight);
+            const std::string base = rocket.identifier;
+            add(rocket);
+            for (int stars = 1; stars <= 8 - flight; ++stars) {
+                rocket.identifier = base + "_stars_" + std::to_string(stars);
+                rocket.input.push_back({"firework_star"});
+                add(rocket);
+            }
+        }
         std::vector<std::string> boxes{"undyed_shulker_box"};
         for (const char* colour : kColours)
             boxes.push_back(std::string(colour) + "_shulker_box");
@@ -437,6 +534,13 @@ namespace perlin::server {
             out.metadata = static_cast<uint32_t>(r.outputData);
             if (const CatalogItem* item = BlockCatalog::Instance().ItemById(r.outputId); item && item->block)
                 out.blockRuntimeId = item->blockHash;
+            if (!r.outputNbt.empty()) {
+                auto& extra = out.extra.emplace<2>();
+                extra.hasNbt = decltype(extra.hasNbt)::True;
+                auto& tag = extra.nbt.emplace();
+                tag.version = 1;
+                tag.nbt.bytes = r.outputNbt;
+            }
             net::Uuid uuid;
             for (auto& b : uuid.bytes)
                 b = static_cast<uint8_t>(rng());

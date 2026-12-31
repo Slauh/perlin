@@ -43,6 +43,7 @@ namespace perlin::server::structure {
         std::vector<uint16_t> blocks; // by state of the blueprint
         int turns;
         bool mirrorZ; // before the turns
+        bool attachment = false; // shares the foundation of its parent
         int x, y, z;  // where the blueprint's origin goes
         Box box;
         // Sandstone from this height down to solid ground, under the whole box.

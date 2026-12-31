@@ -118,8 +118,10 @@ namespace perlin::server::bedrock {
                             if (id == kAirId)
                                 continue;
                             const auto& entry = Blocks::Get().Entry(id);
-                            if (entry.liquid)
+                            if (entry.liquid) {
+                                result[i] = static_cast<int16_t>(std::max(y, kSeaLevel - 1));
                                 break;
+                            }
                             if (entry.bdsSolid || entry.full) {
                                 result[i] = static_cast<int16_t>(y);
                                 break;

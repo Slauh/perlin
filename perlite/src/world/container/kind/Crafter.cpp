@@ -4,6 +4,7 @@
 #include "server/level/DroppedItems.hpp"
 #include "server/player/PlayerList.hpp"
 #include "world/crafting/Crafter.hpp"
+#include "world/actor/projectile/FireworkRules.hpp"
 #include "world/level/block/Blocks.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
 
@@ -68,6 +69,19 @@ namespace perlin::server {
             return play("CrafterFail");
         const CraftRecipe& recipe = *match->recipe;
         ItemStack result{.networkId = recipe.outputId, .meta = static_cast<uint16_t>(recipe.outputData)};
+        result.extraNbt = recipe.outputNbt;
+        if (recipe.output == "firework_star" && recipe.identifier.starts_with("minecraft:firework_star_")) {
+            fireworks::StarIngredients inputs;
+            for (const auto& stack : c.slots)
+                if (!stack.Empty() && !inputs.Add(stack, 1))
+                    return play("CrafterFail");
+            if (!inputs.Finish(result))
+                return play("CrafterFail");
+        }
+        if (recipe.output == "firework_rocket")
+            for (const auto& stack : c.slots)
+                if (!stack.Empty() && ItemNameOf(stack.networkId) == "minecraft:firework_star")
+                    fireworks::AddStar(result, stack);
         for (const ItemStack& stack : c.slots)
             if (recipe.dyesBox && container::ShulkerItem(stack.networkId))
                 result = stack.As(recipe.outputId);

@@ -3,6 +3,8 @@
 #include "server/blocks/LevelBlocks.hpp"
 
 namespace perlin::server {
+    class ActorWorlds;
+    class GameRules;
     class Containers;
     class BlockDrops;
     class ContainerWindows;
@@ -16,7 +18,7 @@ namespace perlin::server {
     public:
         BlockUse(LevelBlocks& blocks, const BlockRuleTable& table, Redstone& redstone,
                  ContainerWindows& windows, Containers& containers, const PlayerList& players,
-                 SleepCycle& sleep, BlockDrops& drops);
+                 SleepCycle& sleep, BlockDrops& drops, ActorWorlds& actors, const GameRules& rules);
 
         bool Use(Session& by, const BlockPos& at);
         // Wooden doors, trapdoors and gates open by hand, iron ones only by power.
@@ -33,5 +35,7 @@ namespace perlin::server {
         const PlayerList& players;
         SleepCycle& sleep;
         BlockDrops& drops;
+        ActorWorlds& actors;
+        const GameRules& rules;
     };
 }

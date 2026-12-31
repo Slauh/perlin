@@ -7,7 +7,8 @@ namespace perlin::server::structure {
         }
         if (start.world.bedrockProfile) {
             auto random = start.PopulationRandom();
-            const int x = start.CenterX(), z = start.CenterZ(), y = start.world.ground(x, z) - 1;
+            const int x = start.chunkX * 16, z = start.chunkZ * 16;
+            const int y = start.world.ground(x, z) - 1;
             const int turn = random.NextInt(4);
             const int depth = random.NextDouble() < 0.5 ? 0 : 4 + random.NextInt(8);
             const bool cellar = depth && y - 3 * depth - 6 >= start.world.minY;
@@ -16,7 +17,7 @@ namespace perlin::server::structure {
             auto bottom = cellar ? ReadPiece(start.world, "igloo/igloo_bottom") : nullptr;
             if (top && (!cellar || (shaft && bottom))) {
                 auto add = [&](const auto& part, int u, int v, int w) {
-                    const auto [dx, dz] = Turned(turn, u - 3, w - 4);
+                    const auto [dx, dz] = Turned(turn, u, w);
                     start.Add(part, turn, x + dx, y + v, z + dz);
                 };
                 add(top, 0, 0, 0);

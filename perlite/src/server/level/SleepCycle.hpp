@@ -13,8 +13,8 @@ namespace perlin::server {
         SleepCycle(const GameRules& rules, const PlayerList& players, WorldClock& clock, Weather& weather);
 
         void Tick();
-        // A used bed is also where the player comes back after death.
-        void LieDown(Session& who, int x, int y, int z);
+        // Straw beds allow sleep without changing the respawn point.
+        void LieDown(Session& who, int x, int y, int z, bool setSpawn);
         void WakeUp(Session& who);
 
     private:

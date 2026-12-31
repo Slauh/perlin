@@ -1,5 +1,6 @@
 #include "world/container/ContainerKind.hpp"
 #include "world/crafting/Recipes.hpp"
+#include "world/actor/projectile/FireworkRules.hpp"
 #include "world/inventory/request/Actions.hpp"
 
 #include <algorithm>
@@ -114,6 +115,28 @@ namespace perlin::server::stackrequest {
         if (!from || IsResult(type))
             return false;
         work.consumed.push_back({type, action.source.slot, *from, action.count});
+        if (work.recipe && work.recipe->output == "firework_star" &&
+            work.recipe->identifier.starts_with("minecraft:firework_star_")) {
+            if (work.inventory.output.count != work.times || action.count % work.times != 0)
+                return false;
+            size_t slots = 0;
+            fireworks::StarIngredients inputs;
+            for (const auto& used : work.consumed) {
+                slots += used.count / work.times;
+                if (!inputs.Add(used.item, used.count / work.times))
+                    return false;
+            }
+            if (slots == work.recipe->input.size() && !inputs.Finish(work.inventory.output))
+                return false;
+        }
+        if (work.recipe && work.recipe->output == "firework_rocket" &&
+            ItemNameOf(from->networkId) == "minecraft:firework_star") {
+            if (work.inventory.output.count != work.times * work.recipe->outputCount ||
+                action.count % work.times != 0)
+                return false;
+            for (int n = 0; n < action.count / work.times; ++n)
+                fireworks::AddStar(work.inventory.output, *from);
+        }
         if (work.recipe && work.recipe->dyesBox && container::ShulkerItem(from->networkId)) {
             const int32_t stackId = work.inventory.output.stackId;
             work.inventory.output = from->As(work.recipe->outputId);

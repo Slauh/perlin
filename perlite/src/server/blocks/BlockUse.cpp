@@ -6,6 +6,9 @@
 #include "world/level/block/PlacementState.hpp"
 #include "server/blocks/Redstone.hpp"
 #include "server/level/SleepCycle.hpp"
+#include "server/level/ActorWorlds.hpp"
+#include "server/level/GameRules.hpp"
+#include "world/actor/combat/Blasts.hpp"
 #include "server/player/PlayerList.hpp"
 #include "world/container/Containers.hpp"
 #include "world/container/ContainerWindows.hpp"
@@ -18,9 +21,9 @@
 namespace perlin::server {
     BlockUse::BlockUse(LevelBlocks& blocks, const BlockRuleTable& table, Redstone& redstone,
                        ContainerWindows& windows, Containers& containers, const PlayerList& players,
-                       SleepCycle& sleep, BlockDrops& drops)
+                       SleepCycle& sleep, BlockDrops& drops, ActorWorlds& actors, const GameRules& rules)
         : blocks(blocks), table(table), redstone(redstone), windows(windows), containers(containers),
-          players(players), sleep(sleep), drops(drops) {}
+          players(players), sleep(sleep), drops(drops), actors(actors), rules(rules) {}
 
     bool BlockUse::Use(Session& by, const BlockPos& at) {
         const auto block = blocks.Read(at);
@@ -48,7 +51,39 @@ namespace perlin::server {
             return true;
         }
         if (name == "minecraft:bed" || name.ends_with("_bed")) {
-            sleep.LieDown(by, at.x, at.y, at.z);
+            const bool straw = name == "minecraft:straw_bed";
+            BlockPos head = at, partnerAt = at;
+            auto& registry = BlockRegistry::Instance();
+            if (const auto other = OtherHalfOf(registry, *block)) {
+                const BlockPos adjacent = at.Offset(other->offset);
+                partnerAt = adjacent;
+                const auto partner = blocks.Read(adjacent);
+                if (!partner || !IsOtherHalf(registry, *partner, *other))
+                    return false;
+                if (!registry.StateInt(*block, "head_piece_bit", 0))
+                    head = adjacent;
+            }
+            if (at.dimension == kNether || at.dimension == kEnd) {
+                if (rules.Value("respawnblocksexplode")) {
+                    auto& dimension = actors.In(at.dimension);
+                    const auto second = blocks.Read(partnerAt);
+                    if (partnerAt != at)
+                        blocks.Write(partnerAt, BlockRegistry::kAir);
+                    blocks.Write(at, BlockRegistry::kAir);
+                    if (straw) {
+                        dimension.Spawn().fallingBlock(at.x + 0.5, at.y, at.z + 0.5, *block);
+                        if (partnerAt != at && second)
+                            dimension.Spawn().fallingBlock(partnerAt.x + 0.5, partnerAt.y, partnerAt.z + 0.5,
+                                                           *second);
+                    } else {
+                        const double x = (at.x + partnerAt.x + 1.0) * 0.5;
+                        const double z = (at.z + partnerAt.z + 1.0) * 0.5;
+                        actor::Blasts(dimension.World()).explode(x, head.y + 0.5, z, 5.0f, 0, true);
+                    }
+                }
+                return true;
+            }
+            sleep.LieDown(by, head.x, head.y, head.z, !straw);
             return true;
         }
         return redstone.Use(at) || Flip(by, at, *block) || windows.Open(by, at, *block);

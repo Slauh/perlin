@@ -32,6 +32,15 @@ namespace perlin::server::structure {
         void Mob(int x, int y, int z, std::string_view id);
         // A column of nether brick goes from here down to the ground.
         void Support(int x, int z);
+        void AbandonVillage() {
+            std::erase_if(mobs, [](auto& mob) { return mob.text == "minecraft:iron_golem"; });
+            for (auto& mob : mobs)
+                if (mob.text == "minecraft:villager_v2")
+                    mob.text = "minecraft:zombie_villager_v2";
+            for (auto& block : states)
+                if (block.starts_with("torch[") || block.contains("_door[") || block.starts_with("lantern"))
+                    block = "air";
+        }
         void ShipWood(std::string_view light, std::string_view dark) {
             for (auto& state : states) {
                 if (state.starts_with("wooden_door"))
@@ -55,6 +64,17 @@ namespace perlin::server::structure {
             int x, y, z;
             std::string text;
         };
+        struct Bed {
+            int x, y, z;
+            uint8_t color;
+        };
+        void MarkBed(int x, int y, int z, uint8_t color) {
+            if (Contains(x, y, z))
+                beds.push_back({x, y, z, color});
+        }
+        const std::vector<Bed>& Beds() const {
+            return beds;
+        }
         // 0 where nothing is drawn, else one above the index of a state.
         uint8_t At(int x, int y, int z) const {
             return cells[Index(x, y, z)];
@@ -83,6 +103,7 @@ namespace perlin::server::structure {
         std::vector<uint8_t> cells;
         std::vector<std::string> states;
         std::vector<Extra> chests, mobs;
+        std::vector<Bed> beds;
         std::vector<std::pair<int, int>> supports;
     };
 

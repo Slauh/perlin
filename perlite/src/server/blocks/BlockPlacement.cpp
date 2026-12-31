@@ -1,3 +1,4 @@
+#include "world/level/EducationContent.hpp"
 #include "world/level/BetaContent.hpp"
 #include "server/blocks/BlockPlacement.hpp"
 
@@ -65,7 +66,7 @@ namespace perlin::server {
         const CatalogItem* item = held.Empty() ? nullptr : catalog.ItemById(held.networkId);
         if (by.Dead() || by.Visitor() || by.Spectator() || by.GameMode() == 2 || !there || !item)
             return refuse();
-        if (by.Rules().betaTools && !beta_content::Item(item->name, held.meta))
+        if (EducationItem(item->name) || (by.Rules().betaTools && !beta_content::Item(item->name, held.meta)))
             return refuse();
         if (itemOnBlock.Use(by, clicked, face, *item))
             return true;
@@ -201,6 +202,8 @@ namespace perlin::server {
         const ItemStack held = by.Inventory().Held();
         for (const PlannedBlock& plan : planned) {
             blocks.Write(plan.at, plan.block, plan.at == at ? BlockWrite::Placed : BlockWrite::Neighbours);
+            if (item.name == "minecraft:bed")
+                containers.SetBedColor(plan.at, static_cast<uint8_t>(held.meta));
             if (plan.water) {
                 blocks.WriteLiquid(plan.at, *plan.water);
                 blocks.Schedule(BlockTick::Flow, plan.at, 5);

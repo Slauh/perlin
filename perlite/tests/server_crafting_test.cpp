@@ -2,6 +2,8 @@
 #include "util/Log.hpp"
 #include "server/Server.hpp"
 #include "world/crafting/Recipes.hpp"
+#include "world/crafting/Crafter.hpp"
+#include "world/actor/projectile/FireworkRules.hpp"
 #include "world/inventory/ItemNbt.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "protocol/Packets.hpp"
@@ -56,6 +58,109 @@ static const CraftRecipe* FindRecipe(const std::string& output, bool smithing = 
             return &r;
     return nullptr;
 }
+static void BedAndRocketRecipes() {
+    int beds = 0, dyes = 0, rockets = 0;
+    for (const auto& r : Recipes::Instance().Crafting()) {
+        if (r.output == "bed" && r.shaped) {
+            ++beds;
+            CHECK(r.width == 3 && r.height == 2 && r.input.size() == 6);
+            if (r.input.size() != 6)
+                continue;
+            PlayerInventory inv;
+            inv.containerKind = 5;
+            std::array<ItemStack, 9> grid{};
+            auto actions = std::vector<p::ItemStackRequestActionsEntry>{Craft(r)};
+            for (int i = 0; i < 6; ++i) {
+                const auto name = i < 3 ? r.input[0].item : i == 4 ? "birch_planks" : "oak_planks";
+                grid[i + 3] = inv.craft[35 + i] = inv.MakeStack(Id(name), 1);
+                actions.push_back(Consume(C::CraftingInput, 35 + i));
+            }
+            const auto match = MatchCrafter(grid);
+            CHECK(match && match->recipe == &r);
+            grid[4] = inv.MakeStack(Id(r.outputData == 14 ? "blue_wool" : "red_wool"), 1);
+            CHECK(!MatchCrafter(grid));
+            actions.push_back(Action(T::Take, C::CraftingOutput, 50, C::HotbarAndInventory, 0, 1));
+            const auto wool = inv.craft[36];
+            inv.craft[36] = grid[4];
+            CHECK(!Apply(inv, actions));
+            CHECK(inv.main[0].Empty() && inv.craft[35].count == 1);
+            inv.craft[36] = wool;
+            CHECK(Apply(inv, actions));
+            CHECK(inv.main[0].networkId == Id("bed") && inv.main[0].meta == r.outputData);
+            CHECK(inv.craft[35].Empty() && inv.craft[40].Empty());
+            if (r.input[0].item == "red_wool")
+                CHECK(r.outputData == 14);
+        } else if (r.output == "bed" && !r.shaped) {
+            ++dyes;
+            CHECK(Recipes::Matches(r.input.front(), "minecraft:bed", 0));
+            CHECK(!Recipes::Matches(r.input.front(), "minecraft:bed", 1));
+        } else if (r.output == "firework_rocket" && !r.identifier.contains("_stars_")) {
+            ++rockets;
+            PlayerInventory inv;
+            std::vector<p::ItemStackRequestActionsEntry> actions{Craft(r)};
+            int slot = 28;
+            for (const auto& ingredient : r.input) {
+                inv.craft[slot] = inv.MakeStack(Id(ingredient.item), 1);
+                actions.push_back(Consume(C::CraftingInput, slot++));
+            }
+            actions.push_back(Action(T::Take, C::CraftingOutput, 50, C::HotbarAndInventory, 0, 3));
+            CHECK(Apply(inv, actions));
+            CHECK(inv.main[0].networkId == Id("firework_rocket") && inv.main[0].count == 3);
+            const auto spec = fireworks::Read(inv.main[0]);
+            CHECK(spec.flight == static_cast<int>(r.input.size()) - 1 && spec.stars == 0);
+        }
+    }
+    CHECK(beds == 16 && dyes == 15 && rockets == 3);
+    PlayerInventory inv;
+    inv.craft[28] = inv.MakeStack(Id("paper"), 1);
+    inv.craft[29] = inv.MakeStack(Id("gunpowder"), 1);
+    inv.craft[30] = inv.MakeStack(Id("firework_star"), 1);
+    inv.craft[30].extraNbt = fireworks::Star(1);
+    for (const auto& r : Recipes::Instance().Crafting())
+        if (r.identifier == "minecraft:firework_rocket_1_stars_1") {
+            CHECK(Apply(inv, {Craft(r), Consume(C::CraftingInput, 28), Consume(C::CraftingInput, 29),
+                              Consume(C::CraftingInput, 30),
+                              Action(T::Take, C::CraftingOutput, 50, C::HotbarAndInventory, 0, 3)}));
+        }
+    CHECK(fireworks::Read(inv.main[0]).stars == 1);
+
+    PlayerInventory table;
+    table.containerKind = 5;
+    std::array<ItemStack, 9> grid{};
+    const char* ingredients[] = {"gunpowder", "red_dye", "blue_dye", "diamond", "glowstone_dust", "feather"};
+    for (int i = 0; i < 6; ++i)
+        grid[i] = table.craft[32 + i] = table.MakeStack(Id(ingredients[i]), 1);
+    const auto match = MatchCrafter(grid);
+    CHECK(match && match->recipe->output == "firework_star");
+    if (!match)
+        return;
+    auto actions = std::vector<p::ItemStackRequestActionsEntry>{Craft(*match->recipe)};
+    for (int i = 0; i < 6; ++i)
+        actions.push_back(Consume(C::CraftingInput, 32 + i));
+    actions.push_back(Action(T::Take, C::CraftingOutput, 50, C::HotbarAndInventory, 0, 1));
+    CHECK(Apply(table, actions));
+    grid[6] = table.MakeStack(Id("gold_nugget"), 1);
+    CHECK(!MatchCrafter(grid));
+    grid = {};
+    grid[0] = table.craft[32] = std::exchange(table.main[0], {});
+    grid[1] = table.craft[33] = table.MakeStack(Id("green_dye"), 1);
+    const auto fade = MatchCrafter(grid);
+    CHECK(fade && fade->recipe->output == "firework_star");
+    if (!fade)
+        return;
+    CHECK(Apply(table, {Craft(*fade->recipe), Consume(C::CraftingInput, 32), Consume(C::CraftingInput, 33),
+                        Action(T::Take, C::CraftingOutput, 50, C::HotbarAndInventory, 0, 1)}));
+    const auto tag = ItemTag(table.main[0]);
+    const auto* star = tag.Find("FireworksItem");
+    CHECK(star && star->Int("FireworkType") == 4 && star->Int("FireworkTrail") && star->Int("FireworkFlicker"));
+    if (star) {
+        const auto* colors = star->Find("FireworkColor");
+        const auto* fades = star->Find("FireworkFade");
+        CHECK(colors && colors->bytes.size() == 2 && colors->bytes[0] == 1 && colors->bytes[1] == 4);
+        CHECK(fades && fades->bytes.size() == 1 && fades->bytes.front() == 2);
+    }
+}
+
 static void Smithing() {
     auto* upgrade = FindRecipe("netherite_chestplate", true);
     auto* trim = FindRecipe("trim", true);
@@ -226,6 +331,7 @@ int main(int argc, char** argv) {
     CHECK(MaxDurability(Id("netherite_chestplate")) == 592);
     Smithing();
     OrdinaryCrafting(pack);
+    BedAndRocketRecipes();
     int16_t out = 0;
     uint16_t meta = 0;
     CHECK(BrewResult(Id("potion"), 4, Id("glistering_melon_slice"), out, meta) && meta == 21 &&

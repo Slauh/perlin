@@ -1,4 +1,5 @@
 #include "util/Env.hpp"
+#include "world/item/FireworkCraft.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "world/movement/StatusEffect.hpp"
@@ -21,6 +22,12 @@ namespace perlin {
         bool TagMatches(std::string_view tag, std::string_view full) {
             const std::string_view t = tag.starts_with("minecraft:") ? tag.substr(10) : tag;
             const std::string_view n = full.starts_with("minecraft:") ? full.substr(10) : full;
+            if (t == "dyes")
+                return n.ends_with("_dye");
+            if (t == "mob_heads")
+                return n == "skeleton_skull" || n == "wither_skeleton_skull" || n == "zombie_head" ||
+                       n == "creeper_head" || n == "player_head" || n == "dragon_head" || n == "piglin_head" ||
+                       n == "skull";
             if (t == "planks")
                 return n.ends_with("_planks");
             if (t == "logs" || t == "logs_that_burn" || t.contains("_logs"))
@@ -52,7 +59,7 @@ namespace perlin {
             return TagMatches(tag, item.name);
         if (name != item.name)
             return false;
-        return meta == 0x7fff || meta < 0 || meta == item.aux || item.aux == 0;
+        return meta == 0x7fff || meta < 0 || meta == item.aux;
     }
 
     void bedrock::InventoryState::RecomputeOutput() {
@@ -93,31 +100,39 @@ namespace perlin {
             return true;
         };
 
-        // A tag and an exact item can both match the same cell. Backtrack
-        // when an earlier choice leaves no match for a later ingredient.
+        // Reassign overlapping tag matches without enumerating permutations of identical dyes.
         const auto matchesShapeless = [&](const RecipeInfo& recipe) {
-            std::vector<const RecipeIngredientInfo*> ingredients;
-            for (const auto& ingredient : recipe.in)
-                if (!ingredient.empty)
-                    ingredients.push_back(&ingredient);
-            if (static_cast<int>(ingredients.size()) != filled)
+            std::array<const RecipeIngredientInfo*, 9> needs{};
+            int count = 0;
+            for (const auto& ingredient : recipe.in) {
+                if (ingredient.empty)
+                    continue;
+                if (count >= filled)
+                    return false;
+                needs[count++] = &ingredient;
+            }
+            if (count != filled)
                 return false;
-            std::array<bool, 9> used{};
-            std::function<bool(size_t)> place = [&](size_t index) {
-                if (index == ingredients.size())
-                    return true;
+            std::array<int, 9> owner;
+            owner.fill(-1);
+            const auto assign = [&](auto&& self, int index, unsigned& seen) -> bool {
                 for (int i = 0; i < cells; ++i) {
-                    auto& taken = used[static_cast<size_t>(i)];
-                    if (taken || cell(i).Empty() || !ingredients[index]->Matches(cell(i)))
+                    if ((seen & (1u << i)) || !needs[index]->Matches(cell(i)))
                         continue;
-                    taken = true;
-                    if (place(index + 1))
+                    seen |= 1u << i;
+                    if (owner[i] < 0 || self(self, owner[i], seen)) {
+                        owner[i] = index;
                         return true;
-                    taken = false;
+                    }
                 }
                 return false;
             };
-            return place(0);
+            for (int i = 0; i < count; ++i) {
+                unsigned seen = 0;
+                if (!assign(assign, i, seen))
+                    return false;
+            }
+            return true;
         };
 
         for (size_t ri = 0; ri < recipes.size(); ++ri) {
@@ -130,9 +145,44 @@ namespace perlin {
             } else if (!matchesShapeless(r)) {
                 continue;
             }
+            auto output = r.out;
+            const bool star = r.outInfo.name == "minecraft:firework_star" &&
+                              r.id.starts_with("minecraft:firework_star_");
+            const bool rocket = r.outInfo.name == "minecraft:firework_rocket" &&
+                                r.id.starts_with("minecraft:firework_rocket_") && r.id.contains("_stars_");
+            if (star || rocket) {
+                fireworkcraft::StarIngredients inputs;
+                std::vector<uint8_t> bytes;
+                if (const auto* original = NbtOf(output))
+                    bytes = *original;
+                bool valid = true;
+                for (int i = 0; i < cells && valid; ++i) {
+                    if (cell(i).Empty())
+                        continue;
+                    const auto* data = NbtOf(Raw(CraftGridAddress(side == 3, i)));
+                    const auto extra = data ? std::span<const uint8_t>(*data) : std::span<const uint8_t>{};
+                    if (star)
+                        valid = inputs.Add(cell(i).name, 1, extra);
+                    else if (cell(i).name == "minecraft:firework_star")
+                        fireworkcraft::AddStar(bytes, extra);
+                }
+                if (star) {
+                    uint16_t meta = 0;
+                    if (!valid || !inputs.Finish(meta, bytes))
+                        continue;
+                    output.metadata = meta;
+                }
+                if (!bytes.empty()) {
+                    auto& extra = output.extra.emplace<ItemExtraDataWithoutBlockingTick>();
+                    extra.hasNbt = decltype(extra.hasNbt)::True;
+                    auto& tag = extra.nbt.emplace();
+                    tag.version = 1;
+                    tag.nbt.bytes = std::move(bytes);
+                }
+            }
             craftedRecipe = static_cast<int>(ri);
-            game.Carried().inventory.output = r.outInfo;
-            extraRaw[inventory::kOutput - inventory::kInventoryCount] = r.out;
+            game.Carried().inventory.output = star || rocket ? ConvertItemStack(output) : r.outInfo;
+            extraRaw[inventory::kOutput - inventory::kInventoryCount] = std::move(output);
             return;
         }
     }

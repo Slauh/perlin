@@ -9,6 +9,7 @@
 #include "server/player/component/Cooldowns.hpp"
 #include "server/player/component/CrossbowHeld.hpp"
 #include "server/player/component/ItemUse.hpp"
+#include "server/player/component/Gliding.hpp"
 #include "world/actor/component/Components.hpp"
 #include "world/actor/projectile/Fishing.hpp"
 #include "world/actor/projectile/ProjectileRules.hpp"
@@ -275,6 +276,17 @@ namespace perlin::server {
         if (held.Empty())
             return false;
         const std::string name = ItemNameOf(held.networkId);
+        if (name == "minecraft:firework_rocket" && who.Is<player::Gliding>() &&
+            ItemNameOf(who.Inventory().armor[1].networkId) == "minecraft:elytra") {
+            // The client integrates the boost with the gliding movement it sends.
+            if (!who.Creative()) {
+                who.Inventory().TakeHeld(1);
+                who.SendHeldSlot();
+            }
+            for (Session* player : players.In(who.DimensionId()))
+                player->PlaySoundTo("firework.launch", who.X(), who.Y(), who.Z(), 1, 1);
+            return true;
+        }
         if (name == "minecraft:crossbow")
             return FireCrossbow(who);
         if (name == "minecraft:fishing_rod")

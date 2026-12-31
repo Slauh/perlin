@@ -162,7 +162,7 @@ namespace perlin::server {
                                  itemOnBlock, containers, players, events};
         BlockBreaking breaking{blocks,  blockRules, drops,   containers, support,
                                portals, rules,      players, events,     equipment};
-        BlockUse blockUse{blocks, blockRules, redstone, windows, containers, players, sleep, drops};
+        BlockUse blockUse{blocks, blockRules, redstone, windows, containers, players, sleep, drops, actors, rules};
 
         // What players do and what happens to them.
         BlockTouches touches;

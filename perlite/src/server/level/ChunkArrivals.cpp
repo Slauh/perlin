@@ -72,6 +72,12 @@ namespace perlin::server {
         }
         for (const GeneratedExtra& e : extras) {
             const BlockPos at{dimension, e.x, e.y, e.z};
+            if (e.kind == GeneratedExtra::BedColor) {
+                const auto block = parts.blocks.Read(at);
+                if (block && BlockRegistry::Instance().Name(*block) == "minecraft:bed")
+                    parts.containers.SetBedColor(at, e.color);
+                continue;
+            }
             if (e.kind == GeneratedExtra::FallingBlock) {
                 parts.blocks.Schedule(BlockTick::Fall, at, 3);
                 continue;

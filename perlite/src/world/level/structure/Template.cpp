@@ -130,6 +130,16 @@ namespace perlin::server::structure {
                 }
             }
             auto state = states[index];
+            if (state.starts_with("bed[")) {
+                constexpr std::string_view colors[] = {
+                    "white_bed", "orange_bed", "magenta_bed", "light_blue_bed", "yellow_bed", "lime_bed",
+                    "pink_bed", "gray_bed", "light_gray_bed", "cyan_bed", "purple_bed", "blue_bed",
+                    "brown_bed", "green_bed", "red_bed", "black_bed"};
+                const auto id = Local(palette->list[index].String("Name"));
+                const auto color = std::ranges::find(colors, id);
+                if (color != std::end(colors))
+                    b->MarkBed(x, y, z, static_cast<uint8_t>(color - colors));
+            }
             if (bricks && (state == "polished_blackstone_bricks" || state == "chiseled_polished_blackstone"))
                 bricks->push_back({x, y, z, state == "chiseled_polished_blackstone"});
             if (tag && state.empty()) {
@@ -154,7 +164,16 @@ namespace perlin::server::structure {
             const auto marker = tag->String("metadata");
             if (marker == "Villager" || marker.starts_with("minecraft:villager_v2"))
                 b->Mob(x, y, z, "minecraft:villager_v2");
+            if (path.starts_with("village/")) {
+                for (std::string_view id : {"minecraft:iron_golem", "minecraft:cat", "minecraft:cow",
+                                            "minecraft:horse", "minecraft:pig", "minecraft:sheep"})
+                    if (marker == id || (marker.starts_with(id) && marker[id.size()] == ':'))
+                        b->Mob(x, y, z, id);
+            }
             if (marker == "Zombie Villager") b->Mob(x, y, z, "minecraft:zombie_villager_v2");
+            if (marker == "cage") b->Mob(x, y, z, "minecraft:iron_golem");
+            if (marker == "Group of Allays") b->Mob(x, y, z, "minecraft:allay");
+            if (marker == "topChest") b->Loot(x, y - 1, z, "chests/pillager_outpost");
             if (marker == "pillager" || marker == "captain") b->Mob(x, y, z, "minecraft:pillager");
             if (marker == "supplyChest") b->Loot(x, y - 1, z, "chests/shipwrecksupply");
             if (marker == "mapChest") b->Loot(x, y - 1, z, "chests/shipwreck");

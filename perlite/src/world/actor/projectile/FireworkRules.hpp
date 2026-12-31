@@ -1,9 +1,47 @@
 #pragma once
 #include "world/inventory/ItemNbt.hpp"
+#include "world/item/FireworkCraft.hpp"
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace perlin::server::fireworks {
+    inline std::vector<uint8_t> PlainRocket(int flight) {
+        auto root = nbt::Value::Make(nbt::Compound);
+        auto data = nbt::Value::Make(nbt::Compound);
+        data.SetByte("Flight", static_cast<int8_t>(flight));
+        auto explosions = nbt::Value::Make(nbt::List);
+        explosions.listType = nbt::Compound;
+        data.Set("Explosions", std::move(explosions));
+        root.Set("Fireworks", std::move(data));
+        std::vector<uint8_t> bytes;
+        nbt::Write(root, nbt::Encoding::LittleEndian, bytes);
+        return bytes;
+    }
+
+    using fireworkcraft::Star;
+
+    struct StarIngredients : fireworkcraft::StarIngredients {
+        bool Add(const ItemStack& item, int count) {
+            return fireworkcraft::StarIngredients::Add(ItemNameOf(item.networkId), count, item.extraNbt);
+        }
+        bool Finish(ItemStack& output) const {
+            return fireworkcraft::StarIngredients::Finish(output.meta, output.extraNbt);
+        }
+    };
+
+    inline void AddStar(ItemStack& rocket, const ItemStack& star) {
+        fireworkcraft::AddStar(rocket.extraNbt, star.extraNbt);
+    }
+
+    inline std::vector<uint8_t> CreativeTag(std::string_view item) {
+        if (item == "minecraft:firework_rocket")
+            return PlainRocket(1);
+        if (item == "minecraft:firework_star")
+            return Star(0);
+        return {};
+    }
+
     struct Spec {
         int flight = 1, stars = 0;
     };

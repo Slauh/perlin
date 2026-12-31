@@ -51,6 +51,7 @@ namespace perlin::server::stackrequest {
         if (total <= 0 || total > 65535)
             return false;
         inventory.output = inventory.MakeStack(recipe->outputId, total);
+        inventory.output.extraNbt = recipe->outputNbt;
         inventory.output.meta = static_cast<uint16_t>(recipe->outputData);
         return true;
     }

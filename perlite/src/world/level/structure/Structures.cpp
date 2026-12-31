@@ -114,7 +114,7 @@ namespace perlin::server::structure {
         const Set kBedrockTrail{Grid::Legacy, 34, 8, 83469867, 2, kTrailRuins};
         const Set kBedrockPortal{Grid::Even, 25, 10, 40552231, 1, kNetherPortals};
         const Set kVillageSet{Grid::Triangular, 34, 8, 10387312, 5, kVillages};
-        const Set kOutpostSet{Grid::Triangular, 80, 24, 165745296, 1, kOutposts};
+        const Set kOutpostSet{Grid::Triangular, 80, 24, 165745296, 3, kOutposts};
         // In the order they are written: later sets replace earlier ones.
         const Set kOverworldSets[] = {{Grid::Triangular, 24, 8, 20083232, 3, kAncientCities},
                                       {Grid::Legacy, 34, 8, 83469867, 1, kTrailRuins},
@@ -180,6 +180,33 @@ namespace perlin::server::structure {
         });
     }
 
+    int ScatteredHeight(const Start& start, int width, int depth, bool lowest) {
+        const auto& world = start.world;
+        const auto terrain = world.terrain ? world.terrain(start.chunkX, start.chunkZ) : nullptr;
+        const auto top = [&](int x, int z) {
+            if (!terrain)
+                return world.surface(start.chunkX * 16 + x, start.chunkZ * 16 + z);
+            const auto& blocks = bedrock::Blocks::Get();
+            for (int y = world.maxY; y >= world.minY; --y) {
+                const auto block = terrain->Get(x, y, z);
+                if (block == BlockRegistry::kAir)
+                    continue;
+                const auto& entry = blocks.Entry(block);
+                if (entry.bdsSolid || entry.full || waterlog::IsWater(block))
+                    return y + 1;
+            }
+            return world.minY;
+        };
+        int sum = 0, minimum = world.maxY;
+        for (int x = 0; x < width; ++x)
+            for (int z = 0; z < depth; ++z) {
+                const int height = top(x, z);
+                minimum = std::min(minimum, height);
+                sum += std::max(0, height);
+            }
+        return lowest ? minimum : sum / (width * depth);
+    }
+
     bool Start::CenterIn(std::initializer_list<std::string_view> biomes) const {
         const int x = CenterX(), z = CenterZ();
         return world.BiomeIn(x, world.ground(x, z) - 1, z, biomes);
@@ -215,7 +242,7 @@ namespace perlin::server::structure {
                 NetherComplexInRegion(probe.seed, FloorDiv(at.x, set.spacing), FloorDiv(at.z, set.spacing));
             return Build(set.kinds[candidate.fortress], at);
         }
-        if (&set == &kOutpostSet) {
+        if (!probe.bedrockProfile && &set == &kOutpostSet) {
             constexpr int distance = 10;
             const int spacing = kVillageSet.spacing;
             for (int rx = FloorDiv(at.x - distance, spacing); rx <= FloorDiv(at.x + distance, spacing);
@@ -366,6 +393,11 @@ namespace perlin::server::structure {
                     const auto start = StartOf(i, *at);
                     if (start && TypeMatches(type, start->type)) {
                         best = d;
+                        if (probe.bedrockProfile && probe.dimension == kOverworld) {
+                            outX = start->CenterX();
+                            outZ = start->CenterZ();
+                            return;
+                        }
                         const auto& box = start->pieces.front().box;
                         outX = (box.x0 + box.x1) / 2;
                         outZ = (box.z0 + box.z1) / 2;
@@ -423,7 +455,22 @@ namespace perlin::server::structure {
                 const auto& name = piece.blueprint->name;
                 const bool street = name.starts_with("village/") &&
                     (name.contains("/streets/") || name.contains("/terminators/"));
-                if (levelsGround && !street) {
+                if (name == "pillageroutpost/watchtower_overgrown") {
+                    auto rng = ChunkRandom();
+                    const auto& b = *piece.blueprint;
+                    for (int y = 0; y < b.sizeY; ++y)
+                        for (int x = 0; x < b.sizeX; ++x)
+                            for (int z = 0; z < b.sizeZ; ++z) {
+                                const auto state = b.At(x, y, z);
+                                if (!state || rng.NextFloat() > 0.05f)
+                                    continue;
+                                const auto [u, v] = piece.WorldXZ(x, z);
+                                if (u >= baseX && u < baseX + 16 && v >= baseZ && v < baseZ + 16)
+                                    Set(u - baseX, piece.y + y, v - baseZ, piece.blocks[state - 1]);
+                            }
+                    return;
+                }
+                if (levelsGround && !street && !piece.attachment) {
                     LevelGround(piece);
                 }
                 if (piece.sandstoneFrom) {
@@ -459,7 +506,8 @@ namespace perlin::server::structure {
                                             ? std::max(topY, piece.box.y1) : piece.box.y1;
                     for (int y = piece.box.y0 + 1; y <= std::min(clearTo, probe.maxY); ++y) {
                         const uint16_t here = out.Get(x, y, z);
-                        if (here != BlockRegistry::kAir && !NameHas(here, {"water"})) {
+                        if (here != BlockRegistry::kAir && (piece.blueprint->name.starts_with("village/") ||
+                                                          !NameHas(here, {"water"}))) {
                             Set(x, y, z, BlockRegistry::kAir);
                         }
                     }
@@ -491,6 +539,8 @@ namespace perlin::server::structure {
 
             void PlaceSupports(const Piece& piece) {
                 static const uint16_t brick = BlockCatalog::Instance().DefaultBlock("nether_brick");
+                const bool stilts = piece.blueprint->name == "swamp_hut";
+                const uint16_t material = stilts ? BlockCatalog::Instance().DefaultBlock("oak_log") : brick;
                 for (const auto& [localX, localZ] : piece.blueprint->Supports()) {
                     const auto [wx, wz] = piece.WorldXZ(localX, localZ);
                     const int x = wx - baseX, z = wz - baseZ;
@@ -499,10 +549,11 @@ namespace perlin::server::structure {
                     }
                     for (int y = piece.y - 1; y > probe.minY; --y) {
                         const uint16_t here = out.Get(x, y, z);
-                        if (here != BlockRegistry::kAir && !NameHas(here, {"lava"})) {
+                        if (here != BlockRegistry::kAir && !NameHas(here, {"lava"}) &&
+                            !(stilts && NameHas(here, {"water", "seagrass", "lily_pad"}))) {
                             break;
                         }
-                        Set(x, y, z, brick);
+                        Set(x, y, z, material);
                     }
                 }
             }
@@ -524,19 +575,44 @@ namespace perlin::server::structure {
                     }
                     for (int y = 0; y < blueprint.sizeY; ++y) {
                         if (const uint8_t state = blueprint.At(localX, y, localZ)) {
-                            Set(x, floor + y, z, piece.blocks[state - 1]);
+                            auto block = piece.blocks[state - 1];
+                            if (street && y == 0 && NameHas(out.Get(x, floor, z), {"water"}) &&
+                                NameHas(block, {"grass_path"})) {
+                                const auto& name = blueprint.name;
+                                const auto wood = name.contains("/savanna/") ? "acacia_planks" :
+                                    name.contains("/snowy/") || name.contains("/taiga/") ? "spruce_planks" :
+                                    name.contains("/desert/") ? "jungle_planks" : "oak_planks";
+                                block = BlockCatalog::Instance().DefaultBlock(wood);
+                            }
+                            Set(x, floor + y, z, block);
                         }
                     }
                 });
             }
 
+            bedrock::MersenneTwister ChunkRandom() const {
+                const auto seed = static_cast<uint32_t>(probe.seed);
+                return bedrock::MersenneTwister(bedrock::DecorationSeed(
+                    seed, bedrock::LargeFeatureMultipliers(seed), baseX >> 4, baseZ >> 4));
+            }
+
             void PlaceExtras(const Piece& piece) {
-                const auto inChunk = [&](const Blueprint::Extra& extra, auto&& visit) {
+                const auto inChunk = [&](const auto& extra, auto&& visit) {
                     const auto [wx, wz] = piece.WorldXZ(extra.x, extra.z);
                     if (wx >= baseX && wx <= baseX + 15 && wz >= baseZ && wz <= baseZ + 15) {
                         visit(wx, piece.y + extra.y, wz);
                     }
                 };
+                for (const auto& bed : piece.blueprint->Beds()) {
+                    inChunk(bed, [&](int x, int y, int z) {
+                        auto& extra = out.generated.emplace_back();
+                        extra.kind = GeneratedExtra::BedColor;
+                        extra.x = x;
+                        extra.y = y;
+                        extra.z = z;
+                        extra.color = bed.color;
+                    });
+                }
                 for (const auto& chest : piece.blueprint->Chests()) {
                     inChunk(chest, [&](int x, int y, int z) {
                         out.generated.push_back({GeneratedExtra::Loot, x, y, z, std::string(chest.text)});
@@ -545,7 +621,10 @@ namespace perlin::server::structure {
                 for (const auto& mob : piece.blueprint->Mobs()) {
                     inChunk(mob, [&](int x, int y, int z) {
                         Set(x - baseX, y, z - baseZ, BlockRegistry::kAir);
-                        out.generated.push_back({GeneratedExtra::Entity, x, y, z, std::string(mob.text)});
+                        const int count = mob.text == "minecraft:allay" &&
+                            piece.blueprint->name.starts_with("pillageroutpost/") ? 1 + ChunkRandom().NextInt(3) : 1;
+                        for (int i = 0; i < count; ++i)
+                            out.generated.push_back({GeneratedExtra::Entity, x, y, z, std::string(mob.text)});
                     });
                 }
             }

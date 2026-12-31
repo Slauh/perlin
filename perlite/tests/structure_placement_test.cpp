@@ -1,10 +1,12 @@
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/levelgen/GeneratorBiomes.hpp"
 #include "world/level/structure/Structures.hpp"
+#include "world/level/structure/kinds/Kinds.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <tuple>
 
 using namespace perlin::server;
 using namespace perlin::server::structure;
@@ -90,24 +92,40 @@ int main(int argc, char** argv) {
         return Fail("a village has a well and at least four houses");
     }
     std::map<std::pair<int, int>, ChunkColumn> placed;
-    size_t villagers = 0, expected = 0;
+    std::map<std::tuple<int, int, int, std::string>, int> emitted, expected;
+    std::map<std::tuple<int, int, int>, uint8_t> beds, colors;
     for (const Piece& piece : village->pieces) {
-        expected += piece.blueprint->Mobs().size();
+        for (const auto& bed : piece.blueprint->Beds()) {
+            auto [bx, bz] = piece.WorldXZ(bed.x, bed.z);
+            beds[{bx, piece.y + bed.y, bz}] = bed.color;
+        }
+        for (const auto& mob : piece.blueprint->Mobs()) {
+            auto [mx, mz] = piece.WorldXZ(mob.x, mob.z);
+            ++expected[{mx, piece.y + mob.y, mz, mob.text}];
+        }
     }
-    for (int dx = -4; dx <= 4; ++dx) {
-        for (int dz = -4; dz <= 4; ++dz) {
+    const int minX = (village->box.x0 >> 4) - cx, maxX = (village->box.x1 >> 4) - cx;
+    const int minZ = (village->box.z0 >> 4) - cz, maxZ = (village->box.z1 >> 4) - cz;
+    for (int dx = minX; dx <= maxX; ++dx) {
+        for (int dz = minZ; dz <= maxZ; ++dz) {
             ChunkColumn column = FlatChunk();
             plains.Place(cx + dx, cz + dz, column);
-            villagers += static_cast<size_t>(
-                std::ranges::count(column.generated, "minecraft:villager_v2", &GeneratedExtra::text));
+            for (const auto& extra : column.generated)
+                if (extra.kind == GeneratedExtra::Entity)
+                    ++emitted[{extra.x, extra.y, extra.z, extra.text}];
+            for (const auto& extra : column.generated)
+                if (extra.kind == GeneratedExtra::BedColor)
+                    colors[{extra.x, extra.y, extra.z}] = extra.color;
             placed.emplace(std::pair(dx, dz), std::move(column));
         }
     }
-    if (villagers != expected) {
-        return Fail("each villager must appear in exactly one chunk");
+    if (beds.empty() || beds != colors)
+        return Fail("village beds must retain the template colors across chunk boundaries");
+    if (expected.empty() || emitted != expected) {
+        return Fail("each village mob must appear in exactly one chunk");
     }
-    for (int dx = 4; dx >= -4; --dx) {
-        for (int dz = 4; dz >= -4; --dz) {
+    for (int dx = maxX; dx >= minX; --dx) {
+        for (int dz = maxZ; dz >= minZ; --dz) {
             ChunkColumn column = FlatChunk();
             again.Place(cx + dx, cz + dz, column);
             if (!SameBlocks(column, placed.at({dx, dz}))) {
@@ -120,6 +138,59 @@ int main(int argc, char** argv) {
     if (!desert.Locate("desert_pyramid", 0, 0, 100, x, z) || desert.Locate("swamp_hut", 0, 0, 100, x, z)) {
         return Fail("the biome decides which temple is built");
     }
+    // BDS 1.26.71.1 reports this temple start for seed 12345. Control the biome
+    // separately to test placement and coordinates without depending on terrain noise.
+    if (!desert.Locate("temple", 552, 648, 0, x, z) || x != 552 || z != 648)
+        return Fail("temple locate should return the start chunk center");
+    struct Observation {
+        int seed, x, z;
+    };
+    for (auto probe : {Observation{42, 712, 1160}, {-67890, 632, -1496}, {928314, -312, -808}}) {
+        auto world = FlatWorld("desert");
+        world.seed = probe.seed;
+        const StructureGenerator temples(world);
+        if (!temples.Locate("temple", probe.x, probe.z, 0, x, z) || x != probe.x || z != probe.z)
+            return Fail("temple start differs from BDS 1.26.71.1");
+    }
+    auto dunes = FlatWorld("desert");
+    dunes.surface = [](int u, int v) {
+        return u == 7 && v == 9 ? 64 : 70;
+    };
+    Start pyramid(dunes, 0, 0);
+    BuildDesertPyramid(pyramid);
+    if (pyramid.pieces.size() != 1)
+        return Fail("missing pyramid");
+    const auto& piece = pyramid.pieces.front();
+    if (piece.turns != 0 || piece.y + 14 != 64 - pyramid.PopulationRandom().NextInt(3) ||
+        piece.blueprint->Chests().size() != 4)
+        return Fail("pyramid height, orientation or chest count");
+    const auto blockAt = [&](int u, int h, int v) {
+        const auto cell = piece.blueprint->At(u, h, v);
+        return cell ? piece.blocks[cell - 1] : uint16_t(0);
+    };
+    const auto id = [](const char* name) {
+        return BlockCatalog::Instance().DefaultBlock(name);
+    };
+    if (blockAt(10, 3, 10) != id("stone_pressure_plate") || blockAt(10, 2, 10) != id("cut_sandstone") ||
+        blockAt(10, 14, 10) != id("blue_terracotta"))
+        return Fail("pyramid trap or floor");
+    for (int u = 9; u <= 11; ++u)
+        for (int v = 9; v <= 11; ++v)
+            if (blockAt(u, 1, v) != id("tnt"))
+                return Fail("pyramid TNT layer");
+    int brushable = 0;
+    for (int u = 13; u <= 19; ++u)
+        for (int v = 10; v <= 16; ++v)
+            for (int h = 11; h <= 14; ++h)
+                brushable += blockAt(u, h, v) == id("suspicious_sand");
+    if (brushable < 6 || brushable > 8)
+        return Fail("pyramid archaeology room");
+    auto swamp = FlatWorld("swamp");
+    Start hut(swamp, -1, 2);
+    BuildSwampHut(hut);
+    if (hut.pieces.size() != 1 || hut.pieces[0].y != 71 || hut.pieces[0].turns != 0 ||
+        hut.pieces[0].blueprint->Supports().size() != 4 || hut.pieces[0].blueprint->Mobs().size() != 2)
+        return Fail("swamp hut height, orientation, supports or inhabitants");
     std::printf("Turned blueprints, whole villages in any chunk order and temples by biome passed\n");
     return 0;
 }

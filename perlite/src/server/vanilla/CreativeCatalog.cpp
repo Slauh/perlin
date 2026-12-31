@@ -1,3 +1,5 @@
+#include "world/actor/projectile/FireworkRules.hpp"
+#include "world/level/EducationContent.hpp"
 #include "world/level/BetaContent.hpp"
 #include "server/vanilla/CreativeCatalog.hpp"
 #include "server/vanilla/CreativeCatalogData.hpp"
@@ -16,8 +18,15 @@ namespace perlin::server {
             stack.blockRuntimeId = item.block ? catalog.BlockHashForItem(item, meta) : 0;
             if (stack.networkId == net::context::ShieldItemID())
                 stack.extra = ItemExtraDataWithBlockingTick{};
-            else
-                stack.extra = ItemExtraDataWithoutBlockingTick{};
+            else {
+                auto& extra = stack.extra.emplace<2>();
+                if (auto bytes = fireworks::CreativeTag(item.name); !bytes.empty()) {
+                    extra.hasNbt = decltype(extra.hasNbt)::True;
+                    auto& tag = extra.nbt.emplace();
+                    tag.version = 1;
+                    tag.nbt.bytes = std::move(bytes);
+                }
+            }
             return stack;
         }
     }
@@ -33,7 +42,7 @@ namespace perlin::server {
             const size_t first = out.packet.items.size();
             for (size_t i = def.first; i < def.first + def.count; ++i) {
                 const auto& spec = creative_data::kItems[i];
-                if (betaWorld && !beta_content::Item(spec.name, spec.meta))
+                if (EducationItem(spec.name) || (betaWorld && !beta_content::Item(spec.name, spec.meta)))
                     continue;
                 const CatalogItem* item = catalog.ItemByName(spec.name);
                 if (!item) {
@@ -72,7 +81,7 @@ namespace perlin::server {
         if (betaWorld)
             return out;
         for (const auto& item : catalog.Items()) {
-            if (!item.custom)
+            if (!item.custom || EducationItem(item.name))
                 continue;
             if (groupIndex == out.packet.groups.size()) {
                 CreativeContentPacketGroupsEntry group;

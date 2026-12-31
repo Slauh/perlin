@@ -9,6 +9,7 @@
 #include "server/player/PlayerList.hpp"
 #include "world/actor/mob/MobRegistry.hpp"
 #include "world/actor/component/Boat.hpp"
+#include "world/actor/projectile/Flight.hpp"
 #include "world/level/block/Waterlog.hpp"
 #include "world/level/block/BlockCatalog.hpp"
 #include "world/level/block/Blocks.hpp"
@@ -36,6 +37,23 @@ namespace perlin::server {
 
     bool ItemOnBlock::Use(Session& by, const BlockPos& at, int face, const CatalogItem& item) {
         const std::string& n = item.name;
+        if (n == "minecraft:firework_rocket") {
+            const auto spot = at.Beside(face);
+            const auto space = blocks.Read(spot);
+            if (!space || BlockSolid(*space) || !by.Rules().CanBuild(spot.y) || !by.InReach(at.x, at.y, at.z))
+                return false;
+            const auto& held = by.Inventory().Held();
+            const auto rocket = actors.In(at.dimension)
+                                    .Spawn()
+                                    .projectile(actor::ProjectileType::Firework, spot.x + 0.5, spot.y + 0.1,
+                                                spot.z + 0.5, 0.0, 0.65, 0.0, by.Id(), false, &held);
+            if (!rocket)
+                return false;
+            TakeOne(by);
+            for (Session* player : players.In(at.dimension))
+                player->PlaySoundTo("firework.launch", spot.x + 0.5, spot.y + 0.1, spot.z + 0.5, 1, 1);
+            return true;
+        }
         if (n.ends_with("_hoe")) {
             bool wear = false;
             if (!growth.Till(at, wear))

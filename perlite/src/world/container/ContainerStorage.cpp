@@ -5,6 +5,7 @@
 #include "server/player/PlayerList.hpp"
 #include "world/inventory/ItemNbt.hpp"
 #include "world/level/storage/WorldStorage.hpp"
+#include "world/level/block/Blocks.hpp"
 
 #include <algorithm>
 #include <map>
@@ -15,6 +16,8 @@ namespace perlin::server {
     }
 
     bool Containers::Writes(const std::string& actorId) const {
+        if (actorId == "Bed")
+            return true;
         return std::ranges::any_of(behaviours, [&](const auto& behaviour) {
             return behaviour && !actorId.empty() && actorId == behaviour->shape.actorId;
         });
@@ -37,6 +40,16 @@ namespace perlin::server {
                 e.SetString("PerliteMachineData", c.modData);
             behaviour.Save(c, e);
             byChunk[KeyOf(at)].push_back(std::move(e));
+        }
+        for (const auto& [at, color] : bedColors) {
+            auto bed = nbt::Value::Make(nbt::Compound);
+            bed.SetString("id", "Bed");
+            bed.SetInt("x", at.x);
+            bed.SetInt("y", at.y);
+            bed.SetInt("z", at.z);
+            bed.SetByte("isMovable", 1);
+            bed.SetByte("color", color);
+            byChunk[KeyOf(at)].push_back(std::move(bed));
         }
         chunksWithActors.clear();
         for (auto& [key, actors] : byChunk) {
@@ -68,6 +81,15 @@ namespace perlin::server {
                 continue;
             }
             const auto block = blocks.Read(at);
+            if (e.String("id") == "Bed" && at.Chunk() == chunk && block &&
+                BlockRegistry::Instance().Name(*block) == "minecraft:bed") {
+                if (!bedColors.contains(at))
+                    SetBedColor(at, static_cast<uint8_t>(e.Int("color", 14)));
+                for (Session* player : players.In(dimension))
+                    if (player->HasSent(chunk))
+                        SendActor(*player, at);
+                continue;
+            }
             const int kind = block ? rules[*block].container : container::None;
             if (at.Chunk() != chunk || !container::Persistent(kind) || containers.contains(at) ||
                 e.String("id") != BehaviourOf(kind).shape.actorId)

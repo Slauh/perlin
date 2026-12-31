@@ -1,6 +1,7 @@
 #include "test_util.hpp"
 #include "support/LoopbackClient.hpp"
 #include "network/session/Session.hpp"
+#include "server/player/component/Gliding.hpp"
 #include "world/container/ContainerKind.hpp"
 #include "world/crafting/Crafter.hpp"
 #include "world/inventory/ItemNbt.hpp"
@@ -249,6 +250,20 @@ int main() {
         CHECK(p->Inventory().container[1].Empty() && p->Inventory().container[2].Empty());
         CHECK(p->Inventory().crafterDisabled == 6);
         s.windows.Close(*p);
+        // Both halves of a placed bed must retain the crafted color across a save.
+        const auto* bed = cat.ItemByName("minecraft:bed");
+        CHECK(bed);
+        if (!bed)
+            return 1;
+        for (int x = 10; x <= 12; ++x)
+            for (int z = 6; z <= 8; ++z)
+                set(x, 79, z, block("stone"));
+        auto& held = p->Inventory().HeldRef();
+        held = p->Inventory().MakeStack(bed->networkId, 1);
+        held.meta = 11;
+        CHECK(s.placement.Place(*p, {0, 11, 79, 7}, 1, 1.0));
+        CHECK(held.Empty());
+        CHECK(s.containers.BedColor({0, 11, 80, 7}) == 11);
         s.saver.Save();
         a.endpoint->Close();
         b.endpoint->Close();
@@ -266,6 +281,37 @@ int main() {
         s.dimensions.World(kOverworld).Load({0, 0});
         s.dimensions.World(kOverworld).Load({1, 0});
         a.Settle(4);
+        int blue = 0;
+        for (int x = 10; x <= 12; ++x)
+            for (int z = 6; z <= 8; ++z)
+                blue += s.containers.BedColor({0, x, 80, z}) == 11;
+        CHECK(blue == 2);
+        const auto& catalog = BlockCatalog::Instance();
+        const auto* rocket = catalog.ItemByName("minecraft:firework_rocket");
+        const auto* elytra = catalog.ItemByName("minecraft:elytra");
+        CHECK(rocket && elytra);
+        if (!rocket || !elytra)
+            return 1;
+        auto& inv = p->Inventory();
+        inv.HeldRef() = inv.MakeStack(rocket->networkId, 2);
+        inv.armor[1] = inv.MakeStack(elytra->networkId, 1);
+        p->Put<player::Gliding>();
+        CHECK(s.ranged.Throw(*p));
+        CHECK(inv.Held().count == 1);
+        p->Drop<player::Gliding>();
+        p->Teleport(9.5, 81.62, 7.5);
+        s.blocks.Write({0, 8, 79, 8}, block("stone"));
+        CHECK(s.itemOnBlock.Use(*p, {0, 8, 79, 8}, 1, *rocket));
+        CHECK(inv.Held().Empty());
+        const CommandScope scope{s.players, s.spawn, nullptr};
+        const auto& give = s.commands.All().at("give");
+        const auto accepts = [&](const char* item) {
+            return MatchCommand(scope, p, "give", give.overloads, std::string("CrafterA ") + item).ok;
+        };
+        CHECK(accepts("firework_rocket"));
+        CHECK(!accepts("element_1"));
+        CHECK(!accepts("minecraft:element_118"));
+        CHECK(!accepts("chemical_heat"));
         p->Teleport(9.5, 81.62, 7.5);
         if (!open(s, *p, 9, 80, 5, 9))
             return 1;

@@ -26,7 +26,7 @@ def main():
     p.add_argument('--min-chunk-z', type=int, default=-4)
     p.add_argument('--max-chunk-z', type=int, default=4)
     p.add_argument('--dimension', choices=('overworld', 'nether', 'the_end'), default='overworld')
-    p.add_argument('--server-version', default='1.26.66.1')
+    p.add_argument('--server-version', default='1.26.71.1')
     p.add_argument('--timeout', type=int, default=180, help='seconds per startup/tile/save')
     a = p.parse_args()
     base = a.bds_dir.resolve(); output = a.output_world.resolve()

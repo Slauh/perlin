@@ -78,6 +78,11 @@ namespace perlin::server {
     void Containers::OnBlockChanged(const BlockChange& change) {
         if (change.before == change.after)
             return;
+        if (!bedColors.empty() && bedColors.contains(change.at) &&
+            !bedrock::Blocks::Get().SameKind(change.before, change.after)) {
+            bedColors.erase(change.at);
+            chunksWithActors.insert(KeyOf(change.at));
+        }
         const int before = rules[change.before].container, after = rules[change.after].container;
         const bool colours = before == container::Chest || before == container::Shulker;
         if (before == after && !(colours && !bedrock::Blocks::Get().SameKind(change.before, change.after)))
@@ -241,7 +246,33 @@ namespace perlin::server {
         return behaviour.Reading(both);
     }
 
+    void Containers::SetBedColor(const BlockPos& at, uint8_t color) {
+        bedColors[at] = color & 15;
+        chunksWithActors.insert(KeyOf(at));
+    }
+
+    uint8_t Containers::BedColor(const BlockPos& at) const {
+        const auto it = bedColors.find(at);
+        return it == bedColors.end() ? 14 : it->second;
+    }
+
     void Containers::SendActor(Session& to, const BlockPos& at) const {
+        if (const auto it = bedColors.find(at); it != bedColors.end()) {
+            nbt::Writer w(nbt::Encoding::Network);
+            w.BeginRoot();
+            w.PutString("id", "Bed");
+            w.PutInt("x", at.x);
+            w.PutInt("y", at.y);
+            w.PutInt("z", at.z);
+            w.PutByte("isMovable", 1);
+            w.PutByte("color", it->second);
+            w.EndCompound();
+            proto::BlockEntityDataPacket packet;
+            packet.position = {at.x, at.y, at.z};
+            packet.nbt.bytes = std::move(w.Bytes());
+            to.Send(packet);
+            return;
+        }
         const BlockContainer* c = Find(at);
         if (!c)
             return;
@@ -265,6 +296,9 @@ namespace perlin::server {
     void Containers::SendActors(Session& to, ChunkPos chunk) const {
         if (!chunksWithActors.contains({to.DimensionId(), chunk.x, chunk.z}))
             return;
+        for (const auto& [at, color] : bedColors)
+            if (at.dimension == to.DimensionId() && at.Chunk() == chunk)
+                SendActor(to, at);
         for (const auto& [at, c] : containers)
             if (at.dimension == to.DimensionId() && at.Chunk() == chunk &&
                 (c.kind != container::Chest || c.partner))

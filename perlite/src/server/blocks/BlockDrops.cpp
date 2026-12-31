@@ -41,6 +41,17 @@ namespace perlin::server {
             const double vx = jitter(rng) * 0.4, vz = jitter(rng) * 0.4;
             items.Spawn(stack, {at.dimension, x, at.y + 0.25, z, vx, 0.2, vz});
         };
+        // Breaking either half removes its partner without a second loot roll.
+        if (name == "minecraft:bed" && tool.explosionRadius <= 0) {
+            if (const auto* bed = catalog.ItemByName(name)) {
+                ItemStack stack;
+                stack.networkId = bed->networkId;
+                stack.count = 1;
+                stack.meta = containers.BedColor(at);
+                spill(stack);
+            }
+            return;
+        }
         if (config.Beta() && (name.ends_with("_leaves") || name == "minecraft:iron_ore" ||
                               name == "minecraft:gold_ore")) {
             std::string drop = name;

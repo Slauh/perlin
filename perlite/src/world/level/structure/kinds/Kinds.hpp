@@ -21,6 +21,7 @@ namespace perlin::server::structure {
     void BuildMonument(Start& start);
     void BuildMansion(Start& start);
     void BuildStronghold(Start& start);
+    int ScatteredHeight(const Start& start, int width, int depth, bool lowest = false);
     void BuildDesertPyramid(Start& start);
     void BuildJunglePyramid(Start& start);
     void BuildSwampHut(Start& start);

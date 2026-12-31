@@ -114,9 +114,10 @@ int main(int argc, char** argv) {
         perlin::nbt::Value level;
         uint32_t storageVersion = 0;
         LevelInfo info;
-        if (manifest["server_version"].str() != "1.26.66.1" ||
+        const auto version = manifest["server_version"].str();
+        if ((version != "1.26.66.1" && version != "1.26.71.1") ||
             !perlin::ReadLevelDat(world / "level.dat", level, storageVersion)) {
-            std::cerr << "Comparison requires a BDS 1.26.66.1 capture and a readable level.dat\n";
+            std::cerr << "Comparison requires a BDS 1.26.66.1 or 1.26.71.1 capture and a readable level.dat\n";
             return 1;
         }
         WorldStorage::ReadLevelTags(level, info);
@@ -135,8 +136,12 @@ int main(int argc, char** argv) {
                 return WorldStorage::ChunkKey(dim, pos, tag);
             };
             bool ok = (db.Get(key(44), value) || db.Get(key(118), value)) && !value.empty();
+            const char* step = "version";
+            if (ok) step = "finalization";
             ok = ok && db.Get(key(54), value) && value == std::string("\x02\0\0\0", 4);
+            if (ok) step = "biomes";
             ok = ok && db.Get(key(43), value) && WorldStorage::DecodeBiomeData(value, dim, column);
+            if (ok) step = "subchunk";
             for (int s = 0; ok && s < range.SectionCount(); ++s) {
                 auto sub = key(47);
                 sub.push_back(static_cast<char>(static_cast<int8_t>((range.minY >> 4) + s)));
@@ -152,7 +157,7 @@ int main(int argc, char** argv) {
             }
             if (!ok) {
                 if (failed < 32)
-                    std::cerr << "Missing, unfinished or unreadable chunk " << x << ',' << z << '\n';
+                    std::cerr << "Missing, unfinished or unreadable chunk " << x << ',' << z << " (" << step << ")\n";
                 ++failed;
             } else {
                 ++checked;

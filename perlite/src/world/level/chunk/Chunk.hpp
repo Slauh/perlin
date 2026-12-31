@@ -21,12 +21,14 @@ namespace perlin::server {
             DungeonSpawner,
             RestoredSpawner,
             Spring,
-            FallingBlock
+            FallingBlock,
+            BedColor
         } kind = Loot;
         int x = 0, y = 0, z = 0;
         std::string text;
         uint8_t slot = 0, count = 0;
         int32_t lootSeed = -1;
+        uint8_t color = 0;
     };
 
     // The blocks and biomes of a chunk. Copies share their sections until one of them is written.
