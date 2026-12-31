@@ -270,7 +270,8 @@ namespace perlin::screen {
                     std::clamp<size_t>(slots ? static_cast<size_t>(slots->NumberOr()) : 27, 1, 54));
                 view.chestRows = view.chestItems.size() > 27 ? largeChestRows : smallChestRows;
                 view.title = text(root, "title", "");
-                view.chestScreen = ui::ChestScreenName("container.chest", view.chestRows);
+                // The game opens the menus of servers in this screen, whatever their size.
+                view.chestScreen = ui::ChestScreenName("container.chest", smallChestRows);
                 const auto* items = root.Find("items");
                 for (size_t i = 0; items && i < view.chestItems.size(); ++i) {
                     const auto* entry = items->Find(std::to_string(i));
