@@ -472,7 +472,8 @@ namespace perlin::entity {
             if (li == outlineLineStart)
                 outlineFirstPiece = pieces.size();
             const double len = glm::length(l.b - l.a);
-            const int n = len > 8.0 ? static_cast<int>(std::ceil(len / 8.0)) : 1;
+            constexpr double most = 256; // pieces, of lines longer than the view
+            const int n = len > 8.0 ? static_cast<int>(std::min(std::ceil(len / 8.0), most)) : 1;
             const uint32_t endColour = l.colourEnd ? l.colourEnd : l.colour;
             for (int i = 0; i < n; i++) {
                 const double t0 = static_cast<double>(i) / n, t1 = static_cast<double>(i + 1) / n;

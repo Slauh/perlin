@@ -15,6 +15,12 @@ namespace perlin {
 
         constexpr size_t kMaxLinesPerPlugin = 20000;
 
+        // False for infinity and NaN too.
+        bool InWorld(const glm::dvec3& at) {
+            constexpr double edge = 3.2e7;
+            return std::abs(at.x) <= edge && std::abs(at.y) <= edge && std::abs(at.z) <= edge;
+        }
+
         void AddBoxLines(std::vector<entity::EntityRenderer::FrameIn::ModLine>& out, const abi::WorldBox& b) {
             const glm::dvec3 lo(std::min(b.x0, b.x1), std::min(b.y0, b.y1), std::min(b.z0, b.z1));
             const glm::dvec3 hi(std::max(b.x0, b.x1), std::max(b.y0, b.y1), std::max(b.z0, b.z1));
@@ -100,7 +106,7 @@ namespace perlin {
 
         scope.Register(Op::PlayerTeleport, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const abi::TeleportRequest t = r.read<abi::TeleportRequest>();
-            if (!r.Ok() || !std::isfinite(t.x) || !std::isfinite(t.y) || !std::isfinite(t.z))
+            if (!r.Ok() || !InWorld({t.x, t.y, t.z}))
                 return Status::BadArguments;
             deps.player.ModTeleport(t.x, t.y, t.z, t.keepVelocity);
             return Status::Ok;
@@ -140,6 +146,8 @@ namespace perlin {
             for (const abi::WorldLine& l : in.lines) {
                 if (set.lines.size() >= kMaxLinesPerPlugin)
                     break;
+                if (!InWorld({l.x1, l.y1, l.z1}) || !InWorld({l.x2, l.y2, l.z2}))
+                    continue;
                 set.lines.push_back(
                     {{l.x1, l.y1, l.z1}, {l.x2, l.y2, l.z2}, l.color, std::clamp(l.width, 0.1f, 16.0f)});
             }
@@ -157,6 +165,8 @@ namespace perlin {
             for (abi::WorldBox b : in.boxes) {
                 if (set.lines.size() + 12 > kMaxLinesPerPlugin)
                     break;
+                if (!InWorld({b.x0, b.y0, b.z0}) || !InWorld({b.x1, b.y1, b.z1}))
+                    continue;
                 b.width = std::clamp(b.width, 0.1f, 16.0f);
                 AddBoxLines(set.lines, b);
             }

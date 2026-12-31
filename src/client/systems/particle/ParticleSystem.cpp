@@ -1093,7 +1093,10 @@ namespace perlin::particle {
     }
 
     void ParticleSystem::Ambient(const WorldAccess& world, const glm::dvec3& around) {
-        if (!world.level)
+        // Servers and mods can move the player anywhere, also where blocks have no whole coordinates.
+        constexpr double edge = 3.2e7;
+        if (!world.level ||
+            !(std::abs(around.x) <= edge && std::abs(around.y) <= edge && std::abs(around.z) <= edge))
             return;
         auto& pal = BlockRegistry::Instance();
         const int cx = static_cast<int>(std::floor(around.x)), cy = static_cast<int>(std::floor(around.y)),
