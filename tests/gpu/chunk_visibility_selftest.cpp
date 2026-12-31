@@ -556,8 +556,13 @@ namespace {
             EXPECT_EQ(store.Generation(), generation + (lod ? 0 : 3))
                 << "only full meshes advance cave generation";
         }
+        EXPECT_FALSE(store.DrawsAtlasTile(mesh.AtlasTiles().front()));
         store.Update(false, -1, 2, 16, mesh, 3);
+        for (uint16_t tile : mesh.AtlasTiles())
+            EXPECT_TRUE(store.DrawsAtlasTile(tile));
+        EXPECT_FALSE(store.DrawsAtlasTile(9));
         store.Clear();
+        EXPECT_FALSE(store.DrawsAtlasTile(mesh.AtlasTiles().front()));
         store.TakeChanges(changes, cleared);
         EXPECT_TRUE(cleared) << "clear supersedes pending mesh changes";
         EXPECT_TRUE(changes.empty());

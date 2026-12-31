@@ -83,6 +83,7 @@ namespace perlin::gpu {
             std::vector<BoundedTerrainRun> boundedRuns;
             std::vector<uint16_t> cutoutTextures;
             std::vector<uint16_t> solidTextures;
+            std::vector<uint16_t> atlasTiles;
             std::array<std::vector<uint16_t>, 2> cutoutQuadTextures;
             bool cutoutTextureFormatsKnown = true;
             uint64_t version = 0, surfaceRevision = 0;
@@ -186,6 +187,8 @@ namespace perlin::gpu {
         bool CutoutUsesTexture(uint16_t tile) const;
         bool OpaqueUsesTexture(uint16_t tile) const;
         bool KnowsCutoutTextures() const;
+        // Whether any mesh shows this tile, in any layer.
+        bool DrawsAtlasTile(uint16_t tile) const;
 
         void Init(Gpu& gpu) {
             this->gpu = &gpu;
@@ -506,6 +509,8 @@ namespace perlin::gpu {
         mutable std::array<uint64_t, 1024> cutoutTextureBits{};
         mutable std::array<uint64_t, 1024> opaqueTextureBits{};
         mutable bool cutoutTexturesKnown = false;
+        mutable uint64_t atlasTileEpoch = ~0ull;
+        mutable std::array<uint64_t, 1024> atlasTileBits{};
         double caveLastRun = 0.0;
         int caveCam[3] = {0, 0, 0};
         std::vector<const Chunk*> caveGrid;

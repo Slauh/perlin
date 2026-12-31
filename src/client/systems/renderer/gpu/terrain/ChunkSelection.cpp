@@ -89,6 +89,18 @@ namespace perlin::gpu {
         return (opaqueTextureBits[tile / 64] & (uint64_t{1} << (tile % 64))) != 0;
     }
 
+    bool ChunkMeshStore::DrawsAtlasTile(uint16_t tile) const {
+        if (atlasTileEpoch != meshEpoch) {
+            atlasTileEpoch = meshEpoch;
+            atlasTileBits.fill(0);
+            for (const auto* meshMap : {&chunks, &lods})
+                for (const auto& entry : *meshMap)
+                    for (uint16_t id : entry.second.atlasTiles)
+                        atlasTileBits[id / 64] |= uint64_t{1} << (id % 64);
+        }
+        return (atlasTileBits[tile / 64] & (uint64_t{1} << (tile % 64))) != 0;
+    }
+
     bool ChunkMeshStore::SectionReached(int sx, int sy, int sz, bool caveCulling) const {
         if (!caveCulling)
             return true;

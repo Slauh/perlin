@@ -463,6 +463,10 @@ namespace perlin {
         virtual int MaxAtlasTiles(int) const {
             return kAtlasPageTiles;
         }
+        // Whether the world on screen can show this tile. The others need no new animation frames.
+        virtual bool DrawsAtlasTile(int) const {
+            return true;
+        }
         virtual void UpdateAtlasRegion(int tile, const uint8_t* rgba) = 0;
         struct AtlasUpdate {
             int tile;

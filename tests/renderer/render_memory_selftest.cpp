@@ -132,6 +132,27 @@ namespace {
         t.ComputeBounds();
     }
 }
+TEST(RenderMemory, MeshesKnowTheirAtlasTiles) {
+    Tessellator t;
+    Build(t, 4, true);
+    EXPECT_EQ(t.AtlasTiles(), std::vector<uint16_t>{0});
+
+    t.Begin();
+    const float c[4][3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
+    for (const int tile : {7, 130, 7}) {
+        const float u = static_cast<float>(tile % 128) / 128.0f, v = static_cast<float>(tile / 128) / 128.0f;
+        const float s = 1.0f / 128.0f;
+        const float corners[4][3] = {{0, 0, 0}, {0, 0, 1}, {1, 0, 1}, {1, 0, 0}};
+        const float uv[4][2] = {{u, v}, {u + s, v}, {u + s, v + s}, {u, v + s}};
+        t.AddQuad(corners, c, uv, false, 0, 15);
+    }
+    t.End();
+    const std::vector<uint16_t> expected{7, 130};
+    EXPECT_EQ(t.AtlasTiles(), expected);
+    t.ComputeBounds();
+    EXPECT_EQ(t.AtlasTiles(), expected);
+}
+
 TEST(RenderMemory, PoolTest) {
     ReusableObjectPool<Tessellator> pool(4, 16u << 20);
     Tessellator ref;

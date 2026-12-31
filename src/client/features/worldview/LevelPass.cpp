@@ -256,7 +256,7 @@ namespace perlin::worldview {
         const BlockLibrary& blocks = stage.levelRenderer.Blocks();
         const BlockAppearance* flames = blocks.LookByName("minecraft:fire");
         std::vector<uint8_t> frame;
-        if (!flames || flames->bottom == 0 || !blocks.TilePixels(flames->bottom, frame))
+        if (!flames || flames->bottom == 0 || !blocks.CurrentPixels(flames->bottom, frame))
             return;
         auto fire = options.BedrockRendering()
                         ? hand::bedrockScreenFire(camera.RelativeView(), camera.yaw - 90.0f, -camera.pitch)

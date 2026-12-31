@@ -206,6 +206,53 @@ TEST(BlockAnimation, BlendingBeforeEnlargementMatchesEveryAtlasByteAndNotificati
     }
 }
 
+TEST(BlockAnimation, HiddenTilesWaitUntilTheyAreShown) {
+    constexpr int side = 16;
+    BlockLibrary lib;
+    lib.tilePx = 32;
+    lib.ready = true;
+    Texture sheet;
+    sheet.width = side;
+    sheet.height = side * 3;
+    for (const uint8_t shade : {30, 90, 150})
+        sheet.pixels.insert(sheet.pixels.end(), static_cast<size_t>(side) * side * 4, shade);
+    BlockLibrary::Flipbook flipbook;
+    flipbook.atlasTile = "example";
+    flipbook.ticksPerFrame = 4;
+    const int tile = lib.StoreTile("example", sheet, &flipbook);
+    ASSERT_GT(tile, 0);
+
+    bool visible = false;
+    int uploads = 0;
+    const auto poll = [&](uint64_t tick) {
+        lib.PollAnimation(
+            tick,
+            [&](int, const uint8_t*) {
+                ++uploads;
+            },
+            [&](int asked) {
+                EXPECT_EQ(asked, tile);
+                return visible;
+            });
+    };
+    const auto shade = [&](bool current) {
+        std::vector<uint8_t> pixels;
+        EXPECT_TRUE(current ? lib.CurrentPixels(tile, pixels) : lib.TilePixels(tile, pixels));
+        EXPECT_EQ(pixels.size(), size_t{32 * 32 * 4});
+        return static_cast<int>(pixels.at(0));
+    };
+    poll(4);
+    poll(6);
+    EXPECT_EQ(uploads, 0);
+    EXPECT_EQ(shade(false), 30) << "the atlas keeps the first frame";
+    EXPECT_EQ(shade(true), 120) << "half way between two frames";
+    visible = true;
+    poll(6);
+    EXPECT_EQ(uploads, 1) << "it catches up in the same tick";
+    EXPECT_EQ(shade(false), 120);
+    EXPECT_EQ(shade(true), 120);
+}
+
 TEST_F(TexturePackTest, OpensArchives) {
     zipPack();
     Texture probe;

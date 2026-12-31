@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <vector>
 
@@ -166,6 +167,7 @@ namespace perlin {
                 boundsKnown = false;
                 return;
             }
+            atlasTiles = CollectAtlasTiles();
             float lo = vertices[0].y, hi = lo;
             bool uv = true, position = true;
             for (const Vertex& v : vertices) {
@@ -183,6 +185,10 @@ namespace perlin {
             boundsLo = lo;
             boundsHi = hi;
             boundsKnown = true;
+        }
+        // Every tile that a quad shows, once.
+        std::vector<uint16_t> AtlasTiles() const {
+            return boundsKnown ? atlasTiles : CollectAtlasTiles();
         }
         uint64_t packStamp = 0;
         const std::vector<uint32_t>& Indices(RenderLayer value) const {
@@ -205,6 +211,19 @@ namespace perlin {
         }
 
     private:
+        std::vector<uint16_t> CollectAtlasTiles() const {
+            std::vector<uint16_t> tiles;
+            std::bitset<65536> seen;
+            for (const Vertex& v : vertices) {
+                const auto tile = static_cast<uint16_t>(v.light >> 16);
+                if (!seen[tile]) {
+                    seen.set(tile);
+                    tiles.push_back(tile);
+                }
+            }
+            return tiles;
+        }
+        std::vector<uint16_t> atlasTiles;
         std::vector<Vertex> vertices;
         std::array<std::vector<uint32_t>, kRenderLayerCount> indices;
         std::vector<MeshSection> sections;

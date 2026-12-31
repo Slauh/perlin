@@ -169,7 +169,11 @@ namespace perlin {
         }
         std::vector<uint8_t> FoliageFlags() const;
         static constexpr auto kAnimationTick = std::chrono::milliseconds(50);
-        void PollAnimation(uint64_t tick, const std::function<void(int tile, const uint8_t* rgba)>& emit);
+        // Tiles that are not shown keep their frame, and catch up when they are.
+        void PollAnimation(uint64_t tick, const std::function<void(int tile, const uint8_t* rgba)>& emit,
+                           const std::function<bool(int tile)>& shown = {});
+        // The pixels at the last polled tick, also of a tile that is not shown.
+        bool CurrentPixels(int tile, std::vector<uint8_t>& rgba) const;
 
     private:
         TexturePack& texturePack;
@@ -241,7 +245,9 @@ namespace perlin {
             // Set for a Java pack's own timing, which replaces the three fields above it.
             std::shared_ptr<const TextureAnimation> java;
             TextureAnimation::Sample At(uint64_t tick) const;
+            bool Draw(const TextureAnimation::Sample& sample, uint8_t* frame) const;
         };
+        uint64_t animationTick = 0;
         std::unordered_map<int, AnimSrc> animByTile;
         int NewTile();
         bool EnsureNameTables(const std::string& vanillaRpRoot);

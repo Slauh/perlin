@@ -430,6 +430,11 @@ namespace perlin {
         return page.used && update.tile % kAtlasPageTiles < AtlasPageRoom(page);
     }
 
+    bool RenderContext_rhi::DrawsAtlasTile(int tile) const {
+        return meshes.DrawsAtlasTile(static_cast<uint16_t>(tile)) ||
+               (frame.portalOverlay > 0 && static_cast<int>(frame.portalTile) == tile);
+    }
+
     void RenderContext_rhi::UpdateAtlasRegion(int tile, const uint8_t* rgba) {
         if (!ValidAtlasUpdate({tile, rgba}))
             return;

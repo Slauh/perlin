@@ -293,6 +293,7 @@ namespace perlin::gpu {
         }
         g.minY = lo;
         g.maxY = hi;
+        g.atlasTiles = tess.AtlasTiles();
 
         const auto& secs = tess.Sections();
         if (secs.empty()) {

@@ -21,6 +21,7 @@ namespace perlin {
         orderedStride = 0;
         packStamp = 0;
         boundsKnown = false;
+        atlasTiles.clear();
         halfLayout = {};
         for (auto& list : indices)
             list.clear();
@@ -714,7 +715,7 @@ namespace perlin {
         };
         size_t total = sizeof(*this) + bytes(vertices) + bytes(packVertices) + bytes(orderedVertices) +
                        bytes(sections) + bytes(visibility) + bytes(specials) + bytes(quads) + bytes(dead) +
-                       bytes(pinned) + bytes(turned);
+                       bytes(pinned) + bytes(turned) + bytes(atlasTiles);
         for (const auto& list : indices)
             total += bytes(list);
         for (const auto& layer : pending)

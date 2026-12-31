@@ -650,24 +650,29 @@ namespace perlin {
                 .key = frame * ticks + subframe};
     }
 
+    bool BlockLibrary::AnimSrc::Draw(const TextureAnimation::Sample& sample, uint8_t* frame) const {
+        const size_t frameBytes = static_cast<size_t>(framePx) * framePx * 4;
+        const auto* current = pixels.data() + frameBytes * static_cast<size_t>(sample.current);
+        const auto* next =
+            sample.subframe == 0 ? current : pixels.data() + frameBytes * static_cast<size_t>(sample.next);
+        return UpdateAnimationFrame(frame, current, next, frameBytes, sample.ticks, sample.subframe);
+    }
+
     void BlockLibrary::PollAnimation(uint64_t tick,
-                                     const std::function<void(int tile, const uint8_t* rgba)>& emit) {
+                                     const std::function<void(int tile, const uint8_t* rgba)>& emit,
+                                     const std::function<bool(int tile)>& shown) {
+        animationTick = tick;
         if (!ready || animByTile.empty())
             return;
         const size_t tileBytes = static_cast<size_t>(tilePx) * tilePx * 4;
         for (auto& [tile, src] : animByTile) {
             const auto sample = src.At(tick);
-            if (sample.key == src.lastSample)
+            if (sample.key == src.lastSample || (shown && !shown(tile)))
                 continue;
             src.lastSample = sample.key;
-            const size_t frameBytes = static_cast<size_t>(src.framePx) * src.framePx * 4;
-            const auto* current = src.pixels.data() + frameBytes * static_cast<size_t>(sample.current);
             auto* dst = atlas.data() + tileBytes * static_cast<size_t>(tile);
             auto* frame = src.framePx == tilePx ? dst : src.unscaledFrame.data();
-            const auto* next = sample.subframe == 0
-                                   ? current
-                                   : src.pixels.data() + frameBytes * static_cast<size_t>(sample.next);
-            if (!UpdateAnimationFrame(frame, current, next, frameBytes, sample.ticks, sample.subframe))
+            if (!src.Draw(sample, frame))
                 continue;
             if (frame != dst)
                 ResampleFrame(frame, src.framePx, src.framePx, static_cast<size_t>(src.framePx), tilePx, dst);
@@ -788,6 +793,19 @@ namespace perlin {
             return false;
         rgba.assign(atlas.begin() + static_cast<size_t>(tile) * bytes,
                     atlas.begin() + static_cast<size_t>(tile + 1) * bytes);
+        return true;
+    }
+
+    bool BlockLibrary::CurrentPixels(int tile, std::vector<uint8_t>& rgba) const {
+        const auto it = animByTile.find(tile);
+        if (it == animByTile.end())
+            return TilePixels(tile, rgba);
+        const AnimSrc& src = it->second;
+        std::vector<uint8_t> frame(static_cast<size_t>(src.framePx) * src.framePx * 4);
+        src.Draw(src.At(animationTick), frame.data());
+        rgba.resize(static_cast<size_t>(tilePx) * tilePx * 4);
+        ResampleFrame(frame.data(), src.framePx, src.framePx, static_cast<size_t>(src.framePx), tilePx,
+                      rgba.data());
         return true;
     }
 
