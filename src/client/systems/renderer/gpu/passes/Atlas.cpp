@@ -3,6 +3,7 @@
 #include "client/systems/renderer/gpu/terrain/CullWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/transfer/AtlasLayerBatch.hpp"
 #include "client/systems/renderer/gpu/transfer/TextureScatter.hpp"
+#include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include <bit>
 
@@ -228,9 +229,14 @@ namespace perlin {
         return reserve;
     }
 
-    bool RenderContext_rhi::AllocateAtlasPage(TexRec& rec, int page, int tiles, int tilePx) {
+    int RenderContext_rhi::AtlasLayersFor(int tiles, int tilePx) const {
         const int perLayer = atlasGrid * atlasGrid;
-        const int layers = (AtlasReserveFor(tiles, tilePx) + perLayer - 1) / perLayer;
+        return (AtlasReserveFor(tiles, tilePx) + perLayer - 1) / perLayer;
+    }
+
+    bool RenderContext_rhi::AllocateAtlasPage(TexRec& rec, int page, int tiles, int tilePx) {
+        const frame::NoteScope note("new block texture");
+        const int layers = AtlasLayersFor(tiles, tilePx);
         const auto side = static_cast<uint32_t>(tilePx * atlasGrid);
         const std::string name = "block atlas " + std::to_string(page);
         const auto& settings = gpu.Settings();
@@ -273,6 +279,12 @@ namespace perlin {
 
     bool RenderContext_rhi::MakeAtlasPage(int page, int tiles, int tilePx) {
         TexRec& rec = AtlasPage(page);
+        // Every join and every pack change brings new tiles of the same size, and some phones need
+        // seconds for a new texture with this many layers.
+        if (rec.used && rec.w == static_cast<uint32_t>(tilePx * atlasGrid) &&
+            rec.mips == static_cast<uint32_t>(MipCount(tilePx)) &&
+            rec.layers == static_cast<uint32_t>(AtlasLayersFor(tiles, tilePx)))
+            return true;
         FreeTexture(rec);
         if (!AllocateAtlasPage(rec, page, tiles, tilePx)) {
             Log("render", "atlas page {} failed ({} tiles of {}px, {} per layer)", page, tiles, tilePx,
@@ -282,14 +294,14 @@ namespace perlin {
         return true;
     }
 
-    void RenderContext_rhi::FreeAtlas() {
+    void RenderContext_rhi::FreeAtlas(int keptPages) {
         uploadedAnimationKeys.clear();
         ++atlasShadowRevision;
         ++atlasCoverageRevision;
         ++surfaceAtlasRevision;
         changingCutoutCount = 0;
         changingCutoutOverflow = false;
-        for (int page = 0; page < kAtlasMaxPages; page++)
+        for (int page = keptPages; page < kAtlasMaxPages; page++)
             FreeTexture(AtlasPage(page));
     }
 
@@ -326,7 +338,7 @@ namespace perlin {
         const int reserved = std::clamp(total, count, capacity);
         const int pages = (reserved + kAtlasPageTiles - 1) / kAtlasPageTiles;
         const size_t tileBytes = static_cast<size_t>(tilePx) * tilePx * 4;
-        FreeAtlas();
+        FreeAtlas(pages);
         tileSize = tilePx;
         atlasTiles = 0;
         for (int page = 0; page < pages; page++) {
@@ -337,8 +349,9 @@ namespace perlin {
                 break;
             atlasTiles = std::min(count, end);
         }
-        if (!atlas.used)
+        if (!atlas.used || !atlasTiles)
             return;
+        const frame::NoteScope note("block texture tiles");
         // A full upload used to create and join a new worker pool for every page.
         // Only upload the successfully allocated prefix, in original layer order.
         UploadTiles(gpu, atlasGrid, rgba, tilePx, 0, atlasTiles, [&](int page) {
