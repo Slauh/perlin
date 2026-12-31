@@ -550,6 +550,9 @@ namespace perlin::ui {
             !(animations.Active() && HasAnimatedControl(*root, view, empty))) {
             animations.host.animating = false;
             problem = "the UI files produced no controls";
+            if (PERLIN_ENV("PERLIN_UI_DUMP"))
+                file::Write(std::filesystem::path(paths::DataDir()) / "ui_generated" / (screen + ".txt"),
+                            DumpScene(doc));
             return false;
         }
         SceneBuilder cursor(doc.scene.lists["cursor"]);
