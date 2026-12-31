@@ -44,6 +44,8 @@ namespace perlin::server {
         void GrowColumn(const BlockPos& at, uint16_t block);
         void DecayLeaves(const BlockPos& at, uint16_t block);
         void GrowKelp(const BlockPos& at, uint16_t block);
+        // The water that was there stays around the block.
+        void GrowInto(const BlockPos& at, uint16_t block);
         void AgeCopper(const BlockPos& at, uint16_t block);
         void GrowAmethyst(const BlockPos& at);
         // Adds one to a number state below `limit`, one time in `oneIn`.

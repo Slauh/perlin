@@ -13,6 +13,7 @@
 #include "server/level/Weather.hpp"
 #include "server/player/PlayerList.hpp"
 #include "world/level/block/BlockCatalog.hpp"
+#include "world/level/block/Waterlog.hpp"
 #include "world/level/levelgen/bedrock/BlockTraits.hpp"
 
 #include "world/level/levelgen/feature/TreeShape.hpp"
@@ -558,9 +559,19 @@ namespace perlin::server {
     }
 
     void RandomTicks::GrowKelp(const BlockPos& at, uint16_t block) {
+        // Older worlds hold kelp that grew without water.
+        if (blocks.ReadLiquid(at) == BlockRegistry::kAir)
+            blocks.WriteLiquid(at, waterlog::Water());
         const int age = State(block, "kelp_age");
         if (age < 25 && Chance(7) && RulesAt(at.Up()).fluid == BlockRules::Fluid::Water)
-            blocks.Write(at.Up(), With(block, "kelp_age", static_cast<int32_t>(age + 1)));
+            GrowInto(at.Up(), With(block, "kelp_age", static_cast<int32_t>(age + 1)));
+    }
+
+    void RandomTicks::GrowInto(const BlockPos& at, uint16_t block) {
+        const bool wet = RulesAt(at).fluid == BlockRules::Fluid::Water;
+        blocks.Write(at, block);
+        if (wet && waterlog::Holds(block))
+            blocks.WriteLiquid(at, waterlog::Water());
     }
 
     void RandomTicks::AgeCopper(const BlockPos& at, uint16_t block) {
@@ -589,9 +600,9 @@ namespace perlin::server {
             stage = static_cast<size_t>(grown - std::begin(kStages)) + 1;
         }
         if (stage < std::size(kStages))
-            blocks.Write(spot, BlockRegistry::Instance().Intern(
-                                   std::string(kStages[stage]),
-                                   {{"minecraft:block_face", std::string(kFaceNames[face])}}));
+            GrowInto(spot, BlockRegistry::Instance().Intern(
+                               std::string(kStages[stage]),
+                               {{"minecraft:block_face", std::string(kFaceNames[face])}}));
     }
 
     bool RandomTicks::GrowTree(const BlockPos& at, std::string wood) {

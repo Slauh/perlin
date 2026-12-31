@@ -1536,6 +1536,20 @@ int main(int argc, char** argv) {
                         growth = std::get<int32_t>(v);
             }
             CHECK(BlockRegistry::Instance().Name(now) == "minecraft:wheat" && growth > 0);
+            // Kelp grows into water and keeps it around itself.
+            ChunkManager& w = survival.dimensions.World(0);
+            const uint16_t water = BlockCatalog::Instance().DefaultBlock("minecraft:water");
+            const uint16_t kelp = BlockCatalog::Instance().DefaultBlock("minecraft:kelp");
+            w.SetBlock(-10, -61, -10, BlockCatalog::Instance().DefaultBlock("minecraft:sand"));
+            w.SetBlock(-10, -60, -10, kelp);
+            w.SetLiquid(-10, -60, -10, water);
+            w.SetBlock(-10, -59, -10, water);
+            const auto grown = [&] {
+                return BlockRegistry::Instance().Name(w.GetBlock(-10, -59, -10)) == "minecraft:kelp";
+            };
+            for (int wait = 0; wait < 100 && !grown(); ++wait)
+                carol.Settle(1);
+            CHECK(grown() && w.GetLiquid(-10, -59, -10) == water);
             CHECK(survival.rules.Set("randomtickspeed", 1));
         }
         survival.Stop();
