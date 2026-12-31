@@ -7,6 +7,8 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"
 #include "util/Env.hpp"
+#include "util/FileIo.hpp"
+#include "util/Json.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -210,7 +212,7 @@ namespace perlin::screen {
                 if (PERLIN_ENV("PERLIN_PREVIEW_WORKBENCH"))
                     view.window = &ui::workbenchWindow;
                 const char* chest = PERLIN_ENV("PERLIN_PREVIEW_CHEST");
-                if (!chest)
+                if (!chest || (std::string_view(chest).ends_with(".json") && ReadFile(chest, view)))
                     return;
                 static constexpr const char* loot[] = {"minecraft:iron_ingot", "minecraft:bread",
                                                        "minecraft:diamond_sword", "minecraft:oak_log",
@@ -241,6 +243,39 @@ namespace perlin::screen {
             }
 
         private:
+            // A container of a server, to look at the screens that its resource pack draws:
+            // {"title": "...", "slots": 54, "items": {"6": {"id": "...", "name": "...", "lore": ["..."]}}}
+            static bool ReadFile(const char* path, ui::InventoryView& view) {
+                json::Value root;
+                std::string contents, error;
+                if (!file::Read(path, contents) || !json::Value::Parse(contents, root, error) ||
+                    !root.IsObject())
+                    return false;
+                const auto text = [](const json::Value& object, const char* key, const char* fallback) {
+                    const auto* value = object.Find(key);
+                    return value ? value->StringOr(fallback) : std::string(fallback);
+                };
+                const auto* slots = root.Find("slots");
+                view.window = &ui::chestWindow;
+                view.chestItems.resize(
+                    std::clamp<size_t>(slots ? static_cast<size_t>(slots->NumberOr()) : 27, 1, 54));
+                view.chestRows = view.chestItems.size() > 27 ? largeChestRows : smallChestRows;
+                view.title = text(root, "title", "");
+                view.chestScreen = ui::ChestScreenName("container.chest", view.chestRows);
+                const auto* items = root.Find("items");
+                for (size_t i = 0; items && i < view.chestItems.size(); ++i) {
+                    const auto* entry = items->Find(std::to_string(i));
+                    if (!entry)
+                        continue;
+                    auto& item = view.chestItems[i];
+                    item = Item(text(*entry, "id", "minecraft:paper").c_str(), 1);
+                    item.customName = text(*entry, "name", "");
+                    if (const auto* lore = entry->Find("lore"))
+                        for (const auto& line : lore->ArrayOrEmpty())
+                            item.lore.push_back(line.StringOr(""));
+                }
+                return true;
+            }
             static ui::HudItem Item(const char* name, int count) {
                 ui::HudItem item;
                 item.name = name;

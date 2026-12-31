@@ -37,6 +37,9 @@ namespace perlin::ui {
         text += rarityColors[static_cast<size_t>(std::clamp(ItemRarity(item), 0, 3))];
         text += item.customName.empty() ? defaultName : std::string_view(item.customName);
         text += "§r";
+        for (const auto& [id, level] : item.enchants)
+            if (const std::string label = EnchantmentLabel(id, level, false); !label.empty())
+                text += "\n§r§7" + label + "§r";
         for (const auto& line : item.lore) {
             text += "\n§5§o";
             text += FormatLoreLine(line);

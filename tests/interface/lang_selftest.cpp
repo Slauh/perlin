@@ -95,6 +95,10 @@ TEST(Lang, InventoryHoverText) {
     item.customName = "§6Wand";
     item.lore = {"§rFirst", "", R"({"rawtext":[{"translate":"name"},{"text":"!"}]})"};
     EXPECT_EQ(InventoryHoverText(item, "Stick"), "§o§f§6Wand§r\n§5§o§rFirst\n§5§o\n§5§oPlayer!");
+    item.enchants = {{9, 5}};
+    EXPECT_TRUE(
+        InventoryHoverText(item, "Stick").starts_with("§o§b§6Wand§r\n§r§7Sharpness V§r\n§5§o§rFirst"));
+    item.enchants.clear();
     item.lore = {"{not JSON", R"({"text":"literal"})"};
     EXPECT_EQ(InventoryHoverText(item, "Stick"), "§o§f§6Wand§r\n§5§o{not JSON\n§5§o{\"text\":\"literal\"}");
 
