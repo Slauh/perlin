@@ -54,7 +54,9 @@ namespace perlin::screen {
         std::string icon;
         bool formatted;
         bool numericInput = true;
-        float (*numericFraction)(double) = nullptr;
+        // Takes a typed number as it is. Without it the slider step with the closest label is searched.
+        std::function<void(double)> setNumber;
+        std::string numberRange;
         settings::Page category = settings::Page::Video;
         // The description appears only on request. The note is always on the page: a state or an error.
         std::string section, description, note, keywords;
@@ -149,23 +151,27 @@ namespace perlin::screen {
             rows.back().toggle = true;
             Group(settings::Page::Video, "Display");
 
-            // Unlimited is the right endpoint, so searching the formatted labels
-            // as an increasing numeric range gives the wrong answer for typed caps.
-            const auto position = [](double value) -> float {
-                if (value <= 0)
-                    return 1.0f;
+            // Unlimited is the right end of the slider.
 #ifdef __ANDROID__
-                return platform::AndroidFrameCapPosition(
-                    static_cast<int>(std::lround(std::clamp(value, 10.0, 300.0))));
+            constexpr int highestCap = 300;
+            const float position = platform::AndroidFrameCapPosition(cap);
 #else
-                return static_cast<float>((std::clamp(value, 10.0, 250.0) - 10.0) / 250.0);
+            constexpr int highestCap = 1000;
+            const float position = cap > 0 ? (std::clamp(cap, 10, 250) - 10) / 250.0f : 1.0f;
 #endif
+            const auto typed = [](std::optional<int>* pending, int& applied, int lowest, int highest) {
+                return [pending, &applied, lowest, highest](double number) {
+                    const int value = number > 0 ? std::max(lowest, static_cast<int>(std::lround(
+                                                                        std::min<double>(number, highest))))
+                                                 : 0;
+                    (pending ? pending->emplace() : applied) = value;
+                };
             };
             Slider(frameGen ? "Max Real Framerate" : i18n::TrOr("options.framerateLimit", "Max Framerate"),
                    cap > 0 ? std::to_string(cap) + " fps"
                    : vsync ? label
                            : i18n::TrOr("options.framerateLimit.max", "Unlimited"),
-                   position(cap), [draft, &fps](float f) {
+                   position, [draft, &fps](float f) {
 #ifdef __ANDROID__
                        const int value = platform::AndroidFrameCap(f);
 #else
@@ -177,14 +183,14 @@ namespace perlin::screen {
                        else
                            fps = value;
                    });
-            rows.back().numericFraction = position;
+            rows.back().setNumber = typed(draft ? &draft->foreground : nullptr, fps, 10, highestCap);
+            rows.back().numberRange = "10 to " + std::to_string(highestCap) + ", or 0 for unlimited";
 #ifndef __ANDROID__
-            const auto awayPosition = [](double value) -> float {
-                return value <= 0 ? 1.0f : static_cast<float>((std::clamp(value, 5.0, 115.0) - 5.0) / 115.0);
-            };
+            constexpr int highestAway = 240;
             Slider("Background FPS",
                    background == 0 ? "Same as focused" : std::to_string(background) + " fps",
-                   awayPosition(background), [draft, &away](float f) {
+                   background > 0 ? (std::clamp(background, 5, 115) - 5) / 115.0f : 1.0f,
+                   [draft, &away](float f) {
                        const int steps = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 23.0f));
                        const int value = steps >= 23 ? 0 : 5 + steps * 5;
                        if (draft)
@@ -192,7 +198,9 @@ namespace perlin::screen {
                        else
                            away = value;
                    });
-            rows.back().numericFraction = awayPosition;
+            rows.back().setNumber = typed(draft ? &draft->background : nullptr, away, 5, highestAway);
+            rows.back().numberRange =
+                "5 to " + std::to_string(highestAway) + ", or 0 for the same as focused";
 #endif
         }
 
@@ -214,6 +222,11 @@ namespace perlin::screen {
                        else
                            applied = distance;
                    });
+            rows.back().setNumber = [draft, &applied, maximum](double number) {
+                (draft ? draft->emplace() : applied) =
+                    static_cast<int>(std::lround(std::clamp<double>(number, 2, maximum)));
+            };
+            rows.back().numberRange = "2 to " + std::to_string(maximum);
         }
         // Squared, so that the slow half of the slider stays precise.
         void TouchSensitivitySlider(float& sensitivity) {

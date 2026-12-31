@@ -179,6 +179,15 @@ namespace perlin::screen::settings {
                        std::abs(y - TrackY(row, middle)) < 10;
             return true;
         }
+        // The number beside or above a slider. A click on it asks for another one.
+        bool HitValue(const OptRow& row, float x, float y, int i) const {
+            if (row.fraction < 0 || !row.numericInput || row.locked || row.category == Page::World ||
+                x >= PackEnd() + 2)
+                return false;
+            const int middle = RowY(i) + Height(i) / 2;
+            return row.stackCaption ? x >= ControlX() && y >= middle - 18 && y <= middle - 4
+                                    : x >= ControlX() + layout.slider + 4 && std::abs(y - middle) < 10;
+        }
         bool StackTools(bool binding = false) const {
             return layout.right - layout.split < (binding ? 390 : 265);
         }

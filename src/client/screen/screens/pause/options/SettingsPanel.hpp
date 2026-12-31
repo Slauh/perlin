@@ -193,6 +193,8 @@ namespace perlin::screen::settings {
         std::vector<std::string> pendingResources;
         FrameLimits pendingLimits;
         std::optional<int> pendingRenderDistance;
+        // A typed number is confirmed, so closing the panel keeps what is pending.
+        bool typed = false;
         void ApplyRenderDistance(int& chunks) {
             if (pendingRenderDistance) {
                 chunks = *pendingRenderDistance;

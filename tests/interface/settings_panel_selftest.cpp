@@ -44,6 +44,12 @@ TEST(SettingsPanel, RenderDistanceStaysInThePanelUntilConfirmed) {
         EXPECT_TRUE(model.rows.front().value.starts_with(std::to_string(maximum)));
         EXPECT_EQ(applied, 8);
 
+        for (const auto& [typed, chunks] : {std::pair<double, int>{11, 11}, {1, 2}, {300, maximum}}) {
+            model.rows.front().setNumber(typed);
+            EXPECT_EQ(state.pendingRenderDistance, chunks);
+            EXPECT_EQ(applied, 8);
+        }
+
         // A reload discards the panel, leaving autosave and the live session on the old distance.
         state = {};
         refresh();
@@ -80,9 +86,17 @@ TEST(SettingsPanel, FrameLimitsRequireConfirmationAndAcceptTypedRates) {
     refresh();
     ASSERT_EQ(model.rows.size(), 4u);
     model.rows[0].apply(0, true);
-    ASSERT_NE(model.rows[2].numericFraction, nullptr);
-    model.rows[2].apply(model.rows[2].numericFraction(60), false);
-    model.rows[3].apply(model.rows[3].numericFraction(0), false);
+    ASSERT_TRUE(model.rows[2].setNumber);
+    model.rows[2].setNumber(123);
+    refresh();
+    EXPECT_EQ(model.rows[2].value, "123 fps") << "a typed limit is not rounded to a step of the slider";
+    model.rows[2].setNumber(3);
+    model.rows[3].setNumber(100000);
+    refresh();
+    EXPECT_EQ(model.rows[2].value, "10 fps");
+    EXPECT_EQ(model.rows[3].value, "240 fps");
+    model.rows[2].setNumber(60);
+    model.rows[3].setNumber(0);
     refresh();
     EXPECT_EQ(model.rows[2].value, "60 fps");
     EXPECT_EQ(model.rows[3].value, "Same as focused");
@@ -95,11 +109,11 @@ TEST(SettingsPanel, FrameLimitsRequireConfirmationAndAcceptTypedRates) {
     EXPECT_EQ(model.rows[2].fraction, 1.f);
     EXPECT_EQ(model.rows[3].value, "30 fps");
     model.rows[0].apply(0, true);
-    model.rows[2].apply(model.rows[2].numericFraction(120), false);
+    model.rows[2].setNumber(144);
     away = 15;
     state.pendingLimits.Apply(sync, fps, away);
     EXPECT_TRUE(sync);
-    EXPECT_EQ(fps, 120);
+    EXPECT_EQ(fps, 144);
     EXPECT_EQ(away, 15);
     EXPECT_FALSE(state.pendingLimits.foreground.has_value());
 
@@ -113,8 +127,10 @@ TEST(SettingsPanel, FrameLimitsRequireConfirmationAndAcceptTypedRates) {
     model.panel = false;
     refresh();
     ASSERT_EQ(model.rows.size(), 3u);
-    model.rows[1].apply(model.rows[1].numericFraction(90), false);
-    EXPECT_EQ(fps, 90);
+    model.rows[1].setNumber(75);
+    EXPECT_EQ(fps, 75);
+    model.rows[1].setNumber(-5);
+    EXPECT_EQ(fps, 0);
     EXPECT_FALSE(state.pendingLimits.foreground.has_value());
 }
 
@@ -735,6 +751,13 @@ TEST(SettingsPanel, FrameLimitsChangeOnlyAtTheirControls) {
         EXPECT_TRUE(v.HitControl(limit, v.ControlX(), track, 2));
         EXPECT_TRUE(v.HitControl(limit, v.ControlX() + v.layout.slider - 1, track, 2));
         EXPECT_FALSE(v.HitControl(limit, v.ControlX() + v.layout.slider, track, 2));
+
+        const int middle = v.RowY(2) + v.Height(2) / 2;
+        const int valueX = v.PackEnd() - 8, valueY = limit.stackCaption ? middle - 10 : middle;
+        EXPECT_TRUE(v.HitValue(limit, valueX, valueY, 2)) << w;
+        EXPECT_FALSE(v.HitValue(limit, v.ControlX() + 1, track, 2)) << "the slider does not ask";
+        EXPECT_FALSE(v.HitValue(limit, v.ControlX() - 1, valueY, 2));
+        EXPECT_FALSE(v.HitValue(sync, valueX, center, 1));
     }
 }
 

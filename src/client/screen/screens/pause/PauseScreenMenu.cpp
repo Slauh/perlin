@@ -58,8 +58,7 @@ namespace perlin::screen {
                 services.manager.SettingsClosed(services.modRequest.settingsFor);
             if (view == pause_view::kOptions && optionsUi.page == options_page::kPackSettings)
                 ClosePackSettings();
-            if (panelSaved)
-                CommitPanelPacks();
+            KeepClosedPanel();
             services.commitTexturePacks();
             services.options.Save();
         }
@@ -273,9 +272,10 @@ namespace perlin::screen {
                 }
                 if (optionsUi.typingRow >= 0) {
                     if (t.character) {
-                        if (optionsUi.typingText.size() < 16 && t.key > 0 && t.key < 128 &&
-                            (std::isdigit(t.key) || t.key == '.' || t.key == '-'))
-                            optionsUi.typingText += static_cast<char>(t.key);
+                        const int key = t.key == ',' ? '.' : t.key;
+                        if (optionsUi.typingText.size() < 16 && key > 0 && key < 128 &&
+                            (std::isdigit(key) || key == '.' || key == '-'))
+                            optionsUi.typingText += static_cast<char>(key);
                     } else if (t.key == Key::Backspace) {
                         if (!optionsUi.typingText.empty())
                             optionsUi.typingText.pop_back();
@@ -399,9 +399,7 @@ namespace perlin::screen {
                         hud.Overlay().ClearOverlay();
                     } else if (this->view != pause_view::kMenu) {
                         CloseAdvancements(live);
-
-                        if (panelSaved)
-                            CommitPanelPacks();
+                        KeepClosedPanel();
                         services.options.Save();
                         this->view = pause_view::kMenu;
                         optionsUi.signature.clear();

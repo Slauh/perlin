@@ -4,6 +4,23 @@
 #include "SettingsView.hpp"
 
 namespace perlin::screen {
+    void PauseScreen::ApplyDrafts() {
+        auto& options = services.options;
+        panel.pendingLimits.Apply(options.vsync, options.maxFps, options.backgroundFps);
+        panel.ApplyRenderDistance(options.renderDistance);
+        panel.typed = false;
+        CommitPanelPacks();
+    }
+
+    void PauseScreen::KeepClosedPanel() {
+        if (!panelSaved)
+            return;
+        if (panel.typed)
+            ApplyDrafts();
+        else
+            CommitPanelPacks();
+    }
+
     void PauseScreen::UpdateSettingsPanel(OptionsModel& m, PauseFrame& f) {
         using settings::Page;
         auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady] = f;
@@ -80,7 +97,8 @@ namespace perlin::screen {
                     int i = static_cast<int>(std::upper_bound(l.row.begin(), l.row.end(), local) -
                                              l.row.begin()) -
                             1;
-                    if (i >= 0 && !m.rows[i].header && (edit || v.HitControl(m.rows[i], x, y, i)))
+                    if (i >= 0 && !m.rows[i].header &&
+                        (edit || v.HitControl(m.rows[i], x, y, i) || v.HitValue(m.rows[i], x, y, i)))
                         v.hover = i;
                 }
             }
@@ -151,10 +169,7 @@ namespace perlin::screen {
                 }
                 const bool done = button(l.right - l.button);
                 if (done || (panel.changed.any() && button(l.right - 2 * l.button - 4))) {
-                    auto& options = services.options;
-                    panel.pendingLimits.Apply(options.vsync, options.maxFps, options.backgroundFps);
-                    panel.ApplyRenderDistance(options.renderDistance);
-                    CommitPanelPacks();
+                    ApplyDrafts();
                     services.options.Save();
                     if (!done) {
                         *panelSaved = services.options;
@@ -177,6 +192,7 @@ namespace perlin::screen {
                             RestorePanelPage(static_cast<Page>(i), *panelSaved, f);
                     panel.pendingLimits = {};
                     panel.pendingRenderDistance.reset();
+                    panel.typed = false;
                     panel.changed.reset();
                     services.options.Save();
                 }
@@ -233,7 +249,8 @@ namespace perlin::screen {
                     optionsUi.signature.clear();
                     return;
                 } else if (!r.locked && r.apply && (r.fraction < 0 || x >= v.ControlX())) {
-                    if (edit && r.category != Page::World && r.fraction >= 0 && r.numericInput) {
+                    if ((edit && r.category != Page::World && r.fraction >= 0 && r.numericInput) ||
+                        (click && v.HitValue(r, x, y, v.hover))) {
                         optionsUi.typingRow = v.hover;
                         optionsUi.typingKey =
                             options_detail::PageKey(pause_view::kOptions, options_page::kMain);

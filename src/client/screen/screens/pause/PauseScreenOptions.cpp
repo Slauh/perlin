@@ -93,6 +93,11 @@ namespace perlin::screen {
             optionsUi.typingRow = -1;
             optionsUi.typingCommit = false;
         }
+        const bool pressed = clickReady && ((down && !leftDown) ||
+                                            (host.input.IsMouseDown(Mouse::Right) && !optionsUi.rightDown));
+        // A press anywhere else confirms the number, like Enter.
+        if (redesigned && optionsUi.typingRow >= 0 && pressed)
+            optionsUi.typingCommit = !optionsUi.typingText.empty();
         if (optionsUi.typingRow >= 0 && optionsUi.typingCommit) {
             optionsUi.typingCommit = false;
             const size_t row = static_cast<size_t>(optionsUi.typingRow);
@@ -125,16 +130,17 @@ namespace perlin::screen {
                         out = 0.0;
                     return true;
                 };
-                const auto commitValue = [&](float fraction) {
-                    m.rows[row].apply(fraction, false);
+                const auto keep = [&] {
                     if (redesigned)
                         panel.changed.set(static_cast<size_t>(m.rows[row].category));
                     else
                         services.options.Save();
                 };
                 double low = 0.0, high = 0.0;
-                if (const auto position = m.rows[row].numericFraction) {
-                    commitValue(position(target));
+                if (m.rows[row].setNumber) {
+                    m.rows[row].setNumber(target);
+                    panel.typed = redesigned;
+                    keep();
                 } else if (valueAt(0.0f, low) && valueAt(1.0f, high)) {
                     const bool rising = high >= low;
                     float lo = 0.0f, hi = 1.0f;
@@ -151,7 +157,8 @@ namespace perlin::screen {
                     valueAt(lo, vLo);
                     valueAt(hi, vHi);
                     const float best = std::abs(vHi - target) <= std::abs(vLo - target) ? hi : lo;
-                    commitValue(best);
+                    m.rows[row].apply(best, false);
+                    keep();
                 } else {
                     m.rows[row].apply(original, false);
                 }
@@ -160,8 +167,11 @@ namespace perlin::screen {
                 buildModel(m);
             }
         }
-        if (optionsUi.typingRow >= 0)
-            m.rows[static_cast<size_t>(optionsUi.typingRow)].value = "> " + optionsUi.typingText + "_ <";
+        if (optionsUi.typingRow >= 0) {
+            auto& row = m.rows[static_cast<size_t>(optionsUi.typingRow)];
+            row.value = "> " + optionsUi.typingText + "_ <";
+            row.note = row.numberRange.empty() ? "Type a number." : "Type " + row.numberRange + ".";
+        }
 
         if (redesigned)
             return UpdateSettingsPanel(m, f);
@@ -553,6 +563,7 @@ namespace perlin::screen {
                  (services.options.fov - 30.0f) / 80.0f, [this](float f) {
                      services.options.fov = std::round(30.0f + std::clamp(f, 0.0f, 1.0f) * 80.0f);
                  });
+        m.rows.back().numberRange = "30 to 110";
         m.rows.back().wide = true;
         m.Nav(i18n::TrOr("perlin.wardrobe.skinCustomization", "Skin Customization..."), options_page::kSkin);
         m.Nav(i18n::TrOr("options.sounds.title", "Music & Sounds..."), options_page::kSound);

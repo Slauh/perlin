@@ -446,6 +446,8 @@ namespace perlin::screen {
         const PackMeta& PackMetaFor(const std::string& dir, const std::string& name);
         void UpdateKeybindPage(PauseFrame& f, OptionsModel* target = nullptr);
         void CommitPanelPacks();
+        void ApplyDrafts();
+        void KeepClosedPanel();
         void CaptureBinding(PauseFrame& f);
         void UndoBinding();
         void UpdateLanguagePage(PauseFrame& f, const PackMenuInput& in);
