@@ -359,6 +359,10 @@ namespace perlin {
     }
 
     void TouchControls::SlideButton(Input& input, Finger& finger, float x, float y) {
+        if (finger.second >= 0 && HitButton(x, y) != finger.second) {
+            ReleaseButton(input, finger.second);
+            finger.second = -1;
+        }
         if (layout[finger.button].system || OnButton(finger.button, x, y))
             return;
         if (state.dpad && finger.button == Sneak) {
@@ -377,11 +381,22 @@ namespace perlin {
             std::ranges::any_of(
                 fingers,
                 [&](const Finger& other) {
-                    return other.role == Role::Button && other.button == next;
+                    return other.role == Role::Button && (other.button == next || other.second == next);
                 }))
             return;
-        ReleaseButton(input, finger.button);
-        finger.button = next;
+        // Sneak only takes a press of its own.
+        if (finger.keepsButton) {
+            if (next == Sneak)
+                return;
+            finger.second = next;
+        } else {
+            ReleaseButton(input, finger.button);
+            finger.button = next;
+            if (next == Sneak) {
+                finger.role = Role::None;
+                return;
+            }
+        }
         PressButton(input, next);
     }
 
@@ -728,6 +743,7 @@ namespace perlin {
         if (hit >= 0) {
             f.role = Role::Button;
             f.button = hit;
+            f.keepsButton = hit == Attack || hit == Use;
             PressButton(input, hit);
         } else if (InHotbar(x, y, slot)) {
             Tap(input, static_cast<Action>(static_cast<int>(Action::Hotbar1) + slot));
@@ -883,6 +899,8 @@ namespace perlin {
             break;
         case Role::Button:
             ReleaseButton(input, f->button);
+            if (f->second >= 0)
+                ReleaseButton(input, f->second);
             break;
         case Role::Look:
             if (f->aim && aimFinger == id)

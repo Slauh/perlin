@@ -203,6 +203,26 @@ TEST_F(TouchInputTest, SlidingPressesTheNextButton) {
     touch.FingerUp(input, 2, 860, 830);
 }
 
+TEST_F(TouchInputTest, AttackStaysDownWhileTheFingerSlides) {
+    PlayWithCrosshair();
+    touch.FingerDown(input, 1, 640, 640); // Attack
+    EXPECT_TRUE(input.IsMouseDown(Mouse::Left));
+    touch.FingerMove(input, 1, 860, 590, 220, -50); // Use
+    EXPECT_TRUE(input.IsMouseDown(Mouse::Left)) << "sliding to the next button released attack";
+    EXPECT_TRUE(input.IsMouseDown(Mouse::Right));
+    touch.FingerMove(input, 1, 860, 830, 0, 240); // Jump
+    EXPECT_TRUE(input.IsMouseDown(Mouse::Left));
+    EXPECT_FALSE(input.IsMouseDown(Mouse::Right)) << "the finger left the second button";
+    EXPECT_TRUE(input.IsKeyDown(Key::Space));
+    touch.FingerMove(input, 1, 640, 640, -220, -190);
+    EXPECT_TRUE(input.IsMouseDown(Mouse::Left));
+    EXPECT_FALSE(input.IsKeyDown(Key::Space));
+    touch.FingerMove(input, 1, 860, 830, 220, 190);
+    touch.FingerUp(input, 1, 860, 830);
+    EXPECT_FALSE(input.IsMouseDown(Mouse::Left));
+    EXPECT_FALSE(input.IsKeyDown(Key::Space));
+}
+
 TEST_F(TouchInputTest, SlidingFromSneakUsesThePad) {
     touch.SetViewport(1000, 1000);
     touch.SetState(state);

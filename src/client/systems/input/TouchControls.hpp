@@ -70,6 +70,9 @@ namespace perlin {
             int64_t id = 0;
             Role role = Role::None;
             int button = -1;
+            // Attack and use stay down for the whole touch, with the button that the finger slid to.
+            bool keepsButton = false;
+            int second = -1;
             float startX = 0, startY = 0, lastX = 0, lastY = 0;
             bool moved = false;
             bool scrolling = false;
