@@ -4,6 +4,7 @@
 #include "client/ui/ReplayEditorLayout.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -46,49 +47,82 @@ namespace perlin::ui {
     inline constexpr const char* kPanelTabPrefix = "pn_tab";
 
     struct EditorRow {
-        enum class Kind { Header, Info, Cycle, Toggle, Button } kind = Kind::Info;
+        enum class Kind { Header, Info, Step, Toggle, Button, Slider, Choice, Input } kind = Kind::Info;
         std::string id, label, value;
         bool on = false, enabled = true;
+        float fraction = 0;
+
+        float Height() const;
+    };
+    struct EditorMenu {
+        struct Item {
+            std::string id, label;
+            bool on = false, enabled = true;
+        };
+        std::string owner; // the button it hangs from, empty while no menu is open
+        std::vector<Item> items;
+    };
+    // The size of the pictures of the shots.
+    inline constexpr int kShotPictureW = 160, kShotPictureH = 90;
+    // Something on a row of the time line, such as a speed or a text.
+    struct EditorBar {
+        std::string id;
+        double start = 0, end = 0;
+        std::string label;
+        const char* color = "";
+        bool chosen = false;
+        bool startMoves = true, endMoves = false;
     };
     struct EditorModel {
         double timeMs = 0, durationMs = 1, viewStartMs = 0, viewSpanMs = 1, inMs = -1, outMs = -1;
-        bool paused = false, ended = false, catching = false;
-        std::string cameraLabel, status, title;
-        bool hideHud = true;
-        std::vector<double> keyMs[3];
-        std::vector<double> markerMs;
-        struct Clip {
-            int kind;
-            double start, end;
-            std::string label;
-        };
-        std::vector<Clip> clips;
-        int inspectorTab = static_cast<int>(ReplayInspector::Help), mediaSelection = -1;
+        bool paused = false, ended = false, seeking = false, flying = false;
         bool dirty = false, canUndo = false, canRedo = false;
-        bool hasRange = false, showAdvanced = false, fitPreview = true, inspector = true;
-        int selTrack = -1, selIndex = -1;
+        std::string title, status, view;
+        struct Shot {
+            double start = 0, end = 0;
+            std::string name, picture;
+            bool chosen = false;
+        };
+        std::vector<Shot> shots;
+        std::array<std::vector<EditorBar>, kEditorTrackCount> tracks;
+        struct Mark {
+            double timeMs = 0;
+            std::string name;
+        };
+        std::vector<Mark> marks;
+
+        std::string heading, detail; // of the settings
+        bool chosen = false;
         std::vector<EditorRow> rows;
         int sideScroll = 0;
-        int dragKind = static_cast<int>(ReplayDrag::Idle);
+        bool caret = false;
+        EditorMenu menu;
+
+        std::vector<EditorBar>& Track(EditorTrack track) {
+            return tracks[static_cast<size_t>(track)];
+        }
+        const std::vector<EditorBar>& Track(EditorTrack track) const {
+            return tracks[static_cast<size_t>(track)];
+        }
     };
-    inline Scrollbar EditorSideScrollbar(const EditorLayout& l, int total, int scroll) {
-        return MakeScrollbar(l.guiW - 7, l.rowsTop, l.sideVisibleRows * l.rowH, total * l.rowH,
-                             static_cast<float>(scroll),
-                             static_cast<float>(std::max(0, total - l.sideVisibleRows)), 8);
-    }
+    // The first row that may stand at the top of the settings when they are scrolled to the end.
+    int EditorPanelMaxScroll(const EditorLayout& l, const std::vector<EditorRow>& rows);
+    Scrollbar EditorSideScrollbar(const EditorLayout& l, const std::vector<EditorRow>& rows, int scroll);
     struct EditorHit {
         std::string id;
         float x = 0, y = 0, w = 0, h = 0;
+        bool Holds(float px, float py) const {
+            return px >= x && px < x + w && py >= y && py < y + h;
+        }
     };
     struct EditorBuilt {
         SceneDoc doc;
-        std::vector<EditorHit> hits;
+        std::vector<EditorHit> hits; // the last one that holds the pointer is on top
+        const EditorHit* At(float x, float y) const;
     };
     EditorBuilt BuildEditor(const EditorModel& m, const EditorLayout& l);
-    inline EditorBuilt BuildEditor(const EditorModel& m, int guiW, int guiH) {
-        return BuildEditor(m, ComputeEditorLayout(guiW, guiH, {}, kAllEditorTracks));
-    }
     std::string FormatReplayTimeMs(double ms);
+    std::string FormatReplayTenths(double ms);
     inline double EditorTimeAtX(const EditorLayout& l, const EditorModel& m, float x) {
         return m.viewStartMs +
                static_cast<double>((x - l.tlX0) / std::max(1.0f, l.tlX1 - l.tlX0)) * m.viewSpanMs;

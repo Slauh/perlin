@@ -2,8 +2,8 @@
 
 * **Record**: pause menu -> *Start Replay* / *Stop Replay* (side by side; the inactive one is locked). Recording can start mid-game: the world, entities and players are reconstructed from a state cache. Files go to `<data dir>/replays/*.perlinreplay` (a zip: `metadata.json`, `chunk_N.bin`, optional `thumbnail.png`, `editor.json`). Drop a `.perlinreplay` on the window to import it.
 * **Play**: title screen -> *Replays*. The replay opens to be watched and plays at once. See *Watching* below.
-* **Keyframes** (Studio -> Keys): camera path (position, rotation, roll, FOV), playback speed (timelapse/slow motion), time of day (with freeze). Smooth, linear, hold and ease interpolation. Stored in `editor.json` inside the replay.
-* **Export** (Studio -> Export): any resolution up to 16384, any frame rate (e.g. `23.976`, `30000/1001`, `144`), 1-4x supersampling, range (whole / in-out / custom), hide GUI, file name template, output folder, screenshot, queue. Video is encoded by FFmpeg libraries linked into Perlin. No separate executable is shipped or needed for normal video exports. Formats: MP4, MKV, WebM, MOV, AVI, MXF, TS, FLV, OGV, GIF, WebP, APNG and PNG/JPEG/BMP/TIFF/EXR/WebP sequences, plus *Custom* where any ffmpeg encoder/muxer/extension/extra arguments can be typed in. PNG sequences work without ffmpeg.
+* **Films** (*Edit*): shots with moving cameras, playback speed (timelapse/slow motion), music, pictures, texts and the time of day. Stored in `editor.json` inside the replay; projects of older versions still open.
+* **Export** (*Edit* -> *Export*): any resolution up to 16384, any frame rate (e.g. `23.976`, `30000/1001`, `144`), 1-4x supersampling, range (whole / in-out / custom), hide GUI, file name template, output folder, screenshot, queue. Video is encoded by FFmpeg libraries linked into Perlin. No separate executable is shipped or needed for normal video exports. Formats: MP4, MKV, WebM, MOV, AVI, MXF, TS, FLV, OGV, GIF, WebP, APNG and PNG/JPEG/BMP/TIFF/EXR/WebP sequences, plus *Custom* where any ffmpeg encoder/muxer/extension/extra arguments can be typed in. PNG sequences work without ffmpeg.
 
 ## Watching
 
@@ -12,8 +12,8 @@ The world fills the window. The controls lie at the bottom and go away after thr
 - **Track**: click or drag to go somewhere else. The two green handles mark the clip; without a choice it is the whole replay. Kills and deaths of the recorded player show as skulls, other markers as small ticks.
 - **View**: *Player* (through their eyes), *Behind* (from behind them), *Free* (WASD flies, hold the right mouse button to look around), and *Film* once the replay has cameras of its own.
 - **Save clip** opens a small window: shape (16:9, 9:16, 1:1), 720p, 1080p or 4K, 30, 60 or 120 frames per second, game sound and HUD. It shows about how large the file gets and saves an MP4 of the view one is looking at. The other settings of an export are under *Edit* > *Export*.
-- **Edit** opens the Studio, for films with moving cameras, music and text.
-- **Keys**: Space plays and pauses, J/L or the arrow keys move five seconds (with Shift one second), I and O set the start and end of the clip, 1/2/3 or C change the view, H shows the HUD, comma and period change the speed, M adds a marker, E opens the Studio, Esc leaves.
+- **Edit** opens the editor, for films with moving cameras, music and text.
+- **Keys**: Space plays and pauses, J/L or the arrow keys move five seconds (with Shift one second), I and O set the start and end of the clip, 1/2/3 or C change the view, H shows the HUD, comma and period change the speed, M adds a marker, E opens the editor, Esc leaves.
 
 While recording, Perlin sets a *Kill* marker when another player dies within five seconds of a hit by the recorded player, and a *Death* marker when the recorded player dies. Servers that never tell the client about a death leave no marker.
 
@@ -49,15 +49,22 @@ An export records the game sound along with the picture (Export > Output > *Game
 - Progress is shown in its own small window ("Frame 12/300", a progress bar, percent, speed, time left, and a Cancel button; Esc also cancels) and in the main window's title. Nothing is drawn into the frames being captured, so there is no flicker and nothing can leak into the video. Platforms without that window fall back to an on-screen panel.
 - Replay camera: WASD flies the free camera with smooth acceleration. Hold the right mouse button (or press Tab) to look with the mouse; then Space/Shift go up and down, arrow keys turn and scroll changes speed. The game HUD and HUD mods are hidden during replays unless *Hide HUD* is off. The crosshair belongs to the HUD and only shows in the view of the recorded player.
 
-## Replay Studio workspace
+## Editing a film
 
-*Edit* on the watch screen opens the Studio. New projects open the **Start** inspector with a short guide; existing projects open **Keys**. Drag the top edge of the timeline or the left edge of the inspector to resize the docks. **Panel** hides the inspector. **Preview** (P) hides the editor. P or Esc restores it. From the editor, **Exit** or Esc saves the project and returns to the replay list. If the camera is captured or a drag is active, Esc releases it first. The Fit viewport displays the complete camera frame on supported GPU backends; Fill crops the existing full-window render. The editor uses its own DPI-aware scale, separate from gameplay GUI scale.
+*Edit* on the watch screen opens the editor. The back arrow and Esc save the project and lead back to the watch screen; *Watch* does the same and plays the film from its start. Esc first ends what is under way: looking around, a drag, an open list, the choice of a shot.
 
-- Start by clicking the timeline ruler, flying the free camera with WASD, holding RMB in the viewport to look around and to go up and down with Space/Shift, then releasing RMB and pressing K or **+ Key**. Move to a later time, create another pose and choose **Play camera path**. Export uses camera keys when present. Tab toggles mouse capture.
-- **Keys** edits camera position, easing, FOV and roll; **Scene** controls HUD, entities, players, nametags, fog, weather and daylight. Speed and daylight tracks appear automatically when used, or select **Tracks** to show all tracks.
-- Drag a key or clip to retime it; drag clip edges to trim it. Shift disables snapping. Wheel zooms the timeline, Shift+wheel pans, F/Fit shows the full timeline. Space plays/pauses, J/L seek five seconds, I/O define the export range, M adds a marker, Delete removes a selected key or clip.
-- **Media** imports images, video and audio through a file picker on supported platforms or by dropping a file. Select a clip to change its position, size, trim or volume, split/duplicate/remove it, or change its stacking order. Media is composited at export, not yet in the live preview. Keep the replay's adjacent `.media` folder with the project.
-- **Save** (Ctrl+S) persists the timeline, scene and export range. Undo/Redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) cover timeline and scene edits, not recording metadata/markers. Export and Library save before leaving. The asterisk indicates unsaved work. Export defaults to In/Out when a range is set.
+The picture shows the film, the free camera or the view of the player. The list to the left of the play button switches between them, hides the settings and shows the picture on the full screen (P; a click or Esc leads back). WASD flies at any time, and holding the right mouse button over the picture looks around. Playing shows the film again.
+
+- **Shots**: *Add* > *Shot* makes a shot from the current view at the white line. A shot lasts until the next one begins. Click a shot to see it and its settings, drag its left edge to change where it begins. The pictures appear once a shot was on the screen.
+- **Camera**: *Fly* moves from its view to the next shot, *Circle* goes around the player or a spot, *Follow* stays behind the player, *Still* does not move, *Player* looks through the eyes of the player. The keys 1 to 5 add them directly. *Look at* keeps a flying or still camera turned to the player. *Next* cuts to the next shot or glides over to it: a flying camera takes the whole shot for that, all others the last second.
+- **Settings of a shot**: speed, zoom (1x is the usual view of the game), distance, height, turn and tilt are sliders. Hold Shift for small changes. *Use this view* gives the shot the view one has flown to; K does the same at the start of a shot and adds a new shot elsewhere.
+- **Rows**: speed, music, text, daylight, videos and pictures take a row once they hold something. Drag them, or their edges. Parts of the speed and of the daylight begin where the one before ends.
+- **Text** is drawn into the picture, in the editor and in every kind of video. Music, videos and pictures are added when the video is saved, need the optional external FFmpeg, and are copied into the `.media` folder next to the project. Keep that folder with the replay.
+- **Settings** without a choice have four pages: *Film* (preview speed, the part to save, saving, game settings), *World* (HUD, players, mobs, names, weather, fog, daylight), *Music and files* and the list of *Keys*.
+- **Time line**: the wheel zooms, Shift and the wheel or the middle mouse button move it, F shows all of it. Shift switches snapping off. Skulls are kills and deaths, small ticks are markers. I and O set the start and end of the video.
+- **Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) cover everything but markers. Ctrl+S saves.
+
+The editor has a GUI scale of its own that leaves room for all parts, whatever the scale of the game is.
 
 ## Client-side actions (swings, mining, hotbar)
 

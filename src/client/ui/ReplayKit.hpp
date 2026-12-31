@@ -56,6 +56,15 @@ namespace perlin::ui::studio {
     float ChoiceWidth(std::span<const Segment> segments);
     void Checkbox(SceneBuilder& d, const std::string& id, float x, float y, float w, const std::string& label,
                   bool on, int z = 12);
+    // A button that opens a list of choices.
+    void Field(SceneBuilder& d, const std::string& id, float x, float y, float w, float h,
+               const std::string& value, bool open, int z = 12);
+    // The label and the value stand above the bar. Takes kSliderHeight.
+    inline constexpr float kSliderHeight = 24;
+    void Slider(SceneBuilder& d, const std::string& id, float x, float y, float w, const std::string& label,
+                const std::string& value, float fraction, int z = 12);
+    // Ends with dots when the text is wider than `width`.
+    std::string Fit(const std::string& text, float width);
     // The index of a button of Choice, or -1 when it belongs to something else.
     int ChosenOf(const std::string& pressed, const std::string& id);
 }

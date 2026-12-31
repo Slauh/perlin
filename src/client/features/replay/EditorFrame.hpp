@@ -17,7 +17,7 @@ namespace perlin::replay {
         ui::EditorBuilt built;
         float mx = -1.0f, my = -1.0f;
         bool captured = false, down = false;
-        bool inMenu = false, inDock = false, inSide = false;
+        bool inDock = false, inPanel = false;
     };
 
 }

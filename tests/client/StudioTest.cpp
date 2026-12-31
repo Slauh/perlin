@@ -507,6 +507,54 @@ namespace perlin::test {
         }
     }
 
+    TEST(Studio, EditsAFilm) {
+        TempDataDir data;
+        const std::string file = MakeReplay(data.Path().string(), "studio", 12);
+        ASSERT_FALSE(file.empty());
+        Rig r;
+        r.studio.StartPlayback(file);
+        r.hud = std::make_unique<ui::Hud>();
+        r.host.loadingDone = true;
+        for (int i = 0; i < 5; i++)
+            r.studio.Pump(0.05f);
+        const auto press = [&](int key) {
+            r.input.OnKeyDown(key);
+            r.inputManager.Poll();
+            r.studio.UpdateScreen(*r.hud, r.session.get(), r.host.width, r.host.height);
+            r.input.OnKeyUp(key);
+            r.inputManager.Poll();
+            r.studio.UpdateScreen(*r.hud, r.session.get(), r.host.width, r.host.height);
+        };
+        const auto shots = [&] {
+            r.studio.PublishAutomation();
+            return r.studio.AutomationTimeline().camera.size();
+        };
+        press('E');
+        ASSERT_TRUE(r.studio.EditorVisible());
+        EXPECT_EQ(r.studio.GuiScaleOption(r.host.width, r.host.height),
+                  ui::ReplayEditorScale(r.host.width, r.host.height))
+            << "the editor uses its own GUI scale";
+        EXPECT_TRUE(r.controller.Paused());
+
+        press('2');
+        EXPECT_EQ(shots(), size_t{1});
+        EXPECT_EQ(r.controller.cameraMode, replay::CameraMode::Keyframes) << "a new shot is shown";
+        press(Key::Delete);
+        EXPECT_EQ(shots(), size_t{0});
+        EXPECT_EQ(r.controller.cameraMode, replay::CameraMode::Free) << "there is no film to show";
+        r.input.OnKeyDown(Key::Control);
+        press('Z');
+        r.input.OnKeyUp(Key::Control);
+        EXPECT_EQ(shots(), size_t{1}) << "undo brings the shot back";
+
+        press(Key::Escape);
+        EXPECT_TRUE(r.studio.Watching()) << "the editor leads back to the replay";
+        EXPECT_TRUE(r.controller.Playing());
+        EXPECT_NE(r.controller.ReadArchiveFile("editor.json").find("\"shot\""), std::string::npos)
+            << "leaving the editor saves the film";
+        SimClock::ExitVirtual();
+    }
+
     TEST(Studio, LoadsTheSavedTimeline) {
         TempDataDir data;
         const std::string dir = data.Path().string();

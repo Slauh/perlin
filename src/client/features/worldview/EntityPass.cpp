@@ -151,8 +151,13 @@ namespace perlin::worldview {
             const glm::vec3 eyePos = camera.EyePosition();
             ein.camera = {eyePos.x, eyePos.y, eyePos.z};
         }
-        ein.firstPerson =
-            firstPerson && !(replayCtl.Playing() && replayCtl.cameraMode != replay::CameraMode::Follow);
+        ein.firstPerson = firstPerson && !replayStudio.UsesEditorCamera();
+        if (ein.replay && firstPerson && f.self && !ein.firstPerson) {
+            // A free camera starts inside the head of the player, which must not fill the picture.
+            constexpr double headClearance = 0.4;
+            const auto eye = f.self->pos + glm::dvec3(0, entity::kPlayerEye, 0);
+            ein.firstPerson = glm::distance(ein.camera, eye) < headClearance;
+        }
         {
             const bool packShadows = stage.renderer.PackShadowsActive() && f.params.shadowEntities;
             ein.blobShadows = options.shadows && !packShadows;

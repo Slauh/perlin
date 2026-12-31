@@ -138,8 +138,9 @@ namespace perlin::screen {
           hudPartial(d.hudPartial), player(d.player), chat(d.chat), form(d.form), inventory(d.inventory),
           pause(d.pause), applyModSlotOverlays(std::move(d.applyModSlotOverlays)),
           applyModHud(std::move(d.applyModHud)), worldCovered(std::move(d.worldCovered)),
-          replayHidesHud(std::move(d.replayHidesHud)), renderer(d.renderer), levelRenderer(d.levelRenderer),
-          entityRenderer(d.entityRenderer), dollSelf(d.dollSelf), screens(d.screens), replayCtl(d.replayCtl),
+          replayHidesHud(std::move(d.replayHidesHud)), replayThroughEyes(std::move(d.replayThroughEyes)),
+          renderer(d.renderer), levelRenderer(d.levelRenderer), entityRenderer(d.entityRenderer),
+          dollSelf(d.dollSelf), screens(d.screens), replayCtl(d.replayCtl),
           drawModTint(std::move(d.drawModTint)), drawModGfx(std::move(d.drawModGfx)),
           describeOwnPlayer(std::move(d.describeOwnPlayer)), aimHit(d.aimHit),
           drawActivatedItem(std::move(d.drawActivatedItem)), drawModDolls(std::move(d.drawModDolls)),
@@ -1092,7 +1093,7 @@ namespace perlin::screen {
         ui::CursorLayers cursor;
         // A replay only aims through the eyes of the player who recorded it.
         const bool aims =
-            !replayCtl.Playing() || (replayCtl.cameraMode == replay::CameraMode::Follow && !replayHidesHud());
+            !replayCtl.Playing() || (replayThroughEyes() && !replayHidesHud());
         if (options.showHud && aims && !screens.AnyCoveringOpen() && !hud->Overlay().ExitOverlayVisible() &&
             !worldCovered() &&
             (camera.mode == PerspectiveMode::FirstPerson || options.thirdPersonCrosshair) &&

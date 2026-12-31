@@ -66,11 +66,7 @@ namespace perlin::replay {
         RestoreVisibility();
         replayUi.inMs = timeline.inMs;
         replayUi.outMs = timeline.outMs;
-        editorUi.sel = {};
-        editorUi.mediaSelection = -1;
-        editorUi.sideScroll = 0;
-        if (timeline.camera.empty() && replayCtl.cameraMode == CameraMode::Keyframes)
-            replayCtl.cameraMode = CameraMode::Free;
+        EditorDropInvalidSelection();
         timelineDirty = true;
     }
 

@@ -65,6 +65,9 @@ namespace {
                                     [this] {
                                         return replayHides;
                                     },
+                                    [this] {
+                                        return replayCtl.cameraMode == replay::CameraMode::Follow;
+                                    },
                                     renderer,
                                     levelRenderer,
                                     entityRenderer,

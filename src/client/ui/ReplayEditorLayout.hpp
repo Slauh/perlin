@@ -5,105 +5,105 @@
 #include <cstdint>
 
 namespace perlin::ui {
+    // The pages of the settings that show while nothing is chosen.
     enum class ReplayInspector : int { Keys = 0, Scene = 1, Media = 2, Help = 3 };
-    enum class ReplayDrag : int {
-        Idle = 0,
-        Scrub = 1,
-        MoveKey = 2,
-        ScrollTimeline = 3,
-        MoveClip = 4,
-        TrimStart = 5,
-        TrimEnd = 6,
-        ResizeInspector = 7,
-        ResizeDock = 8,
-        RangeStart = 9,
-        RangeEnd = 10
+    enum class ReplayDrag {
+        Idle,
+        Scrub,
+        ScrollTimeline,
+        RangeStart,
+        RangeEnd,
+        Move,
+        TrimStart,
+        TrimEnd,
+        Slider,
     };
-
-    // Studio uses a desktop workspace, rather than the in-game HUD's 320x240 minimum.
-    inline int ReplayEditorScale(int w, int h) {
-        return std::clamp(static_cast<int>(std::lround(h / 450.0)), 1,
-                          std::max(1, std::min(w / 600, h / 340)));
+    enum class EditorTrack { Speed, Music, Text, Daylight, Video, Picture };
+    inline constexpr int kEditorTrackCount = 6;
+    inline constexpr uint8_t kAllEditorTracks = (1 << kEditorTrackCount) - 1;
+    constexpr uint8_t EditorTrackBit(EditorTrack track) {
+        return static_cast<uint8_t>(1 << static_cast<int>(track));
     }
+
+    // The largest scale with room for the editor. Only small windows go down to the size of the game's menus.
+    inline int ReplayEditorScale(int w, int h) {
+        const int roomy = std::min(w / 427, h / 240);
+        const int tight = std::min({w / 320, h / 240, 2});
+        return std::max({1, roomy, tight});
+    }
+
     struct EditorLayoutPrefs {
-        float dockFraction = 0.28f, inspectorFraction = 0.25f;
-        bool inspector = true, advancedTracks = false, fitPreview = true;
+        bool inspector = true;
     };
     struct EditorLayout {
         float guiW = 0, guiH = 0;
-        float menuH = 26, dockY = 0, dockH = 0;
-        float sideX = 0, sideW = 0, sideTop = 0, sideBottom = 0, rowH = 22, rowsTop = 0;
-        float labelW = 76, tlX0 = 0, tlX1 = 0;
-        float transportY = 0, rulerY = 0, rulerH = 18, tracksY = 0, trackH = 16, scrollY = 0, scrollH = 8;
+        float barH = 22;
         float previewX = 0, previewY = 0, previewW = 0, previewH = 0;
-        float previewAreaX = 0, previewAreaY = 0, previewAreaW = 0, previewAreaH = 0;
-        int sideVisibleRows = 0, trackCount = 0;
-        std::array<int, 7> trackRows{-1, -1, -1, -1, -1, -1, -1};
-        bool compact = false;
-        float TrackY(int track) const {
-            return tracksY + trackRows[track] * trackH;
+        float areaW = 0; // left of the settings
+        float panelX = 0, panelY = 25, panelW = 0, panelH = 0, rowsTop = 0, rowsBottom = 0;
+        float transportY = 0, transportH = 15;
+        float dockY = 0, dockH = 0;
+        float stripY = 0, stripH = 11; // markers and the head of the playhead
+        float cardsY = 0, cardH = 0;
+        float tracksY = 0, trackPitch = 14, trackH = 12;
+        float scrollY = 0, scrollH = 4;
+        float tlX0 = 58, tlX1 = 0;
+        int trackCount = 0;
+        std::array<int, kEditorTrackCount> trackRows{};
+
+        bool Shows(EditorTrack track) const {
+            return trackRows[static_cast<size_t>(track)] >= 0;
         }
-        float TracksEnd() const {
-            return tracksY + trackCount * trackH;
+        float TrackY(EditorTrack track) const {
+            return tracksY + static_cast<float>(trackRows[static_cast<size_t>(track)]) * trackPitch;
+        }
+        bool InPreview(float x, float y) const {
+            return x >= previewX && x < previewX + previewW && y >= previewY && y < previewY + previewH;
+        }
+        bool InPanel(float x, float y) const {
+            return panelW > 0 && x >= panelX && x < panelX + panelW && y >= panelY && y < panelY + panelH;
         }
     };
-    inline constexpr uint8_t kBasicEditorTracks = 0x09; // camera and markers; other tracks appear as needed
-    inline constexpr uint8_t kMediaEditorTracks = 0x70; // image, video and audio
-    inline constexpr uint8_t kAllEditorTracks = 0x7f;
+
     inline EditorLayout ComputeEditorLayout(int guiW, int guiH, const EditorLayoutPrefs& prefs = {},
-                                            uint8_t tracks = kBasicEditorTracks) {
+                                            uint8_t tracks = 0) {
         EditorLayout l;
         l.guiW = static_cast<float>(std::max(1, guiW));
         l.guiH = static_cast<float>(std::max(1, guiH));
-        l.compact = guiW < 600 || guiH < 340;
-        l.menuH = guiW < 560 ? 48.0f : 27.0f;
-        if (prefs.advancedTracks)
-            tracks = kAllEditorTracks;
-        tracks |= 1;
-        for (int i = 0; i < 7; ++i)
-            if (tracks & (1 << i))
-                l.trackRows[i] = l.trackCount++;
-        // Keep every visible track and scrollbar within the window, even on small displays.
-        const float controls = 62.0f;
-        const float minPreview = std::min(100.0f, l.guiH * 0.25f);
-        const float maxDock = std::max(0.0f, l.guiH - l.menuH - minPreview);
-        const float minDock = std::min(maxDock, controls + l.trackCount * 12.0f);
-        l.dockH = std::clamp(l.guiH * std::clamp(prefs.dockFraction, 0.18f, 0.75f), minDock, maxDock);
+        for (int i = 0; i < kEditorTrackCount; ++i)
+            l.trackRows[static_cast<size_t>(i)] = tracks & (1 << i) ? l.trackCount++ : -1;
+
+        constexpr float gap = 5, bottom = 7;
+        const float rows = static_cast<float>(l.trackCount) * l.trackPitch;
+        const float around = l.stripH + 2 + gap + rows + bottom;
+        const float roomForCards = std::floor(l.guiH * 0.42f) - around;
+        l.cardH =
+            std::max(24.0f, std::min(std::round(std::clamp(l.guiH * 0.13f, 24.0f, 72.0f)), roomForCards));
+        l.dockH = std::min(l.guiH, around + l.cardH);
         l.dockY = l.guiH - l.dockH;
-        l.transportY = l.dockY + 6;
-        l.rulerY = l.dockY + 30;
-        l.rulerH = 16;
-        l.tracksY = l.rulerY + l.rulerH;
-        l.scrollY = std::max(l.tracksY, l.guiH - 12);
-        l.trackH = std::max(0.0f, (l.scrollY - 3 - l.tracksY) / l.trackCount);
-        l.labelW = std::min(l.guiW * .25f, l.compact ? 64.0f : 82.0f);
-        l.tlX0 = l.labelW;
-        l.tlX1 = std::max(l.tlX0 + 1, l.guiW - 7);
-        l.sideTop = l.menuH;
-        l.sideBottom = l.dockY;
-        const bool showSide = prefs.inspector && guiW >= 320 && l.sideBottom - l.sideTop >= 54;
-        l.sideW = showSide ? std::clamp(l.guiW * std::clamp(prefs.inspectorFraction, .19f, .48f),
-                                        std::min(136.0f, l.guiW * .44f), l.guiW * .48f)
-                           : 0;
-        l.sideX = l.guiW - l.sideW;
-        l.rowsTop = l.sideTop + 28;
-        l.sideVisibleRows =
-            showSide ? std::max(0, static_cast<int>((l.sideBottom - l.rowsTop - 5) / l.rowH)) : 0;
-        l.previewAreaX = 4;
-        l.previewAreaY = std::min(l.dockY, l.menuH + 22);
-        l.previewAreaW = std::max(0.0f, l.sideX - 8);
-        l.previewAreaH = std::max(0.0f, l.dockY - l.previewAreaY - 4);
-        l.previewX = l.previewAreaX;
-        l.previewY = l.previewAreaY;
-        l.previewW = l.previewAreaW;
-        l.previewH = l.previewAreaH;
-        if (prefs.fitPreview && l.previewW > 0 && l.previewH > 0) {
-            const float aspect = l.guiW / l.guiH;
-            l.previewW = std::min(l.previewAreaW, l.previewAreaH * aspect);
-            l.previewH = l.previewW / aspect;
-            l.previewX += (l.previewAreaW - l.previewW) * .5f;
-            l.previewY += (l.previewAreaH - l.previewH) * .5f;
+        l.stripY = l.dockY + 1;
+        l.cardsY = l.stripY + l.stripH + 1;
+        l.tracksY = l.cardsY + l.cardH + gap;
+        l.scrollY = l.guiH - bottom + 2;
+        l.tlX1 = std::max(l.tlX0 + 1, l.guiW - 8);
+        l.transportY = l.dockY - l.transportH - 3;
+
+        if (prefs.inspector) {
+            l.panelW = std::round(std::clamp(l.guiW * 0.256f, 123.0f, 176.0f));
+            l.panelX = l.guiW - l.panelW - 3;
+            l.panelH = std::max(0.0f, l.dockY - 3 - l.panelY);
+            l.rowsTop = l.panelY + 20;
+            l.rowsBottom = l.panelY + l.panelH - 4;
         }
+        l.areaW = prefs.inspector ? l.panelX - 3 : l.guiW;
+
+        constexpr float top = 27, side = 4;
+        const float aspect = l.guiW / l.guiH;
+        const float room = std::max(0.0f, l.transportY - 4 - top);
+        l.previewW = std::floor(std::max(0.0f, std::min(l.areaW - 2 * side, room * aspect)));
+        l.previewH = std::floor(l.previewW / aspect);
+        l.previewX = std::floor((l.areaW - l.previewW) / 2);
+        l.previewY = top + std::floor((room - l.previewH) / 2);
         return l;
     }
 }

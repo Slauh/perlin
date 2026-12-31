@@ -71,8 +71,7 @@ namespace perlin::worldview {
     }
 
     bool LevelPass::OwnEyes(const FrameContext& f) const {
-        return !f.bedrockSleepTime &&
-               (!replayCtl.Playing() || replayCtl.cameraMode == replay::CameraMode::Follow) &&
+        return !f.bedrockSleepTime && !replayStudio.UsesEditorCamera() &&
                camera.mode == PerspectiveMode::FirstPerson && !f.cameraDetached;
     }
 

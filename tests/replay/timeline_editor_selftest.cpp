@@ -1,3 +1,4 @@
+#include "client/systems/replay/EditorSliders.hpp"
 #include "client/systems/replay/TimelineEditor.hpp"
 
 #include <gtest/gtest.h>
@@ -10,9 +11,6 @@
 using namespace perlin::replay;
 
 namespace {
-    const float kValueLadder[] = {0.05f, 0.1f, 0.25f, 0.5f,  0.75f, 1.0f,  1.5f,
-                                  2.0f,  4.0f, 8.0f,  16.0f, 32.0f, 64.0f, 100.0f};
-
     struct Reference {
         Timeline timeline;
         int selTrack = -1, selIndex = -1;
@@ -93,27 +91,6 @@ namespace {
                     selTrack, selIndex,
                     static_cast<Interp>((static_cast<int>(interpOf(selTrack, selIndex)) + dir + 6) % 6));
                 dirty = true;
-            } else if (base == "s_fov" && selValid() && selTrack == 0) {
-                CamKey& ck = timeline.camera[static_cast<size_t>(selIndex)];
-                ck.fov = std::clamp(ck.fov + static_cast<float>(dir) * (fine ? 1.0f : 5.0f), 5.0f, 170.0f);
-                dirty = true;
-            } else if (base == "s_roll" && selValid() && selTrack == 0) {
-                CamKey& ck = timeline.camera[static_cast<size_t>(selIndex)];
-                ck.roll =
-                    std::clamp(ck.roll + static_cast<float>(dir) * (fine ? 1.0f : 5.0f), -180.0f, 180.0f);
-                dirty = true;
-            } else if (base == "s_value" && selValid() && selTrack == 1) {
-                float& v = timeline.speed[static_cast<size_t>(selIndex)].value;
-                int best = 0;
-                for (int i = 1; i < 14; i++)
-                    if (std::fabs(kValueLadder[i] - v) < std::fabs(kValueLadder[best] - v))
-                        best = i;
-                v = kValueLadder[std::clamp(best + dir, 0, 13)];
-                dirty = true;
-            } else if (base == "s_value" && selValid() && selTrack == 2) {
-                float& v = timeline.timeOfDay[static_cast<size_t>(selIndex)].value;
-                v = std::fmod(v + static_cast<float>(dir) * (fine ? 100.0f : 1000.0f) + 24000.0f, 24000.0f);
-                dirty = true;
             } else if (base == "s_setview" && selValid() && selTrack == 0) {
                 CamKey& ck = timeline.camera[static_cast<size_t>(selIndex)];
                 ck.x = px;
@@ -147,13 +124,10 @@ namespace {
         if (base == "s_time")
             return ed.NudgeTime(dir, fine, dur);
         if (base == "s_interp")
-            return ed.CycleInterp(dir);
-        if (base == "s_fov")
-            return ed.NudgeFov(dir, fine);
-        if (base == "s_roll")
-            return ed.NudgeRoll(dir, fine);
-        if (base == "s_value")
-            return ed.StepSpeed(dir) || ed.NudgeTimeOfDay(dir, fine);
+            return ed.Valid() &&
+                   ed.SetSelectedInterp(static_cast<Interp>(
+                       (static_cast<int>(ed.InterpOf(ed.Selection().track, ed.Selection().index)) + dir + 6) %
+                       6));
         if (base == "s_setview")
             return ed.SetPose(px, py, pz, yaw, pitch);
         if (base == "s_delete")
@@ -182,8 +156,8 @@ namespace {
         const auto pick = [&](int n) {
             return static_cast<int>(rng() % static_cast<unsigned>(n));
         };
-        const char* const actions[] = {"s_time",    "s_interp", "s_fov",      "s_roll",    "s_value",
-                                       "s_setview", "s_delete", "s_addspeed", "s_addtime", "s_none"};
+        const char* const actions[] = {"s_time",     "s_interp",  "s_setview", "s_delete",
+                                       "s_addspeed", "s_addtime", "s_none"};
         Reference ref;
         Timeline tl;
         KeySelection sel;
@@ -236,7 +210,7 @@ namespace {
                 break;
             }
             default: {
-                const std::string base = actions[pick(10)];
+                const std::string base = actions[pick(7)];
                 const int repeats = pick(6) == 0 ? 60 : 1;
                 for (int r = 0; r < repeats; r++) {
                     ref.sideAction(base, dir, fine, dur, t, px, py, pz, yaw, pitch, ticks);
@@ -336,4 +310,37 @@ TEST(TimelineEditor, MatchesTheReference) {
 
 TEST(TimelineEditor, ViewportStaysOnTheTimeline) {
     Viewport(7);
+}
+
+TEST(TimelineEditor, TheStartOfAShotStaysBetweenItsNeighbours) {
+    Timeline tl;
+    KeySelection sel;
+    TimelineEditor keys(tl, sel);
+    for (const double t : {0.0, 1000.0, 2000.0})
+        keys.AddCamera({.tMs = t, .x = t});
+    keys.Select(kCameraTrack, 1);
+    EXPECT_TRUE(keys.MoveSelectedBetween(5000, 3000));
+    EXPECT_DOUBLE_EQ(tl.camera[1].tMs, 2000 - kKeyMergeMs);
+    EXPECT_DOUBLE_EQ(tl.camera[1].x, 1000) << "the shots keep their order";
+    EXPECT_TRUE(keys.MoveSelectedBetween(-5, 3000));
+    EXPECT_DOUBLE_EQ(tl.camera[1].tMs, kKeyMergeMs);
+    keys.Select(kCameraTrack, 2);
+    EXPECT_TRUE(keys.MoveSelectedBetween(9000, 3000));
+    EXPECT_DOUBLE_EQ(tl.camera[2].tMs, 3000);
+}
+
+TEST(EditorSliders, EveryAmountFindsItsPlaceAgain) {
+    for (const char* id : {"s_zoom", "s_distance", "s_height", "s_turn", "s_roll", "d_time", "c_volume",
+                           "c_x", "x_size", "v_fogdist"}) {
+        const SliderScale scale = ScaleOf(id);
+        EXPECT_DOUBLE_EQ(scale.Value(0, false), scale.low) << id;
+        EXPECT_DOUBLE_EQ(scale.Value(1, false), scale.high) << id;
+        const double amount = scale.Value(0.37, true);
+        EXPECT_NEAR(scale.Value(scale.Fraction(amount), true), amount, scale.fineStep) << id;
+    }
+    EXPECT_NEAR(ScaleOf("s_zoom").Fraction(ZoomOf(70)), 0.5, 1e-6);
+    EXPECT_NEAR(FovOf(1), 70, 1e-3);
+    EXPECT_LT(FovOf(2), 70);
+    for (const float speed : kSpeedLadder)
+        EXPECT_FLOAT_EQ(SpeedAtFraction(SpeedFraction(speed)), speed);
 }

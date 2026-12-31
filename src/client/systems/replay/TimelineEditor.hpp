@@ -42,17 +42,15 @@ namespace perlin::replay {
         void SelectAdded(int track, double tMs);
 
         bool MoveSelectedTo(double tMs);
+        // Stays between its neighbours, so that moving the start of a shot never changes their order.
+        bool MoveSelectedBetween(double tMs, double durationMs);
         bool NudgeTime(int direction, bool fine, double durationMs);
-        bool CycleInterp(int direction);
-        bool NudgeFov(int direction, bool fine);
-        bool NudgeRoll(int direction, bool fine);
-        bool StepSpeed(int direction);
-        bool NudgeTimeOfDay(int direction, bool fine);
+        bool SetSelectedInterp(Interp interp);
         bool SetPose(double x, double y, double z, float yaw, float pitch);
         bool DeleteSelected();
 
         void AddCamera(const CamKey& key);
-        void AddSpeed(double tMs, float value);
+        void AddSpeed(double tMs, float value, Interp interp = Interp::Linear);
         void AddTimeOfDay(double tMs, float ticks);
 
     private:

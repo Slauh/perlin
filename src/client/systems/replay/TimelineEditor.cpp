@@ -1,13 +1,10 @@
 #include "client/systems/replay/TimelineEditor.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 
 namespace perlin::replay {
     namespace {
-        constexpr std::array<float, 14> kSpeedLadder = {0.05f, 0.1f, 0.25f, 0.5f,  0.75f, 1.0f,  1.5f,
-                                                        2.0f,  4.0f, 8.0f,  16.0f, 32.0f, 64.0f, 100.0f};
         constexpr double kSelectToleranceMs = 51.0;
         constexpr double kResortToleranceMs = 0.5;
 
@@ -96,6 +93,15 @@ namespace perlin::replay {
         return true;
     }
 
+    bool TimelineEditor::MoveSelectedBetween(double tMs, double durationMs) {
+        if (!Valid())
+            return false;
+        const double from = sel.index > 0 ? KeyTime(sel.track, sel.index - 1) + kKeyMergeMs : 0;
+        const double to =
+            sel.index + 1 < Count(sel.track) ? KeyTime(sel.track, sel.index + 1) - kKeyMergeMs : durationMs;
+        return from <= to && MoveSelectedTo(std::clamp(tMs, from, to));
+    }
+
     bool TimelineEditor::NudgeTime(int direction, bool fine, double durationMs) {
         if (!Valid())
             return false;
@@ -103,53 +109,10 @@ namespace perlin::replay {
             std::clamp(KeyTime(sel.track, sel.index) + direction * (fine ? 10.0 : 100.0), 0.0, durationMs));
     }
 
-    bool TimelineEditor::CycleInterp(int direction) {
+    bool TimelineEditor::SetSelectedInterp(Interp interp) {
         if (!Valid())
             return false;
-        constexpr int kInterpCount = static_cast<int>(Interp::EaseInOut) + 1;
-        SetInterp(sel.track, sel.index,
-                  static_cast<Interp>(
-                      (static_cast<int>(InterpOf(sel.track, sel.index)) + direction + kInterpCount) %
-                      kInterpCount));
-        return true;
-    }
-
-    bool TimelineEditor::NudgeFov(int direction, bool fine) {
-        CamKey* key = SelectedCamera();
-        if (!key)
-            return false;
-        key->fov = std::clamp(key->fov + static_cast<float>(direction) * (fine ? 1.0f : 5.0f), 5.0f, 170.0f);
-        return true;
-    }
-
-    bool TimelineEditor::NudgeRoll(int direction, bool fine) {
-        CamKey* key = SelectedCamera();
-        if (!key)
-            return false;
-        key->roll =
-            std::clamp(key->roll + static_cast<float>(direction) * (fine ? 1.0f : 5.0f), -180.0f, 180.0f);
-        return true;
-    }
-
-    bool TimelineEditor::StepSpeed(int direction) {
-        if (!OnTrack(kSpeedTrack))
-            return false;
-        float& v = tl.speed[static_cast<size_t>(sel.index)].value;
-        size_t best = 0;
-        for (size_t i = 1; i < kSpeedLadder.size(); i++)
-            if (std::fabs(kSpeedLadder[i] - v) < std::fabs(kSpeedLadder[best] - v))
-                best = i;
-        const int target =
-            std::clamp(static_cast<int>(best) + direction, 0, static_cast<int>(kSpeedLadder.size()) - 1);
-        v = kSpeedLadder[static_cast<size_t>(target)];
-        return true;
-    }
-
-    bool TimelineEditor::NudgeTimeOfDay(int direction, bool fine) {
-        if (!OnTrack(kTimeOfDayTrack))
-            return false;
-        float& v = tl.timeOfDay[static_cast<size_t>(sel.index)].value;
-        v = std::fmod(v + static_cast<float>(direction) * (fine ? 100.0f : 1000.0f) + 24000.0f, 24000.0f);
+        SetInterp(sel.track, sel.index, interp);
         return true;
     }
 
@@ -180,8 +143,8 @@ namespace perlin::replay {
         SelectAdded(kCameraTrack, key.tMs);
     }
 
-    void TimelineEditor::AddSpeed(double tMs, float value) {
-        tl.SetSpeed({tMs, value, Interp::Linear});
+    void TimelineEditor::AddSpeed(double tMs, float value, Interp interp) {
+        tl.SetSpeed({tMs, value, interp});
         SelectAdded(kSpeedTrack, tMs);
     }
 

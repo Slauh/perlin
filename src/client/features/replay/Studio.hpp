@@ -1,5 +1,6 @@
 #pragma once
 #include "client/ui/Scrollbar.hpp"
+#include "client/ui/ReplayControls.hpp"
 #include "client/ui/ReplayEditorLayout.hpp"
 #include "client/ui/ReplayWatch.hpp"
 #include "client/systems/replay/EditorHistory.hpp"
@@ -28,6 +29,7 @@
 #include "client/systems/replay/RenderPlan.hpp"
 #include "client/systems/replay/Timeline.hpp"
 #include "client/systems/replay/TimelineEditor.hpp"
+#include "client/systems/resources/TextureLoader.hpp"
 #include "client/ui/ChatLog.hpp"
 #include "client/ui/Hud.hpp"
 
@@ -43,6 +45,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace perlin::replay {
@@ -112,7 +115,12 @@ namespace perlin::replay {
         void Pump(float dt);
         void PrepareCameraInput(bool focused);
         bool UsesEditorCamera() const {
-            return replayCtl.Playing() && replayCtl.cameraMode != CameraMode::Follow;
+            return replayCtl.Playing() && !ThroughEyes();
+        }
+        // The camera is in the head of the recorded player.
+        bool ThroughEyes() const {
+            return replayCtl.cameraMode == CameraMode::Follow ||
+                   (replayCtl.cameraMode == CameraMode::Keyframes && replayUi.throughEyes);
         }
         bool UpdateScreen(ui::Hud& hud, GameSession* live, int fbW, int fbH);
 
@@ -123,7 +131,7 @@ namespace perlin::replay {
             return exportUi.open || clipUi.open;
         }
         bool WantsKeyboard() const {
-            return exportUi.open && !exportUi.focus.empty();
+            return editorUi.typing || (exportUi.open && !exportUi.focus.empty());
         }
         bool EditorVisible() const {
             return editorUi.open && !editorUi.cleanPreview;
@@ -184,6 +192,8 @@ namespace perlin::replay {
         // True once nothing about the wait has moved for the whole timeout.
         bool ExportStalled(std::chrono::steady_clock::time_point now);
         void ExportOverlay(ui::Hud& hud, int fbW, int fbH);
+        // The texts of the film are part of the picture, on the screen and in a video.
+        void DrawFilmTexts(ui::Hud& hud);
         void FramebufferSizeEffective(int& w, int& h);
 
     private:
@@ -222,23 +232,51 @@ namespace perlin::replay {
         void EditorSeek(const EditorFrame& f, double ms, bool force);
         void TogglePlayback();
         void EditorGoToView(const CamKey& key);
-        void AdoptCameraKey(const CamKey& key);
         void EditorOpenOptions(const EditorFrame& f);
         CamKey CurrentCameraKey() const;
+        void AimAtPlayer(CamKey& key) const;
         void EditorAddCameraKey();
-        void EditorAddMarker(double tMs, bool announce);
+        void EditorAddShot(Shot kind);
+        void EditorAddText(const EditorFrame& f);
+        void EditorAddSpeed(const EditorFrame& f);
+        void EditorAddMarker(double tMs);
+        void EditorImportFile();
         bool EditorShortcuts(const EditorFrame& f);
         void EditorFillModel(EditorFrame& f);
+        void EditorShotPictures(EditorFrame& f);
+        void EditorForgetHiddenPictures(const EditorFrame& f);
         void EditorSyncPointer(EditorFrame& f);
         void EditorWheel(const EditorFrame& f);
-        bool EditorPress(const EditorFrame& f, const std::string& id);
-        bool EditorMenuHit(const EditorFrame& f, const std::string& id);
+        bool EditorPress(const EditorFrame& f, const ui::EditorHit& hit);
+        bool EditorBarHit(const EditorFrame& f, const std::string& id);
         bool EditorTransportHit(const EditorFrame& f, const std::string& id);
         bool EditorTimelineHit(const EditorFrame& f, const std::string& id);
-        void EditorSideAction(const EditorFrame& f, const std::string& id);
+        bool EditorTimeBarHit(const EditorFrame& f, const std::string& id);
+        void EditorSettingHit(const EditorFrame& f, const std::string& id);
+        void EditorStep(const EditorFrame& f, const std::string& id, int direction);
+        void EditorSetValue(const EditorFrame& f, const std::string& id, double value);
+        ui::EditorMenu EditorMenuFor(const std::string& owner) const;
+        bool EditorPick(const EditorFrame& f, const std::string& owner, int choice);
+        void EditorPlay();
+        void EditorSetView(CameraMode mode);
+        void EditorFullScreen();
+        void EditorFullScreenFrame(const EditorFrame& f);
+        bool EditorLeave(bool playFilm);
+        void EditorSelect(int track, int index);
+        void EditorSelectMedia(int index);
+        void EditorSelectText(int index);
+        bool EditorHasSelection() const;
+        void EditorDropInvalidSelection();
+        bool EditorDeleteSelected();
+        void EditorSplitMedia(const EditorFrame& f);
+        MediaClip* SelectedMedia();
+        TextClip* SelectedText();
+        std::pair<double, double> KeySpan(int track, int index) const;
+        void EditorBeginTyping(Timeline before);
+        void EditorFinishTyping();
+        void EditorTyped();
         void EditorDrag(const EditorFrame& f);
         void EditorFinishDrag();
-        static CameraMode NextCameraMode(CameraMode mode);
         void OpenWatch();
         void OpenEditor();
         void ShowControls(TimePoint now);
@@ -314,6 +352,8 @@ namespace perlin::replay {
         struct ReplayUi {
             bool menuOpen = true, grab = false, hideHud = true, camInit = false, leftDown = false,
                  dirty = false, statusOpensFolder = false;
+            std::optional<CamPose> player; // the view of the recorded player
+            bool throughEyes = false;
             glm::vec3 flyVel{0.0f};
             EditorCameraInput cameraInput;
             bool cameraActive = false, keysMove = false, focused = true;
@@ -346,30 +386,35 @@ namespace perlin::replay {
         replay::Timeline timeline;
         std::optional<replay::Timeline> projectTimeline; // set while a shot replaces it
         bool timelineDirty = false;
-        struct KeyframeDefaults {
-            Interp interpolation = Interp::Smooth;
-            float fov = 70, roll = 0, timeTicks = 6000;
-        } keyframeDefaults;
         struct EditorUi {
             bool open = false, leftDown = false;
             replay::TimelineViewport view;
             replay::KeySelection sel;
-            int sideScroll = 0, mediaSelection = -1;
+            int sideScroll = 0, mediaSelection = -1, textSelection = -1;
             ui::ReplayInspector inspectorTab = ui::ReplayInspector::Help;
             ui::EditorLayoutPrefs layout;
+            std::string menu; // the button whose list is open
             replay::EditorHistory history;
-            std::optional<Timeline> dragStart;
+            std::optional<Timeline> dragStart, typingStart;
             std::optional<MediaClip> trimStart;
-            bool cleanPreview = false;
+            bool cleanPreview = false, typing = false;
             ui::ScrollbarDrag sideDrag;
             ui::ReplayDrag drag = ui::ReplayDrag::Idle;
-            int dragTrack = -1;
+            ui::EditorHit slider;
             double dragOffset = 0;
             float dragMouseX = 0, dragMouseY = 0;
             bool dragMoved = false;
             double lastSeekMs = -1e9, scrubTarget = -1;
-            TimePoint lastSeekAt, openedAt, lastKeyClickAt;
-            std::string lastKeyClick;
+            TimePoint lastSeekAt, openedAt, fullScreenAt;
+            struct ShotPicture {
+                CamKey key;
+                Texture image;
+                std::string source;
+            };
+            std::deque<ShotPicture> pictures;
+            std::future<Texture> capture;
+            std::optional<CamKey> capturedShot;
+            TimePoint capturedAt;
             float panMouseX = 0;
             bool middleDown = false, panning = false;
             std::string signature;

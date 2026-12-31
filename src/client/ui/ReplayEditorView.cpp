@@ -1,11 +1,13 @@
-#include "client/ui/ReplayControls.hpp"
-#include "client/ui/SceneKit.hpp"
-#include "util/TextMetrics.hpp"
+#include "client/ui/ReplayEditorParts.hpp"
+#include "client/ui/TextFieldRuns.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
 namespace perlin::ui {
+    using namespace studio;
+
     std::string FormatReplayTime(double ms) {
         if (ms < 0)
             ms = 0;
@@ -28,348 +30,254 @@ namespace perlin::ui {
         return buf;
     }
 
+    std::string FormatReplayTenths(double ms) {
+        const long long total = std::llround(std::max(0.0, ms) / 100);
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "%lld:%02lld.%lld", total / 600, (total / 10) % 60, total % 10);
+        return buf;
+    }
+
+    float EditorRow::Height() const {
+        switch (kind) {
+        case Kind::Slider:
+            return kSliderHeight;
+        case Kind::Header:
+            return 16;
+        case Kind::Info:
+            return 11;
+        default:
+            return 18;
+        }
+    }
+
+    int EditorPanelMaxScroll(const EditorLayout& l, const std::vector<EditorRow>& rows) {
+        float left = l.rowsBottom - l.rowsTop;
+        int first = static_cast<int>(rows.size());
+        while (first > 0 && rows[static_cast<size_t>(first - 1)].Height() <= left)
+            left -= rows[static_cast<size_t>(--first)].Height();
+        return std::min(first, std::max(0, static_cast<int>(rows.size()) - 1));
+    }
+
+    Scrollbar EditorSideScrollbar(const EditorLayout& l, const std::vector<EditorRow>& rows, int scroll) {
+        float total = 0;
+        for (const EditorRow& row : rows)
+            total += row.Height();
+        return MakeScrollbar(l.panelX + l.panelW - 6, l.rowsTop, l.rowsBottom - l.rowsTop, total,
+                             static_cast<float>(scroll), static_cast<float>(EditorPanelMaxScroll(l, rows)), 8,
+                             4);
+    }
+
+    const EditorHit* EditorBuilt::At(float x, float y) const {
+        const auto hit = std::find_if(hits.rbegin(), hits.rend(), [&](const EditorHit& it) {
+            return it.Holds(x, y);
+        });
+        return hit == hits.rend() ? nullptr : &*hit;
+    }
+
+    namespace {
+        void DrawBar(EditorCanvas& c, const EditorModel& m, const EditorLayout& l) {
+            constexpr float h = 16, y = 3;
+            Fill(c.d, 0, 0, l.guiW, l.barH, kPanelColor, 2);
+            Fill(c.d, 0, l.barH, l.guiW, 1, kEdgeColor, 3);
+            c.Button("m_watch", 4, y, 20, h, "", {.icon = icon::kBack});
+            const bool wide = l.guiW >= 380;
+            float x = l.guiW - (wide ? 76.0f : 50.0f);
+            c.Button("m_export", x, y, wide ? 72.0f : 46.0f, h, "Export",
+                     {.icon = wide ? icon::kDown : nullptr, .primary = true});
+            if (wide)
+                c.Button("m_play_film", x -= 50, y, 46, h, "Watch");
+            c.Button("m_redo", x -= wide ? 46.0f : 40.0f, y, 36, h, "Redo", {.off = !m.canRedo});
+            c.Button("m_undo", x -= 38, y, 36, h, "Undo", {.off = !m.canUndo});
+
+            const std::string saved = m.dirty ? "Not saved" : "Saved";
+            const float room = x - 36, savedWidth = EditorTextWidth(saved);
+            const bool showSaved = room > savedWidth + 60;
+            const std::string title =
+                Fit(m.title.empty() ? "Replay" : m.title, room - (showSaved ? savedWidth + 9 : 0));
+            const float titleWidth = EditorTextWidth(title);
+            Text(c.d, 30, 7, titleWidth + 4, title);
+            if (!showSaved)
+                return;
+            Text(c.d, 37 + titleWidth, 7, savedWidth + 4, saved, kDimColor);
+            if (m.dirty)
+                c.Hit("m_save", 35 + titleWidth, 3, savedWidth + 6, h);
+        }
+
+        // The world shows through the picture, so only what lies around it is painted.
+        void DrawPicture(EditorCanvas& c, const EditorModel& m, const EditorLayout& l) {
+            const float top = l.barH + 1, right = l.previewX + l.previewW, bottom = l.previewY + l.previewH;
+            Fill(c.d, 0, top, l.guiW, l.previewY - top, kBackColor, 2);
+            Fill(c.d, 0, l.previewY, l.previewX, l.previewH, kBackColor, 2);
+            Fill(c.d, right, l.previewY, l.guiW - right, l.previewH, kBackColor, 2);
+            Fill(c.d, 0, bottom, l.guiW, l.dockY - bottom, kBackColor, 2);
+            if (l.previewH < 1)
+                return;
+            Fill(c.d, l.previewX - 1, l.previewY - 1, l.previewW + 2, 1, kEdgeColor, 4);
+            Fill(c.d, l.previewX - 1, bottom, l.previewW + 2, 1, kEdgeColor, 4);
+            Fill(c.d, l.previewX - 1, l.previewY, 1, l.previewH, kEdgeColor, 4);
+            Fill(c.d, right, l.previewY, 1, l.previewH, kEdgeColor, 4);
+            const std::string help = "WASD flies, the right button looks";
+            const bool helps = m.status.empty() && m.flying && EditorTextWidth(help) + 14 <= l.previewW;
+            const std::string note = helps ? help : m.status;
+            if (note.empty() || l.previewH < 24)
+                return;
+            const std::string shown = Fit(note, l.areaW - 18);
+            const float w = EditorTextWidth(shown) + 10;
+            const float x = std::floor((l.areaW - w) / 2), y = bottom - 17;
+            Panel(c.d, x, y, w, 14, 25, true);
+            Text(c.d, x + 5, y + 3, w - 6, shown, kTextColor, "left", 26);
+        }
+
+        void DrawTransport(EditorCanvas& c, const EditorModel& m, const EditorLayout& l) {
+            constexpr float viewW = 50, stepW = 20, playW = 26, zoomW = 15, buttons = stepW * 2 + playW + 4;
+            const float y = l.transportY, h = l.transportH;
+            c.Field("v_view", 6, y, viewW, h, m.view, m.menu.owner == "v_view");
+            const std::string now = FormatReplayTime(m.timeMs), all = "/ " + FormatReplayTime(m.durationMs);
+            const float nowW = EditorTextWidth(now) + 4, allW = EditorTextWidth(all) + 2;
+            const float from = 6 + viewW + 6;
+            float till = l.areaW - 4;
+            if (till - from >= buttons + 8 + nowW + allW + 2 * zoomW + 8) {
+                c.Button("t_zoomin", till -= zoomW, y, zoomW, h, "+");
+                c.Button("t_zoomout", till -= zoomW + 1, y, zoomW, h, "-");
+                till -= 6;
+            }
+            const bool whole = till - from >= buttons + 8 + nowW + allW;
+            const float width = buttons + 8 + nowW + (whole ? allW : 0);
+            float x = std::floor(std::clamp((l.areaW - width) / 2, from, std::max(from, till - width)));
+            c.Button("t_back", x, y, stepW, h, "", {.icon = icon::kRewind});
+            c.Button("t_play", x += stepW + 2, y, playW, h, "",
+                     {.icon = m.paused || m.ended ? icon::kPlay : icon::kPause});
+            c.Button("t_fwd", x += playW + 2, y, stepW, h, "", {.icon = icon::kForward});
+            x += stepW + 8;
+            Text(c.d, x, y + 4, nowW, now, m.seeking ? kDimColor : kTextColor);
+            if (whole)
+                Text(c.d, x + nowW, y + 4, allW, all, kDimColor);
+        }
+
+        void DrawInput(EditorCanvas& c, const EditorModel& m, const EditorRow& row, float x, float y,
+                       float w) {
+            Fill(c.d, x, y + 1, w, 16, row.on ? kLightGreen : kLineColor, 12);
+            Fill(c.d, x + 1, y + 2, w - 2, 14, kEdgeColor, 12);
+            c.Hit(row.id, x, y, w, 18);
+            if (!row.on) {
+                Text(c.d, x + 4, y + 5, w - 6, Fit(row.value, w - 9), kTextColor, "left", 13);
+                return;
+            }
+            std::string tail = row.value;
+            while (!tail.empty() && EditorTextWidth(tail) > w - 14) {
+                size_t cut = 1;
+                while (cut < tail.size() && (static_cast<unsigned char>(tail[cut]) & 0xC0) == 0x80)
+                    ++cut;
+                tail.erase(0, cut);
+            }
+            if (tail.size() == row.value.size())
+                kit::Label(c.d, x + 4, y + 5, w - 6, "txt studio_text left",
+                           TextFieldRuns(row.value, m.caret), "13");
+            else
+                Text(c.d, x + 4, y + 5, w - 6, tail + (m.caret ? "_" : ""), kTextColor, "left", 13);
+        }
+
+        void DrawRow(EditorCanvas& c, const EditorModel& m, const EditorRow& row, float x, float y, float w) {
+            using Kind = EditorRow::Kind;
+            constexpr float labelW = 44, h = 16, stepW = 13;
+            switch (row.kind) {
+            case Kind::Header:
+                Text(c.d, x, y + 5, w, row.label, kLightGreen);
+                break;
+            case Kind::Info:
+                Text(c.d, x, y + 2, w, Fit(row.label, w), kDimColor);
+                break;
+            case Kind::Choice:
+                Text(c.d, x, y + 5, labelW - 2, row.label, kDimColor);
+                c.Field(row.id, x + labelW, y + 1, w - labelW, h, row.value, m.menu.owner == row.id);
+                break;
+            case Kind::Step:
+                Text(c.d, x, y + 5, labelW - 2, row.label, kDimColor);
+                c.Button(row.id + ":-", x + labelW, y + 1, stepW, h, "-");
+                Text(c.d, x + labelW + stepW, y + 5, w - labelW - 2 * stepW, row.value, kTextColor, "center");
+                c.Button(row.id + ":+", x + w - stepW, y + 1, stepW, h, "+");
+                break;
+            case Kind::Toggle:
+                Checkbox(c.d, row.id, x, y + 3, w, row.label, row.on);
+                c.Hit(row.id, x, y + 2, w, 14);
+                break;
+            case Kind::Button:
+                c.Button(row.id, x, y + 1, w, h, Fit(row.label, w - 6), {.on = row.on, .off = !row.enabled});
+                break;
+            case Kind::Slider:
+                Slider(c.d, row.id, x, y, w, row.label, row.value, row.fraction);
+                c.Hit(row.id, x, y + 11, w, 13);
+                break;
+            case Kind::Input:
+                DrawInput(c, m, row, x, y, w);
+                break;
+            }
+        }
+
+        void DrawSettings(EditorCanvas& c, const EditorModel& m, const EditorLayout& l) {
+            if (l.panelW <= 0 || l.panelH < 24)
+                return;
+            Panel(c.d, l.panelX, l.panelY, l.panelW, l.panelH, 5);
+            const float x = l.panelX + 7, w = l.panelW - 13;
+            const float detailW = m.detail.empty() ? 0 : EditorTextWidth(m.detail) + 2;
+            Text(c.d, x, l.panelY + 6, w - detailW, Fit(m.heading, w - detailW - 3),
+                 m.chosen ? kLightGreen : kTextColor);
+            Text(c.d, x + w - detailW, l.panelY + 6, detailW, m.detail, kDimColor, "right");
+            Fill(c.d, l.panelX + 2, l.panelY + 17, l.panelW - 4, 1, kLineColor, 6);
+
+            const bool scrolls = EditorPanelMaxScroll(l, m.rows) > 0;
+            const float rowW = scrolls ? w - 5 : w;
+            float y = l.rowsTop;
+            for (size_t i = static_cast<size_t>(std::max(0, m.sideScroll)); i < m.rows.size(); ++i) {
+                const EditorRow& row = m.rows[i];
+                if (y + row.Height() > l.rowsBottom)
+                    break;
+                DrawRow(c, m, row, x, y, rowW);
+                y += row.Height();
+            }
+            if (!scrolls)
+                return;
+            const Scrollbar bar = EditorSideScrollbar(l, m.rows, m.sideScroll);
+            Fill(c.d, bar.x, bar.top, bar.w, bar.h, kEdgeColor, 12);
+            Fill(c.d, bar.x + 1, bar.thumbY, bar.w - 2, bar.thumbH, kDimColor, 13);
+        }
+
+        void DrawMenu(EditorCanvas& c, const EditorModel& m, const EditorLayout& l) {
+            if (m.menu.items.empty())
+                return;
+            const auto owner = std::ranges::find(c.hits, m.menu.owner, &EditorHit::id);
+            if (owner == c.hits.end())
+                return;
+            constexpr float pitch = 14;
+            float w = owner->w;
+            for (const auto& item : m.menu.items)
+                w = std::max(w, EditorTextWidth(item.label) + 12);
+            const float h = static_cast<float>(m.menu.items.size()) * pitch + 1;
+            const float below = owner->y + owner->h;
+            const bool right = owner->x + owner->w / 2 > l.guiW / 2;
+            const float x =
+                std::clamp(right ? owner->x + owner->w - w : owner->x, 2.0f, std::max(2.0f, l.guiW - w - 2));
+            float y = below + h <= l.guiH - 2 ? below : std::max(2.0f, owner->y - h);
+            c.Hit("menu_shade", 0, 0, l.guiW, l.guiH);
+            for (const auto& item : m.menu.items) {
+                c.Button(item.id, x, y, w, pitch + 1, item.label,
+                         {.on = item.on, .off = !item.enabled, .z = 40});
+                y += pitch;
+            }
+        }
+    }
+
     EditorBuilt BuildEditor(const EditorModel& m, const EditorLayout& l) {
         EditorBuilt out;
         out.doc.scene.theme = Theme::Replay;
-        SceneBuilder d(out.doc.scene.nodes);
-        const auto Rect = [](SceneBuilder& builder, float x, float y, float w, float h,
-                             const std::string& color, int z) {
-            kit::Rect(builder, x, y, std::max(0.0f, w), std::max(0.0f, h), color, std::to_string(z));
-        };
-        const auto hit = [&](const std::string& id, float x, float y, float w, float h) {
-            if (w > 0 && h > 0)
-                out.hits.push_back({id, x, y, w, h});
-        };
-        const auto button = [&](const std::string& id, float x, float y, float w, const std::string& label,
-                                bool on = false, bool off = false, bool primary = false) {
-            if (w < 8)
-                return;
-            auto& node = kit::Button(d, id, x, y, w, kit::Plain(label), off);
-            node.h = 20;
-            if (on || primary)
-                node.cls += " on";
-            if (!off)
-                hit(id, x, y, w, 20);
-        };
-        const auto label = [&](float x, float y, float w, const std::string& text,
-                               const std::string& cls = "", const std::string& align = "left") {
-            if (w <= 1)
-                return;
-            kit::Label(d, x, y, w, "txt studio_text " + cls + " " + align, kit::Plain(text), "11");
-        };
-        const auto hline = [&](float x, float y, float w) {
-            Rect(d, x, y, w, 1, "#555555", 4);
-        };
-        const std::string title = m.title.empty() ? "Untitled replay" : m.title;
-        const bool narrow = l.menuH > 30;
-        Rect(d, 0, 0, l.guiW, l.menuH, "#191919", 2);
-        hline(0, l.menuH - 1, l.guiW);
-        button("m_exit", 5, 4, 44, "Exit");
-        struct Tool {
-            const char* id;
-            const char* label;
-            float w;
-            bool on, off, primary;
-        };
-        const Tool tools[] = {{"m_save", "Save", 34, false, !m.dirty, false},
-                              {"m_undo", "Undo", 34, false, !m.canUndo, false},
-                              {"m_redo", "Redo", 34, false, !m.canRedo, false},
-                              {"m_panel", "Tools", 39, m.inspector, false, false},
-                              {"m_options", "Settings", 48, false, false, false},
-                              {"m_preview", "Preview", 48, false, false, false},
-                              {"m_export", "Export", 48, false, false, true}};
-        float total = 0;
-        for (const auto& t : tools)
-            total += t.w + 3;
-        const float k = std::min(1.0f, (l.guiW - (narrow ? 10.0f : 160.0f)) / total);
-        float bx = l.guiW - 5 - total * k;
-        const float titleW = narrow ? l.guiW - 62 : bx - 61;
-        label(56, narrow ? 10 : 4, titleW, "Replay Studio", "accent");
-        if (!narrow)
-            label(56, 15, titleW, title + (m.dirty ? " *" : ""), "gray");
-        else if (titleW > 140)
-            label(139, 10, titleW - 83, title + (m.dirty ? " *" : ""), "gray");
-        for (const auto& t : tools) {
-            button(t.id, bx, narrow ? 26 : 3, t.w * k, t.label, t.on, t.off, t.primary);
-            bx += (t.w + 3) * k;
-        }
-
-        // A separate preview surface; the renderer composites the scene into this rectangle.
-        // Leave the preview area transparent instead of covering the rendered world.
-        // The chrome consists only of the four surrounding strips.
-        Rect(d, 0, l.menuH, l.sideX, l.previewY - l.menuH, "#191919", 2);
-        Rect(d, 0, l.previewY, l.previewX, l.previewH, "#111111", 2);
-        Rect(d, l.previewX + l.previewW, l.previewY, l.sideX - l.previewX - l.previewW, l.previewH, "#111111",
-             2);
-        Rect(d, 0, l.previewY + l.previewH, l.sideX, l.dockY - l.previewY - l.previewH, "#111111", 2);
-        const float headerY = l.menuH + 2;
-        label(8, headerY + 6, std::max(0.0f, l.sideX - 158), "WASD fly, RMB look", "gray");
-        float rx = l.sideX - 5;
-        const auto previewButton = [&](const char* id, const std::string& text, float w, bool on = false) {
-            rx -= w;
-            if (rx >= 4)
-                button(id, rx, headerY, w, text, on);
-            rx -= 3;
-        };
-        previewButton("m_fitpreview", m.fitPreview ? "Fit" : "Crop", 30, m.fitPreview);
-        previewButton("m_hud", "HUD", 34, !m.hideHud);
-        previewButton("m_camera", m.cameraLabel, 78);
-        if (l.previewW > 1 && l.previewH > 1) {
-            hline(l.previewX, l.previewY - 1, l.previewW);
-            hline(l.previewX, l.previewY + l.previewH, l.previewW);
-            Rect(d, l.previewX - 1, l.previewY, 1, l.previewH, "#555555", 4);
-            Rect(d, l.previewX + l.previewW, l.previewY, 1, l.previewH, "#555555", 4);
-        }
-
-        if (l.sideW > 0) {
-            Rect(d, l.sideX, l.sideTop, l.sideW, l.sideBottom - l.sideTop, "#262626", 2);
-            Rect(d, l.sideX, l.sideTop, 1, l.sideBottom - l.sideTop, "#555555", 3);
-            hit("resize_side", l.sideX - 3, l.sideTop, 6, l.sideBottom - l.sideTop);
-            const float lx = l.sideX + 7, rw = l.sideW - 16;
-            const float tabW = (l.sideW - 17) / 4;
-            const char* tabs[] = {"Keys", "Scene", "Media", "Help"};
-            for (int i = 0; i < 4; ++i)
-                button("inspector_" + std::to_string(i), lx + i * tabW, l.sideTop + 5, tabW - 2, tabs[i],
-                       m.inspectorTab == i);
-            hline(l.sideX + 3, l.rowsTop - 3, l.sideW - 6);
-            float y = l.rowsTop;
-            const int totalRows = static_cast<int>(m.rows.size());
-            for (int i = m.sideScroll; i < totalRows && i < m.sideScroll + l.sideVisibleRows;
-                 ++i, y += l.rowH) {
-                const EditorRow& r = m.rows[static_cast<size_t>(i)];
-                const std::string cls = r.enabled ? "" : "gray";
-                switch (r.kind) {
-                case EditorRow::Kind::Header:
-                    label(lx, y + 4, rw, r.label, "accent");
-                    hline(lx, y + 18, rw);
-                    break;
-                case EditorRow::Kind::Info:
-                    label(lx, y + 5, rw, r.label, "gray");
-                    break;
-                case EditorRow::Kind::Cycle: {
-                    const float labelW = rw * .39f;
-                    label(lx, y + 5, labelW - 2, r.label, cls);
-                    const float b = lx + labelW, valueW = std::max(0.0f, rw - labelW - 32);
-                    Rect(d, b, y + 1, rw - labelW, 20, "#111111", 3);
-                    button(r.id + ":-", b, y + 1, 14, "-", false, !r.enabled);
-                    label(b + 15, y + 5, valueW, r.value, cls, "center");
-                    button(r.id + ":+", b + 16 + valueW, y + 1, 14, "+", false, !r.enabled);
-                    break;
-                }
-                case EditorRow::Kind::Toggle:
-                    label(lx, y + 6, rw - 43, r.label, cls);
-                    button(r.id, lx + rw - 40, y + 1, 40, r.on ? "On" : "Off", r.on, !r.enabled);
-                    break;
-                case EditorRow::Kind::Button:
-                    button(r.id, lx, y + 1, rw, r.label, false, !r.enabled);
-                    break;
-                }
-            }
-            if (totalRows > l.sideVisibleRows && l.sideVisibleRows > 0) {
-                const auto bar = EditorSideScrollbar(l, totalRows, m.sideScroll);
-                Rect(d, bar.x, bar.top, bar.w, bar.h, "#111111", 12);
-                Rect(d, bar.x, bar.thumbY, bar.w, bar.thumbH, "#aaaaaa", 13);
-            }
-        }
-
-        Rect(d, 0, l.dockY, l.guiW, l.dockH, "#191919", 2);
-        hline(0, l.dockY, l.guiW);
-        Rect(d, l.guiW * .5f - 14, l.dockY + 1, 28, 2, "#aaaaaa", 4);
-        hit("resize_dock", 0, l.dockY - 3, l.guiW, 8);
-        {
-            float x = 5;
-            float right = l.guiW - 5;
-            const float zoomW = l.guiW < 400 ? 24.0f : 30.0f;
-            const auto rb = [&](const char* id, const char* text, float w, bool on = false) {
-                right -= w;
-                button(id, right, l.transportY, w, text, on);
-                right -= 3;
-            };
-            rb("t_fit", "Fit", zoomW);
-            rb("t_zoomin", "+", 20);
-            rb("t_zoomout", "-", 20);
-            rb("t_tracks", "Tracks", 39, m.showAdvanced);
-            const auto tb = [&](const char* id, const std::string& text, float w, bool on = false,
-                                bool primary = false) {
-                if (x + w > right)
-                    return;
-                button(id, x, l.transportY, w, text, on, false, primary);
-                x += w + 3;
-            };
-            tb("t_play", m.paused || m.ended ? "Play" : "Pause", 38, false, true);
-            tb("t_back", "-5s", 28);
-            tb("t_fwd", "+5s", 28);
-            if (l.guiW >= 640) {
-                tb("t_start", "|<", 20);
-                tb("t_end", ">|", 20);
-            }
-            tb("t_addkey", "+ Key", 40);
-            tb("t_in", "In", 22, m.inMs >= 0);
-            tb("t_out", "Out", 26, m.outMs >= 0);
-            if (m.hasRange)
-                tb("t_reset_range", "Clear", 35);
-            if (l.guiW >= 610)
-                tb("m_marker", "+ Mark", 46);
-            const std::string shown = FormatReplayTimeMs(m.timeMs) + " / " + FormatReplayTime(m.durationMs);
-            if (right - x > 48)
-                label(x + 2, l.transportY + 5, right - x - 2, m.catching ? "Seeking..." : shown, "accent");
-        }
-        const float tlW = l.tlX1 - l.tlX0;
-        const auto xAt = [&](double t) {
-            return EditorXAtTime(l, m, t);
-        };
-        const auto visible = [&](float x) {
-            return x >= l.tlX0 && x <= l.tlX1;
-        };
-        Rect(d, 0, l.rulerY, l.guiW, l.rulerH, "#343434", 3);
-        label(6, l.rulerY + 4, l.labelW - 9, FormatReplayTimeMs(m.timeMs), "accent");
-        hit("ruler", l.tlX0, l.rulerY, tlW, l.rulerH);
-        static const char* const names[] = {"Camera", "Speed", "Daylight", "Markers",
-                                            "Images", "Video", "Audio"};
-        static const char* const colors[] = {"#ffd84d", "#4dc3ff", "#ff9b4d", "#9be3ad",
-                                             "#ae92e8", "#78a8ef", "#56c697"};
-        for (int tr = 0; tr < 7; ++tr) {
-            if (l.trackRows[tr] < 0)
-                continue;
-            const float y = l.TrackY(tr);
-            Rect(d, 0, y, l.guiW, std::max(0.0f, l.trackH - 1), l.trackRows[tr] % 2 ? "#202020" : "#2b2b2b",
-                 3);
-            Rect(d, 4, y + 2, 2, std::max(0.0f, l.trackH - 5), colors[tr], 4);
-            if (l.trackH >= 10)
-                label(10, y + std::max(0.0f, (l.trackH - 9) * .5f), l.labelW - 13, names[tr]);
-            hit("track" + std::to_string(tr), l.tlX0, y, tlW, l.trackH);
-        }
-        Rect(d, l.tlX0 - 1, l.rulerY, 1, l.TracksEnd() - l.rulerY, "#555555", 4);
-        const double pxPerMs = tlW / std::max(1.0, m.viewSpanMs);
-        static constexpr double steps[] = {50,    100,   200,   500,    1000,   2000,   5000,    10000,
-                                           15000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000};
-        double step = steps[15];
-        for (double s : steps)
-            if (s * pxPerMs >= 60) {
-                step = s;
-                break;
-            }
-        for (int i = 0; i < 32 && step * pxPerMs < 60; ++i)
-            step *= 2;
-        const double first = std::floor(m.viewStartMs / step) * step;
-        for (double t = first; t <= m.viewStartMs + m.viewSpanMs; t += step) {
-            const float x = xAt(t);
-            if (!visible(x))
-                continue;
-            Rect(d, x, l.rulerY + 11, 1, l.TracksEnd() - l.rulerY - 11, "#444444", 4);
-            label(x + 3, l.rulerY + 1, std::min(58.0f, l.tlX1 - x - 3),
-                  step >= 1000 ? FormatReplayTime(t) : FormatReplayTimeMs(t), "gray");
-        }
-        if (m.hasRange) {
-            const float a = std::clamp(xAt(m.inMs >= 0 ? m.inMs : 0), l.tlX0, l.tlX1);
-            const float b = std::clamp(xAt(m.outMs >= 0 ? m.outMs : m.durationMs), l.tlX0, l.tlX1);
-            if (b > a)
-                Rect(d, a, l.rulerY, b - a, l.TracksEnd() - l.rulerY, "#6b8f4e44", 4);
-        }
-        for (int tr = 0; tr < 3; ++tr) {
-            if (l.trackRows[tr] < 0)
-                continue;
-            const auto& keys = m.keyMs[tr];
-            const float y = l.TrackY(tr), middle = y + l.trackH * .5f;
-            for (size_t i = 1; i < keys.size(); ++i) {
-                const float a = std::clamp(xAt(keys[i - 1]), l.tlX0, l.tlX1),
-                            b = std::clamp(xAt(keys[i]), l.tlX0, l.tlX1);
-                if (b > a)
-                    Rect(d, a, middle - 2, b - a, 4, tr == 0 ? "#7a6b30" : "#3d5a7a", 5);
-            }
-            for (size_t i = 0; i < keys.size(); ++i) {
-                const float x = xAt(keys[i]);
-                if (!visible(x))
-                    continue;
-                const bool selected = m.selTrack == tr && m.selIndex == static_cast<int>(i);
-                if (selected)
-                    Rect(d, x - 5, middle - 5, 10, 10, "#ffffff", 7);
-                Rect(d, x - 3, middle - 4, 7, 8, colors[tr], 8);
-                hit("key:" + std::to_string(tr) + ":" + std::to_string(static_cast<int>(i)),
-                    std::max(l.tlX0, x - 6), y, std::min(12.0f, l.tlX1 - std::max(l.tlX0, x - 6)), l.trackH);
-            }
-        }
-        if (l.trackRows[3] >= 0)
-            for (double t : m.markerMs) {
-                const float x = xAt(t), y = l.TrackY(3);
-                if (visible(x))
-                    Rect(d, x - 1, y + 2, 3, std::max(1.0f, l.trackH - 4), colors[3], 7);
-            }
-        const auto drawClip = [&](size_t i) {
-            const auto& c = m.clips[i];
-            const int tr = 4 + std::clamp(c.kind, 0, 2);
-            if (l.trackRows[tr] < 0)
-                return;
-            const float y = l.TrackY(tr), rawA = xAt(c.start), rawB = xAt(c.end);
-            const float a = std::clamp(rawA, l.tlX0, l.tlX1), b = std::clamp(rawB, l.tlX0, l.tlX1);
-            if (b <= a)
-                return;
-            const bool selected = m.mediaSelection == static_cast<int>(i);
-            static const char* backgrounds[] = {"#513c78", "#294c7b", "#265e4d"};
-            Rect(d, a, y + 1, b - a, std::max(1.0f, l.trackH - 2), selected ? "#607b8f" : backgrounds[tr - 4],
-                 6);
-            Rect(d, a, y + 1, b - a, 2, selected ? "#ffffff" : colors[tr], 7);
-            if (b - a > 20 && l.trackH >= 11)
-                label(a + 5, y + std::max(3.0f, (l.trackH - 9) * .5f), b - a - 10, c.label);
-            hit("clip:" + std::to_string(static_cast<int>(i)), a, y, b - a, l.trackH);
-            if (b - a >= 16) {
-                if (visible(rawA)) {
-                    Rect(d, a + 1, y + 3, 2, std::max(1.0f, l.trackH - 6), colors[tr], 8);
-                    hit("trim_start:" + std::to_string(static_cast<int>(i)), a, y, 5, l.trackH);
-                }
-                if (visible(rawB)) {
-                    Rect(d, b - 3, y + 3, 2, std::max(1.0f, l.trackH - 6), colors[tr], 8);
-                    hit("trim_end:" + std::to_string(static_cast<int>(i)), b - 5, y, 5, l.trackH);
-                }
-            }
-        };
-        for (size_t i = 0; i < m.clips.size(); ++i)
-            if (m.mediaSelection != static_cast<int>(i))
-                drawClip(i);
-        if (m.mediaSelection >= 0 && m.mediaSelection < static_cast<int>(m.clips.size()))
-            drawClip(static_cast<size_t>(m.mediaSelection));
-        const float play = xAt(m.timeMs);
-        if (visible(play)) {
-            Rect(d, play, l.rulerY, 1, l.TracksEnd() - l.rulerY, "#f3f7fb", 9);
-            Rect(d, play - 3, l.rulerY, 7, 5, "#f3f7fb", 9);
-        }
-        const auto rangeHandle = [&](double t, const char* id, const char* text) {
-            const float x = xAt(t);
-            if (t < 0 || !visible(x))
-                return;
-            const float hx = std::clamp(x - 5, l.tlX0, std::max(l.tlX0, l.tlX1 - 10));
-            Rect(d, x, l.rulerY + 1, 1, l.TracksEnd() - l.rulerY, "#56c697", 8);
-            Rect(d, hx, l.rulerY, 10, 10, "#4c7a2f", 10);
-            label(hx, l.rulerY, 10, text, "", "center");
-            hit(id, hx, l.rulerY, 10, l.rulerH);
-        };
-        rangeHandle(m.inMs, "range_in", "I");
-        rangeHandle(m.outMs, "range_out", "O");
-        const double dur = std::max(1.0, m.durationMs);
-        Rect(d, l.tlX0, l.scrollY, tlW, l.scrollH, "#333333", 3);
-        const float tw =
-            std::min(tlW, std::max(14.0f, tlW * static_cast<float>(std::min(1.0, m.viewSpanMs / dur))));
-        const float tx =
-            l.tlX0 + (tlW - tw) * static_cast<float>(std::clamp(
-                                      m.viewStartMs / std::max(1.0, dur - m.viewSpanMs), 0.0, 1.0));
-        Rect(d, tx, l.scrollY, tw, l.scrollH,
-             m.dragKind == static_cast<int>(ReplayDrag::ScrollTimeline) ? "#eeeeee" : "#aaaaaa", 4);
-        hit("scroll", l.tlX0, l.scrollY - 1, tlW, l.scrollH + 2);
-        hit("thumb", tx, l.scrollY - 1, tw, l.scrollH + 2);
-        label(5, l.scrollY - 1, l.labelW - 8,
-              m.catching ? "Seeking..."
-              : m.dirty  ? "Unsaved"
-                         : "Saved",
-              "gray");
-        if (!m.status.empty()) {
-            const float w = std::min(
-                l.sideX - 8, std::max(80.0f, static_cast<float>(text::DefaultTextWidth(m.status) + 12)));
-            if (w > 10 && l.previewH >= 24) {
-                Rect(d, l.previewX + 3, l.previewY + 3, std::min(w, l.previewW - 6), 16, "#000000d8", 10);
-                label(l.previewX + 7, l.previewY + 7, std::min(w - 8, l.previewW - 14), m.status, "accent");
-            }
-        }
-        // The editor chrome is not part of the video preview or capture.
+        EditorCanvas c{SceneBuilder(out.doc.scene.nodes), out.hits};
+        DrawPicture(c, m, l);
+        DrawBar(c, m, l);
+        DrawTransport(c, m, l);
+        DrawSettings(c, m, l);
+        DrawEditorDock(c, m, l);
+        DrawMenu(c, m, l);
+        // The top layer is neither part of the picture nor of a video.
         for (auto& node : out.doc.scene.nodes)
             node.layer = "top";
         return out;

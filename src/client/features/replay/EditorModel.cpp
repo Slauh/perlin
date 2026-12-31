@@ -1,9 +1,8 @@
 #include "client/features/replay/EditorFrame.hpp"
-#include "client/ui/GuiViewport.hpp"
+#include "client/features/replay/EditorWords.hpp"
 #include "client/features/replay/PlaybackControls.hpp"
 #include "client/features/replay/Studio.hpp"
-#include "client/systems/bindings/Keys.hpp"
-#include "client/systems/replay/Timeline.hpp"
+#include "client/systems/replay/EditorSliders.hpp"
 #include "client/systems/replay/TimelineEditor.hpp"
 #include "client/ui/ReplayControls.hpp"
 
@@ -11,15 +10,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <iostream>
-#include "util/Log.hpp"
+#include <string>
+#include <utility>
 
 namespace perlin::replay {
-    using replay::kCameraTrack;
-    using replay::kSpeedTrack;
-    using replay::kTimeOfDayTrack;
-
     namespace {
         using Row = ui::EditorRow;
 
@@ -28,11 +22,22 @@ namespace perlin::replay {
             std::snprintf(buf, sizeof buf, "%.*f", decimals, v);
             return buf;
         }
+        std::string Percent(double part) {
+            return Fmt(part * 100) + "%";
+        }
+        std::string TimeOfDay(double ticks) {
+            const int minutes = static_cast<int>(std::lround(std::fmod(ticks + 6000, 24000) * 0.06)) % 1440;
+            char buf[16];
+            std::snprintf(buf, sizeof buf, "%d:%02d", minutes / 60, minutes % 60);
+            return buf;
+        }
+        std::string Length(double ms) {
+            return ms < 1000 ? ui::FormatReplayTenths(ms) : ui::FormatReplayTime(ms);
+        }
 
-        constexpr const char* kTrackTitle[replay::kTrackCount] = {"Camera key", "Speed key", "Time key"};
-        class SideRows {
+        class SettingRows {
         public:
-            explicit SideRows(std::vector<Row>& rows) : rows(rows) {}
+            explicit SettingRows(std::vector<Row>& rows) : rows(rows) {}
 
             void Header(const std::string& label) {
                 Add(Row::Kind::Header, "", label);
@@ -40,103 +45,149 @@ namespace perlin::replay {
             void Info(const std::string& label) {
                 Add(Row::Kind::Info, "", label);
             }
-            void Cycle(const std::string& id, const std::string& label, const std::string& value) {
-                Row& r = Add(Row::Kind::Cycle, id, label);
-                r.value = value;
+            void Choice(const std::string& id, const std::string& label, const std::string& value) {
+                Add(Row::Kind::Choice, id, label).value = value;
+            }
+            void Step(const std::string& id, const std::string& label, const std::string& value) {
+                Add(Row::Kind::Step, id, label).value = value;
+            }
+            void Time(const std::string& id, const std::string& label, double ms) {
+                Step(id, label, ui::FormatReplayTenths(ms));
+            }
+            void Slider(const std::string& id, const std::string& label, const std::string& value,
+                        double fraction) {
+                Row& row = Add(Row::Kind::Slider, id, label);
+                row.value = value;
+                row.fraction = static_cast<float>(fraction);
+            }
+            void Slider(const std::string& id, const std::string& label, double amount,
+                        const std::string& value) {
+                Slider(id, label, value, ScaleOf(id).Fraction(amount));
             }
             void Toggle(const std::string& id, const std::string& label, bool on) {
-                Row& r = Add(Row::Kind::Toggle, id, label);
-                r.on = on;
+                Add(Row::Kind::Toggle, id, label).on = on;
             }
             void Button(const std::string& id, const std::string& label, bool enabled = true) {
-                Row& r = Add(Row::Kind::Button, id, label);
-                r.enabled = enabled;
+                Add(Row::Kind::Button, id, label).enabled = enabled;
+            }
+            void Input(const std::string& id, const std::string& value, bool typing) {
+                Row& row = Add(Row::Kind::Input, id, "");
+                row.value = value;
+                row.on = typing;
             }
 
         private:
             Row& Add(Row::Kind kind, const std::string& id, const std::string& label) {
-                Row& r = rows.emplace_back();
-                r.kind = kind;
-                r.id = id;
-                r.label = label;
-                return r;
+                Row& row = rows.emplace_back();
+                row.kind = kind;
+                row.id = id;
+                row.label = label;
+                return row;
             }
             std::vector<Row>& rows;
         };
 
-        struct SideVisuals {
-            bool hideHud, players, entities, nametags;
-            int speedIdx;
-        };
-
-        void AddKeyframeRows(SideRows& rows, const replay::Timeline& tl, const replay::TimelineEditor& ed) {
-            rows.Header("Keyframe");
-            if (!ed.Valid()) {
-                rows.Info("Click a key to edit it.");
-                rows.Info("K adds a camera key at");
-                rows.Info("the playhead.");
-                rows.Button("s_addspeed", "Add speed key here");
-                rows.Button("s_addtime", "Add time-of-day key here");
-                return;
-            }
-            const auto [track, index] = ed.Selection();
-            rows.Info(std::string(kTrackTitle[track]) + " " + std::to_string(index + 1) + " of " +
-                      std::to_string(ed.Count(track)));
-            rows.Cycle("s_time", "Time", ui::FormatReplayTimeMs(ed.KeyTime(track, index)));
-            rows.Cycle("s_interp", "Easing", replay::InterpName(ed.InterpOf(track, index)));
-            if (track == kCameraTrack) {
-                const replay::CamKey& ck = tl.camera[static_cast<size_t>(index)];
-                rows.Cycle("s_fov", "FOV", Fmt(ck.fov));
-                rows.Cycle("s_roll", "Roll", Fmt(ck.roll) + " deg");
-                rows.Button("s_setview", "Set from current view");
-                rows.Button("s_goview", "Go to this view");
-            } else if (track == kSpeedTrack) {
-                rows.Cycle("s_value", "Speed", Fmt(tl.speed[static_cast<size_t>(index)].value, 2) + "x");
-            } else {
-                rows.Cycle("s_value", "Ticks", Fmt(tl.timeOfDay[static_cast<size_t>(index)].value));
-            }
-            rows.Button("s_delete", "Delete key");
+        void AddSpeedSlider(SettingRows& rows, const std::string& id, float speed) {
+            rows.Slider(id, "Speed", Percent(speed), SpeedFraction(speed));
         }
 
-        void AddVisualRows(SideRows& rows, const SideVisuals& v) {
-            rows.Header("Visuals");
-            rows.Toggle("v_hud", "Hide HUD", v.hideHud);
-            rows.Toggle("v_players", "Render players", v.players);
-            rows.Toggle("v_entities", "Render entities", v.entities);
-            rows.Toggle("v_nametags", "Render nametags", v.nametags);
-            rows.Header("Playback");
-            rows.Cycle("p_speed", "Speed",
-                       Fmt(kSpeedSteps[std::clamp(v.speedIdx, 0, kSpeedStepCount - 1)], 2) + "x");
+        void AddShotRows(SettingRows& rows, const Timeline& timeline, int index, bool filmShown,
+                         double startMs) {
+            const CamKey& key = timeline.camera[static_cast<size_t>(index)];
+            const bool last = index + 1 == static_cast<int>(timeline.camera.size());
+            const bool moves =
+                key.shot == Shot::Circle || (key.shot == Shot::Fly && !last && !key.CutsToNext());
+            rows.Choice("s_camera", "Camera", ShotName(key.shot));
+            if (key.shot != Shot::Follow && key.shot != Shot::Player)
+                rows.Choice("s_look", "Look at", LookName(key));
+            if (!last)
+                rows.Choice("s_next", "Next", key.CutsToNext() ? "Cut" : "Smooth");
+            if (key.shot == Shot::Fly && last)
+                rows.Info("Add a shot to fly to");
+            AddSpeedSlider(rows, "s_speed", timeline.SpeedAt(startMs));
+            const double zoom = ZoomOf(key.fov);
+            rows.Slider("s_zoom", "Zoom", zoom, Fmt(zoom, zoom < 0.995 ? 2 : 1) + "x");
+            if (key.shot == Shot::Circle || key.shot == Shot::Follow) {
+                rows.Slider("s_distance", "Distance", key.distance, Fmt(key.distance, 1));
+                rows.Slider("s_height", "Height", key.height, Fmt(key.height, 1));
+            }
+            if (key.shot == Shot::Circle)
+                rows.Slider("s_turn", "Turn", key.turn, Fmt(key.turn));
+            if (moves)
+                rows.Choice("s_ease", "Move", EaseWord(key.interp).name);
+            rows.Slider("s_roll", "Tilt", key.roll, Fmt(key.roll));
+            rows.Time("s_start", "Start", key.tMs);
+            if (key.shot != Shot::Follow && key.shot != Shot::Player) {
+                rows.Button("s_setview", "Use this view", !filmShown);
+                rows.Button("s_goview", "Go to its view");
+            }
+            rows.Button("s_delete", "Remove shot");
         }
 
-        void AddShortcutRows(SideRows& rows) {
-            rows.Header("Shortcuts");
-            for (const char* line : {"Space   play / pause", "K       camera key", "Del     delete key",
-                                     "I / O   in / out point", "M       marker", "J / L   seek -/+ 5s",
-                                     "F       fit timeline", "Wheel   zoom timeline", "MMB     pan timeline",
-                                     "Arrows  step 1 tick", "WASD    fly", "Tab/RMB mouse look"})
+        void AddMediaRows(SettingRows& rows, const Timeline& timeline, const MediaClip& clip, double timeMs) {
+            const bool full = timeline.media.size() >= 128;
+            if (clip.kind != MediaKind::Image)
+                rows.Slider("c_volume", "Volume", clip.volume, Percent(clip.volume));
+            rows.Time("c_start", "Start", clip.startMs);
+            rows.Time("c_end", "End", clip.endMs);
+            if (clip.kind != MediaKind::Image)
+                rows.Time("c_offset", "Skip", clip.offsetMs);
+            if (clip.kind != MediaKind::Audio) {
+                rows.Slider("c_x", "From the left", clip.x, Percent(clip.x));
+                rows.Slider("c_y", "From the top", clip.y, Percent(clip.y));
+                rows.Slider("c_w", "Width", clip.width, Percent(clip.width));
+                rows.Slider("c_h", "Height", clip.height, Percent(clip.height));
+                rows.Button("c_up", "Move to front");
+                rows.Button("c_down", "Move to back");
+            }
+            rows.Button("c_split", "Split here", !full && timeMs > clip.startMs && timeMs < clip.endMs);
+            rows.Button("c_duplicate", "Copy", !full);
+            rows.Button("s_delete", "Remove");
+            rows.Info(clip.kind == MediaKind::Audio ? "You hear it once the" : "You see it once the");
+            rows.Info("video is saved.");
+        }
+
+        void AddTextRows(SettingRows& rows, const TextClip& clip, bool typing) {
+            rows.Input("x_text", clip.text, typing);
+            rows.Choice("x_place", "Place", TextPlaceName(clip.y));
+            rows.Choice("x_color", "Color", kTextColors[static_cast<size_t>(clip.color)].name);
+            rows.Slider("x_size", "Size", clip.size, Percent(clip.size));
+            rows.Time("x_start", "Start", clip.startMs);
+            rows.Time("x_end", "End", clip.endMs);
+            rows.Button("s_delete", "Remove text");
+        }
+
+        void AddKeyRows(SettingRows& rows) {
+            for (const char* line :
+                 {"Space: play, stop", "J, L: 5 s back, on", "Arrows: one step", "Home, End: ends",
+                  "WASD: fly", "Right button: look", "Tab: look around", "1-5: add a shot",
+                  "K: shot from view", "Del: remove", "I, O: start, end", "M: marker", "P: full screen",
+                  "Wheel: zoom time", "F: all of it", "Ctrl+Z: undo", "Ctrl+Y: redo", "Ctrl+S: save",
+                  "Shift: no snapping"})
                 rows.Info(line);
         }
+    }
 
-        const char* CameraLabel(replay::CameraMode mode) {
-            return mode == replay::CameraMode::Free     ? "Cam: Free"
-                   : mode == replay::CameraMode::Follow ? "Cam: Player"
-                                                        : "Cam: Path";
-        }
+    std::pair<double, double> Studio::KeySpan(int track, int index) const {
+        const double duration = std::max(1.0, static_cast<double>(replayCtl.DurationMs()));
+        const auto span = [&](const auto& keys) -> std::pair<double, double> {
+            const auto at = static_cast<size_t>(index);
+            return {at > 0 ? keys[at].tMs : 0.0, at + 1 < keys.size() ? keys[at + 1].tMs : duration};
+        };
+        return track == kCameraTrack  ? span(timeline.camera)
+               : track == kSpeedTrack ? span(timeline.speed)
+                                      : span(timeline.timeOfDay);
     }
 
     void Studio::EditorFillModel(EditorFrame& f) {
         EditorUi& e = editorUi;
         ui::EditorModel& m = f.model;
-        const replay::TimelineEditor keys(timeline, e.sel);
+        const TimelineEditor keys(timeline, e.sel);
+        const bool filmShown = replayCtl.cameraMode == CameraMode::Keyframes;
         m.timeMs = e.scrubTarget >= 0 ? e.scrubTarget : replayCtl.SeekTargetMs();
         m.dirty = timelineDirty || replayUi.dirty;
         m.canUndo = e.history.CanUndo();
         m.canRedo = e.history.CanRedo();
-        m.hasRange = replayUi.inMs >= 0 || replayUi.outMs >= 0;
-        m.showAdvanced = e.layout.advancedTracks;
-        m.fitPreview = e.layout.fitPreview;
-        m.inspector = e.layout.inspector;
         m.durationMs = f.dur;
         m.viewStartMs = e.view.start;
         m.viewSpanMs = e.view.span;
@@ -144,113 +195,152 @@ namespace perlin::replay {
         m.outMs = replayUi.outMs;
         m.paused = replayCtl.Paused();
         m.ended = replayCtl.AtEnd();
-        m.catching = replayCtl.CatchingUp();
-        m.hideHud = replayUi.hideHud;
-        m.cameraLabel = CameraLabel(replayCtl.cameraMode);
-        m.status = e.scrubTarget >= 0 && e.scrubTarget != replayCtl.SeekTargetMs() ? "Release to seek"
-                                                                                   : replayUi.status;
+        m.seeking = replayCtl.CatchingUp();
+        m.flying = replayCtl.cameraMode == CameraMode::Free;
+        m.view = filmShown ? "Film" : m.flying ? "Free" : "Player";
+        m.status = replayUi.status;
         m.title = replayCtl.Meta().name;
-        for (const replay::CamKey& k : timeline.camera)
-            m.keyMs[kCameraTrack].push_back(k.tMs);
-        for (const replay::ValueKey& k : timeline.speed)
-            m.keyMs[kSpeedTrack].push_back(k.tMs);
-        for (const replay::ValueKey& k : timeline.timeOfDay)
-            m.keyMs[kTimeOfDayTrack].push_back(k.tMs);
-        for (const replay::Marker& mk : replayCtl.Markers())
-            m.markerMs.push_back(static_cast<double>(mk.timeMs));
-        m.selTrack = e.sel.track;
-        m.selIndex = e.sel.index;
-        m.dragKind = static_cast<int>(e.drag);
+        m.caret = f.now.time_since_epoch() / std::chrono::milliseconds(500) % 2 == 0;
+        for (const Marker& mark : replayCtl.Markers())
+            m.marks.push_back({static_cast<double>(mark.timeMs), mark.name});
 
-        SideRows rows(m.rows);
-        m.inspectorTab = static_cast<int>(e.inspectorTab);
-        m.mediaSelection = e.mediaSelection;
-        for (const auto& c : timeline.media)
-            m.clips.push_back({static_cast<int>(c.kind), c.startMs, c.endMs, c.label});
-        if (e.inspectorTab == ui::ReplayInspector::Keys) {
-            AddKeyframeRows(rows, timeline, keys);
-            rows.Header("Camera & time");
-            rows.Button("g_free", "Free camera");
-            rows.Button("g_path", "Play camera path", timeline.camera.size() >= 2);
-            rows.Button("g_follow", "Follow recorded player");
-            rows.Cycle("s_newtime", "Day ticks", Fmt(keyframeDefaults.timeTicks));
-            rows.Button("s_addtime", "Set time at playhead");
-            rows.Toggle("s_freeze", "Freeze time of day", timeline.freezeTimeOfDay);
-            rows.Cycle("s_newfov", "Camera FOV", Fmt(keyframeDefaults.fov));
-            rows.Cycle("s_newroll", "Camera roll", Fmt(keyframeDefaults.roll));
-            rows.Button("s_addcam", "Add camera key");
-            AddShortcutRows(rows);
-        } else if (e.inspectorTab == ui::ReplayInspector::Scene) {
-            AddVisualRows(rows, {replayUi.hideHud, replayUi.showPlayers, replayUi.showEntities,
-                                 replayUi.showNametags, replayUi.speedIdx});
-            static const char* fog[] = {"Recorded", "Off", "Custom"};
-            static const char* color[] = {"Recorded", "Cool", "Sunset", "Blue", "Forest", "Purple"};
-            static const char* weather[] = {"Recorded", "Clear", "Rain", "Storm"};
-            rows.Header("Environment");
-            rows.Cycle("v_fog", "Fog", fog[timeline.scene.fog]);
-            rows.Cycle("v_fogdist", "Distance", Fmt(timeline.scene.fogDistance));
-            rows.Cycle("v_fogcolor", "Fog color", color[timeline.scene.fogColor]);
-            rows.Cycle("v_weather", "Weather", weather[timeline.scene.weather]);
-            rows.Cycle("s_newtime", "Day ticks", Fmt(keyframeDefaults.timeTicks));
-            rows.Button("s_addtime", "Set time at playhead");
-            rows.Toggle("s_freeze", "Freeze time of day", timeline.freezeTimeOfDay);
-        } else if (e.inspectorTab == ui::ReplayInspector::Media) {
-            rows.Header("Media library");
-            rows.Button("g_import", "Import media...");
-            rows.Info("Drop images, audio or video");
-            rows.Info("into the editor to import.");
-            rows.Info("Media is mixed on export.");
-            for (int i = 0; i < static_cast<int>(timeline.media.size()); ++i) {
-                const auto& c = timeline.media[static_cast<size_t>(i)];
-                rows.Button("media_select_" + std::to_string(i),
-                            (i == e.mediaSelection ? "> " : "") + c.label.substr(0, 23));
-            }
-            if (e.mediaSelection >= 0 && e.mediaSelection < static_cast<int>(timeline.media.size())) {
-                const auto& c = timeline.media[static_cast<size_t>(e.mediaSelection)];
-                rows.Header("Clip properties");
-                rows.Cycle("c_start", "Start", ui::FormatReplayTimeMs(c.startMs));
-                rows.Cycle("c_end", "End", ui::FormatReplayTimeMs(c.endMs));
-                if (c.kind != MediaKind::Image) {
-                    rows.Cycle("c_offset", "Trim", ui::FormatReplayTimeMs(c.offsetMs));
-                    rows.Cycle("c_volume", "Volume", Fmt(c.volume * 100) + "%");
-                }
-                if (c.kind != MediaKind::Audio) {
-                    rows.Cycle("c_x", "X", Fmt(c.x * 100) + "%");
-                    rows.Cycle("c_y", "Y", Fmt(c.y * 100) + "%");
-                    rows.Cycle("c_w", "Width", Fmt(c.width * 100) + "%");
-                    rows.Cycle("c_h", "Height", Fmt(c.height * 100) + "%");
-                    rows.Button("c_up", "Bring forward");
-                    rows.Button("c_down", "Send backward");
-                }
-                rows.Button("c_split", "Split at playhead", f.t > c.startMs && f.t < c.endMs);
-                rows.Button("c_duplicate", "Duplicate clip", timeline.media.size() < 128);
-                rows.Button("c_remove", "Remove clip");
+        const bool keyChosen = e.mediaSelection < 0 && e.textSelection < 0;
+        const auto chosen = [&](int track, int index) {
+            return keyChosen && e.sel.track == track && e.sel.index == index;
+        };
+        for (int i = 0; i < keys.Count(kCameraTrack); ++i) {
+            const auto [start, end] = KeySpan(kCameraTrack, i);
+            m.shots.push_back({start,
+                               end,
+                               ShotName(timeline.camera[static_cast<size_t>(i)].shot),
+                               {},
+                               chosen(kCameraTrack, i)});
+        }
+        for (int i = 0; i < keys.Count(kSpeedTrack); ++i) {
+            const auto [start, end] = KeySpan(kSpeedTrack, i);
+            const ValueKey& key = timeline.speed[static_cast<size_t>(i)];
+            std::string label = Percent(key.value);
+            if (key.interp != Interp::Hold && i + 1 < keys.Count(kSpeedTrack))
+                label += " > " + Percent(timeline.speed[static_cast<size_t>(i) + 1].value);
+            m.Track(ui::EditorTrack::Speed)
+                .push_back({"speed:" + std::to_string(i), start, end, label,
+                            key.value < 1   ? "#8a6420"
+                            : key.value > 1 ? "#2f6a72"
+                                            : "#4a4d55",
+                            chosen(kSpeedTrack, i), i > 0});
+        }
+        for (int i = 0; i < keys.Count(kTimeOfDayTrack); ++i) {
+            const auto [start, end] = KeySpan(kTimeOfDayTrack, i);
+            m.Track(ui::EditorTrack::Daylight)
+                .push_back({"day:" + std::to_string(i), start, end,
+                            TimeOfDay(timeline.timeOfDay[static_cast<size_t>(i)].value), "#756428",
+                            chosen(kTimeOfDayTrack, i), i > 0});
+        }
+        for (size_t i = 0; i < timeline.media.size(); ++i) {
+            const MediaClip& clip = timeline.media[i];
+            const auto track = clip.kind == MediaKind::Audio   ? ui::EditorTrack::Music
+                               : clip.kind == MediaKind::Video ? ui::EditorTrack::Video
+                                                               : ui::EditorTrack::Picture;
+            const char* color = clip.kind == MediaKind::Audio   ? "#2f5f8f"
+                                : clip.kind == MediaKind::Video ? "#265e4d"
+                                                                : "#80483a";
+            m.Track(track).push_back({"clip:" + std::to_string(i), clip.startMs, clip.endMs, clip.label,
+                                      color, e.mediaSelection == static_cast<int>(i), true, true});
+        }
+        for (size_t i = 0; i < timeline.texts.size(); ++i) {
+            const TextClip& clip = timeline.texts[i];
+            m.Track(ui::EditorTrack::Text)
+                .push_back({"text:" + std::to_string(i), clip.startMs, clip.endMs, clip.text, "#6d3f86",
+                            e.mediaSelection < 0 && e.textSelection == static_cast<int>(i), true, true});
+        }
+
+        SettingRows rows(m.rows);
+        m.chosen = EditorHasSelection();
+        if (const MediaClip* clip = SelectedMedia()) {
+            m.heading = clip->label.empty() ? "File" : clip->label;
+            m.detail = Length(clip->endMs - clip->startMs);
+            AddMediaRows(rows, timeline, *clip, f.t);
+        } else if (const TextClip* text = SelectedText()) {
+            m.heading = "Text";
+            m.detail = Length(text->endMs - text->startMs);
+            AddTextRows(rows, *text, e.typing);
+        } else if (keys.Valid()) {
+            const auto [track, index] = e.sel;
+            const auto [start, end] = KeySpan(track, index);
+            m.detail = Length(end - start);
+            const bool changes = index + 1 < keys.Count(track);
+            if (track == kCameraTrack) {
+                m.heading = "Shot " + std::to_string(index + 1);
+                AddShotRows(rows, timeline, index, filmShown, start);
+            } else if (track == kSpeedTrack) {
+                m.heading = "Speed";
+                AddSpeedSlider(rows, "p_value", timeline.speed[static_cast<size_t>(index)].value);
+                if (changes)
+                    rows.Choice("p_ease", "Change", EaseWord(keys.InterpOf(track, index)).name);
+                rows.Time("p_start", "Start", keys.KeyTime(track, index));
+                rows.Button("p_split", "Split here", f.t > start + kKeyMergeMs && f.t < end - kKeyMergeMs);
+                rows.Button("s_delete", "Remove");
+            } else {
+                const float ticks = timeline.timeOfDay[static_cast<size_t>(index)].value;
+                m.heading = "Time of day";
+                rows.Slider("d_time", "Clock", ticks, TimeOfDay(ticks));
+                if (changes)
+                    rows.Choice("d_ease", "Change", EaseWord(keys.InterpOf(track, index)).name);
+                rows.Time("d_start", "Start", keys.KeyTime(track, index));
+                rows.Toggle("v_freeze", "Stop the sun", timeline.freezeTimeOfDay);
+                rows.Button("d_split", "Change it here", f.t > keys.KeyTime(track, index) + kKeyMergeMs);
+                rows.Button("s_delete", "Remove");
             }
         } else {
-            rows.Header("Replay controls");
-            rows.Info("Drag the timeline to seek.");
-            rows.Info("WASD flies, hold RMB to look.");
-            rows.Button("g_free", "Free camera");
-            rows.Button("g_follow", "Recorded player");
-            rows.Button("s_addcam", "Add camera key [K]");
-            rows.Button("g_path", "Play camera path", timeline.camera.size() >= 2);
-            rows.Button("g_import", "Import media...");
-            rows.Button("g_scene", "Adjust scene and HUD");
-            rows.Button("g_export", "Export your video");
-            rows.Button("m_options", "Game settings");
-            rows.Header("Timeline tools");
-            rows.Button("g_marker", "Add marker [M]");
-            rows.Button("t_in", "Set export start [I]");
-            rows.Button("t_out", "Set export end [O]");
-            rows.Button("t_reset_range", "Clear export range", m.hasRange);
-            AddShortcutRows(rows);
-            rows.Info("Ctrl+S save, Ctrl+Z undo");
-            rows.Info("Shift disables snapping");
-            rows.Info("Drag panel edges to resize");
+            m.heading = "Settings";
+            const auto page = static_cast<size_t>(e.inspectorTab);
+            rows.Choice("g_page", "Show", kPageNames[page].name);
+            switch (e.inspectorTab) {
+            case ui::ReplayInspector::Keys:
+                rows.Choice("g_play", "Play at",
+                            Fmt(kSpeedSteps[std::clamp(replayUi.speedIdx, 0, kSpeedStepCount - 1)] * 100) +
+                                "%");
+                rows.Header("Part to save");
+                rows.Step("g_from", "Start", ui::FormatReplayTenths(std::max(0.0, replayUi.inMs)));
+                rows.Step("g_to", "End",
+                          ui::FormatReplayTenths(replayUi.outMs >= 0 ? replayUi.outMs : f.dur));
+                rows.Button("g_in", "Start here");
+                rows.Button("g_out", "End here");
+                rows.Button("g_whole", "Whole replay", replayUi.inMs >= 0 || replayUi.outMs >= 0);
+                rows.Header("Project");
+                rows.Button("m_save", "Save", m.dirty);
+                rows.Button("g_options", "Game settings");
+                break;
+            case ui::ReplayInspector::Scene:
+                rows.Toggle("v_hud", "Show the HUD", !replayUi.hideHud);
+                rows.Toggle("v_players", "Show players", replayUi.showPlayers);
+                rows.Toggle("v_entities", "Show mobs, items", replayUi.showEntities);
+                rows.Toggle("v_nametags", "Show names", replayUi.showNametags);
+                rows.Choice("v_weather", "Weather", kWeatherNames[timeline.scene.weather]);
+                rows.Choice("v_fog", "Fog", kFogNames[timeline.scene.fog]);
+                if (timeline.scene.fog == 2)
+                    rows.Slider("v_fogdist", "Fog distance", timeline.scene.fogDistance,
+                                Fmt(timeline.scene.fogDistance));
+                rows.Choice("v_fogcolor", "Fog tint", kFogColorNames[timeline.scene.fogColor]);
+                rows.Button("add=time", "Time of day here");
+                rows.Toggle("v_freeze", "Stop the sun", timeline.freezeTimeOfDay);
+                break;
+            case ui::ReplayInspector::Media:
+                rows.Button("g_import", "Add a file");
+                rows.Info("Or drop it into the");
+                rows.Info("window.");
+                for (size_t i = 0; i < timeline.media.size(); ++i)
+                    rows.Button("media:" + std::to_string(i), timeline.media[i].label);
+                break;
+            case ui::ReplayInspector::Help:
+                AddKeyRows(rows);
+                break;
+            }
         }
-        e.sideScroll =
-            std::clamp(e.sideScroll, 0, std::max(0, static_cast<int>(m.rows.size()) - f.lay.sideVisibleRows));
+        e.sideScroll = std::clamp(e.sideScroll, 0, ui::EditorPanelMaxScroll(f.lay, m.rows));
         m.sideScroll = e.sideScroll;
+        if (!e.menu.empty())
+            m.menu = EditorMenuFor(e.menu);
+        EditorShotPictures(f);
     }
-
 }

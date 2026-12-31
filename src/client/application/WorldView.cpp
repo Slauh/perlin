@@ -54,6 +54,9 @@ namespace perlin {
                                     [this] {
                                         return replayStudio.HidesHud();
                                     },
+                                    [this] {
+                                        return replayStudio.ThroughEyes();
+                                    },
                                     renderer,
                                     levelRenderer,
                                     entityRenderer,

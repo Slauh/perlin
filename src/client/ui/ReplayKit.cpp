@@ -96,6 +96,43 @@ namespace perlin::ui::studio {
         kit::Box(d, x + side, y, w - side, side, "", id, std::to_string(z));
     }
 
+    void Field(SceneBuilder& d, const std::string& id, float x, float y, float w, float h,
+               const std::string& value, bool open, int z) {
+        Button(d, id, x, y, w, h, "", {.on = open, .z = z});
+        Text(d, x + 3, y + std::floor((h - kGlyphHeight) / 2), w - 15, Fit(value, w - 16),
+             open ? kLightGreen : kTextColor, "center", z + 1);
+        Icon(d, x + w - 14, y + std::floor((h - kIconSide) / 2), icon::kDown, kDimColor, z + 1);
+    }
+
+    void Slider(SceneBuilder& d, const std::string& id, float x, float y, float w, const std::string& label,
+                const std::string& value, float fraction, int z) {
+        const float valueWidth = static_cast<float>(text::DefaultTextWidth(value)) + 2;
+        const float filled = std::round(w * std::clamp(fraction, 0.0f, 1.0f));
+        Text(d, x, y + 4, w - valueWidth - 3, label, kDimColor, "left", z);
+        Text(d, x + w - valueWidth, y + 4, valueWidth, value, kTextColor, "right", z);
+        Fill(d, x, y + 16, w, 3, kEdgeColor, z);
+        Fill(d, x, y + 16, filled, 3, kGreen, z + 1);
+        const float knob = std::clamp(x + filled - 2, x, x + w - 5);
+        Fill(d, knob, y + 13, 5, 9, kEdgeColor, z + 2);
+        Fill(d, knob + 1, y + 14, 3, 7, kTextColor, z + 3);
+        kit::Box(d, x, y + 11, w, 13, "", id, std::to_string(z + 4));
+    }
+
+    std::string Fit(const std::string& text, float width) {
+        const auto fits = [&](const std::string& part) {
+            return static_cast<float>(text::DefaultTextWidth(part)) <= width;
+        };
+        if (fits(text))
+            return text;
+        std::string cut = text;
+        while (!cut.empty() && !fits(cut + "...")) {
+            while (cut.size() > 1 && (static_cast<unsigned char>(cut.back()) & 0xC0) == 0x80)
+                cut.pop_back();
+            cut.pop_back();
+        }
+        return cut + "...";
+    }
+
     int ChosenOf(const std::string& pressed, const std::string& id) {
         if (pressed.size() != id.size() + 2 || !pressed.starts_with(id) || pressed[id.size()] != ':')
             return -1;

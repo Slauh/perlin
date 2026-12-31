@@ -155,6 +155,7 @@ namespace perlin {
                 uiClickWasDown = pressed;
             }
             hudScreen.Present(f, fbW, fbH);
+            replayStudio.DrawFilmTexts(*hud);
             {
                 ui::NoticeScope scope{};
                 if (!notifications.Empty()) {

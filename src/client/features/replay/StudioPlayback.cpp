@@ -207,7 +207,6 @@ namespace perlin::replay {
         exportUi.open = false;
         clipUi.open = false;
         watchUi = WatchUi{};
-        keyframeDefaults = KeyframeDefaults{};
         editorUi = EditorUi{};
         LoadTimeline();
         editorUi.inspectorTab = timeline.camera.empty() && timeline.media.empty() ? ui::ReplayInspector::Help
@@ -228,7 +227,6 @@ namespace perlin::replay {
         camera.mode = playerPerspective;
         CloseClip();
         exportUi.open = false;
-        keyframeDefaults = KeyframeDefaults{};
         if (replayUi.dirty) {
             std::string error;
             if (!replayCtl.SaveMarkers(error))
@@ -255,11 +253,6 @@ namespace perlin::replay {
         }
     }
 
-    CameraMode Studio::NextCameraMode(CameraMode mode) {
-        constexpr int modeCount = static_cast<int>(CameraMode::Keyframes) + 1;
-        return static_cast<CameraMode>((static_cast<int>(mode) + 1) % modeCount);
-    }
-
     void Studio::ReleaseCameraInput() {
         replayUi.grab = false;
         replayUi.cameraInput.Cancel();
@@ -277,7 +270,7 @@ namespace perlin::replay {
                              !host.LoadingDone() || editorUi.drag != ui::ReplayDrag::Idle ||
                              editorUi.sideDrag.active || editorUi.panning || input.TextMode();
         if (!host.PauseOpen() && host.LoadingDone())
-            input.SetTextMode(panel);
+            input.SetTextMode(panel || editorUi.typing);
         input.TakeFocusPause();
         if (blocked || input.IsMouseDown(Mouse::Left))
             u.grab = false;
@@ -293,9 +286,7 @@ namespace perlin::replay {
                     const int scale = ui::ReplayEditorScale(w, h);
                     const auto lay =
                         ui::ComputeEditorLayout(w / scale, h / scale, editorUi.layout, EditorTracks());
-                    const float x = input.MouseX() / scale, y = input.MouseY() / scale;
-                    inView = x >= lay.previewX && x < lay.previewX + lay.previewW && y >= lay.previewY &&
-                             y < lay.previewY + lay.previewH;
+                    inView = lay.InPreview(input.MouseX() / scale, input.MouseY() / scale);
                 }
             }
         }
@@ -415,29 +406,34 @@ namespace perlin::replay {
 
         const replay::Pose rec = replayCtl.InterpolatedPose();
         const bool follow = replayCtl.cameraMode == replay::CameraMode::Follow;
-        if ((!replayUi.camInit || follow) && rec.known && !replayCtl.SeekPending()) {
-            camera.x = rec.x;
-            camera.y = rec.y;
-            camera.z = rec.z;
-            camera.yaw = rec.yaw + 90.0f;
-            camera.pitch = std::clamp(-rec.pitch, -89.0f, 89.0f);
+        auto& recorded = replayUi.player;
+        recorded.reset();
+        if (rec.known)
+            recorded = CamPose{rec.x, rec.y, rec.z, rec.yaw + 90.0f, std::clamp(-rec.pitch, -89.0f, 89.0f)};
+        else if (const auto pose = s->Movement().Pose(); pose.known)
+            recorded = CamPose{pose.x, pose.y + kPlayerEyeHeight, pose.z, pose.yaw + 90.0f,
+                               std::clamp(-pose.pitch, -89.0f, 89.0f)};
+        if ((!replayUi.camInit || follow) && recorded && !replayCtl.SeekPending()) {
+            camera.x = static_cast<float>(recorded->x);
+            camera.y = static_cast<float>(recorded->y);
+            camera.z = static_cast<float>(recorded->z);
+            camera.yaw = recorded->yaw;
+            camera.pitch = recorded->pitch;
             replayUi.camInit = true;
-        } else if ((!replayUi.camInit || follow) && !rec.known && !replayCtl.SeekPending()) {
-            const auto pose = s->Movement().Pose();
-            if (pose.known) {
-                camera.x = pose.x;
-                camera.y = pose.y + kPlayerEyeHeight;
-                camera.z = pose.z;
-                camera.yaw = pose.yaw + 90.0f;
-                camera.pitch = std::clamp(-pose.pitch, -89.0f, 89.0f);
-                replayUi.camInit = true;
-            }
         }
+        // Whoever starts to fly takes the camera out of the film.
+        const bool steers = inputManager.IsDown(Action::Forward) || inputManager.IsDown(Action::Back) ||
+                            inputManager.IsDown(Action::Right) || inputManager.IsDown(Action::Left);
+        if (editorUi.open && steers && replayUi.keysMove && !host.PauseOpen() && !exportJob.active)
+            SetView(ui::watch::View::Free);
+        replayUi.throughEyes = false;
         replayUi.roll = 0.0f;
         replayUi.fovOverride = -1.0f;
         if (replayCtl.cameraMode == replay::CameraMode::Keyframes) {
             replay::CamPose kp;
-            if (timeline.EvaluateCamera(replayCtl.TimeMs(), kp)) {
+            if (timeline.EvaluateCamera(replayCtl.TimeMs(), kp, recorded ? &*recorded : nullptr,
+                                        replayCtl.DurationMs())) {
+                replayUi.throughEyes = kp.throughEyes;
                 camera.x = static_cast<float>(kp.x);
                 camera.y = static_cast<float>(kp.y);
                 camera.z = static_cast<float>(kp.z);

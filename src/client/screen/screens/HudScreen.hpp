@@ -50,6 +50,7 @@ namespace perlin::screen {
             std::function<void(ui::HudState&)> applyModHud;
             std::function<bool()> worldCovered;
             std::function<bool()> replayHidesHud;
+            std::function<bool()> replayThroughEyes;
             std::unique_ptr<RenderContext>& renderer;
             std::unique_ptr<LevelRenderer>& levelRenderer;
             entity::EntityRenderer& entityRenderer;
@@ -109,6 +110,7 @@ namespace perlin::screen {
         std::function<void(ui::HudState&)> applyModHud;
         std::function<bool()> worldCovered;
         std::function<bool()> replayHidesHud;
+        std::function<bool()> replayThroughEyes;
         std::unique_ptr<RenderContext>& renderer;
         std::unique_ptr<LevelRenderer>& levelRenderer;
         entity::EntityRenderer& entityRenderer;
