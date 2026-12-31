@@ -463,7 +463,7 @@ namespace perlin::entity {
             const double cosine = std::cos(angle), sine = std::sin(angle);
             const glm::vec3 tint =
                 endPortalColors[static_cast<size_t>(sheet)] / static_cast<float>(depth + 1);
-            const uint32_t color = PackColor(tint.r, tint.g, tint.b);
+            const uint32_t color = PackColor(tint);
             vertices.clear();
             indices.clear();
             for (const glm::dvec3& at : portals) {

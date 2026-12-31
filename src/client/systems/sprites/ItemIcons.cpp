@@ -538,13 +538,12 @@ namespace perlin::ui {
         }
 
         bool IsWholeCube(const std::vector<const ModelQuad*>& quads) {
-            return quads.size() == 6 && std::ranges::all_of(quads, [](const ModelQuad* quad) {
-                       return std::ranges::all_of(quad->pos, [](const float (&corner)[3]) {
-                           return std::ranges::all_of(corner, [](float at) {
-                               return std::abs(at) < 1e-4f || std::abs(at - 1.0f) < 1e-4f;
-                           });
-                       });
-                   });
+            for (const ModelQuad* quad : quads)
+                for (const auto& corner : quad->pos)
+                    for (const float at : corner)
+                        if (std::abs(at) > 1e-4f && std::abs(at - 1.0f) > 1e-4f)
+                            return false;
+            return quads.size() == 6;
         }
     }
 
