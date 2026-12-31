@@ -565,6 +565,7 @@ namespace perlin::entity {
         bool Find(uint64_t rid, Entity& out) const;
         bool FindUnique(int64_t uid, Entity& out) const;
         std::optional<glm::dvec3> ServerPosition(uint64_t rid) const;
+        std::optional<ActorPose> ServerPoseOf(uint64_t rid) const;
 
     private:
         struct ActorRegistry;

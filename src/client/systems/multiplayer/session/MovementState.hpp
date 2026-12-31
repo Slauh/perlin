@@ -64,6 +64,7 @@ namespace perlin::session {
         int javaPassengerIndex = 0, javaPassengerCount = 0;
         bool ridingDriver = false;
         uint64_t predictedVehicleRuntime = 0;
+        bool vehicleTeleported = false;
         std::optional<std::array<float, 3>> ownSeatOffset;
         entity::BedrockRiderRotation ownRiderRotation;
 

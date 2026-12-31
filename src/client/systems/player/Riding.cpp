@@ -6,6 +6,8 @@
 #include "protocol/Packets.hpp"
 #include "world/movement/LidWorld.hpp"
 
+#include <utility>
+
 namespace perlin {
     using namespace movement;
     namespace Flags = proto::FlagsMetadataFlags1;
@@ -78,7 +80,8 @@ namespace perlin {
         actors.remove<Passenger>(self);
     }
 
-    void LocalPlayer::SteerVehicle(const entity::Entity* ridden, RiderInput rider) {
+    void LocalPlayer::SteerVehicle(const entity::EntityTracker& tracker, const entity::Entity* ridden,
+                                   RiderInput rider) {
         const bool boat = ridden && isBoat(*ridden);
         const bool horse = ridden && isRideableHorse(*ridden);
         entt::entity driven = vehicles.view<vehicle::VehicleId>().front();
@@ -91,9 +94,16 @@ namespace perlin {
             return;
         }
         if (driven == entt::null) {
-            driven = boat ? mountBoat(vehicles, *ridden) : mountHorse(vehicles, *ridden);
-            vehicles.get<vehicle::VehicleId>(driven) = {ridden->uniqueId, ridden->runtimeId};
-            vehicles.get<vehicle::Rotation>(driven) = {ridden->pitch, ridden->yaw};
+            entity::Entity from = *ridden;
+            // The model may still be on its way there.
+            if (const auto server = tracker.ServerPoseOf(from.runtimeId)) {
+                from.pos = server->pos;
+                from.pitch = server->pitch;
+                from.yaw = server->yaw;
+            }
+            driven = boat ? mountBoat(vehicles, from) : mountHorse(vehicles, from);
+            vehicles.get<vehicle::VehicleId>(driven) = {from.uniqueId, from.runtimeId};
+            vehicles.get<vehicle::Rotation>(driven) = {from.pitch, from.yaw};
         }
         const auto move = physics::ProcessMoveInput(rider.forward, rider.strafe, false, false);
         rider.forward = move.forward;
@@ -126,7 +136,8 @@ namespace perlin {
         const int64_t uniqueId = session.Movement().RidingUid();
         entity::Entity ridden;
         const bool riding = passenger && uniqueId != 0 && session.Entities().FindUnique(uniqueId, ridden);
-        SteerVehicle(riding && session.Movement().RidingAsDriver() ? &ridden : nullptr, rider);
+        SteerVehicle(session.Entities(), riding && session.Movement().RidingAsDriver() ? &ridden : nullptr,
+                     rider);
 
         vehicle::drive(vehicles, world);
         ShowVehicle(session);
@@ -153,6 +164,13 @@ namespace perlin {
     }
 
     void LocalPlayer::ApplyVehicleCorrections(GameSession& session) {
+        const auto driven = Vehicle();
+        const bool teleported = std::exchange(session.Movement().vehicleTeleported, false) && driven;
+        entity::Entity target;
+        std::optional<entity::ActorPose> server;
+        if (teleported && session.Entities().Find(driven->runtimeId, target)) {
+            server = session.Entities().ServerPoseOf(driven->runtimeId);
+        }
         session::VehicleCorrection correction;
         while (session.Movement().TakeVehicleCorrection(correction)) {
             if (vehicles.view<vehicle::VehicleId>().empty()) {
@@ -161,10 +179,16 @@ namespace perlin {
             const LevelCollision world(session.NetLevel(), blocksPtr);
             const physics::LidWorld lidded(world, session.NetLevel().ShulkerLids());
             if (vehicle::correct(vehicles, correction, lidded)) {
-                const Driven driven = *Vehicle();
-                session.Entities().Move(driven.runtimeId, driven.pose.position, driven.pose.pitch,
-                                        driven.pose.yaw, driven.pose.yaw, driven.pose.onGround);
+                const vehicle::VehiclePose pose = Vehicle()->pose;
+                session.Entities().Move(driven->runtimeId, pose.position, pose.pitch, pose.yaw, pose.yaw,
+                                        pose.onGround);
             }
+        }
+        if (server &&
+            ValidPlayerPosition(static_cast<float>(server->pos.x), static_cast<float>(server->pos.y),
+                                static_cast<float>(server->pos.z))) {
+            vehicle::teleport(vehicles, glm::vec3(server->pos), server->pitch, server->yaw, target.onGround);
+            ShowVehicle(session);
         }
     }
 }

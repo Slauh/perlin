@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <entt/entity/registry.hpp>
+#include <glm/vec3.hpp>
 
 namespace perlin::physics {
     class World;
@@ -35,4 +36,6 @@ namespace perlin::movement::vehicle {
     // Returns whether the server disagreed and the vehicle moved.
     bool correct(entt::registry& vehicles, const session::VehicleCorrection& server,
                  const physics::World& world);
+    // The vehicle keeps its velocity.
+    void teleport(entt::registry& vehicles, const glm::vec3& position, float pitch, float yaw, bool onGround);
 }

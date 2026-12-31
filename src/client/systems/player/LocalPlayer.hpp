@@ -322,7 +322,8 @@ namespace perlin {
             movement::vehicle::VehiclePose pose;
         };
         std::optional<Driven> Vehicle() const;
-        void SteerVehicle(const entity::Entity* ridden, movement::RiderInput rider);
+        void SteerVehicle(const entity::EntityTracker& tracker, const entity::Entity* ridden,
+                          movement::RiderInput rider);
         void TickVehicle(GameSession& session, const movement::RiderInput& rider,
                          const physics::World& world);
         void ReadInput(GameSession& session, const InputManager& input, const Camera& camera);

@@ -2011,6 +2011,44 @@ namespace perlin::test {
         EXPECT_EQ(remote.headYaw, 65);
     }
 
+    TEST(HandlerDispatch, OnlyATeleportMovesTheDrivenVehicle) {
+        using namespace perlin::proto;
+        bedrock::GameSession session;
+        session.BeginReplayMode("driver", 7, perlin::kBedrockProtocol);
+        AddEntityPacket boat;
+        boat.runtimeId = 8;
+        boat.uniqueId = 28;
+        boat.entityType = "minecraft:boat";
+        boat.position = {10, 64, 20};
+        Inject(session, boat);
+        session.Movement().predictedVehicleRuntime = 8;
+
+        MoveEntityPacket move;
+        move.runtimeEntityId = 8;
+        move.position = {15, 64, 20};
+        move.rotation.yaw = 64;
+        Inject(session, move);
+        EXPECT_FALSE(session.Movement().vehicleTeleported);
+        EXPECT_EQ(session.Entities().ServerPoseOf(8)->pos.x, 10);
+        move.flags = 2;
+        Inject(session, move);
+        EXPECT_TRUE(session.Movement().vehicleTeleported);
+        EXPECT_EQ(session.Entities().ServerPoseOf(8)->pos.x, 15);
+        EXPECT_EQ(session.Entities().ServerPoseOf(8)->yaw, 90);
+
+        session.Movement().vehicleTeleported = false;
+        MoveEntityDeltaPacket turn;
+        turn.runtimeEntityId = 8;
+        turn.rotY = uint8_t{192};
+        Inject(session, turn);
+        EXPECT_FALSE(session.Movement().vehicleTeleported);
+        turn.forceMove = true;
+        Inject(session, turn);
+        EXPECT_TRUE(session.Movement().vehicleTeleported);
+        EXPECT_EQ(session.Entities().ServerPoseOf(8)->pos.x, 15);
+        EXPECT_EQ(session.Entities().ServerPoseOf(8)->yaw, 270);
+    }
+
     TEST(HandlerDispatch, NonFiniteMotionIsRejected) {
         bedrock::GameSession session;
         session.BeginReplayMode("local", 7, perlin::kBedrockProtocol);

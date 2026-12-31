@@ -397,6 +397,12 @@ namespace perlin::entity {
         return server ? std::optional(server->pos) : std::nullopt;
     }
 
+    std::optional<ActorPose> EntityTracker::ServerPoseOf(uint64_t rid) const {
+        const auto actor = actors->find(rid);
+        const auto* server = actor != entt::null ? actors->world.try_get<ServerPose>(actor) : nullptr;
+        return server ? std::optional<ActorPose>(*server) : std::nullopt;
+    }
+
     void EntityTracker::UseJavaSystems(java::Version version) {
         actors->systems = javaActorSystems(version);
         actors->release189 = version == java::Version::Release189;

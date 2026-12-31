@@ -89,6 +89,21 @@ namespace {
         EXPECT_NE(before.position, now.position) << "the vehicle travels";
     }
 
+    TEST(VehiclePrediction, TheServerPutsABoatElsewhere) {
+        BoatRide ride;
+        ride.vehicles.get<Position>(ride.vehicle).y = 64;
+        ride.vehicles.get<Velocity>(ride.vehicle).x = 0.25f;
+        ride.tick();
+        const auto velocity = ride.pose().velocity;
+        teleport(ride.vehicles, {12, 70, -3}, 0, 90, false);
+        EXPECT_EQ(ride.pose().position, glm::dvec3(12, 70, -3));
+        EXPECT_EQ(ride.pose().yaw, 90);
+        EXPECT_EQ(ride.pose().velocity, velocity);
+        EXPECT_FALSE(ride.answer(ride.confirm(1)));
+        EXPECT_EQ(ride.pose().position, glm::dvec3(12, 70, -3))
+            << "an answer to the tick before the teleport does not undo it";
+    }
+
     TEST(VehiclePrediction, HistoryHasALimit) {
         BoatRide ride;
         for (int i = 0; i < 250; ++i) {

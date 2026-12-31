@@ -195,21 +195,24 @@ namespace perlin {
         };
         game.On<MoveEntityPacket>([&game, placeLocalActor](const MoveEntityPacket& p) {
             auto& motion = game.Movement();
+            constexpr uint8_t teleport = 1u << 1, forceLocal = 1u << 2;
 
             if (motion.runtimeId != 0 && p.runtimeEntityId == motion.runtimeId) {
-                constexpr uint8_t teleport = 1u << 1, forceLocal = 1u << 2;
                 if (p.flags & (teleport | forceLocal))
                     placeLocalActor(p.position.x, p.position.y, p.position.z, (p.flags & 1u) != 0);
                 return;
             }
-            if (p.runtimeEntityId == motion.predictedVehicleRuntime)
-                return;
+            if (p.runtimeEntityId == motion.predictedVehicleRuntime) {
+                if (!(p.flags & (teleport | forceLocal)))
+                    return;
+                motion.vehicleTeleported = true;
+            }
             constexpr float kByte = 360.0f / 256.0f;
             game.Entities().Move(p.runtimeEntityId, {p.position.x, p.position.y, p.position.z},
                                  p.rotation.pitch * kByte, p.rotation.yaw * kByte, p.rotation.headYaw * kByte,
                                  (p.flags & 1) != 0,
-                                 (p.flags & 2) != 0 ? entity::EntityTracker::MoveKind::Teleport
-                                                    : entity::EntityTracker::MoveKind::Lerp);
+                                 (p.flags & teleport) != 0 ? entity::EntityTracker::MoveKind::Teleport
+                                                           : entity::EntityTracker::MoveKind::Lerp);
         });
 
         game.On<MoveEntityDeltaPacket>([&game, placeLocalActor](const MoveEntityDeltaPacket& p) {
@@ -222,8 +225,11 @@ namespace perlin {
                                     p.z.value_or(motion.pose.z), p.onGround);
                 return;
             }
-            if (p.runtimeEntityId == motion.predictedVehicleRuntime)
-                return;
+            if (p.runtimeEntityId == motion.predictedVehicleRuntime) {
+                if (!p.forceMove && !p.forceMoveLocalEntity)
+                    return;
+                motion.vehicleTeleported = true;
+            }
             constexpr float kByte = 360.0f / 256.0f;
             double x = 0, y = 0, z = 0;
             float pitch = 0, yaw = 0, head = 0;

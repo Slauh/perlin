@@ -84,7 +84,7 @@ namespace perlin {
         const auto pose = session.Movement().Pose();
         history.ticks.clear();
         upcoming = {};
-        SteerVehicle(nullptr, {});
+        SteerVehicle(session.Entities(), nullptr, {});
         drawnLook.reset();
         accumulator = 0.0;
         tickTravelDistance = 0.0;
