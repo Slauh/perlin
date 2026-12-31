@@ -26,8 +26,9 @@ namespace perlin::server::actor {
         bool flying = false, swimming = false, hostile = false;
         const Session* threat = nullptr;
         bool perching = false;
+        bool covered = false; // only below a roof or a tree
     };
-    inline bool UnderCover(const Level& level, double x, double y, double z) {
+    inline bool underCover(const Level& level, double x, double y, double z) {
         const auto at = blockAt(x, y, z);
         return level.surfaceY(at.x, at.z) > at.y;
     }
@@ -68,6 +69,8 @@ namespace perlin::server::actor {
                 level.collides(body, x + 0.5, y, z + 0.5))
                 continue;
             if (q.swimming && !q.flying && !water)
+                continue;
+            if (q.covered && level.surfaceY(x, z) <= y)
                 continue;
             if (q.perching && BlockLiquid(foot))
                 continue;

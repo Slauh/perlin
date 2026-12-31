@@ -36,6 +36,7 @@
 #include "world/actor/component/Firework.hpp"
 #include "world/actor/component/FishingHook.hpp"
 #include "world/actor/component/Flame.hpp"
+#include "world/actor/component/FleesSun.hpp"
 #include "world/actor/component/Flies.hpp"
 #include "world/actor/component/Fuse.hpp"
 #include "world/actor/component/Goal.hpp"

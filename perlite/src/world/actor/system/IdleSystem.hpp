@@ -27,7 +27,7 @@ namespace perlin::server::actor {
     }
 
     inline void stroll(Self<Read<Strolls>, Read<Position>, Without<Decided, Target>,
-                            Maybe<Goal, Patience, Flies, Swims, Hostile, Perches>, Shape, Thinking>
+                            Maybe<Goal, Patience, Flies, Swims, Hostile, Perches, FleesSun>, Shape, Thinking>
                            self,
                        Change<Goal> goals, Change<Patience> patience, SharedWrite<Random> random,
                        Shared<Level> level) {
@@ -47,6 +47,8 @@ namespace perlin::server::actor {
             WalkQuery query{perches ? 15 : 10, 7, self.has<Flies>() && !perches, self.has<Swims>(),
                             self.has<Hostile>()};
             query.perching = perches;
+            query.covered = self.has<FleesSun>() && level->day() &&
+                            underCover(*level, position.x, position.y, position.z);
             if (auto destination =
                     ChooseWalkTarget(*level, *random, position, bodyOf(self, self), def->def->id, query)) {
                 goals.put(self, *destination);

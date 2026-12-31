@@ -33,6 +33,7 @@
 #include "world/actor/system/PluginControlSystem.hpp"
 #include "world/actor/system/ProjectileAimSystem.hpp"
 #include "world/actor/system/ProjectileFlightSystem.hpp"
+#include "world/actor/system/ShadeSystem.hpp"
 #include "world/actor/system/SteeringSystem.hpp"
 #include "world/actor/system/StrandedSystem.hpp"
 #include "world/actor/system/StuckProjectileSystem.hpp"
@@ -149,6 +150,7 @@ namespace perlin::server::actor {
             turn<approachTarget>,
             turn<strikeTarget>,
             turn<watchTarget>,
+            turn<seekShade>,
             turn<goToMate>,
             turn<followOwner>,
             turn<followFood>,

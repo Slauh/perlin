@@ -8,7 +8,7 @@ namespace perlin::server {
                            Ranged = 64, Neutral = 128, Spider = 512, Breeds = 1024, LaysEggs = 2048,
                            Woolly = 4096, Milkable = 8192, Mushrooms = 16384, HurtBySnow = 32768,
                            BabyLoot = 65536, Unprovoked = 131072, Dragon = 262144, FireImmune = 524288,
-                           Perches = 1048576;
+                           Perches = 1048576, FleesSun = 2097152;
     }
 
     struct MobDef {

@@ -59,6 +59,9 @@ namespace {
         CHECK(dragon.all_of<Dragon>() && !(dragon.any_of<Pace, Bow>()));
         CHECK((make(world, "minecraft:parched").all_of<Undead, ResistsPoison>()));
         CHECK(!make(world, "minecraft:spider").all_of<Undead>());
+        CHECK((parrot.all_of<Flies, Perches>()) && !make(world, "minecraft:bat").all_of<Perches>());
+        CHECK(make(world, "minecraft:skeleton").all_of<FleesSun>());
+        CHECK(!make(world, "minecraft:zombie").all_of<FleesSun>());
     }
 
     void turnsOnlyReachMatchingActors() {

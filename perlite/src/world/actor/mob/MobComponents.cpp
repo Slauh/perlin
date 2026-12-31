@@ -74,6 +74,7 @@ namespace perlin::server::actor {
         give(mobflag::Perches, Perches{});
         give(mobflag::Aquatic, Swims{});
         give(mobflag::Burns, BurnsInDaylight{});
+        give(mobflag::FleesSun, FleesSun{});
         give(mobflag::Spider, ClimbsWalls{});
         if (is(mobflag::Ranged)) {
             Bow bow{brain.ranged, brain.hardRanged};
