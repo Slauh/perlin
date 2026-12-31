@@ -22,6 +22,9 @@ namespace perlin::particle {
             return (b(a) << 24) | (b(c.z) << 16) | (b(c.y) << 8) | b(c.x);
         }
 
+        // Java and Bedrock keep both sprites here, so sheets of ported packs fit as well.
+        constexpr int kCritColumn = 1, kMagicCritColumn = 2, kCritRow = 4;
+
         int GenericColumn(int age, int lifetime) {
             const int index = std::clamp(age * 7 / std::max(lifetime, 1), 0, 7);
             return 7 - index;
@@ -332,7 +335,8 @@ namespace perlin::particle {
             p.lifetime = std::max(1, static_cast<int>(6.0f / (Rand() * 0.8f + 0.6f)));
             p.friction = 0.7f;
             p.gravity = 0.5f;
-            p.byAge = true;
+            p.cellX = kCritColumn;
+            p.cellY = kCritRow;
             p.fullbright = true;
             break;
         }
@@ -386,6 +390,7 @@ namespace perlin::particle {
         if (glm::dot(delta, delta) > limit * limit || particles.size() >= 6000)
             return 0;
         const size_t count = std::min({static_cast<size_t>(p.SpawnCount()), budget, 6000 - particles.size()});
+        constexpr int fireworkSpark = 3, magicCrit = 10;
         Kind kind = Kind::Poof;
         float scale = 1;
         glm::vec3 color(-1.f);
@@ -398,8 +403,7 @@ namespace perlin::particle {
         case 2:
             scale = 4;
             break;
-        case 3:
-            kind = Kind::Crit;
+        case fireworkSpark:
             break;
         case 4:
             kind = Kind::Bubble;
@@ -415,7 +419,7 @@ namespace perlin::particle {
             color = glm::vec3(.4f, .5f, .6f);
             break;
         case 9:
-        case 10:
+        case magicCrit:
             kind = Kind::Crit;
             break;
         case 11:
@@ -523,6 +527,11 @@ namespace perlin::particle {
                 continue;
             }
 
+            if (p.id == fireworkSpark) {
+                Enqueue(MakeSpark(pos, vel, glm::vec3(1.0f)));
+                continue;
+            }
+
             if (kind == Kind::Terrain) {
                 TileChoice choice;
                 const int x = int(std::floor(pos.x)), y = int(std::floor(pos.y)), z = int(std::floor(pos.z));
@@ -544,6 +553,9 @@ namespace perlin::particle {
                 if (particles.size() == before)
                     continue;
 
+                if (p.id == magicCrit)
+                    for (auto j = before; j < particles.size(); ++j)
+                        Enchant(particles[j]);
                 if (p.endTint) {
                     const auto& end = *p.endTint;
                     for (auto j = before; j < particles.size(); ++j)
@@ -954,6 +966,12 @@ namespace perlin::particle {
         criticalEmitters.clear();
     }
 
+    void ParticleSystem::Enchant(Particle& crit) {
+        crit.cellX = kMagicCritColumn;
+        crit.colour.r *= 0.3f;
+        crit.colour.g *= 0.8f;
+    }
+
     void ParticleSystem::EmitCritical(const CriticalEmitter& emitter) {
         for (int i = 0; i < 16 && particles.size() < 6000; ++i) {
             const double x = Rand() * 2 - 1;
@@ -975,13 +993,12 @@ namespace perlin::particle {
             p.colour = glm::vec3(Rand() * 0.3f + 0.6f);
             p.quadSize *= 0.75f;
             p.lifetime = std::max(1, int(6.0 / (Rand() * 0.8 + 0.6)));
-            p.byAge = true;
+            p.cellX = kCritColumn;
+            p.cellY = kCritRow;
             Step(p, {});
 
-            if (emitter.enchanted) {
-                p.colour.r *= 0.3f;
-                p.colour.g *= 0.8f;
-            }
+            if (emitter.enchanted)
+                Enchant(p);
 
             Enqueue(p);
         }

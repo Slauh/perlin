@@ -168,6 +168,7 @@ namespace perlin::particle {
         };
         std::array<Density, Rates{}.size()> density{};
         void Enqueue(const Particle& particle);
+        static void Enchant(Particle& crit);
         std::vector<Particle> particles;
         struct TotemEmitter {
             std::optional<uint64_t> entity;

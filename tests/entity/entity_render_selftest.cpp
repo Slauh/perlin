@@ -310,6 +310,38 @@ TEST(EntityRender, JavaParticles) {
     EXPECT_FALSE(particles.Count()) << "reset clears pending emissions";
 }
 
+TEST(EntityRender, CriticalHitsUseTheirCellsOfTheSheet) {
+    using namespace particle;
+    constexpr float cell = 1.0f / 16.0f;
+    const auto expectCell = [](ParticleSystem& particles, int column, int row) {
+        std::vector<Quad> quads;
+        particles.Collect(0, {}, quads);
+        ASSERT_FALSE(quads.empty());
+        for (const Quad& quad : quads) {
+            EXPECT_NEAR(quad.u0, column * cell, 0.001f);
+            EXPECT_NEAR(quad.v0, row * cell, 0.001f);
+        }
+        particles.Clear();
+    };
+
+    ParticleSystem particles;
+    particles.AddJavaCrit(1, {}, 0.6f, 1.8f, false);
+    expectCell(particles, 1, 4);
+    particles.AddJavaCrit(1, {}, 0.6f, 1.8f, true);
+    expectCell(particles, 2, 4);
+
+    java::ParticleBurst burst;
+    burst.id = 9;
+    particles.SpawnJavaBurst(burst, 0, {}, 1);
+    expectCell(particles, 1, 4);
+    burst.id = 10;
+    particles.SpawnJavaBurst(burst, 0, {}, 1);
+    expectCell(particles, 2, 4);
+    burst.id = 3;
+    particles.SpawnJavaBurst(burst, 0, {}, 1);
+    expectCell(particles, 7, 10);
+}
+
 TEST(EntityRender, JavaImpulsePrediction) {
     entity::EntityTracker tracker;
     tracker.AddPlayer(2, 22, "uuid", "Remote", {}, 0, 0, 0, 0, "", true);
