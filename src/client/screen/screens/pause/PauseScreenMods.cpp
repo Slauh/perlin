@@ -74,14 +74,14 @@ namespace perlin::screen {
                     if (info.requested & static_cast<uint32_t>(p))
                         asks += std::string(asks.empty() ? "" : ", ") + text;
                 };
-                add(abi::Permission::Network, "use the internet");
-                add(abi::Permission::Files, "copy, move and download files");
+                add(abi::Permission::Network, "use the internet, where it can send what it sees in the game");
+                add(abi::Permission::Files, "read your screenshots and packs and add new ones");
                 add(abi::Permission::Control, "act for you (chat, commands, movement, options)");
-                add(abi::Permission::Packets, "send raw game packets");
+                add(abi::Permission::Packets, "read, change and send raw game packets");
                 add(abi::Permission::Native, "read the game window and graphics-device handles");
                 add(abi::Permission::Microphone, "listen to your microphone");
                 add(abi::Permission::Clipboard, "read your clipboard");
-                add(abi::Permission::Sockets, "keep connections to other computers open");
+                add(abi::Permission::Sockets, "keep connections to servers on the internet open");
                 add(abi::Permission::Window, "change the game window");
                 add(abi::Permission::Gpu, "draw with its own shaders");
                 body += "\n\n" + std::string(info.needsApproval ? "This mod asks to: " : "Allowed to: ") +

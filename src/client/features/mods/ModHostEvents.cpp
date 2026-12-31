@@ -1,4 +1,5 @@
 #include "client/features/mods/ModHost.hpp"
+#include "client/features/mods/ModHudLogic.hpp"
 #include "client/features/mods/ModHudState.hpp"
 #include "client/features/mods/ModViews.hpp"
 #include "client/systems/bindings/KeyMapping.hpp"
@@ -347,7 +348,7 @@ namespace perlin {
                     return true;
                 }
         }
-        if (!mm.WantsEvent(abi::Event::ChatSending))
+        if (!mm.WantsEvent(abi::Event::ChatSending) || mods::hud_logic::AsksPassword(text))
             return false;
         abi::EventText e;
         e.text = text;

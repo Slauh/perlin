@@ -1,3 +1,4 @@
+#include "client/features/mods/ModHudLogic.hpp"
 #include "client/features/mods/ModSystemState.hpp"
 
 #include <cmath>
@@ -39,6 +40,8 @@ namespace perlin::mods {
                 };
             if (wants(Event::ScreenKey))
                 hooks->screen = [&host](const InputEvent& event) {
+                    if (host.deps.chat.IsOpen() && hud_logic::AsksPassword(host.deps.chat.Input()))
+                        return false;
                     const bool mouse =
                         event.type == InputEvent::MouseDown || event.type == InputEvent::MouseUp;
                     const Input& input = host.deps.input;

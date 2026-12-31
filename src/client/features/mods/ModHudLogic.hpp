@@ -8,8 +8,10 @@
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/HudOverrides.hpp"
 #include "network/java/JavaChat.hpp"
+#include "util/Strings.hpp"
 #include <perlin/abi.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -34,6 +36,20 @@ namespace perlin::mods::hud_logic {
 
     inline bool IsWebAddress(std::string_view url) {
         return url.starts_with("https://") || url.starts_with("http://");
+    }
+
+    // Commands of servers that ask for a password. Mods do not see them while they are typed or sent.
+    inline bool AsksPassword(std::string_view text) {
+        constexpr std::string_view commands[] = {"l",   "login",      "log",   "reg",        "register",
+                                                 "cp",  "changepw",   "pin",   "changepass", "changepassword",
+                                                 "2fa", "unregister", "email", "password"};
+        const size_t begin = text.find_first_not_of(' ');
+        if (begin == std::string_view::npos || text[begin] != '/')
+            return false;
+        std::string word = str::Lower(std::string(text.substr(begin + 1, text.find(' ', begin) - begin - 1)));
+        // "/authme:login" runs the same command.
+        word.erase(0, word.rfind(':') + 1);
+        return std::ranges::contains(commands, word);
     }
 
     inline bool HasControl(std::string_view text) {

@@ -382,6 +382,13 @@ namespace perlin {
                 }
         }
 
+        TEST(ModHud, PasswordsStayHidden) {
+            for (const char* text : {"/login hunter2", "/L x", "/register a a", " /authme:login x", "/login"})
+                EXPECT_TRUE(AsksPassword(text)) << text;
+            for (const char* text : {"", "/", "login hunter2", "/list", "/lobby", "say /login x"})
+                EXPECT_FALSE(AsksPassword(text)) << text;
+        }
+
         TEST(ModHud, NumbersMustBeFinite) {
             EXPECT_TRUE(Finite(1.0f, 2.0f));
             EXPECT_FALSE(Finite(1.0f, kNan));

@@ -288,10 +288,11 @@ namespace perlin {
             if (line.rows > 0 && now - std::min(now, line.added) < kShownTicks)
                 place.topRows = std::max(place.topRows, std::min(place.page, line.row + line.rows));
         chat.width = std::max(1, static_cast<int>(static_cast<float>(layout.width) / layout.scale));
-        chat.input = log.Input();
-        chat.caret = static_cast<int>(log.Caret());
+        const bool hidden = mods::hud_logic::AsksPassword(log.Input());
+        chat.input = hidden ? std::string() : log.Input();
+        chat.caret = hidden ? 0 : static_cast<int>(log.Caret());
         chat.selection = chat.caret;
-        if (hud.chatSelEnd > hud.chatSelStart)
+        if (!hidden && hud.chatSelEnd > hud.chatSelStart)
             chat.selection = hud.chatSelEnd == chat.caret ? hud.chatSelStart : hud.chatSelEnd;
     }
 
@@ -311,7 +312,8 @@ namespace perlin {
             inputWasOpen = log.IsOpen();
             lastInput = log.Input();
             lastCaret = log.Caret();
-            if (changed && mm.WantsEvent(abi::Event::ChatInputChanged))
+            if (changed && mm.WantsEvent(abi::Event::ChatInputChanged) &&
+                !mods::hud_logic::AsksPassword(lastInput))
                 mm.Dispatch<abi::Event::ChatInputChanged>({lastInput, static_cast<int32_t>(lastCaret)});
         }
 
