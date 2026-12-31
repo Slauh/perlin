@@ -502,7 +502,6 @@ namespace perlin::entity {
             draw.blend = 2;
             draw.depth = true;
             draw.depthWrite = false;
-            draw.emissive = 3;
             draw.blockLight = draw.skyLight = 15;
             draw.shadowOnly = shadowOnlyPass;
             draw.blockEntity = "minecraft:end_portal";
