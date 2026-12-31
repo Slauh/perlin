@@ -123,8 +123,8 @@ namespace perlin {
                 return Status::Unavailable;
             scope.PostMain([this, level = modLevel, chunks = std::move(in.chunks)] {
                 if (level == modLevel && deps.levelRenderer)
-                    for (const auto& [x, z] : chunks)
-                        deps.levelRenderer->RebuildColumn({x, z});
+                    for (const auto& chunk : chunks)
+                        deps.levelRenderer->RebuildColumn({chunk.first, chunk.second});
             });
             return Status::Ok;
         });
