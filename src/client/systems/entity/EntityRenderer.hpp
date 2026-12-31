@@ -313,12 +313,15 @@ namespace perlin::entity {
             glm::vec3 light{1.0f};
         };
         bool RenderFirstPerson(const Entity& self, const FrameIn& in, const FpState& fp);
-        // The hands of the last first person when a pack of the server moves them, else nothing.
+        // The hands of the last first person when a pack moves them, else nothing.
         const attachable::RigHands* PackHands() const {
             return packHands ? &*packHands : nullptr;
         }
         bool PackMovesPlayer() const {
             return assetsReady && assets.PackMovesPlayer();
+        }
+        bool ServerPackMovesPlayer() const {
+            return assetsReady && assets.ServerPackMovesPlayer();
         }
         bool PackSwingsHand() const {
             return assetsReady && assets.PackSwingsHand();

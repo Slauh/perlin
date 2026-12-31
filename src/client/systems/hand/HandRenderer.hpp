@@ -219,7 +219,7 @@ namespace perlin {
         RigState Rig(float partial) const;
         float RangedUseTicks(float partial) const;
         float ConsumeTicks(float partial) const;
-        // `pack`: a pack of the server moves the player, and `packSwings` its hand when it hits.
+        // `pack`: a pack moves the player, and `packSwings` its hand when it hits.
         bool WantsRig(bool bedrockAnimations, const HandSettings& settings, bool pack = false,
                       bool packSwings = false);
         // Java's animations stay, except for the items and the swing that the pack replaces.

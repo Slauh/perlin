@@ -120,9 +120,10 @@ namespace perlin::entity {
         controllers.clear();
         nativePlayerRig.reset();
         playerExtras.reset();
+        gamePlayerMotion.reset();
         ownPlayerMotion.reset();
         ownHandSwing.reset();
-        packMovesPlayer = packSwingsHand = false;
+        packMovesPlayer = serverPackMovesPlayer = packSwingsHand = false;
         collisionBoxes.clear();
         seats.clear();
         animations = attachable::AnimationLibrary();
@@ -198,9 +199,11 @@ namespace perlin::entity {
                 controllers.swap(staged->controllers);
                 nativePlayerRig.swap(staged->nativePlayerRig);
                 playerExtras.swap(staged->playerExtras);
+                gamePlayerMotion.swap(staged->gamePlayerMotion);
                 ownPlayerMotion.swap(staged->ownPlayerMotion);
                 ownHandSwing.swap(staged->ownHandSwing);
                 std::swap(packMovesPlayer, staged->packMovesPlayer);
+                std::swap(serverPackMovesPlayer, staged->serverPackMovesPlayer);
                 std::swap(packSwingsHand, staged->packSwingsHand);
                 collisionBoxes.swap(staged->collisionBoxes);
                 seats.swap(staged->seats);
@@ -690,6 +693,8 @@ namespace perlin::entity {
     }
 
     void EntityAssets::LoadDirectory(const std::string& dir, bool overlay, bool fromServer) {
+        if (!gamePlayerMotion)
+            gamePlayerMotion = PlayerMotion();
         if (fromServer && !ownPlayerMotion)
             ownPlayerMotion = PlayerMotion();
         if (fromServer && !ownHandSwing)
@@ -738,7 +743,9 @@ namespace perlin::entity {
                     controllers[ref.id] = std::move(rc);
                 }
         CapturePlayerExtras();
-        packMovesPlayer = ownPlayerMotion && *ownPlayerMotion != PlayerMotion();
+        const auto motion = PlayerMotion();
+        packMovesPlayer = *gamePlayerMotion != motion;
+        serverPackMovesPlayer = ownPlayerMotion && *ownPlayerMotion != motion;
         // A player without these clips has no swing of its own.
         packSwingsHand =
             ownHandSwing && !std::ranges::equal(HandSwing(), *ownHandSwing, [](uint64_t pack, uint64_t own) {

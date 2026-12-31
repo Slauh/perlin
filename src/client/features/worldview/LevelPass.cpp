@@ -190,8 +190,10 @@ namespace perlin::worldview {
                 handFrame.walkSpeed = player.Bob().bedrockSpeed;
             }
             handRenderer.Move(handFrame, settings);
-            const bool packPlayer = entityRenderer.PackMovesPlayer() && !handFrame.betaAnimations;
             const bool keepsJava = HandRenderer::KeepsJava(handFrame.bedrockAnimations);
+            const bool packPlayer =
+                (keepsJava ? entityRenderer.ServerPackMovesPlayer() : entityRenderer.PackMovesPlayer()) &&
+                !handFrame.betaAnimations;
             const bool packSwings = packPlayer && keepsJava && entityRenderer.PackSwingsHand();
             if (fpSelf && (packPlayer || !fpSelf->serverAnimations.empty()) &&
                 handRenderer.WantsRig(handFrame.bedrockAnimations, settings, packPlayer, packSwings)) {

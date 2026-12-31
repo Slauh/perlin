@@ -64,11 +64,14 @@ namespace perlin::entity {
         const ClientEntityDef* PlayerExtras() const {
             return playerExtras ? &*playerExtras : nullptr;
         }
-        // A pack of the server moves the player in its own way.
+        // A pack moves the player in its own way.
         bool PackMovesPlayer() const {
             return packMovesPlayer;
         }
-        // Such a pack replaces the swing of the hand itself.
+        bool ServerPackMovesPlayer() const {
+            return serverPackMovesPlayer;
+        }
+        // A pack of the server replaces the swing of the hand itself.
         bool PackSwingsHand() const {
             return packSwingsHand;
         }
@@ -123,9 +126,11 @@ namespace perlin::entity {
         std::unordered_map<std::string, RenderControllerDef> controllers;
         std::optional<NativePlayerRig> nativePlayerRig;
         std::optional<ClientEntityDef> playerExtras;
+        // Before the first pack.
+        std::optional<std::vector<uint64_t>> gamePlayerMotion;
         // Before the first pack of the server.
         std::optional<std::vector<uint64_t>> ownPlayerMotion, ownHandSwing;
-        bool packMovesPlayer = false, packSwingsHand = false;
+        bool packMovesPlayer = false, serverPackMovesPlayer = false, packSwingsHand = false;
         std::unordered_map<std::string, std::pair<float, float>> collisionBoxes;
         std::unordered_map<std::string, std::array<float, 3>> seats;
         std::shared_ptr<EntityAssets> staged;

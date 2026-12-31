@@ -298,8 +298,10 @@ namespace {
         packs.SetLocal(folders);
         assets.SyncOverlays();
         const auto dressed = bodies();
-        for (size_t i = 0; i < alone.size(); i++)
-            EXPECT_EQ(distance(dressed[i], alone[i]), 0) << "the game's own body keeps its pose " << i;
+        for (const size_t i : {0, 1})
+            EXPECT_GT(distance(dressed[i], alone[i]), 5) << "the clip of the pack moves the body " << i;
+        for (const size_t i : {2, 3})
+            EXPECT_EQ(distance(dressed[i], alone[i]), 0) << "the Java pose stays " << i;
         for (const bool bedrock : {true, false}) {
             SCOPED_TRACE(bedrock ? "Bedrock" : "Java");
             choices.Set(pack, pack.settings[1], 2.0f);
@@ -415,10 +417,12 @@ namespace {
         const auto copied = poses(same, PlayerModel::Bedrock, 0.5f);
         EXPECT_FALSE(copied.first) << "a copy of the player of the game changes nothing";
         EXPECT_EQ(distance(copied.second, game.second), 0);
-        EXPECT_FALSE(poses(local, PlayerModel::Bedrock, 0).first) << "only a server takes the player over";
 
         const auto still = poses(moved, PlayerModel::Bedrock, 0);
         EXPECT_TRUE(still.first);
+        const auto chosen = poses(local, PlayerModel::Bedrock, 0);
+        EXPECT_TRUE(chosen.first) << "a pack that the player chose counts too";
+        EXPECT_EQ(distance(chosen.second, still.second), 0);
         const auto swung = poses(moved, PlayerModel::Bedrock, 0.5f);
         ASSERT_FALSE(still.second.empty());
         ASSERT_EQ(still.second.size(), swung.second.size());
