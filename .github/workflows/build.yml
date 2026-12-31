@@ -2082,8 +2082,15 @@ jobs:
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
               latest=false
             elif git ls-remote --exit-code origin refs/tags/nightly > /dev/null; then
-              gh release download nightly --pattern downloads.json --dir live
-              previous=$(jq -er '.run | numbers' live/downloads.json)
+              # An upload that GitHub broke off leaves the release without its list. The next build repairs it.
+              lists=$(gh release view nightly --json assets --jq '[.assets[] | select(.name == "downloads.json")] | length')
+              if (( lists == 0 )); then
+                echo "::warning::The live nightly has no downloads.json"
+                previous=0
+              else
+                gh release download nightly --pattern downloads.json --dir live
+                previous=$(jq -er '.run | numbers' live/downloads.json)
+              fi
               if (( previous > GITHUB_RUN_NUMBER )); then latest=false; fi
             else
               [[ $? == 2 ]] || exit 1
@@ -2179,9 +2186,17 @@ jobs:
           if [[ "$OPTIONAL_PLATFORM" == macos-x64 ]]; then
             packages=(optional/Perlin-macos-x64.zip optional/Perlin-macos-x64.dmg)
           fi
-          gh release upload "$RELEASE_TAG" "${packages[@]}" --clobber
-          gh release upload "$RELEASE_TAG" SHA256SUMS.txt --clobber
-          gh release upload "$RELEASE_TAG" downloads.json --clobber
+          # Replacing a file deletes it first, so an error of GitHub in between would lose it.
+          upload() {
+            for wait in 5 20 60 0; do
+              if gh release upload "$RELEASE_TAG" "$@" --clobber; then return 0; fi
+              sleep "$wait"
+            done
+            return 1
+          }
+          upload "${packages[@]}"
+          upload SHA256SUMS.txt
+          upload downloads.json
           gh release edit "$RELEASE_TAG" --notes-file release-notes.md
       - name: Add package to the matching archived nightly
         continue-on-error: true
