@@ -197,7 +197,7 @@ namespace perlin::ui {
             BuildReport report;
             auto compiled = CompileFactory(library, factory, report);
             if (compiled)
-                KeepModelSizes(library, animations.definitions, *compiled);
+                PrepareMenu(library, animations.definitions, *compiled);
             return compiled;
         };
         factoryTemplates.Bind(
@@ -206,7 +206,7 @@ namespace perlin::ui {
                 return library;
             },
             [this](Node& node) {
-                KeepModelSizes(library, animations.definitions, node);
+                PrepareMenu(library, animations.definitions, node);
             });
         BindAssetServices(services);
         RegisterHudRenderers(emitter, hudState, services);
@@ -429,7 +429,7 @@ namespace perlin::ui {
             }
             contextualTree = BuildTree(library, reference, vars, report, true);
             if (contextualTree)
-                KeepModelSizes(library, animations.definitions, *contextualTree);
+                PrepareMenu(library, animations.definitions, *contextualTree);
         }
         ResetInteraction();
     }
