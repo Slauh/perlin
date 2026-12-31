@@ -53,6 +53,12 @@ namespace perlin {
                     out[i] = v[static_cast<size_t>(i)].real();
         }
 
+        // The X axis of a model file runs west, the one of the world runs east.
+        void ReadModelPoint(const json::View v, float* out) {
+            ReadVec(v, out, 3);
+            out[0] = -out[0];
+        }
+
         using States = StateList;
 
         bool EvalAtom(std::string atom, const States& states) {
@@ -163,13 +169,16 @@ namespace perlin {
         bone.polyNormalized = mesh["normalized_uvs"].boolean(false);
         const auto corner = [&](Bone::Poly& poly, int k, size_t pi, size_t ui) {
             if (pi < positions.size())
-                ReadVec(positions[pi], poly.pos[k], 3);
+                ReadModelPoint(positions[pi], poly.pos[k]);
             if (uvs.isArray() && ui < uvs.size())
                 ReadVec(uvs[ui], poly.uv[k], 2);
         };
         const auto finish = [&](Bone::Poly& poly, int count) {
             if (count < 3)
                 return;
+            // A mirrored face shows its back until its corners run the other way round.
+            std::reverse(poly.pos, poly.pos + count);
+            std::reverse(poly.uv, poly.uv + count);
             for (int k = count; k < 4; k++) {
                 std::copy_n(poly.pos[count - 1], 3, poly.pos[k]);
                 std::copy_n(poly.uv[count - 1], 2, poly.uv[k]);
@@ -222,15 +231,16 @@ namespace perlin {
                     Bone bone;
                     bone.name = b["name"].str();
                     bone.parent = b["parent"].str();
-                    ReadVec(b["pivot"], bone.pivot, 3);
+                    ReadModelPoint(b["pivot"], bone.pivot);
                     ReadVec(b["rotation"], bone.rot, 3);
                     for (const json::View c : b["cubes"].items()) {
                         Cube cube;
                         ReadVec(c["origin"], cube.origin, 3);
                         ReadVec(c["size"], cube.size, 3);
+                        cube.origin[0] = -cube.origin[0] - cube.size[0];
 
                         if (c["pivot"].isArray())
-                            ReadVec(c["pivot"], cube.pivot, 3);
+                            ReadModelPoint(c["pivot"], cube.pivot);
                         else
                             for (int a = 0; a < 3; a++)
                                 cube.pivot[a] = cube.origin[a] + cube.size[a] * 0.5f;
@@ -254,6 +264,12 @@ namespace perlin {
                                      4) %
                                     4;
                                 cube.faces[f].mat = fv["material_instance"].str();
+                                // These two start at the south-east or north-east corner and run back.
+                                if (f < 2)
+                                    for (int a = 0; a < 2; a++) {
+                                        cube.faces[f].uv[a] += cube.faces[f].size[a];
+                                        cube.faces[f].size[a] = -cube.faces[f].size[a];
+                                    }
                             }
                         }
                         bone.cubes.push_back(cube);
@@ -604,17 +620,18 @@ namespace perlin {
                     if (cube.boxUv) {
                         const float u = cube.uvBox[0], v = cube.uvBox[1];
                         float fu, fv, fw, fh;
-                        switch (f) {
+                        const int side = cube.mirror && f >= 4 ? 9 - f : f;
+                        switch (side) {
                         case 1:
-                            fu = u + d;
-                            fv = v;
-                            fw = w;
-                            fh = d;
+                            fu = u + d + w;
+                            fv = v + d;
+                            fw = -w;
+                            fh = -d;
                             break;
                         case 0:
-                            fu = u + d + w;
+                            fu = u + d + 2 * w;
                             fv = v;
-                            fw = w;
+                            fw = -w;
                             fh = d;
                             break;
                         case 2:

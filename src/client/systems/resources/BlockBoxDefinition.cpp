@@ -37,7 +37,8 @@ namespace perlin {
                     if (!array->IsArray() || array->ArrayOrEmpty().size() != 3)
                         return false;
                     for (int i = 0; i < 3; ++i) {
-                        if (!array->ArrayOrEmpty()[i].IsNumber() || !std::isfinite(array->ArrayOrEmpty()[i].NumberOr()) ||
+                        if (!array->ArrayOrEmpty()[i].IsNumber() ||
+                            !std::isfinite(array->ArrayOrEmpty()[i].NumberOr()) ||
                             std::abs(array->ArrayOrEmpty()[i].NumberOr()) > std::numeric_limits<float>::max())
                             return false;
                         result[i] = static_cast<float>(array->ArrayOrEmpty()[i].NumberOr());
@@ -46,6 +47,8 @@ namespace perlin {
                 };
                 if (!triple("origin", origin) || !triple("size", size))
                     return false;
+                // Like in a model, X runs west here. Boxes with corners are in the world already.
+                origin[0] = -origin[0] - size[0];
                 for (int i = 0; i < 3; ++i) {
                     const float offset = i == 1 ? 0 : 8;
                     out[i] = (origin[i] + offset) / 16;

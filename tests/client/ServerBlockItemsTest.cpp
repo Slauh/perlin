@@ -237,6 +237,50 @@ namespace perlin::test {
         EXPECT_EQ(icon.width, 16) << "an item's own icon wins";
     }
 
+    TEST(ServerBlockItems, ModelsRunWestAlongTheirXAxis) {
+        TempDataDir data;
+        const auto pack = data.Path() / "pack";
+        WritePack(pack);
+        WriteImage(pack / "textures/blocks/post.tga", 100);
+        std::ofstream(pack / "textures/terrain_texture.json")
+            << R"({"texture_data":{"post":{"textures":"textures/blocks/post"}}})";
+        std::ofstream(pack / "models/post.json") << R"({"minecraft:geometry":[{
+            "description":{"identifier":"geometry.post","texture_width":16,"texture_height":16},
+            "bones":[{"name":"post","cubes":[{"origin":[1,0,-5],"size":[7,16,10],"uv":{
+                "north":{"uv":[0,0],"uv_size":[7,16]},"up":{"uv":[10,12],"uv_size":[-7,-10]}}}]}]}]})";
+        G().serverPacks.AddDirectory(pack.string());
+        const auto look = [](const char* turn) {
+            return std::string(R"({"components":{"minecraft:geometry":{"identifier":"geometry.post"},
+                "minecraft:material_instances":{"mappings":{},"materials":{"*":{"texture":"post"}}},
+                "minecraft:transformation":{"RX":0,"RY":)") +
+                   turn + R"(,"RZ":0,"SX":1,"SY":1,"SZ":1,"TX":0,"TY":0,"TZ":0}}})";
+        };
+        G().serverBlocks.Replace(
+            {{.name = "test:west", .json = look("0")}, {.name = "test:north", .json = look("3")}}, {});
+        BlockLibrary blocks;
+        MesherTestAccess::MakeReady(blocks);
+        blocks.ApplyCustom(data.Path().string(), 0);
+        // The portals of CubeCraft name the side where their post stands.
+        const auto centre = [&](const char* name) {
+            glm::vec3 sum(0.0f);
+            const auto quads = blocks.Geometry().ItemQuads(name, 0);
+            EXPECT_EQ(quads.size(), 2u);
+            for (const auto& quad : quads)
+                for (const auto& p : quad.pos)
+                    sum += glm::vec3(p[0], p[1], p[2]) / 8.0f;
+            return sum;
+        };
+        EXPECT_LT(centre("test:west").x, 0.4f);
+        EXPECT_LT(centre("test:north").z, 0.4f);
+        const auto west = blocks.Geometry().ItemQuads("test:west", 0);
+        const auto top = std::ranges::find(west, 1, &ModelQuad::dir);
+        ASSERT_NE(top, west.end());
+        for (int i = 0; i < 4; ++i) {
+            EXPECT_FLOAT_EQ(top->uv[i][0], top->pos[i][0] < 0.3f ? 3.0f : 10.0f) << "the texture runs east";
+            EXPECT_FLOAT_EQ(top->uv[i][1], top->pos[i][2] < 0.5f ? 2.0f : 12.0f) << "and south";
+        }
+    }
+
     TEST(ServerBlockItems, AnimatedGeometryCropsEachFrameBeforeSampling) {
         TempDataDir data;
         const auto pack = data.Path() / "pack";

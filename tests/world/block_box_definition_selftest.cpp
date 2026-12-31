@@ -21,6 +21,10 @@ TEST(BlockBoxDefinition, NetworkAndPackEncodingsAgree) {
         << "network corners treated as origin/size";
     const auto authored = Parse(R"({"origin":[-7,0,-7],"size":[14,1,14]})");
     EXPECT_EQ(authored.boxes, pad.boxes) << "pack and network encodings disagree";
+    const auto post = Parse(R"({"origin":[-4,0,-4],"size":[12,16,8]})");
+    const auto postCorners =
+        Parse(R"({"boxes":[{"minX":0,"minY":0,"minZ":4,"maxX":12,"maxY":16,"maxZ":12}]})");
+    EXPECT_EQ(post.boxes, postCorners.boxes) << "X runs west in packs and east in the world";
     const auto dropper = Parse(
         R"({"boxes":[{"minX":0,"minY":0,"minZ":0,"maxX":16,"maxY":4,"maxZ":16},{"minX":4,"minY":4,"minZ":4,"maxX":12,"maxY":12,"maxZ":12}]})");
     ASSERT_EQ(dropper.boxes.size(), 2) << "multi-box item dropper collapsed to a cube";
