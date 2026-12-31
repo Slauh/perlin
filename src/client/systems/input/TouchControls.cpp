@@ -44,9 +44,13 @@ namespace perlin {
                               y / static_cast<float>(std::max(1, height)), kAimForever);
         }
 
-        void ApplyLookDelta(Input& input, const TouchState& state, float dx, float dy, Clock::time_point at) {
-            input.OnTouchLook(dx * kLookScale * state.sensitivity,
-                              (state.invertY ? -dy : dy) * kLookScale * state.sensitivity, at);
+        void ApplyLookDelta(Input& input, const TouchState& state, float dx, float dy, Clock::time_point at,
+                            bool start = false) {
+            const float scale = kLookScale * state.sensitivity, y = state.invertY ? -dy : dy;
+            if (start)
+                input.OnTouchLookStart(dx * scale, y * scale, at);
+            else
+                input.OnTouchLook(dx * scale, y * scale, at);
         }
 
         void DropTap(Input& input) {
@@ -867,10 +871,8 @@ namespace perlin {
                 SetFingerAim(input, x, y, width, height);
                 if (f->holding || !f->moved)
                     break;
-                if (!wasMoved) {
-                    dx = fromStartX;
-                    dy = fromStartY;
-                }
+                if (!wasMoved && CameraFinger() == f)
+                    ApplyLookDelta(input, state, fromStartX - dx, fromStartY - dy, at, true);
             }
             if (CameraFinger() == f)
                 ApplyLookDelta(input, state, dx, dy, at);

@@ -1,9 +1,14 @@
 #include "client/systems/input/TouchControls.hpp"
 #include "client/systems/input/Input.hpp"
+#include "client/platform/sdl/TouchTimes.hpp"
 #include <gtest/gtest.h>
-#include <cstdlib>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <random>
 #include <thread>
+#include <tuple>
 using namespace perlin;
 
 TEST(TouchInput, PadCorners) {
@@ -136,31 +141,109 @@ protected:
     TouchState state;
 };
 
-TEST(TouchLook, TurnsAsLongAsTheFrame) {
-    using std::chrono::milliseconds;
-    TouchLook look;
-    const TouchLook::Clock::time_point start{std::chrono::seconds(1)};
-    constexpr int sampleMs = 4, settledMs = 400, stopMs = 800;
-    constexpr int frames[] = {11, 16, 9, 14, 8};
-    float turned = 0;
-    int lastFrame = 0;
-    for (int now = sampleMs, frame = 0; now <= stopMs; ++now) {
-        if (now % sampleMs == 0)
-            look.add({static_cast<float>(sampleMs), 0}, start + milliseconds(now));
-        const int length = frames[frame % 5];
-        if (now - lastFrame < length)
-            continue;
-        const float dx = look.take(start + milliseconds(now)).x;
-        if (now > settledMs) {
-            EXPECT_NEAR(dx, static_cast<float>(length), .01f);
+namespace {
+    // A finger that moves one pixel per millisecond, seen by a screen that shows even frames.
+    struct Swipe {
+        double touchMs = 8, lateMs = 3, unevenMs = 0;
+        int batch = 1;
+        double frameMs = 1000.0 / 60, frameUnevenMs = 0;
+
+        struct Result {
+            double judder = 0, turned = 0, moved = 0;
+        };
+        Result Run() const {
+            using Clock = TouchLook::Clock;
+            const auto at = [](double ms) {
+                return Clock::time_point(std::chrono::seconds(100)) +
+                       std::chrono::duration_cast<Clock::duration>(
+                           std::chrono::duration<double, std::milli>(ms));
+            };
+            constexpr double endMs = 3000, settledMs = 1000;
+            TouchLook look;
+            std::minstd_rand random(5);
+            const auto uneven = [&](double most) {
+                return most * std::uniform_real_distribution<double>(0, 1)(random);
+            };
+            Result out;
+            double sampled = 0, arrives = 0, last = 0, squares = 0;
+            int waiting = 0, frames = 0;
+            for (double frame = frameMs; frame < endMs + 200; frame += frameMs) {
+                const double now = frame + uneven(frameUnevenMs);
+                while (sampled < endMs) {
+                    if (waiting == 0) {
+                        waiting = batch;
+                        arrives = std::max(arrives, sampled + batch * touchMs + lateMs + uneven(unevenMs));
+                    }
+                    if (arrives > now)
+                        break;
+                    sampled += touchMs;
+                    --waiting;
+                    look.add({static_cast<float>(sampled - last), 0}, at(sampled), at(arrives));
+                    out.moved += sampled - last;
+                    last = sampled;
+                }
+                const double step = look.take(at(now)).x;
+                out.turned += step;
+                if (frame > settledMs && frame < endMs - 100) {
+                    squares += (step - frameMs) * (step - frameMs);
+                    ++frames;
+                }
+            }
+            out.judder = std::sqrt(squares / frames) / frameMs;
+            return out;
         }
-        turned += dx;
-        lastFrame = now;
-        ++frame;
+    };
+}
+
+TEST(TouchLook, TurnsEvenlyWhateverComesUnevenly) {
+    const std::tuple<const char*, Swipe, double> swipes[] = {
+        {"an even screen", {}, 0.02},
+        {"late reports", {.unevenMs = 6}, 0.12},
+        {"several reports at once", {.touchMs = 1000.0 / 240, .batch = 4, .unevenMs = 2}, 0.06},
+        {"uneven frames", {.frameUnevenMs = 4}, 0.06},
+        {"120 Hz", {.unevenMs = 2, .frameMs = 1000.0 / 120, .frameUnevenMs = 2}, 0.12},
+        {"a slow touch screen", {.touchMs = 1000.0 / 60, .unevenMs = 3}, 0.12},
+    };
+    for (const auto& [name, swipe, most] : swipes) {
+        const auto result = swipe.Run();
+        EXPECT_LT(result.judder, most) << name;
+        EXPECT_NEAR(result.turned, result.moved, 0.5) << name << ": the camera lost motion";
     }
-    turned += look.take(start + milliseconds(stopMs + 30)).x;
-    EXPECT_NEAR(turned, static_cast<float>(stopMs), .05f) << "a stopped finger lost motion";
-    EXPECT_EQ(look.take(start + milliseconds(stopMs + 60)).x, 0);
+}
+
+TEST(TouchLook, TheStartOfASwipeIsNoJolt) {
+    using std::chrono::milliseconds;
+    const TouchLook::Clock::time_point start{std::chrono::seconds(100)};
+    TouchLook look;
+    look.catchUp({18, 0}, start);
+    float turned = 0;
+    for (int ms = 0; ms <= 80; ms += 8) {
+        const float step = look.take(start + milliseconds(ms)).x;
+        EXPECT_LT(step, 9) << "at " << ms << " ms";
+        turned += step;
+    }
+    EXPECT_NEAR(turned, 18, 0.01f);
+}
+
+TEST(TouchTimes, MovementsLeadToTheReportedPlace) {
+    using namespace std::chrono_literals;
+    platform::TouchTimes times;
+    times.Start(1, 0.1f, 0.5f);
+    times.Moved(1, 0.2f, 0.5f, 10ms);
+    times.Moved(1, 0.4f, 0.5f, 14ms);
+    times.Moved(1, 0.5f, 0.6f, 18ms); // of a later event
+    const auto samples = times.Take(1, 0.4f, 0.5f);
+    ASSERT_EQ(samples.size(), 2u);
+    EXPECT_NEAR(samples[0].dx, 0.1f, 1e-6f);
+    EXPECT_NEAR(samples[1].dx, 0.2f, 1e-6f);
+    EXPECT_EQ(samples[1].time.time_since_epoch(), 14ms);
+    EXPECT_EQ(times.Take(1, 0.5f, 0.6f).size(), 1u);
+    times.Moved(1, 0.7f, 0.7f, 22ms);
+    EXPECT_TRUE(times.Take(1, 0.9f, 0.9f).empty()) << "SDL's own report counts then";
+    times.Moved(1, 0.95f, 0.9f, 26ms);
+    times.End(1);
+    times.Start(1, 0.3f, 0.3f);
+    EXPECT_TRUE(times.Take(1, 0.95f, 0.9f).empty()) << "a new touch does not go on with the old one";
 }
 
 TEST_F(TouchInputTest, OneFingerTurnsTheCamera) {

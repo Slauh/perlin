@@ -13,6 +13,10 @@
 #include <iterator>
 #include <map>
 #include <string>
+#ifdef SDL_PLATFORM_ANDROID
+#include "client/platform/sdl/TouchTimes.hpp"
+#include <jni.h>
+#endif
 
 namespace {
     constexpr int64_t kTouchEditorMouseId = 9999;
@@ -159,6 +163,20 @@ namespace {
     }
 
 }
+
+#ifdef SDL_PLATFORM_ANDROID
+namespace {
+    perlin::platform::TouchTimes gTouchTimes;
+}
+
+// Called by the Java class TouchTimes, right before SDL gets the same touch.
+extern "C" JNIEXPORT void JNICALL Java_io_perlin_client_TouchTimes_moved(JNIEnv*, jclass, jint pointer,
+                                                                         jfloat x, jfloat y,
+                                                                         jlong nanoseconds) {
+    // SDL numbers fingers from one.
+    gTouchTimes.Moved(static_cast<int64_t>(pointer) + 1, x, y, std::chrono::nanoseconds(nanoseconds));
+}
+#endif
 
 void AppPlatform_SDL::SetTouchState(const perlin::TouchState& state) {
     touch.SetState(state);
@@ -587,6 +605,22 @@ void AppPlatform_SDL::OnFinger(const SDL_Event& e, perlin::Input* input) {
                         : e.type == SDL_EVENT_FINGER_MOTION ? Phase::Move
                         : e.type == SDL_EVENT_FINGER_UP     ? Phase::Up
                                                             : Phase::Cancel;
+#ifdef SDL_PLATFORM_ANDROID
+    if (phase == Phase::Down)
+        gTouchTimes.Start(id, e.tfinger.x, e.tfinger.y);
+    else if (phase != Phase::Move)
+        gTouchTimes.End(id);
+    else if (const auto samples = gTouchTimes.Take(id, e.tfinger.x, e.tfinger.y); !samples.empty()) {
+        for (const auto& at : samples) {
+            const perlin::FingerEvent moved{phase,     id,        at.x * w,           at.y * h,
+                                            at.dx * w, at.dy * h, e.tfinger.pressure, at.time};
+            devices.NoteFinger({static_cast<uint64_t>(id), moved.x, moved.y, moved.pressure}, true);
+            if (!input->DeferFinger(moved))
+                ApplyFinger(moved, *input);
+        }
+        return;
+    }
+#endif
     const std::chrono::nanoseconds age(static_cast<int64_t>(SDL_GetTicksNS() - e.tfinger.timestamp));
     const perlin::FingerEvent finger{
         phase,

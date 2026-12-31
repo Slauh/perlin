@@ -79,6 +79,7 @@ public class PerlinActivity extends SDLActivity {
     }
 
     private final CapturedMouse capturedMouse = new CapturedMouse();
+    private final TouchTimes touchTimes = new TouchTimes();
     static volatile boolean alive = false;
 
     @Override
@@ -227,6 +228,7 @@ public class PerlinActivity extends SDLActivity {
         if (mSurface != null) {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN)
                 mSurface.requestUnbufferedDispatch(event);
+            touchTimes.pass(event, mSurface);
             capturedMouse.observe(event);
         }
         return super.dispatchTouchEvent(event);
