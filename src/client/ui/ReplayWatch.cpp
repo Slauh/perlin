@@ -155,8 +155,11 @@ namespace perlin::ui {
                 y += size.row + 3;
             Choice(d, watch::kView, l.twoRows ? left : row.views, y, size.row, size.views,
                    static_cast<int>(m.view));
-            Button(d, watch::kSave, l.x + l.w - kInset - size.save, y, size.save, size.row,
-                   "Save clip " + FormatReplayTime(m.endMs - m.startMs),
+            // Small screens have no room for the length of the clip.
+            const bool narrow = l.twoRows && ChoiceWidth(size.views) + kGap + size.save > l.w - 2 * kInset;
+            const float save = narrow ? size.save - 44 : size.save;
+            Button(d, watch::kSave, l.x + l.w - kInset - save, y, save, size.row,
+                   narrow ? "Save" : "Save clip " + FormatReplayTime(m.endMs - m.startMs),
                    {.icon = icon::kClip, .off = m.endMs <= m.startMs, .primary = true});
             if (!m.speeds || m.speedSteps.empty())
                 return;
