@@ -144,6 +144,9 @@ namespace perlin {
             loop->webFrameDeadline = {};
 #endif
         replayStudio.PumpAutomation();
+        if (replayStudio.ReportSavedRecordings() && titleScreen.active &&
+            title.page == ui::TitlePage::Replays)
+            replayLibrary.Refresh();
         FrameContext f;
         f.frameWorkers = workers.get();
         beginFrame(f);

@@ -2,6 +2,7 @@
 #include "client/systems/replay/ReplayPose.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <chrono>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include <utility>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
+#include "util/ThreadPool.hpp"
 
 namespace perlin::replay {
     namespace fs = std::filesystem;
@@ -41,6 +43,62 @@ namespace perlin::replay {
 
         std::string WorkDir() {
             return ReplayDirectory() + "/.recording";
+        }
+
+        // Every recording has its own directory, so that one can start while another is still saved.
+        const std::string& RunPrefix() {
+            static const std::string prefix =
+                std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "_";
+            return prefix;
+        }
+
+        std::string NewRecordingDir() {
+            static std::atomic<int> count{0};
+            return WorkDir() + "/" + RunPrefix() + std::to_string(count++);
+        }
+
+        std::string FreePath(const std::string& name) {
+            const std::string base = ReplayDirectory() + "/" + name;
+            std::string path = base + kExtension;
+            std::error_code ec;
+            for (int suffix = 2; fs::exists(path, ec); ++suffix)
+                path = base + "_" + std::to_string(suffix) + kExtension;
+            return path;
+        }
+
+        // Leaves the directories of other recordings alone.
+        void RemoveFiles(const fs::path& dir) {
+            std::error_code ec;
+            std::vector<fs::path> files;
+            for (const auto& entry : fs::directory_iterator(dir, ec))
+                if (!entry.is_directory(ec))
+                    files.push_back(entry.path());
+            for (const auto& file : files)
+                fs::remove(file, ec);
+            fs::remove(dir, ec);
+        }
+
+        std::vector<ArchiveAdd> PackFiles(const std::vector<ReplayController::LiveInfo::Pack>& packs) {
+            std::vector<ArchiveAdd> files;
+            json::Value list = json::Value::MakeArray();
+            std::set<std::string> seen;
+            for (const auto& pack : packs) {
+                if (!seen.insert(pack.fileName).second)
+                    continue;
+                if (std::error_code ec; !fs::is_regular_file(pack.path, ec)) {
+                    Log("replay", "the resource pack {} is gone", pack.path);
+                    continue;
+                }
+                files.push_back({"packs/" + SafeFileName(pack.fileName), pack.path, {}});
+                json::Value entry = json::Value::MakeObject();
+                entry.Set("file", json::Value(files.back().name));
+                entry.Set("uuid", json::Value(pack.uuid));
+                entry.Set("key", json::Value(pack.key));
+                list.Push(entry);
+            }
+            if (!files.empty())
+                files.push_back({"packs.json", {}, list.Dump(2)});
+            return files;
         }
     }
 
@@ -100,71 +158,58 @@ namespace perlin::replay {
         metadata.localRuntimeId = info.runtimeId;
         metadata.startPose = info.pose;
         recordingPacks = info.packs;
+        recordingDir = NewRecordingDir();
         return recorder.Start(
-            WorkDir(), std::move(metadata),
+            recordingDir, std::move(metadata),
             [this](const SnapshotSink& sink) {
                 SessionSnapshot(sink);
             },
             error, info.snapshotMs, kSnapshotByteLimit);
     }
 
-    std::string ReplayController::RecordingBlobPath() {
-        return WorkDir() + "/" + kBlobFile;
+    std::string ReplayController::RecordingBlobPath() const {
+        return recordingDir + "/" + kBlobFile;
     }
 
-    bool ReplayController::StopRecording(std::string& outPath, std::string& error) {
-        if (!recorder.Active()) {
-            error = "not recording";
+    bool ReplayController::StopRecording(std::string& error, std::future<void> blobs) {
+        Recorder::Finished recording;
+        if (!recorder.Finish(recording, error))
             return false;
-        }
-        outPath = ReplayDirectory() + "/" + LocalTimestamp(TimestampUse::Filename) + kExtension;
-        int suffix = 2;
-        while (fs::exists(outPath)) {
-            outPath = ReplayDirectory() + "/" + LocalTimestamp(TimestampUse::Filename) + "_" +
-                      std::to_string(suffix++) + kExtension;
-        }
-        if (!recorder.Stop(outPath, {}, error))
-            return false;
-        if (!recordingPacks.empty()) {
-            std::vector<ArchiveAdd> additions;
-            json::Value list = json::Value::MakeArray();
-            std::set<std::string> seen;
-            for (const auto& pack : recordingPacks) {
-                if (!seen.insert(pack.fileName).second)
-                    continue;
-                ArchiveAdd payload;
-                payload.name = "packs/" + SafeFileName(pack.fileName);
-                payload.diskPath = pack.path;
-                additions.push_back(payload);
-                json::Value entry = json::Value::MakeObject();
-                entry.Set("file", json::Value(payload.name));
-                entry.Set("uuid", json::Value(pack.uuid));
-                entry.Set("key", json::Value(pack.key));
-                list.Push(entry);
-            }
-            ArchiveAdd index;
-            index.name = "packs.json";
-            index.content = list.Dump(2);
-            additions.push_back(index);
-            std::string packError;
-            if (!AddArchiveFiles(outPath, additions, packError))
-                Log("replay", "could not store the resource packs: {}", packError);
-        }
+        const std::string name = LocalTimestamp(TimestampUse::Filename);
+        saving = std::async(std::launch::async, [this, name, recording = std::move(recording),
+                                                 packs = std::move(recordingPacks), blobs = std::move(blobs),
+                                                 earlier = std::move(saving)]() mutable {
+            LowerThreadPriority();
+            if (earlier.valid())
+                earlier.wait();
+            if (blobs.valid())
+                blobs.wait();
+            blobs = {}; // closes their file
+            Saved result;
+            result.path = FreePath(name);
+            result.durationMs = recording.meta.durationMs;
+            if (PackArchive(recording.dir, recording.meta, {}, result.path, result.error, PackFiles(packs)))
+                RemoveFiles(recording.dir);
+            std::lock_guard lock(savedGate);
+            saved.push_back(std::move(result));
+        });
         recordingPacks.clear();
         return true;
     }
 
-    bool ReplayController::RecoverInterrupted(std::string& recoveredPath) {
-        const fs::path dir = WorkDir();
+    std::vector<ReplayController::Saved> ReplayController::TakeSaved() {
+        std::lock_guard lock(savedGate);
+        return std::exchange(saved, {});
+    }
+
+    static bool RecoverDirectory(const fs::path& dir, std::string& recoveredPath) {
         std::error_code ec;
-        if (!fs::exists(dir, ec))
-            return false;
         std::vector<fs::path> files;
         for (const auto& e : fs::directory_iterator(dir, ec))
             if (e.path().filename().string().starts_with(kChunkPrefix))
                 files.push_back(e.path());
         if (files.empty()) {
-            fs::remove_all(dir, ec);
+            RemoveFiles(dir);
             return false;
         }
         std::ranges::sort(files, [](const fs::path& a, const fs::path& b) {
@@ -217,17 +262,30 @@ namespace perlin::replay {
                 metadata.chunks.push_back(chunk);
         }
         if (metadata.chunks.empty()) {
-            fs::remove_all(dir, ec);
+            RemoveFiles(dir);
             return false;
         }
         metadata.durationMs = durationMs;
-        recoveredPath =
-            ReplayDirectory() + "/recovered_" + LocalTimestamp(TimestampUse::Filename) + kExtension;
+        recoveredPath = FreePath("recovered_" + LocalTimestamp(TimestampUse::Filename));
         std::string error;
         const bool ok = PackArchive(dir.string(), metadata, {}, recoveredPath, error);
         if (ok)
-            fs::remove_all(dir, ec);
+            RemoveFiles(dir);
         return ok;
+    }
+
+    bool ReplayController::RecoverInterrupted(std::string& recoveredPath) {
+        std::error_code ec;
+        std::vector<fs::path> dirs;
+        for (const auto& entry : fs::directory_iterator(WorkDir(), ec))
+            if (entry.is_directory(ec) && !entry.path().filename().string().starts_with(RunPrefix()))
+                dirs.push_back(entry.path());
+        if (fs::exists(WorkDir(), ec))
+            dirs.push_back(WorkDir()); // where older versions put their files
+        bool any = false;
+        for (const fs::path& dir : dirs)
+            any = RecoverDirectory(dir, recoveredPath) || any;
+        return any;
     }
 
     std::vector<ReplayController::StoredPack> ReplayController::StoredPacks() {

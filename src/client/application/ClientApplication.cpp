@@ -369,6 +369,7 @@ namespace perlin {
 
     void ClientApplication::stopRenderThread() {
         replayStudio.FinishRecording("the game closed");
+        replayCtl.WaitForSaves();
         renderRunning = false;
         if (renderThread.joinable())
             renderThread.join();
@@ -444,8 +445,8 @@ namespace perlin {
                 ++sequence;
             } while (std::filesystem::exists(paths::PackPath(path + ".png"), ec) && !ec);
         }
-        const auto capture = worldOnly ? &RenderContext::RequestWorldCapture
-                                       : &RenderContext::RequestFrameCapture;
+        const auto capture =
+            worldOnly ? &RenderContext::RequestWorldCapture : &RenderContext::RequestFrameCapture;
         ((*renderer).*capture)(
             [this, path = paths::PackPath(path + ".png")](uint32_t width, uint32_t height, uint32_t pitch,
                                                           const uint8_t* bgra, bool flipY) {

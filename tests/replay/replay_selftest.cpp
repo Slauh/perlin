@@ -3,6 +3,7 @@
 #include "client/systems/actor/LocalActor.hpp"
 
 #include "../support/ReplaySnapshot.hpp"
+#include "../client/TestEnvironment.hpp"
 #include "../support/TempDirectory.hpp"
 #include <gtest/gtest.h>
 #include <chrono>
@@ -315,4 +316,46 @@ TEST_F(ReplayTest, SnapshotsLargerThanTheBufferStayWhole) {
         fills.push_back(record.body.back());
     }
     EXPECT_EQ(fills, (std::vector<uint8_t>{1, 2, 3}));
+}
+
+TEST(Replay, RecordingsAreSavedWhileTheNextOneRuns) {
+    const perlin::test::TempDataDir data;
+    ReplayController controller;
+    std::string error, path;
+    const fs::path work = fs::path(ReplayDirectory()) / ".recording";
+    fs::create_directories(work / "crashed_0");
+    std::ofstream(work / "crashed_0" / "pending.json") << "{}";
+    std::ofstream(work / "pack.zip") << "pack";
+
+    ReplayController::LiveInfo info;
+    info.packs = {{(work / "pack.zip").string(), "pack.zip", "id", "key"},
+                  {(work / "gone.zip").string(), "gone.zip", "id", "key"}};
+    ASSERT_TRUE(controller.StartRecording(info, "test", error)) << error;
+    const std::string first = controller.RecordingBlobPath();
+    std::ofstream(first) << "terrain";
+    ASSERT_TRUE(controller.StopRecording(error)) << error;
+    ASSERT_TRUE(controller.StartRecording({}, "test", error)) << "the next one starts at once: " << error;
+    EXPECT_NE(controller.RecordingBlobPath(), first);
+    controller.WaitForSaves();
+
+    const auto saved = controller.TakeSaved();
+    ASSERT_EQ(saved.size(), 1u);
+    EXPECT_EQ(saved[0].error, "");
+    EXPECT_TRUE(controller.TakeSaved().empty()) << "each one is told once";
+    EXPECT_FALSE(fs::exists(fs::path(first).parent_path())) << "its work files are gone";
+    ReplayController player;
+    ASSERT_TRUE(player.Open(saved[0].path, error)) << error;
+    EXPECT_EQ(player.ReadArchiveFile(kBlobFile), "terrain");
+    ASSERT_EQ(player.StoredPacks().size(), 1u) << "a pack that is gone does not cost the others";
+    EXPECT_EQ(player.ReadArchiveFile(player.StoredPacks()[0].file), "pack");
+
+    EXPECT_FALSE(ReplayController::RecoverInterrupted(path)) << "nothing was recorded there";
+    EXPECT_FALSE(fs::exists(work / "crashed_0"));
+    EXPECT_TRUE(controller.Recording());
+    ASSERT_TRUE(controller.StopRecording(error)) << error;
+    controller.WaitForSaves();
+    const auto second = controller.TakeSaved();
+    ASSERT_EQ(second.size(), 1u);
+    EXPECT_EQ(second[0].error, "") << "recovery leaves a running recording alone";
+    EXPECT_NE(second[0].path, saved[0].path);
 }

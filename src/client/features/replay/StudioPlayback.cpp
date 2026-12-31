@@ -114,15 +114,6 @@ namespace perlin::replay {
             fs::remove(path, ec);
     }
 
-    // Closes the file by letting go of every reference to it.
-    void Studio::FinishRecordingBlobs() {
-        if (session)
-            session->StopRecordingBlobs();
-        if (blobCopy.valid())
-            blobCopy.wait();
-        blobCopy = {};
-    }
-
     // The login packet needs them, and the renderer may still be starting.
     bool Studio::PrepareJavaBiomes() {
         if (replayCtl.Meta().protocol != static_cast<int>(java::Version::Release1201))
@@ -578,7 +569,7 @@ namespace perlin::replay {
             if (replayCtl.StartRecording(info, kVersion, error)) {
                 if (!info.java)
                     blobCopy = bedrock::Of(*session).StartRecordingBlobs(std::make_shared<BlobCache>(
-                        ReplayController::RecordingBlobPath(), BlobCache::WhenFull::Grow));
+                        replayCtl.RecordingBlobPath(), BlobCache::WhenFull::Grow));
                 chat.AddMessage("\xC2\xA7"
                                 "aReplay recording started",
                                 hudTicks);
@@ -599,29 +590,51 @@ namespace perlin::replay {
     void Studio::FinishRecording(const char* why) {
         if (!replayCtl.Recording())
             return;
-        const uint32_t ms = replayCtl.RecordingMs();
         if (session && session->gameEdition() == SessionEdition::Java) {
             if (const std::string pack = java::Of(*session).javaScreens.PackPath(); !pack.empty())
                 replayCtl.AddRecordingPack({pack, std::filesystem::path(pack).filename().string(), {}, {}});
         }
-        FinishRecordingBlobs();
-        std::string path, error;
-        if (replayCtl.StopRecording(path, error)) {
-            lastRecordingPath = path;
+        if (session)
+            session->StopRecordingBlobs();
+        std::string error;
+        const bool stopped = replayCtl.StopRecording(error, std::move(blobCopy));
+        blobCopy = {};
+        if (!stopped) {
+            ReportLostRecording(error);
+            return;
+        }
+        Log("replay", "saving because {}", why);
+        chat.AddMessage("\xC2\xA7"
+                        "aSaving the replay...",
+                        hudTicks);
+    }
+
+    void Studio::ReportLostRecording(const std::string& error) {
+        recordingError = error.empty() ? "Could not save recording" : error;
+        Log("replay", "save failed: {}", error);
+        chat.AddMessage("\xC2\xA7"
+                        "cReplay could not be saved: " +
+                            error,
+                        hudTicks);
+    }
+
+    bool Studio::ReportSavedRecordings() {
+        const auto saved = replayCtl.TakeSaved();
+        for (const auto& recording : saved) {
+            if (!recording.error.empty()) {
+                ReportLostRecording(recording.error);
+                continue;
+            }
+            lastRecordingPath = recording.path;
             recordingError.clear();
-            Log("replay", "saved {} ({}s) because {}", path, ms / 1000, why);
+            const auto seconds = recording.durationMs / 1000;
+            Log("replay", "saved {} ({}s)", recording.path, seconds);
             chat.AddMessage("\xC2\xA7"
                             "aReplay saved: " +
-                                std::filesystem::path(path).filename().string() + " (" +
-                                std::to_string(ms / 1000) + "s)",
-                            hudTicks);
-        } else {
-            recordingError = error.empty() ? "Could not save recording" : error;
-            Log("replay", "save failed: {}", error);
-            chat.AddMessage("\xC2\xA7"
-                            "cReplay could not be saved: " +
-                                error,
+                                std::filesystem::path(recording.path).filename().string() + " (" +
+                                std::to_string(seconds) + "s)",
                             hudTicks);
         }
+        return !saved.empty();
     }
 }

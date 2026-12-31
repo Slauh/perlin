@@ -263,7 +263,10 @@ namespace perlin::replay {
         case A::RecordStop:
             if (!replayCtl.Recording())
                 return fail("Not recording");
+            recordingError.clear();
             FinishRecording("requested by automation");
+            replayCtl.WaitForSaves();
+            ReportSavedRecordings();
             if (!recordingError.empty())
                 return fail(recordingError);
             result.outputPath = lastRecordingPath;

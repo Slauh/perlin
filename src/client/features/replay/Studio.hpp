@@ -107,7 +107,9 @@ namespace perlin::replay {
         void FinishShots();
 
         void ToggleRecording(bool start);
+        // The file is written in the background; ReportSavedRecordings tells the player when it is there.
         void FinishRecording(const char* why);
+        bool ReportSavedRecordings();
         void StartPlayback(const std::string& path);
         bool ImportMedia(const std::string& path);
         const SceneSettings& Scene() const {
@@ -215,7 +217,7 @@ namespace perlin::replay {
         void MountPacks();
         bool PrepareJavaBiomes();
         void OpenReplayBlobs();
-        void FinishRecordingBlobs();
+        void ReportLostRecording(const std::string& error);
         void ExitPlayback(ui::Hud& hud);
         void ReleaseCameraInput();
         uint8_t EditorTracks() const;

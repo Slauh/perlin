@@ -2,6 +2,7 @@
 #include "client/systems/replay/PacketRecording.hpp"
 #include <atomic>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -33,9 +34,21 @@ namespace perlin::replay {
             uint32_t snapshotMs = 120000;
         };
         bool StartRecording(const LiveInfo& info, const std::string& perlinVersion, std::string& error);
-        bool StopRecording(std::string& outPath, std::string& error);
+        // Ends the recording. Its file is written in the background, after `blobs`: compressing a
+        // recording takes seconds.
+        bool StopRecording(std::string& error, std::future<void> blobs = {});
+        struct Saved {
+            std::string path, error;
+            uint32_t durationMs = 0;
+        };
+        // The recordings written, or lost, since the last call.
+        std::vector<Saved> TakeSaved();
+        void WaitForSaves() const {
+            if (saving.valid())
+                saving.wait();
+        }
         // Where the running recording collects its terrain blobs. Close the file before stopping.
-        static std::string RecordingBlobPath();
+        std::string RecordingBlobPath() const;
         bool Recording() const {
             return recorder.Active();
         }
@@ -145,7 +158,10 @@ namespace perlin::replay {
         std::mutex
             tapGate; // Snapshot and recording start must be atomic relative to inbound/injected packets.
         std::atomic<uint64_t> generation{0};
-        std::string workDir;
+        std::string recordingDir;
+        std::mutex savedGate;
+        std::vector<Saved> saved;
+        std::future<void> saving; // uses the two above, so it ends before them
 
         std::unique_ptr<Reader> reader;
         Metadata meta;

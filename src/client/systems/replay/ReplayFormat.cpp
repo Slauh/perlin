@@ -755,8 +755,20 @@ namespace perlin::replay {
             fs::remove_all(dir, ec);
     }
 
+    namespace {
+        bool AppendFiles(mz_zip_archive& archive, const std::vector<ArchiveAdd>& files) {
+            return std::ranges::all_of(files, [&](const ArchiveAdd& file) {
+                return file.diskPath.empty()
+                           ? mz_zip_writer_add_mem(&archive, file.name.c_str(), file.content.data(),
+                                                   file.content.size(), MZ_DEFAULT_LEVEL)
+                           : mz_zip_writer_add_file(&archive, file.name.c_str(), file.diskPath.c_str(),
+                                                    nullptr, 0, MZ_NO_COMPRESSION);
+            });
+        }
+    }
+
     bool PackArchive(const std::string& dir, const Metadata& meta, const std::vector<uint8_t>& thumbnail,
-                     const std::string& outPath, std::string& error) {
+                     const std::string& outPath, std::string& error, const std::vector<ArchiveAdd>& files) {
         const std::string tmp = outPath + ".part";
         std::error_code ec;
         fs::create_directories(fs::path(outPath).parent_path(), ec);
@@ -777,7 +789,7 @@ namespace perlin::replay {
         if (!thumbnail.empty())
             ok = ok && mz_zip_writer_add_mem(&za, "thumbnail.png", thumbnail.data(), thumbnail.size(),
                                              MZ_NO_COMPRESSION);
-        ok = ok && mz_zip_writer_finalize_archive(&za);
+        ok = ok && AppendFiles(za, files) && mz_zip_writer_finalize_archive(&za);
         mz_zip_writer_end(&za);
         if (!ok) {
             fs::remove(tmp, ec);
@@ -793,8 +805,7 @@ namespace perlin::replay {
         return true;
     }
 
-    bool Recorder::Stop(const std::string& outPath, const std::vector<uint8_t>& thumbnail,
-                        std::string& error) {
+    bool Recorder::Finish(Finished& out, std::string& error) {
         std::lock_guard<std::mutex> lk(mutex);
         if (!active) {
             error = "not recording";
@@ -805,13 +816,17 @@ namespace perlin::replay {
         FlushLocked();
         meta.chunks = chunkInfos;
         meta.durationMs = lastMs;
-        std::string packError;
-        if (!PackArchive(dir, meta, thumbnail, outPath, packError)) {
-            error = packError;
+        out = {dir, meta};
+        return true;
+    }
+
+    bool Recorder::Stop(const std::string& outPath, const std::vector<uint8_t>& thumbnail,
+                        std::string& error) {
+        Finished finished;
+        if (!Finish(finished, error) || !PackArchive(finished.dir, finished.meta, thumbnail, outPath, error))
             return false;
-        }
         std::error_code ec;
-        fs::remove_all(dir, ec);
+        fs::remove_all(finished.dir, ec);
         return true;
     }
 
@@ -968,17 +983,7 @@ namespace perlin::replay {
             });
         };
         const auto append = [&](mz_zip_archive& archive) {
-            for (const ArchiveAdd& file : files) {
-                if (!file.diskPath.empty()) {
-                    if (!mz_zip_writer_add_file(&archive, file.name.c_str(), file.diskPath.c_str(), nullptr,
-                                                0, MZ_NO_COMPRESSION))
-                        return false;
-                } else if (!mz_zip_writer_add_mem(&archive, file.name.c_str(), file.content.data(),
-                                                  file.content.size(), MZ_DEFAULT_LEVEL)) {
-                    return false;
-                }
-            }
-            return true;
+            return AppendFiles(archive, files);
         };
         return RewriteArchive(path, replaced, append, error);
     }

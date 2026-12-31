@@ -142,6 +142,12 @@ namespace perlin::replay {
                    uint32_t periodicMs = 0, size_t maxSnapshotBytes = 0);
         void Push(Dir dir, uint32_t id, const std::vector<uint8_t>& body, bool preserveInjected = false);
         void AddMarker(const std::string& name);
+        // The files of a recording that ended, ready for PackArchive.
+        struct Finished {
+            std::string dir;
+            Metadata meta;
+        };
+        bool Finish(Finished& out, std::string& error);
         bool Stop(const std::string& outPath, const std::vector<uint8_t>& thumbnailPng, std::string& error);
         void Abort();
         bool Active() const {
@@ -207,15 +213,16 @@ namespace perlin::replay {
         std::shared_ptr<void> zip;
     };
 
-    bool PackArchive(const std::string& dir, const Metadata& meta, const std::vector<uint8_t>& thumbnail,
-                     const std::string& outPath, std::string& error);
-    bool UpdateArchiveFile(const std::string& path, const std::string& name, const std::string& content,
-                           std::string& error);
     struct ArchiveAdd {
         std::string name;
         std::string diskPath;
         std::string content;
     };
+    bool PackArchive(const std::string& dir, const Metadata& meta, const std::vector<uint8_t>& thumbnail,
+                     const std::string& outPath, std::string& error,
+                     const std::vector<ArchiveAdd>& files = {});
+    bool UpdateArchiveFile(const std::string& path, const std::string& name, const std::string& content,
+                           std::string& error);
     bool AddArchiveFiles(const std::string& path, const std::vector<ArchiveAdd>& files, std::string& error);
     std::string SafeFileName(const std::string& name);
     std::string ReplayDirectory();

@@ -338,7 +338,12 @@ namespace {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         server.Block(6, 70, 6, 0);
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
-        EXPECT_TRUE(server.recorder.StopRecording(file, error)) << "a Java recording is saved";
+        EXPECT_TRUE(server.recorder.StopRecording(error));
+        server.recorder.WaitForSaves();
+        const auto saved = server.recorder.TakeSaved();
+        ASSERT_EQ(saved.size(), 1u) << "a Java recording is saved";
+        EXPECT_EQ(saved[0].error, "");
+        file = saved[0].path;
 
         Rig r;
         r.studio.StartPlayback(file);
