@@ -194,7 +194,7 @@ class ReleaseAssets(unittest.TestCase):
         )
         manifest = json.loads(raw)
         links = [line for line in release.android_downloads(manifest) if line.startswith('- ')]
-        self.assertIn('Galaxy S21 FE', links[0])
+        self.assertIn('Almost all phones and tablets', links[0])
         self.assertTrue(links[0].endswith('/nightly/Perlin.apk)'))
         self.assertTrue(links[1].endswith('/nightly/Perlin-android-arm32.apk)'))
         self.assertTrue(links[2].endswith('/nightly/Perlin-android-x64.apk)'))

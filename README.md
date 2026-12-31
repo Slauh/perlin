@@ -34,7 +34,7 @@ Perlin targets Windows, macOS, Linux, FreeBSD, Android, iOS, and the web. Xbox D
 
 Download the [stable release](https://github.com/theperlinproject/perlin/releases/latest) or [nightly build](https://github.com/theperlinproject/perlin/releases/tag/nightly), or [play in your browser](https://theperlinproject.github.io/perlin/). The [Perlite server](perlite/README.md) has its own [nightly packages](https://github.com/theperlinproject/perlin/releases/tag/perlite-nightly).
 
-For 64-bit ARM Android phones and tablets, including the Galaxy S21 FE, download [the ARM64 APK (`Perlin.apk`)](https://github.com/theperlinproject/perlin/releases/latest/download/Perlin.apk). The ARM32 and x86_64 APKs are for devices that need those architectures.
+On Android, download [`Perlin.apk`](https://github.com/theperlinproject/perlin/releases/latest/download/Perlin.apk): it fits almost all phones and tablets (ARM64). `Perlin-android-arm32.apk` is for old 32-bit devices and `Perlin-android-x64.apk` for devices with an Intel or AMD processor. Android refuses the wrong one with "App not installed as app isn't compatible".
 
 ## The Perlin Project
 

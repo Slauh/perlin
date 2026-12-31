@@ -96,9 +96,9 @@ def android_downloads(manifest):
         if entry['platform'] == 'android' and entry['kind'] == 'apk'
     }
     labels = {
-        'arm64': 'Android ARM64 (including Samsung Galaxy S21 FE)',
-        'arm32': 'Android ARM32 (32-bit ARM devices)',
-        'x64': 'Android x86-64 (Intel or AMD devices)',
+        'arm64': 'Almost all phones and tablets (ARM64)',
+        'arm32': 'Old 32-bit devices (ARM32)',
+        'x64': 'Devices with an Intel or AMD processor (x86-64), no usual phone or tablet',
     }
     links = [f'- [{label}]({urls[arch]})' for arch, label in labels.items() if arch in urls]
     return ['### Android downloads', '', *links, ''] if links else []
