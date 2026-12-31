@@ -57,7 +57,8 @@ namespace perlin {
                                 live->Loading().Initialized() && live->Connection().InGame();
         if (!localWorld)
             pluginPauseUntil = {};
-        const bool paused = localWorld && (pause.IsOpen() || Clock::now() < pluginPauseUntil);
+        const bool paused =
+            localWorld && (loop->suspended || pause.IsOpen() || Clock::now() < pluginPauseUntil);
         const bool applied = singleplayerServer.SetPaused(paused) && paused;
         if (live)
             live->World().SetEmbeddedPaused(applied);
@@ -99,9 +100,10 @@ namespace perlin {
         // The SDL event thread and sign-in tasks remain independent.
         if (!args.headless && platform->WindowMinimized()) {
             // Phones often kill a suspended app without another call.
-            if (!loop->suspended)
+            if (!std::exchange(loop->suspended, true)) {
+                syncEmbeddedPause();
                 renderer->SavePipelineCache();
-            loop->suspended = true;
+            }
             loop->previous = Clock::now();
             loop->paceDeadline = {};
             std::this_thread::sleep_for(std::chrono::milliseconds(50));

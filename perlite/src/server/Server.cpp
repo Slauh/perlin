@@ -709,6 +709,11 @@ namespace perlin::server {
                 rate.Pause(paused);
                 for (Session* player : players.Connected())
                     player->OnEmbeddedPause(paused);
+                // The system may end a paused game without a word.
+                if (paused && saver.Storage() && !saver.held) {
+                    arrivals.Tick();
+                    saver.Save();
+                }
                 break;
             }
             }

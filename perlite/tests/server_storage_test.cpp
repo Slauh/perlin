@@ -246,6 +246,36 @@ static void QueuedSaves(const fs::path& dir) {
     CHECK(storage.LoadPlayer("steve", loaded) && loaded.Int("Level") == 7);
 }
 
+// A phone may end a paused game at any time, so the pause saves the world.
+static void PauseSaves(const fs::path& dir) {
+    ServerConfig made = Config(dir);
+    made.worldFolder = "Paused";
+    std::string error;
+    Server server(made);
+    CHECK(server.Start(error));
+    const uint16_t gold = BlockCatalog::Instance().DefaultBlock("minecraft:gold_block");
+    server.dimensions.World(kOverworld).Load({0, 0});
+    Client steve(server, "Steve");
+    steve.Join();
+    server.blocks.Write({kOverworld, 1, -50, 2}, gold);
+    Session* s = server.players.FindByName("Steve");
+    CHECK(s && s->InGame());
+    if (s)
+        s->Teleport(10.5, -40.0 + 1.62, 20.5);
+    CHECK(server.SetEmbeddedPaused(true));
+    steve.Settle(1);
+    WorldStorage& storage = *server.saver.Storage();
+    CHECK(storage.Flush());
+    ChunkColumn chunk;
+    CHECK(storage.LoadChunk(kOverworld, {0, 0}, chunk) && chunk.Get(1, -50, 2) == gold);
+    perlin::nbt::Value player;
+    CHECK(storage.LoadPlayer("name_steve", player));
+    const auto* at = player.Find("Pos");
+    CHECK(at && at->list.size() == 3 && std::abs(at->list[2].real - 20.5) < 0.01);
+    steve.Leave();
+    server.Stop();
+}
+
 int main() {
     RoundTripSections();
 
@@ -464,6 +494,7 @@ int main() {
                   .GetBlock(reopened.spawn.x, reopened.spawn.y - 1, reopened.spawn.z) != BlockRegistry::kAir);
         reopened.Stop();
     }
+    PauseSaves(dir);
     fs::remove_all(dir, ec);
     if (g_failed) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failed);
