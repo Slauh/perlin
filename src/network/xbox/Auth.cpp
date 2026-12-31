@@ -411,7 +411,12 @@ namespace perlin::xbox {
                                                     : "the sign-in was declined";
                     return false;
                 }
-                error = text;
+                // The account waits for an answer on Microsoft's side: new terms, a security check or a parent.
+                error = code == "invalid_grant"
+                            ? "Microsoft wants something from this account first. Sign in at "
+                              "account.microsoft.com and xbox.com in a browser, answer what "
+                              "they ask, then try again"
+                            : text;
                 Log("auth", "sign-in poll failed ({} {}): {}", r.status, code, text);
                 return false;
             }
