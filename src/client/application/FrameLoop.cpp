@@ -63,6 +63,7 @@ namespace perlin {
         if (live)
             live->World().SetEmbeddedPaused(applied);
         mods::SharedOverrideClock().SetPaused(applied, Clock::now());
+        audioEngine.HoldWorld(applied);
         return applied;
 #else
         return false;
