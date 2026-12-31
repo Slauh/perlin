@@ -1,5 +1,8 @@
 #include "client/systems/mods/ModUpdater.hpp"
 
+#include <openssl/evp.h>
+
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +25,16 @@ namespace perlin::mods {
             return data.size() >= 4 && data[0] == 'P' && data[1] == 'K' &&
                    (data[2] == 0x03 || data[2] == 0x05 || data[2] == 0x07) &&
                    (data[3] == 0x04 || data[3] == 0x06 || data[3] == 0x08);
+        }
+
+        std::string Sha256(const std::string& data) {
+            std::array<uint8_t, 32> digest{};
+            EVP_Digest(data.data(), data.size(), digest.data(), nullptr, EVP_sha256(), nullptr);
+            std::string text;
+            for (const uint8_t byte : digest)
+                for (const int nibble : {byte >> 4, byte & 15})
+                    text += "0123456789abcdef"[nibble];
+            return text;
         }
 
         bool WriteAll(const fs::path& path, const std::string& data) {
@@ -199,7 +212,7 @@ namespace perlin::mods {
                 entry.assetUrl = assetUrl;
                 if (auto digest = ParseSha256Digest(getStr("digest")))
                     entry.sha256 = *digest;
-                entry.targetPath = mod.path;
+                entry.targetPath = mod.source;
                 found[mod.name] = std::move(entry);
                 break;
             }
@@ -236,6 +249,12 @@ namespace perlin::mods {
             return false;
         }
 
+        if (!entry.sha256.empty() && Sha256(res.body) != entry.sha256) {
+            entry.error = "the download does not match its checksum";
+            Log("mods", "update of {} refused: {}", entry.modId, entry.error);
+            return false;
+        }
+
         std::error_code ec;
         const fs::path stageDir = fs::path(modsDir_) / ".updates";
         fs::create_directories(stageDir, ec);
@@ -245,8 +264,21 @@ namespace perlin::mods {
             return false;
         }
 
-        const fs::path target = entry.targetPath.empty() ? fs::path(modsDir_) / (entry.modId + ".perlinmod")
-                                                         : fs::path(entry.targetPath);
+        fs::path target = entry.targetPath;
+        if (target.empty() || fs::is_directory(target, ec)) {
+            // The folder of the old version makes room for the archive. It is kept, the player may have changed it.
+            if (!target.empty()) {
+                const fs::path previous = stageDir / (entry.modId + ".previous");
+                fs::remove_all(previous, ec);
+                fs::rename(target, previous, ec);
+                if (ec) {
+                    entry.error = "could not move the old version away";
+                    fs::remove(tmpPath, ec);
+                    return false;
+                }
+            }
+            target = fs::path(modsDir_) / (entry.modId + ".perlinmod");
+        }
         std::error_code renameEc;
         fs::rename(tmpPath, target, renameEc);
         if (renameEc) {

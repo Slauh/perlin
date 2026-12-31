@@ -54,7 +54,7 @@ namespace perlin::mods {
     struct ModManager::Plugin {
         ModManager* owner = nullptr;
 
-        std::string name, path, storage, root, manifest, manifestText, manifestIcon, archive;
+        std::string name, path, storage, root, manifest, manifestText, manifestIcon, archive, source;
         ManifestFile manifestFile;
         PluginDescriptor descriptor;
         fs::file_time_type stamp = fs::file_time_type::min();

@@ -32,7 +32,7 @@ namespace perlin::mods {
 
         struct FoundMod {
             std::string name, archive;
-            fs::path wasm, root, manifest;
+            fs::path wasm, root, manifest, source;
             ManifestFile manifestFile;
             fs::file_time_type stamp = fs::file_time_type::min();
             uintmax_t size = 0;
@@ -568,6 +568,7 @@ namespace perlin::mods {
     void ModManager::ReadMeta(Plugin& mod) {
         ModInfo meta;
         meta.path = mod.path;
+        meta.source = mod.source;
         meta.size = mod.size;
         meta.displayName = mod.name;
         uint32_t permissions = static_cast<uint32_t>(abi::Permission::Storage);
@@ -763,6 +764,7 @@ namespace perlin::mods {
             if (fn.starts_with(".") || fn.ends_with(".data"))
                 continue;
             FoundMod f;
+            f.source = entry.path();
             if (entry.is_directory(ec)) {
                 f.name = fn;
                 const Plugin* known = Find(f.name);
@@ -817,6 +819,7 @@ namespace perlin::mods {
             const bool sameManifest = entry.manifest.empty() || mod->manifestFile.Is(entry.manifestFile);
             mod->manifestFile = std::move(entry.manifestFile);
             mod->archive = std::move(entry.archive);
+            mod->source = entry.source.string();
             const bool read = mod->meta.path.empty() || changed || force;
             if (read)
                 ReadMeta(*mod);
