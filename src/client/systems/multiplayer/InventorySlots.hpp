@@ -83,9 +83,8 @@ namespace perlin::inventory {
         case C::Hotbar:
             return slot < kHotbarCount ? slot : -1;
         case C::Inventory:
-            if (slot < kMainCount)
-                return slot + kHotbarCount;
-            return slot < kInventoryCount ? slot : -1;
+            // Counted from the start of the hotbar, as in the requests.
+            return slot >= kHotbarCount && slot < kInventoryCount ? slot : -1;
         case C::Armor:
             return slot < 4 ? kArmor0 + slot : -1;
         case C::Offhand:

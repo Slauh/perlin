@@ -5,6 +5,7 @@ namespace perlin {
     struct bedrock::InventoryState::InventoryMover {
         InventoryState& items;
         proto::ItemStackRequest& request;
+        bool quickMoving = false;
         bool QuickMove(int src, const std::vector<std::pair<int, int>>& ranges, int limit = -1);
         void SetRequestOutput(const session::ItemStackInfo& output, const proto::ItemV4& raw) {
             items.game.Carried().inventory.output = output;

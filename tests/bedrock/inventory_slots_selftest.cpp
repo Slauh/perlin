@@ -25,8 +25,9 @@ TEST(InventorySlots, ResponsesNameTheirSlot) {
     EXPECT_EQ(ResponseAddress(C::Hotbar, 40, closed), -1);
     EXPECT_EQ(ResponseAddress(C::HotbarAndInventory, 35, closed), 35);
     EXPECT_EQ(ResponseAddress(C::HotbarAndInventory, 36, closed), -1);
-    EXPECT_EQ(ResponseAddress(C::Inventory, 0, closed), 9);
-    EXPECT_EQ(ResponseAddress(C::Inventory, 26, closed), 35);
+    EXPECT_EQ(ResponseAddress(C::Inventory, 8, closed), -1);
+    EXPECT_EQ(ResponseAddress(C::Inventory, 9, closed), 9);
+    EXPECT_EQ(ResponseAddress(C::Inventory, 26, closed), 26);
     EXPECT_EQ(ResponseAddress(C::Inventory, 35, closed), 35);
     EXPECT_EQ(ResponseAddress(C::Inventory, 36, closed), -1);
     EXPECT_EQ(ResponseAddress(C::Armor, 0, closed), inventory::kArmor0);

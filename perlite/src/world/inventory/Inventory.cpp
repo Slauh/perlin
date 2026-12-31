@@ -33,8 +33,8 @@ namespace perlin::server {
         case Container::Hotbar:
             return slot >= 0 && slot < kHotbar ? &main[static_cast<size_t>(slot)] : nullptr;
         case Container::Inventory:
-            return slot >= 0 && slot < kMainSlots - kHotbar ? &main[static_cast<size_t>(slot + kHotbar)]
-                                                            : nullptr;
+            // Clients count these slots from the start of the hotbar.
+            return slot >= kHotbar && slot < kMainSlots ? &main[static_cast<size_t>(slot)] : nullptr;
         case Container::Armor:
             return slot >= 0 && slot < 4 ? &armor[static_cast<size_t>(slot)] : nullptr;
         case Container::Offhand:
