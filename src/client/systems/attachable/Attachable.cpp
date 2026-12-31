@@ -361,6 +361,20 @@ namespace perlin::attachable {
         }
     }
 
+    namespace {
+        // The game keeps some armour under another name than its item.
+        std::string ArmorFile(const std::string& name) {
+            for (const auto& [item, file] :
+                 {std::pair{"turtle_helmet", "turtle_shell_helmet"},
+                  std::pair{"copper_helmet", "iron_helmet"},
+                  std::pair{"copper_chestplate", "iron_chestplate"},
+                  std::pair{"copper_leggings", "iron_leggings"}, std::pair{"copper_boots", "iron_boots"}})
+                if (name.starts_with(item))
+                    return file + name.substr(std::string_view(item).size());
+            return {};
+        }
+    }
+
     Attachables::Entry* Attachables::Load(const std::string& identifier, bool vanilla) {
         if (!vanilla)
             RefreshServerIndex();
@@ -376,8 +390,14 @@ namespace perlin::attachable {
                 text = file::Read(server->second);
         e.mounted = !text.empty();
         if (text.empty() && !ReadFile("attachables/" + name + ".json", text) &&
-            !ReadFile("attachables/" + name + ".entity.json", text))
-            return nullptr;
+            !ReadFile("attachables/" + name + ".entity.json", text)) {
+            const std::string file = ArmorFile(name);
+            if (file.empty() || !ReadFile("attachables/" + file + ".json", text))
+                return nullptr;
+            // Copper armour is built into the game: the shape of iron with its own picture.
+            if (name.starts_with("copper_"))
+                text = str::ReplaceAll(text, "models/armor/iron_", "models/armor/copper_");
+        }
         Json doc;
         std::string error;
         if (!Json::Parse(text, doc, error))

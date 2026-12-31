@@ -418,6 +418,31 @@ TEST(Attachable, ShowsWornPiecesAsIconsInTheHand) {
     ServerPacks::Instance().Clear();
 }
 
+TEST(Attachable, FindsArmourThatHasNoFileOfItsOwn) {
+    test::TempDirectory directory;
+    const auto define = [&](const std::string& item, const std::string& texture) {
+        EXPECT_TRUE(file::Write(directory.Path() / "attachables" / (item + ".json"),
+                                R"({"minecraft:attachable": {"description": {"identifier": "minecraft:)" +
+                                    item + R"(", "geometry": {"default": "geometry.)" + item +
+                                    R"("}, "textures": {"default": "textures/models/armor/)" + texture +
+                                    R"("}}}})"));
+    };
+    define("iron_leggings.player", "iron_2");
+    define("turtle_shell_helmet", "turtle_1");
+    attachable::Attachables items([](const std::string&, Texture&) {
+        return false;
+    });
+    items.Configure(directory.Path().string());
+    std::string geometry, texture;
+    entity::ExprPtr setup;
+    ASSERT_TRUE(items.ArmorInfo("minecraft:copper_leggings.player", geometry, texture, setup));
+    EXPECT_EQ(geometry, "geometry.iron_leggings.player");
+    EXPECT_EQ(texture, "textures/models/armor/copper_2");
+    ASSERT_TRUE(items.ArmorInfo("minecraft:turtle_helmet", geometry, texture, setup));
+    EXPECT_EQ(texture, "textures/models/armor/turtle_1");
+    EXPECT_FALSE(items.ArmorInfo("minecraft:copper_boots", geometry, texture, setup));
+}
+
 class AttachableTest : public testing::Test {
 protected:
     AttachableTest() {
