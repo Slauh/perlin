@@ -607,15 +607,13 @@ namespace perlin::worldview {
                         particles.SpawnNamed(pe.name, at);
                 } else if (options.packParticles && dataParticles.SpawnBedrockEvent(pe.event, at, pe.data)) {
                     continue;
-                } else if (bedrockParticles && pe.event == 0x4014) {
-                    particles.Spawn(particle::Kind::Heart, at);
                 } else if (const auto hit = particle::DecodeBlockHit(pe.event, pe.data);
                            bedrockParticles && hit) {
                     const glm::ivec3 pos(glm::floor(at));
                     const auto id = blockPalette.InternRuntime(hit->runtimeId);
                     if (id)
                         particles.Crack(pos.x, pos.y, pos.z, hit->face, id);
-                } else if (pe.event == 2001 || pe.event == 2021 || pe.event == 16404) {
+                } else if (pe.event == 2001 || pe.event == 2021 || pe.event == 16405) {
                     const int bx = static_cast<int>(std::floor(pe.x)),
                               by = static_cast<int>(std::floor(pe.y)),
                               bz = static_cast<int>(std::floor(pe.z));
@@ -625,8 +623,9 @@ namespace perlin::worldview {
                         SimClock::Now() - interaction.lastLocalBreak.at < std::chrono::milliseconds(800);
                     if (!mine)
                         particles.Destroy(bx, by, bz, blockPalette.InternRuntime(pe.data));
-                } else {
-                    particles.SpawnLevelEvent(pe.event, at, pe.data);
+                } else if (!particles.SpawnLevelEvent(pe.event, at, pe.data)) {
+                    // Java has no look for the newer ones. Servers use them for kills and trails.
+                    dataParticles.SpawnBedrockEvent(pe.event, at, pe.data, true);
                 }
             }
         }

@@ -689,7 +689,7 @@ namespace perlin::particle {
             return true;
         case 16392:
         case 16393:
-        case 16402:
+        case 16403: // the flame of a mob
             burst(Kind::Flame, 1, 0.1);
             return true;
         case 16394:
@@ -702,17 +702,26 @@ namespace perlin::particle {
         case 16397:
             burst(Kind::Dust, 1, 0.1);
             return true;
-        case 16403:
+        case 16404:
             burst(Kind::Heart, 1, 0.1);
             return true;
-        case 16408:
         case 16409:
         case 16410:
+        case 16411:
             burst(Kind::Splash, 4, 0.4);
             return true;
-        case 16411:
         case 16412:
+        case 16413:
             burst(Kind::Drip, 1, 0.1);
+            return true;
+        case 16424:
+            burst(Kind::Angry, 1, 0.1);
+            return true;
+        case 16425:
+            burst(Kind::Happy, 1, 0.1);
+            return true;
+        case 16428:
+            burst(Kind::Note, 1, 0.1);
             return true;
         default:
             return false;

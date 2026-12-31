@@ -79,7 +79,8 @@ namespace perlin::particle {
                    const std::string& molangVariables = {}, const std::string& preScript = {});
         bool SpawnNamed(const std::string& identifier, const glm::dvec3& at,
                         const std::string& molangVariables, const std::optional<ActorAnchor>& anchor = {});
-        bool SpawnBedrockEvent(int event, const glm::dvec3& at, int data);
+        // The number of a level event. Effects of the reserve answer only when they are asked for.
+        bool SpawnBedrockEvent(int event, const glm::dvec3& at, int data, bool reserve = false);
         // False when no loaded pack defines the explosion smoke.
         bool SpawnBlockExplosion(const BlockExplosion& explosion);
         void Update(float dt, const DataWorld& world);
@@ -318,6 +319,8 @@ namespace perlin::particle {
         // whose inputs are not plain numbers are flagged in `scalarLanes`.
         bool EvaluateGroup(const Def& d, Group& group, std::span<const ExprPtr* const> exprs) const;
         Density density;
+        // What the game tells an effect that a number stands for.
+        static molang::VariableTable EventVariables(int particle, int data);
         bool SpawnEmitter(const std::string& identifier, const glm::dvec3& at,
                           molang::VariableTable variables, const std::string& preScript = {},
                           bool reserve = false, const std::optional<ActorAnchor>& anchor = {});

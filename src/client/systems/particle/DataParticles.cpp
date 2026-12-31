@@ -1135,7 +1135,14 @@ namespace perlin::particle {
     bool DataParticles::SpawnNamed(const std::string& identifier, const glm::dvec3& at,
                                    const std::string& molangVariables,
                                    const std::optional<ActorAnchor>& anchor) {
-        return SpawnEmitter(identifier, at, ServerVariables(molangVariables), {}, true, anchor);
+        if (!SpawnEmitter(identifier, at, ServerVariables(molangVariables), {}, true, anchor))
+            return false;
+        // An effect that waits for the game to emit gets one particle, as its name is asked for once.
+        if (Live& live = emitters.back(); live.e.def->rateKind == 2) {
+            SpawnOne(live);
+            live.e.done = true;
+        }
+        return true;
     }
 
     bool DataParticles::SpawnEmitter(const std::string& identifier, const glm::dvec3& at,
@@ -1233,21 +1240,61 @@ namespace perlin::particle {
         return std::exchange(sounds, {});
     }
 
-    bool DataParticles::SpawnBedrockEvent(int event, const glm::dvec3& at, int data) {
+    molang::VariableTable DataParticles::EventVariables(int particle, int data) {
+        const auto group = [](std::initializer_list<std::pair<const char*, double>> members) {
+            molang::Value value = molang::Value::Struct();
+            for (const auto& [name, number] : members)
+                value.MemberRef(molang::Intern(name)) = molang::Value::Num(number);
+            return value;
+        };
+        const auto channel = [data](int shift) {
+            return static_cast<double>((static_cast<uint32_t>(data) >> shift) & 0xFF) / 255.0;
+        };
+        switch (particle) {
+        case 3:  // critical hit
+        case 42: // enchanting table
+        case 73: // soul
+        case 84: // sculk soul
+            return {{"direction", group({{"x", 0}, {"y", 0}, {"z", 0}})}};
+        case 82: // electric spark
+            return {{"direction", group({{"x", 0.05}, {"y", 0.05}, {"z", 0.05}})}};
+        case 44: // note
+            return {{"note_color", group({{"r", 0.35}, {"g", 0.913}, {"b", 1}, {"a", 1}})}};
+        case 33: // falling dust
+        case 34: // spells
+        case 35:
+        case 36:
+        case 57: // coloured flame
+        case 58: // sparkler
+            return {{"color",
+                     group({{"r", channel(16)}, {"g", channel(8)}, {"b", channel(0)}, {"a", channel(24)}})}};
+        default:
+            return {};
+        }
+    }
+
+    bool DataParticles::SpawnBedrockEvent(int event, const glm::dvec3& at, int data, bool reserve) {
+        const auto named = [&](const char* id, const std::string& variables = {}) {
+            return SpawnEmitter(id, at, ServerVariables(variables), {}, reserve);
+        };
         // Level events with the particle flag carry a particle type, not a block ID.
         if (event >= 0x4000 && event < 0x4100) {
             static constexpr auto identifiers = [] {
                 std::array<const char*, 256> ids{};
                 ids[2] = "minecraft:basic_bubble_particle_manual";
+                ids[3] = "minecraft:basic_crit_particle";
                 ids[5] = "minecraft:basic_smoke_particle";
                 ids[6] = "minecraft:explosion_manual";
                 ids[7] = "minecraft:water_evaporation_manual";
                 ids[8] = "minecraft:basic_flame_particle";
                 ids[9] = "minecraft:candle_flame_particle";
+                ids[10] = "minecraft:lava_particle";
                 ids[11] = "minecraft:basic_smoke_particle";
                 ids[13] = "minecraft:rising_border_dust_particle";
                 ids[16] = "minecraft:large_explosion";
                 ids[17] = "minecraft:huge_explosion_emitter";
+                ids[18] = "minecraft:breeze_wind_explosion_emitter";
+                ids[19] = "minecraft:mobflame_single";
                 ids[20] = "minecraft:heart_particle";
                 ids[22] = "minecraft:mycelium_dust_particle";
                 ids[24] = "minecraft:mob_portal";
@@ -1257,16 +1304,26 @@ namespace perlin::particle {
                 ids[30] = "minecraft:honey_drip_particle";
                 ids[31] = "minecraft:stalactite_water_drip_particle";
                 ids[32] = "minecraft:stalactite_lava_drip_particle";
+                ids[33] = "minecraft:falling_dust";
+                ids[34] = ids[35] = ids[36] = "minecraft:mobspell_emitter";
                 ids[39] = "minecraft:rain_splash_particle";
                 ids[40] = "minecraft:villager_angry";
                 ids[41] = "minecraft:villager_happy";
+                ids[42] = "minecraft:enchanting_table_particle";
+                ids[44] = "minecraft:note_particle";
+                ids[45] = "minecraft:witchspell_emitter";
                 ids[48] = "minecraft:endrod";
                 ids[49] = "minecraft:dragon_breath_lingering";
+                ids[50] = "minecraft:llama_spit_smoke";
                 ids[51] = "minecraft:totem_manual";
+                ids[57] = "minecraft:colored_flame_particle";
+                ids[58] = "minecraft:sparkler_emitter";
                 ids[60] = "minecraft:bubble_column_up_particle";
                 ids[61] = "minecraft:bubble_column_down_particle";
+                ids[62] = "minecraft:sneeze";
                 ids[63] = "minecraft:shulker_bullet";
                 ids[64] = "minecraft:bleach";
+                ids[65] = "minecraft:dragon_destroy_block";
                 ids[66] = "minecraft:mycelium_dust_particle";
                 ids[67] = "minecraft:falling_border_dust_particle";
                 ids[68] = "minecraft:campfire_smoke_particle";
@@ -1289,8 +1346,11 @@ namespace perlin::particle {
                 ids[87] = "minecraft:cherry_leaves_particle";
                 ids[88] = "minecraft:dust_plume";
                 ids[89] = "minecraft:white_smoke_particle";
+                ids[91] = "minecraft:wind_explosion_emitter";
                 ids[95] = "minecraft:pale_oak_leaves_particle";
                 ids[98] = "minecraft:green_flame_particle";
+                ids[99] = "minecraft:pause_mob_growth";
+                ids[100] = "minecraft:reset_mob_growth";
                 ids[101] = "minecraft:sulfur_cube_goo";
                 ids[102] = "minecraft:orange_poplar_leaves_particle";
                 ids[103] = "minecraft:red_poplar_leaves_particle";
@@ -1299,7 +1359,7 @@ namespace perlin::particle {
                 return ids;
             }();
             const char* id = identifiers[event - 0x4000];
-            if (!id || !Spawn(id, at))
+            if (!id || !SpawnEmitter(id, at, EventVariables(event - 0x4000, data), {}, reserve))
                 return false;
             // A manual emitter has no autonomous emission rate. The event is its trigger.
             Live& live = emitters.back();
@@ -1317,20 +1377,21 @@ namespace perlin::particle {
         }
         switch (event) {
         case 2019:
-            return Spawn("minecraft:egg_destroy_emitter", at + glm::dvec3(0.5, 0, 0.5));
+            return SpawnEmitter("minecraft:egg_destroy_emitter", at + glm::dvec3(0.5, 0, 0.5), {}, {},
+                                reserve);
         case 2020:
-            return Spawn("minecraft:ice_evaporation_emitter", at);
+            return named("minecraft:ice_evaporation_emitter");
         case 2022:
-            return Spawn("minecraft:knockback_roar_particle", at);
+            return named("minecraft:knockback_roar_particle");
         case 3610:
-            return Spawn("minecraft:breeze_wind_explosion_emitter", at);
+            return named("minecraft:breeze_wind_explosion_emitter");
         case 3614:
-            return Spawn("minecraft:wind_explosion_emitter", at);
+            return named("minecraft:wind_explosion_emitter");
         case 3611:
         case 3615:
-            return Spawn(event == 3611 ? "minecraft:trial_spawner_detection"
+            return named(event == 3611 ? "minecraft:trial_spawner_detection"
                                        : "minecraft:trial_spawner_detection_charged",
-                         at, R"({"variable.player_count":)" + std::to_string(data) + "}");
+                         R"({"variable.player_count":)" + std::to_string(data) + "}");
         default:
             return false;
         }

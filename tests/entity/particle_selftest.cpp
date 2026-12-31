@@ -231,6 +231,15 @@ TEST_F(ParticleTest, ReservedEffectsAnswerToTheirNameOnly) {
     EXPECT_FALSE(system.Has("test:burst"));
     EXPECT_FALSE(system.Spawn("test:burst", {}));
     EXPECT_FALSE(system.SpawnBedrockEvent(0x4014, {}, 0)) << "the client keeps its own look for events";
+    EXPECT_TRUE(system.SpawnBedrockEvent(0x4014, {}, 0, true)) << "unless it has none";
+    system.Update(0.05f, {});
+    EXPECT_EQ(system.Count(), 1u);
+    system.Clear();
+    EXPECT_TRUE(system.SpawnNamed("minecraft:heart_particle", {}, {}));
+    for (int i = 0; i < 3; ++i)
+        system.Update(0.05f, {});
+    EXPECT_EQ(system.Count(), 1u) << "an effect that waits for the game shows once when a server names it";
+    system.Clear();
     EXPECT_TRUE(system.SpawnNamed("test:burst", {}, {}));
     system.ConfigureNow({root.string()}, root.string());
     EXPECT_TRUE(system.Spawn("test:burst", {})) << "a pack that defines the effect replaces the reserve";
