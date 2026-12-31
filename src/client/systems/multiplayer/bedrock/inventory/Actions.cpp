@@ -60,7 +60,7 @@ namespace perlin {
         auto& slots = game.Carried().inventory;
 
         using C = ContainerSlotType;
-        C type = C::HotbarAndInventory;
+        C type = a < inventory::kHotbarCount ? C::Hotbar : C::Inventory;
         int slot = a;
         if (a >= inventory::kArmor0 && a < inventory::kOffhand) {
             type = C::Armor;
@@ -138,6 +138,9 @@ namespace perlin {
         else
             items.StackAddress(action.source, src, sourceRaw);
         items.StackAddress(action.destination, dst, destinationRaw);
+        // A stack that finds its own place in the inventory goes to the hotbar and the rest as one.
+        if (quickMoving && src >= inventory::kInventoryCount && dst < inventory::kInventoryCount)
+            action.destination.slotType.containerId = ContainerSlotType::HotbarAndInventory;
         request.actions.push_back(action);
         // Until the server answers, a changed stack goes by the ID of the request that changed it. Some
         // servers give it a new ID at once and refuse the old one in the very next action.
@@ -202,6 +205,7 @@ namespace perlin {
         auto& sourceInfo = items.Info(src);
         if (sourceInfo.Empty())
             return false;
+        quickMoving = true;
         const int max = StackLimit(sourceInfo.name);
         const int initial = sourceInfo.count;
         const int target = limit < 0 ? 0 : std::max(0, initial - limit);
@@ -221,6 +225,7 @@ namespace perlin {
                         Move(src, d, std::min(sourceInfo.count - target, max));
                     }
                 }
+        quickMoving = false;
         return sourceInfo.count < initial;
     }
 

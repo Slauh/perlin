@@ -491,6 +491,11 @@ static void TestInventory() {
     merge.requestId = -9;
     merge.actions = {Act(T::Place, C::HotbarAndInventory, 2, C::HotbarAndInventory, 4, 30)};
     CHECK(!ApplyStackRequest(inv, merge, true).ok);
+    inv.main[10] = inv.MakeStack(dirt->networkId, 7);
+    p::ItemStackRequest named;
+    named.requestId = -13;
+    named.actions = {Act(T::Place, C::Inventory, 10, C::Hotbar, 6, 7)};
+    CHECK(ApplyStackRequest(inv, named, true).ok && inv.main[10].Empty() && inv.main[6].count == 7);
     p::ItemStackRequest destroy;
     destroy.requestId = -11;
     destroy.actions = {Act(T::Destroy, C::Cursor, 0, C::Cursor, 0, 24)};

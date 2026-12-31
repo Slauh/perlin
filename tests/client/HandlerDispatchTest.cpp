@@ -1072,6 +1072,33 @@ namespace {
         EXPECT_TRUE(server.Apply(rig.requests[0]));
     }
 
+    // Shops of servers tell a click on the menu from one on the own inventory by these names.
+    TEST(HandlerDispatch, RequestsNameTheHotbarAndTheRestOfTheInventory) {
+        using namespace perlin;
+        using C = proto::ContainerSlotType;
+        InventoryRig key;
+        key.Open(proto::WindowType::Container);
+        key.Store(0, C::HotbarAndInventory, 3, 20, 30);
+        key.requests.clear();
+        key.session.Inventory().HotbarKey(3, 4);
+        ASSERT_EQ(key.requests.size(), 1);
+        const auto& moved = key.requests[0].actions.at(0);
+        EXPECT_EQ(moved.source.slotType.containerId, C::Hotbar);
+        EXPECT_EQ(moved.source.slot, 3);
+        EXPECT_EQ(moved.destination.slotType.containerId, C::Hotbar);
+        EXPECT_EQ(moved.destination.slot, 4);
+
+        InventoryRig click;
+        click.Store(0, C::HotbarAndInventory, 9, 20, 30);
+        click.requests.clear();
+        click.session.Inventory().ClickSlot(9, false);
+        ASSERT_EQ(click.requests.size(), 1);
+        const auto& taken = click.requests[0].actions.at(0);
+        EXPECT_EQ(taken.source.slotType.containerId, C::Inventory);
+        EXPECT_EQ(taken.source.slot, 9);
+        EXPECT_EQ(taken.destination.slotType.containerId, C::Cursor);
+    }
+
     TEST(HandlerDispatch, QuickMoveHoldsTotemsAndShieldsInTheOffhand) {
         using namespace perlin;
         using C = proto::ContainerSlotType;
@@ -1109,8 +1136,7 @@ namespace {
             rig.Store(0, C::HotbarAndInventory, 3, 20, 30);
             rig.Store(0, C::HotbarAndInventory, 9, 15, 31);
             rig.requests.clear();
-            server.slots = {{{C::HotbarAndInventory, 3}, {20, 30, 0}},
-                            {{C::HotbarAndInventory, 9}, {15, 31, 0}}};
+            server.slots = {{{C::Hotbar, 3}, {20, 30, 0}}, {{C::Inventory, 9}, {15, 31, 0}}};
             rig.session.Inventory().HotbarKey(9, 3);
             ASSERT_EQ(rig.requests.size(), 1);
             ASSERT_EQ(rig.requests[0].actions.size(), 1);
@@ -1128,8 +1154,7 @@ namespace {
             rig.Store(0, C::HotbarAndInventory, 3, 50, 40);
             rig.Store(0, C::HotbarAndInventory, 9, 30, 41);
             rig.requests.clear();
-            server.slots = {{{C::HotbarAndInventory, 3}, {50, 40, 0}},
-                            {{C::HotbarAndInventory, 9}, {30, 41, 0}}};
+            server.slots = {{{C::Hotbar, 3}, {50, 40, 0}}, {{C::Inventory, 9}, {30, 41, 0}}};
             rig.session.Inventory().HotbarKey(9, 3);
             ASSERT_EQ(rig.requests.size(), 1);
             ASSERT_EQ(rig.requests[0].actions.size(), 1);
@@ -1147,8 +1172,7 @@ namespace {
             rig.Store(0, C::HotbarAndInventory, 3, 64, 50);
             rig.Store(0, C::HotbarAndInventory, 9, 10, 51);
             rig.requests.clear();
-            server.slots = {{{C::HotbarAndInventory, 3}, {64, 50, 0}},
-                            {{C::HotbarAndInventory, 9}, {10, 51, 0}}};
+            server.slots = {{{C::Hotbar, 3}, {64, 50, 0}}, {{C::Inventory, 9}, {10, 51, 0}}};
             rig.session.Inventory().HotbarKey(9, 3);
             ASSERT_EQ(rig.requests.size(), 1);
             ASSERT_EQ(rig.requests[0].actions.size(), 1);
