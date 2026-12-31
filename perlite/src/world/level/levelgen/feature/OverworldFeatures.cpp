@@ -504,6 +504,8 @@ namespace perlin::server::bedrock {
         geode.draw = Rule::Draw::ChunkCorner;
         geode.denominator = 24;
         rules.push_back(std::move(geode));
+        rules.push_back(
+            OnSurface("minecraft:warm_ocean_after_surface_coral_feature", "warm_ocean", 4, CoralReef()));
         if (!java) {
             const auto shallow = BiomesTagged("ocean") & ~BiomesTagged("deep_ocean") &
                                  ~BiomesTagged("tropical_water") & ~BiomesTagged("salmon_water");

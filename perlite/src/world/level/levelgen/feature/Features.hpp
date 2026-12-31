@@ -86,6 +86,19 @@ namespace perlin::server::bedrock {
         std::array<BlockId, 4> clusters;
     };
 
+    // Trees, claws and mushrooms of coral in one of five colors.
+    struct CoralReef {
+        CoralReef();
+        void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
+
+    private:
+        struct Growth;
+        std::array<BlockId, 5> blocks;
+        std::array<BlockId, 10> plants;                 // corals, then fans
+        std::array<std::array<BlockId, 4>, 5> wallFans; // by color, then side of the block
+        std::array<BlockId, 4> pickles;
+    };
+
     struct HugeMushroom {
         HugeMushroom();
         void Place(RegionView& view, const IVec3& p, MersenneTwister& random) const;
@@ -130,6 +143,6 @@ namespace perlin::server::bedrock {
         void Place(RegionView&, const IVec3&, MersenneTwister&) const;
     };
     using Feature = std::variant<Ore, WinterIce, ForestRock, Tree, Flower, SedimentDisk, PlantPatch,
-                                 StackedPlant, Kelp, Seagrass, SeaPickles, HugeMushroom,
+                                 StackedPlant, Kelp, Seagrass, SeaPickles, CoralReef, HugeMushroom,
                                  LeafLitter, MossVegetation, PointedDripstone, Geode>;
 }

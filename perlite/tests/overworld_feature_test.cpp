@@ -155,6 +155,38 @@ namespace {
         CHECK(view.Air({5, 67, 5}));
     }
 
+    void TestCoral() {
+        Ground ground;
+        const auto coral = [&] {
+            int count = 0;
+            for (const char* color : {"tube", "brain", "bubble", "fire", "horn"}) {
+                count += ground.Count(std::string(color) + "_coral_block");
+            }
+            return count;
+        };
+        for (uint32_t seed = 1; seed <= 12; ++seed) {
+            ground.Place(CoralReef(), {8, 64, 8}, seed);
+            CHECK(coral() == 0);
+        }
+        ground.Fill(0, 15, 64, 90, 0, 15, Block("water"));
+        int plants = 0;
+        for (uint32_t seed = 1; seed <= 12; ++seed) {
+            ground.Place(CoralReef(), {8, 64, 8}, seed);
+            CHECK(coral() > 0);
+            for (int x = 0; x < 16; ++x) {
+                for (int z = 0; z < 16; ++z) {
+                    for (int y = 64; y <= 90; ++y) {
+                        if (Blocks::Get().Is(ground.out->Get(x, y, z), Tag::Corals)) {
+                            ++plants;
+                            CHECK(waterlog::IsWater(ground.out->GetLiquid(x, y, z)));
+                        }
+                    }
+                }
+            }
+        }
+        CHECK(plants > 0);
+    }
+
     void TestGeode() {
         Ground ground;
         int buds = 0;
@@ -225,8 +257,8 @@ namespace {
 
     void TestRules() {
         const OverworldFeatures features(42);
-        CHECK(features.Rules().size() == 97);
-        CHECK(OverworldFeatures(42, true).Rules().size() == 50);
+        CHECK(features.Rules().size() == 98);
+        CHECK(OverworldFeatures(42, true).Rules().size() == 51);
         Ground ground;
         for (ChunkColumn& column : ground.raw) {
             for (int x = 0; x < 16; ++x) {
@@ -271,6 +303,7 @@ int main(int argc, char** argv) {
     TestTree();
     TestSediment();
     TestWaterPlants();
+    TestCoral();
     TestGeode();
     TestDripstone();
     TestNaturalFeatures();
