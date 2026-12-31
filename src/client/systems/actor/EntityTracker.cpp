@@ -328,6 +328,9 @@ namespace perlin::entity {
         const auto actor = actors->findUnique(uid);
         if (actor == entt::null || actors->world.all_of<Collected>(actor))
             return;
+        for (const auto [rider, seated] : actors->world.view<Actor>().each())
+            if (uid != 0 && seated.vehicleUid == uid)
+                seated.vehicleUid = 0;
 
         const auto* death = actors->world.try_get<Death>(actor);
         if (death && NowMs() < death->startMs + kDeathMs) {

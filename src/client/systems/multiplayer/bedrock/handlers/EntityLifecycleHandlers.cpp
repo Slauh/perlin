@@ -169,6 +169,11 @@ namespace perlin {
         });
 
         game.On<RemoveEntityPacket>([&game](const RemoveEntityPacket& p) {
+            // Some servers remove a mount without a word to its riders.
+            if (auto& motion = game.Movement(); p.entityIdSelf != 0 && motion.ridingUid == p.entityIdSelf) {
+                motion.ridingUid = 0;
+                motion.ridingDriver = false;
+            }
             game.Entities().Remove(p.entityIdSelf);
         });
 

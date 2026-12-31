@@ -185,6 +185,48 @@ namespace {
         EXPECT_EQ(actor.vehicleUid, 0);
     }
 
+    TEST(HandlerDispatch, RidersStandUpWhenTheMountIsRemoved) {
+        using namespace perlin;
+        using namespace proto;
+        bedrock::GameSession session;
+        session.BeginReplayMode("removed mount", 7, kBedrockProtocol);
+        session.Movement().uniqueId = 27;
+
+        AddPlayerPacket passenger;
+        passenger.runtimeId = 9;
+        passenger.uniqueId = 29;
+        passenger.username = "Passenger";
+        Inject(session, passenger);
+
+        AddEntityPacket mount;
+        mount.runtimeId = 8;
+        mount.uniqueId = 28;
+        mount.entityType = "minecraft:horse";
+        for (const auto& [rider, type] : {std::pair{27, 1}, std::pair{29, 2}}) {
+            auto& link = mount.links.emplace_back();
+            link.riddenEntityId = 28;
+            link.riderEntityId = rider;
+            link.type = static_cast<uint8_t>(type);
+        }
+        Inject(session, mount);
+        entity::Entity actor;
+        ASSERT_TRUE(session.Entities().Find(9, actor));
+        ASSERT_EQ(actor.vehicleUid, 28);
+        ASSERT_EQ(session.Movement().RidingUid(), 28);
+
+        RemoveEntityPacket remove;
+        remove.entityIdSelf = 30;
+        Inject(session, remove);
+        EXPECT_EQ(session.Movement().RidingUid(), 28) << "another actor leaves the ride alone";
+
+        remove.entityIdSelf = 28;
+        Inject(session, remove);
+        EXPECT_EQ(session.Movement().RidingUid(), 0);
+        EXPECT_FALSE(session.Movement().RidingAsDriver());
+        ASSERT_TRUE(session.Entities().Find(9, actor));
+        EXPECT_EQ(actor.vehicleUid, 0);
+    }
+
     // The seats and positions a Bedrock Dedicated Server 1.26.60 sent for these riders.
     TEST(HandlerDispatch, ServerSeats) {
         using namespace perlin;
