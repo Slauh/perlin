@@ -809,6 +809,7 @@ namespace perlin::test {
                 << "last-item throwing empties the stack and does not create a post-use cooldown";
             EXPECT_EQ(r.session.Cooldowns().Ticks(name), 0);
             const int attempts = r.attempts;
+            r.player.Equipped().hotbar[0] = {}; // as the inventory shows it from the next frame on
             for (int tick = 0; tick < 5; ++tick) {
                 interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
                 r.Frame();

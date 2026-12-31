@@ -247,6 +247,7 @@ namespace {
 #ifndef PERLIN_MOBILE
         EXPECT_EQ(partial.resourcePackDir, (root / "resourcepacks").string());
 #endif
+        EXPECT_TRUE(file::Write(mainFile, R"({"language":"fr_FR"})"));
         EXPECT_TRUE(file::Write(staging, R"({"language":"de_DE","fov":81})"));
         EXPECT_EQ(Options::Load().language, "fr_FR");
         EXPECT_TRUE(file::Write(mainFile, R"({"language":"es_ES","mouseSensitivity":1.5,"fov":32,)"));

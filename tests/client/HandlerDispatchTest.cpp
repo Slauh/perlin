@@ -999,11 +999,17 @@ namespace {
             ASSERT_EQ(requests.size(), slots.size()) << "refused split drag: the requests are sent";
             proto::ItemStackResponsePacket reply;
             for (size_t i = 0; i < requests.size(); ++i) {
-                if (i < refused)
-                    reply.responses.push_back(test::Accepted(rig.session.Carried().inventory, requests[i]));
-                else
+                if (i >= refused) {
                     reply.responses.push_back({.status = proto::ItemStackResponsesEntryStatus::Error,
                                                .requestId = requests[i].requestId});
+                    continue;
+                }
+                auto accepted = test::Accepted(rig.session.Carried().inventory, requests[i]);
+                // The server tells what the cursor holds after this request, not after the last one.
+                for (auto& container : *accepted.containers)
+                    if (container.slotType.containerId == C::Cursor)
+                        container.slots.front().count = static_cast<uint8_t>(64 - 9 * (i + 1));
+                reply.responses.push_back(std::move(accepted));
             }
             Inject(rig.session, reply);
             int placed = 0;
