@@ -268,6 +268,26 @@ TEST(FluidPhysics, TheWebHoldsAFlyerOnTheFirstTickOfTheFlight) {
     EXPECT_EQ(state.stuckY, 0) << "from now on the web lets the flyer go";
 }
 
+TEST(FluidPhysics, SpectatorsPassThroughWebs) {
+    TestWorld web;
+    web.fn = [](int, int, int) {
+        BlockShape shape;
+        shape.web = true;
+        return shape;
+    };
+    Walker state;
+    Controls input;
+    input.flying = input.noClip = input.spectator = true;
+    input.forward = 1;
+    for (int tick = 0; tick < 10; ++tick) {
+        const double before = state.z, wanted = state.vz;
+        Step(state, input, Traits{}, web);
+        EXPECT_EQ(state.stuckX, 0);
+        EXPECT_GE(state.z - before, wanted);
+    }
+    EXPECT_GT(state.vz, 0);
+}
+
 TEST(FluidPhysics, ScaffoldingPullsASneakingFlyerDown) {
     TestWorld empty;
     empty.fn = [](int, int, int) {

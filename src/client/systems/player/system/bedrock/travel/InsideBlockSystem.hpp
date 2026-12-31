@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/player/component/bedrock/ForcedSneak.hpp"
+#include "client/systems/player/component/bedrock/IgnoresInsideBlocks.hpp"
 #include "client/systems/player/component/bedrock/InsideBlocks.hpp"
 #include "client/systems/player/component/bedrock/TravelType.hpp"
 #include "client/systems/player/component/shared/Flying.hpp"
@@ -11,7 +12,8 @@
 namespace perlin::movement {
     using namespace ecs;
 
-    void senseInsideBlocks(
-        Query<Read<physics::State>, Has<Travelling>, Maybe<Flying, ForcedSneak, SneakInput>> actors,
-        Shared<Terrain> terrain, Change<InsideBlocks> insides);
+    void senseInsideBlocks(Query<Read<physics::State>, Has<Travelling>, Without<IgnoresInsideBlocks>,
+                                 Maybe<Flying, ForcedSneak, SneakInput>>
+                               actors,
+                           Shared<Terrain> terrain, Change<InsideBlocks> insides);
 }

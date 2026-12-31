@@ -7,6 +7,7 @@
 #include "client/systems/player/component/bedrock/ForcedSneak.hpp"
 #include "client/systems/player/component/bedrock/GivenSize.hpp"
 #include "client/systems/player/component/shared/Gliding.hpp"
+#include "client/systems/player/component/bedrock/IgnoresInsideBlocks.hpp"
 #include "client/systems/player/component/shared/Immobile.hpp"
 #include "client/systems/player/component/shared/JumpInput.hpp"
 #include "client/systems/player/component/bedrock/Look.hpp"
@@ -35,5 +36,5 @@ namespace perlin::movement {
                             JumpInput, SneakInput, Look, LookHeight, StartingEffects, ScaffoldingContact,
                             RiptideRequest, SpinTargets, MovementScale, Gliding, Simulated, Immobile,
                             Sprinting, Swimming, Crawling, ForcedSneak, GivenSize, Flying, WasFlying, NoClip,
-                            Creative, Weightless, Tempted, SeeksSpace>;
+                            Creative, IgnoresInsideBlocks, Weightless, Tempted, SeeksSpace>;
 }

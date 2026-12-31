@@ -25,6 +25,7 @@
 #include "client/systems/player/component/bedrock/FlySpeed.hpp"
 #include "client/systems/player/component/bedrock/HeadInWater.hpp"
 #include "client/systems/player/component/bedrock/MovementScale.hpp"
+#include "client/systems/player/component/bedrock/IgnoresInsideBlocks.hpp"
 #include "client/systems/player/component/bedrock/NoClip.hpp"
 #include "client/systems/player/component/bedrock/SeeksSpace.hpp"
 #include "client/systems/player/component/bedrock/SpinAttack.hpp"
@@ -232,6 +233,7 @@ namespace perlin {
         movement::setFlag<movement::Immobile>(actors, self, abilities.IsImmobile());
         movement::setFlag<movement::WasFlying>(actors, self, Flying());
         movement::setFlag<movement::Creative>(actors, self, PlaysAs(session, 1));
+        movement::setFlag<movement::IgnoresInsideBlocks>(actors, self, PlaysAs(session, 6));
         movement::setFlag<movement::Weightless>(actors, self,
                                                 (actorFlags[0] & Actor::AffectedByGravity) == 0);
         movement::setFlag<movement::Tempted>(actors, self, (actorFlags[0] & Actor::Tempted) != 0);

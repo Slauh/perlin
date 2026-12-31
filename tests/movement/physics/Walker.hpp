@@ -21,7 +21,7 @@ namespace walk {
         float forward = 0, strafe = 0;
         bool jump = false, sneak = false, sprint = false, immobile = false;
         bool flying = false, flyToggled = false, flyUp = false, flyDown = false;
-        bool noClip = false, creativeFlight = false;
+        bool noClip = false, creativeFlight = false, spectator = false;
         bool swimming = false, headInWater = false, crawl = false, forceCrouch = false;
         bool gliding = false, glideLift = false;
         float lookY = 0, pitch = 0;
@@ -97,6 +97,7 @@ namespace walk {
         out.set<WasFlying>(in.flying != in.flyToggled);
         out.set<NoClip>(in.noClip);
         out.set<Creative>(in.creativeFlight);
+        out.set<IgnoresInsideBlocks>(in.spectator);
         out.set<Weightless>(!in.gravity.hasGravity);
         out.set<Tempted>(in.tempted);
         out.set<SeeksSpace>(in.pushTowardsClosestSpace);

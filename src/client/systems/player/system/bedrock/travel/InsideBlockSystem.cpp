@@ -9,9 +9,10 @@
 namespace perlin::movement {
     namespace bds = physics::bds;
 
-    void senseInsideBlocks(
-        Query<Read<physics::State>, Has<Travelling>, Maybe<Flying, ForcedSneak, SneakInput>> actors,
-        Shared<Terrain> terrain, Change<InsideBlocks> insides) {
+    void senseInsideBlocks(Query<Read<physics::State>, Has<Travelling>, Without<IgnoresInsideBlocks>,
+                                 Maybe<Flying, ForcedSneak, SneakInput>>
+                               actors,
+                           Shared<Terrain> terrain, Change<InsideBlocks> insides) {
         const auto& blocks = *terrain->blocks;
         for (const auto [actor, state] : actors.each()) {
             InsideBlocks inside;
