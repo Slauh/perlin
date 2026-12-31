@@ -128,6 +128,7 @@ namespace perlin {
         void SyncMode(Input& input);
         void ReleaseAll(Input& input);
         bool InHotbar(float x, float y, int& slot) const;
+        bool OnSlotButton(float x, float y, int& slot) const;
         Finger* Find(int64_t id);
         const Finger* CameraFinger() const;
         void SlideButton(Input& input, Finger& finger, float x, float y);

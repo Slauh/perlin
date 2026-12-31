@@ -88,6 +88,9 @@ namespace perlin::ui {
         int Scale() const {
             return scale;
         }
+        const std::vector<TouchSlotButton>& SlotButtons() const {
+            return slotButtons;
+        }
         const SceneDoc& LastDocument() const {
             return backend.Document();
         }
@@ -139,6 +142,7 @@ namespace perlin::ui {
         EvaluationCache evalCache;
         LayoutWork layoutWork;
         SceneEmitter emitter;
+        std::vector<TouchSlotButton> slotButtons;
         std::unique_ptr<Node> crosshairTree;
         SceneEmitter cursorEmitter;
         bool cursorStale = true;

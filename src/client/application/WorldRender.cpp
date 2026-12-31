@@ -214,6 +214,8 @@ namespace perlin {
         touchState.editing = pause.optionsUi.touchEditing;
         touchState.hotbarScale = options.hotbarScale;
         touchState.hudScale = hud ? hud->Scale() : 0;
+        if (hud)
+            touchState.slotButtons = hud->SlotButtons();
         touchState.scale = options.touchScale;
         touchState.opacity = options.touchOpacity;
         touchState.dpad = options.touchDpad;

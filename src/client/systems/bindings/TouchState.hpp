@@ -3,6 +3,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 namespace perlin {
     struct TouchPlace {
@@ -11,6 +12,13 @@ namespace perlin {
         float scale = 1.0f;
         bool hidden = false;
         bool operator==(const TouchPlace&) const = default;
+    };
+
+    // A button of a resource pack that selects a hotbar slot, in GUI units.
+    struct TouchSlotButton {
+        float x = 0, y = 0, w = 0, h = 0;
+        int slot = 0;
+        bool operator==(const TouchSlotButton&) const = default;
     };
 
     struct TouchState {
@@ -36,6 +44,7 @@ namespace perlin {
         bool circle = true;
         float sensitivity = 1.0f;
         std::map<std::string, TouchPlace> layout;
+        std::vector<TouchSlotButton> slotButtons;
         KeyBindings bindings = DefaultBindings();
     };
 }

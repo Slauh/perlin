@@ -215,6 +215,7 @@ namespace perlin::ui {
         lastEmitDigest = 0;
         cursorStale = true;
         hudCursor.reset();
+        slotButtons.clear();
         ClearHudElementRects();
         lastItemNameSerial = 0;
         nextMotion = 0;
@@ -661,6 +662,7 @@ namespace perlin::ui {
             ++SeenHudControlsVersion();
             emitter.actionBarBackground = state.actionBarBackground || state.pluginActionBar;
             document = emitter.Emit(*evaluated, guiW, guiH);
+            slotButtons = HudSlotButtons(*evaluated);
             RecordCursorRect();
             document.scene.opacityPercent = state.hudOpacity;
             document.scene.textBackdrop = state.hudTextBackground;

@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/bindings/TouchState.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/FormInteraction.hpp"
 #include "client/ui/Scene.hpp"
@@ -177,6 +178,9 @@ namespace perlin::ui {
     // The command of the first button that binds the shortcut key event `source` (such as
     // "button.slot1") for the whole screen, or an empty string.
     std::string ShortcutCommand(const LNode& root, std::string_view source);
+
+    // The buttons that a pack places on the HUD for the slots of the hotbar.
+    std::vector<TouchSlotButton> HudSlotButtons(const LNode& root);
 
     using CyclerPages = std::unordered_map<std::string, size_t>;
     // Turns every image and text cycler that listens to `event`. Returns whether a page changed.

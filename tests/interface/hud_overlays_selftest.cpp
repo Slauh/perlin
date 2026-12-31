@@ -237,3 +237,28 @@ TEST(HotbarSize, LiftsWhatStandsAboveTheHotbar) {
     }
     EXPECT_FLOAT_EQ(top("boss_bar", 1.5f), top("boss_bar", 1));
 }
+
+TEST(HudSlotButtons, FollowTheButtonsOfThePack) {
+    perlin::json::Value document;
+    std::string error;
+    ASSERT_TRUE(perlin::json::Value::Parse(R"({"namespace":"hud",
+        "key":{"type":"button","size":[50,40],"$event":"button.hotbar_select","button_mappings":[
+            {"from_button_id":"button.menu_select","to_button_id":"$event","mapping_type":"pressed"},
+            {"to_button_id":"button.slot_pressed","mapping_type":"pressed"}]},
+        "content":{"type":"panel","size":["100%","100%"],"controls":[
+            {"fourth@hud.key":{"$event":"button.slot_4","offset":[10,60],
+                "anchor_from":"top_left","anchor_to":"top_left"}},
+            {"hotbar@hud.key":{}},
+            {"hidden@hud.key":{"$event":"button.slot_5","visible":false}}]}})",
+                                           document, error))
+        << error;
+    auto library = jsonui::engine::UiLibrary::WithDocument({}, std::move(document));
+    BuildReport report;
+    auto tree = BuildTree(*library, "hud.content", EngineRootVariables(), report);
+    ASSERT_TRUE(tree);
+    HudState state;
+    HudData data(state);
+    const auto frame = EvaluateTree(*tree, data, UiServices{}, 320, 180);
+    const std::vector<perlin::TouchSlotButton> expected{{10, 60, 50, 40, 3}};
+    EXPECT_EQ(HudSlotButtons(*frame), expected);
+}

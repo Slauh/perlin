@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <string_view>
 
@@ -315,6 +316,21 @@ namespace perlin {
         const float unit = hotbarW / kHotbarWidth * slotWidth;
         slot = std::clamp(static_cast<int>((x - hotbarX - hotbarW / kHotbarWidth) / unit), 0, lastSlot);
         return true;
+    }
+
+    bool TouchControls::OnSlotButton(float x, float y, int& slot) const {
+        if (state.hudScale <= 0)
+            return false;
+        const float guiX = x / static_cast<float>(state.hudScale);
+        const float guiY = y / static_cast<float>(state.hudScale);
+        // The last one is drawn on top.
+        for (const TouchSlotButton& button : state.slotButtons | std::views::reverse)
+            if (guiX >= button.x && guiX < button.x + button.w && guiY >= button.y &&
+                guiY < button.y + button.h) {
+                slot = button.slot;
+                return true;
+            }
+        return false;
     }
 
     bool TouchControls::OnButton(int index, float x, float y) const {
@@ -745,7 +761,7 @@ namespace perlin {
             f.button = hit;
             f.keepsButton = hit == Attack || hit == Use;
             PressButton(input, hit);
-        } else if (InHotbar(x, y, slot)) {
+        } else if (InHotbar(x, y, slot) || OnSlotButton(x, y, slot)) {
             Tap(input, static_cast<Action>(static_cast<int>(Action::Hotbar1) + slot));
             f.role = Role::None;
         } else if (stickHidden) {

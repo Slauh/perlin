@@ -766,6 +766,44 @@ namespace perlin::ui {
         return {};
     }
 
+    namespace {
+        std::optional<int> PressedSlot(const LNode& button) {
+            const auto* mappings = button.Get("button_mappings");
+            if (!mappings)
+                return std::nullopt;
+            for (const auto& mapping : mappings->ArrayOrEmpty()) {
+                const auto* to = PointerButtonMapping(mapping) ? mapping.Find("to_button_id") : nullptr;
+                const auto* mode = mapping.Find("mapping_type");
+                if (!to || (mode && mode->StringOrEmpty() != "pressed"))
+                    continue;
+                std::string_view event = to->StringOrEmpty();
+                constexpr std::string_view prefix = "button.slot_";
+                if (!event.starts_with(prefix))
+                    continue;
+                event.remove_prefix(prefix.size());
+                if (event.size() == 1 && event[0] >= '1' && event[0] <= '9')
+                    return event[0] - '1';
+            }
+            return std::nullopt;
+        }
+
+        void CollectSlotButtons(const LNode& node, std::vector<TouchSlotButton>& found) {
+            if (!node.visible)
+                return;
+            if (node.type == "button" && node.enabled)
+                if (const auto slot = PressedSlot(node))
+                    found.push_back({node.ax, node.ay, node.w, node.h, *slot});
+            for (const auto& kid : node.kids)
+                CollectSlotButtons(*kid, found);
+        }
+    }
+
+    std::vector<TouchSlotButton> HudSlotButtons(const LNode& root) {
+        std::vector<TouchSlotButton> found;
+        CollectSlotButtons(root, found);
+        return found;
+    }
+
     bool TurnCyclerPages(const LNode& root, std::string_view event, CyclerPages& pages) {
         if (!root.visible || !root.enabled || event.empty())
             return false;

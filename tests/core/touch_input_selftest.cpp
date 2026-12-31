@@ -506,3 +506,22 @@ TEST_F(TouchInputTest, EditingReleasesEveryButton) {
     touch.SetState(state);
     touch.Update(input);
 }
+
+TEST(TouchInput, SlotButtonsOfAPack) {
+    TouchControls touch;
+    Input input;
+    TouchState state;
+    state.hudScale = 2;
+    state.slotButtons = {{10, 60, 50, 50, 2}};
+    touch.SetViewport(1000, 1000);
+    touch.SetState(state);
+    input.SetCaptured(true);
+    touch.Update(input);
+    touch.FingerDown(input, 1, 119, 219);
+    EXPECT_TRUE(input.IsKeyDown('3')) << "the button covers 50 GUI units";
+    touch.Cancel(input);
+    EXPECT_FALSE(input.IsKeyDown('3'));
+    touch.FingerDown(input, 2, 121, 219);
+    EXPECT_FALSE(input.IsKeyDown('3'));
+    touch.Cancel(input);
+}
