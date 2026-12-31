@@ -79,6 +79,8 @@ namespace perlin::ui {
         void Image(float ax, float ay, float w, float h, int z, std::string texture, const ImageStyle& style);
         void Item(float ax, float ay, float w, float h, int z, std::string itemKey, float alpha = 1.0f,
                   bool glint = false);
+        // A part of the world, see WorldVolume::Key.
+        void Volume(float ax, float ay, float w, float h, int z, std::string key, float alpha);
         void Rect(float ax, float ay, float w, float h, int z, float r, float g, float b, float a);
         void Text(float ax, float ay, float w, float h, int z, const std::vector<std::string>& lines,
                   const TextStyle& style);
@@ -358,7 +360,7 @@ namespace perlin::ui {
         std::vector<std::string> unknown;
     };
 
-    // Marks where a pack shows the player. The game draws the 3D model there, over the scene.
+    // Marks where a pack shows the player, another actor or a part of the world, which the game draws.
     void RegisterPlayerPreviews(SceneEmitter& emitter);
 
 }

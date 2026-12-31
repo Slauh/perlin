@@ -9,6 +9,7 @@
 #include "client/systems/hud/HudState.hpp"
 #include "client/systems/hud/BetaBars.hpp"
 #include "client/ui/BackdropPolicy.hpp"
+#include "client/ui/WorldVolume.hpp"
 #include "util/Strings.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
@@ -269,6 +270,11 @@ namespace perlin::ui {
             n.alpha = Num(alpha);
         if (glint)
             n.glint = "1";
+    }
+
+    void SceneWriter::Volume(float ax, float ay, float w, float h, int z, std::string key, float alpha) {
+        Item(ax, ay, w, h, z, std::move(key), alpha);
+        Builder().Current().back().kind = SceneNode::Volume;
     }
 
     void SceneWriter::Text(float ax, float ay, float w, float h, int z, const std::vector<std::string>& lines,
@@ -1827,6 +1833,10 @@ namespace perlin::ui {
             const char* cls = look && look->BoolOr() ? "actor-preview look" : "actor-preview";
             out.BeginBox(n.ax, n.ay, n.w, n.h, n.layer, cls, "", false).key = id->StringOrEmpty();
             out.EndBox();
+        });
+        emitter.Register("3d_structure_renderer", [](const LNode& n, SceneWriter& out) {
+            if (const auto volume = WorldVolume::Read(n.bag); volume && n.w > 0 && n.h > 0 && n.alpha > 0)
+                out.Volume(n.ax, n.ay, n.w, n.h, n.layer, volume->Key(), n.alpha);
         });
     }
 
