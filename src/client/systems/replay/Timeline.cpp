@@ -3,12 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
-#include <cstdint>
 #include <cstdio>
 #include <iterator>
-#include <limits>
-
-#include "util/JsonValue.hpp"
 
 namespace perlin::replay {
     bool SafeMediaName(const std::string& name) {
@@ -49,40 +45,41 @@ namespace perlin::replay {
         return "?";
     }
 
+    double Ease(Interp i, double u) {
+        u = std::clamp(u, 0.0, 1.0);
+        switch (i) {
+        case Interp::Hold:
+            return 0.0;
+        case Interp::EaseIn:
+            return u * u;
+        case Interp::EaseOut:
+            return 1.0 - (1.0 - u) * (1.0 - u);
+        case Interp::EaseInOut:
+            return u * u * (3.0 - 2.0 * u);
+        default:
+            return u;
+        }
+    }
+
+    const char* ShotName(Shot shot) {
+        switch (shot) {
+        case Shot::Fly:
+            return "Fly";
+        case Shot::Circle:
+            return "Circle";
+        case Shot::Follow:
+            return "Follow";
+        case Shot::Still:
+            return "Still";
+        case Shot::Player:
+            return "Player";
+        }
+        return "?";
+    }
+
     namespace {
         constexpr double kExportBoundaryToleranceMs = 0.01;
         constexpr long long kMaxExportFrames = 100'000'000;
-        constexpr double kMaxTimestampMs = std::numeric_limits<std::uint32_t>::max();
-
-        double Shape(Interp i, double u) {
-            u = std::clamp(u, 0.0, 1.0);
-            switch (i) {
-            case Interp::Hold:
-                return 0.0;
-            case Interp::EaseIn:
-                return u * u;
-            case Interp::EaseOut:
-                return 1.0 - (1.0 - u) * (1.0 - u);
-            case Interp::EaseInOut:
-                return u * u * (3.0 - 2.0 * u);
-            default:
-                return u;
-            }
-        }
-
-        double CatmullRom(double p0, double p1, double p2, double p3, double u) {
-            const double u2 = u * u, u3 = u2 * u;
-            return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 +
-                          (-p0 + 3 * p1 - 3 * p2 + p3) * u3);
-        }
-
-        double Near(double a, double b) {
-            while (b - a > 180.0)
-                b -= 360.0;
-            while (b - a < -180.0)
-                b += 360.0;
-            return b;
-        }
 
         template <class K> size_t Upper(const std::vector<K>& v, double t) {
             return static_cast<size_t>(std::upper_bound(v.begin(), v.end(), t,
@@ -91,58 +88,6 @@ namespace perlin::replay {
                                                         }) -
                                        v.begin());
         }
-    }
-
-    bool Timeline::EvaluateCamera(double t, CamPose& out) const {
-        if (camera.empty())
-            return false;
-        const auto pose = [](const CamKey& k) {
-            CamPose p;
-            p.x = k.x;
-            p.y = k.y;
-            p.z = k.z;
-            p.yaw = k.yaw;
-            p.pitch = k.pitch;
-            p.roll = k.roll;
-            p.fov = k.fov;
-            return p;
-        };
-        const size_t hi = Upper(camera, t);
-        if (hi == 0) {
-            out = pose(camera.front());
-            return true;
-        }
-        if (hi >= camera.size()) {
-            out = pose(camera.back());
-            return true;
-        }
-        const size_t i1 = hi - 1, i2 = hi;
-        const CamKey& a = camera[i1];
-        const CamKey& b = camera[i2];
-        const double span = std::max(1.0, b.tMs - a.tMs);
-        const double raw = (t - a.tMs) / span;
-        if (a.interp == Interp::Hold) {
-            out = pose(a);
-            return true;
-        }
-        const double u = a.interp == Interp::Smooth ? raw : Shape(a.interp, raw);
-        const CamKey& c0 = camera[i1 == 0 ? 0 : i1 - 1];
-        const CamKey& c3 = camera[i2 + 1 < camera.size() ? i2 + 1 : i2];
-        const auto lerp = [&](double p0, double p1, double p2, double p3) {
-            return a.interp == Interp::Smooth ? CatmullRom(p0, p1, p2, p3, u) : p1 + (p2 - p1) * u;
-        };
-        out.x = lerp(c0.x, a.x, b.x, c3.x);
-        out.y = lerp(c0.y, a.y, b.y, c3.y);
-        out.z = lerp(c0.z, a.z, b.z, c3.z);
-        const double ya = a.yaw, yb = Near(ya, b.yaw), y0 = Near(ya, c0.yaw), y3 = Near(yb, c3.yaw);
-        out.yaw = static_cast<float>(lerp(y0, ya, yb, y3));
-        out.pitch = static_cast<float>(lerp(c0.pitch, a.pitch, b.pitch, c3.pitch));
-        const double ra = a.roll, rb = Near(ra, b.roll), r0 = Near(ra, c0.roll), r3 = Near(rb, c3.roll);
-        out.roll = static_cast<float>(lerp(r0, ra, rb, r3));
-        out.fov = static_cast<float>(a.fov + (b.fov - a.fov) *
-                                                 (a.interp == Interp::Smooth ? u * u * (3 - 2 * u) : u));
-        out.fov = std::clamp(out.fov, 1.0f, 170.0f);
-        return true;
     }
 
     namespace {
@@ -158,8 +103,8 @@ namespace perlin::replay {
             const ValueKey& b = v[hi];
             if (a.interp == Interp::Hold)
                 return a.value;
-            const double u = Shape(a.interp == Interp::Smooth ? Interp::EaseInOut : a.interp,
-                                   (t - a.tMs) / std::max(1.0, b.tMs - a.tMs));
+            const double u = Ease(a.interp == Interp::Smooth ? Interp::EaseInOut : a.interp,
+                                  (t - a.tMs) / std::max(1.0, b.tMs - a.tMs));
             double bv = b.value;
             if (wrapDay) {
                 while (bv < a.value)
@@ -235,6 +180,44 @@ namespace perlin::replay {
     void Timeline::SetTimeOfDay(const ValueKey& k) {
         Put(timeOfDay, k);
     }
+    void Timeline::SetSpeedBetween(double startMs, double endMs, float value, double durationMs) {
+        if (startMs < kKeyMergeMs)
+            startMs = 0;
+        if (endMs - startMs < kKeyMergeMs)
+            return;
+        const std::vector<ValueKey> old = std::move(speed);
+        speed.clear();
+        const auto at = [&](double t) {
+            return EvalValue(old, t, 1.0f, false);
+        };
+        const size_t covering = Upper(old, startMs);
+        for (size_t i = 0; i < covering && old[i].tMs <= startMs - kKeyMergeMs; ++i)
+            speed.push_back(old[i]);
+        if (startMs > 0 && speed.empty())
+            speed.push_back({0, at(0), Interp::Hold});
+        // What came before must not begin to change towards the new speed.
+        const double edge = startMs - kKeyMergeMs;
+        if (!speed.empty() && speed.back().interp != Interp::Hold) {
+            if (edge - speed.back().tMs >= kKeyMergeMs)
+                speed.push_back({edge, at(edge), Interp::Hold});
+            else
+                speed.back().interp = Interp::Hold;
+        }
+        speed.push_back({startMs, value, Interp::Hold});
+        const auto next = std::ranges::find_if(old, [&](const ValueKey& key) {
+            return key.tMs >= endMs;
+        });
+        if (endMs <= durationMs - kKeyMergeMs && (next == old.end() || next->tMs >= endMs + kKeyMergeMs))
+            speed.push_back({endMs, at(endMs), next == old.begin() ? Interp::Hold : std::prev(next)->interp});
+        speed.insert(speed.end(), next, old.end());
+        const auto same = std::ranges::unique(speed, [](const ValueKey& a, const ValueKey& b) {
+            return a.interp == Interp::Hold && b.interp == Interp::Hold && a.value == b.value;
+        });
+        speed.erase(same.begin(), same.end());
+        if (speed.size() == 1 && speed.front().value == 1.0f)
+            speed.clear();
+    }
+
     bool Timeline::RemoveNear(int track, double t, double tol) {
         if (track == kCameraTrack)
             return Drop(camera, t, tol);
@@ -247,171 +230,6 @@ namespace perlin::replay {
         speed.clear();
         timeOfDay.clear();
         freezeTimeOfDay = false;
-    }
-
-    std::string Timeline::ToJson() const {
-        json::Value root = json::Value::MakeObject();
-        json::Value cams = json::Value::MakeArray();
-        for (const CamKey& k : camera) {
-            json::Value o = json::Value::MakeObject();
-            o.Set("t", json::Value(static_cast<double>(k.tMs)));
-            o.Set("x", json::Value(static_cast<double>(k.x)));
-            o.Set("y", json::Value(static_cast<double>(k.y)));
-            o.Set("z", json::Value(static_cast<double>(k.z)));
-            o.Set("yaw", json::Value(static_cast<double>(k.yaw)));
-            o.Set("pitch", json::Value(static_cast<double>(k.pitch)));
-            o.Set("roll", json::Value(static_cast<double>(k.roll)));
-            o.Set("fov", json::Value(static_cast<double>(k.fov)));
-            o.Set("i", json::Value(static_cast<double>(static_cast<int>(k.interp))));
-            cams.Push(o);
-        }
-        root.Set("camera", cams);
-        const auto vals = [](const std::vector<ValueKey>& v) {
-            json::Value a = json::Value::MakeArray();
-            for (const ValueKey& k : v) {
-                json::Value o = json::Value::MakeObject();
-                o.Set("t", json::Value(static_cast<double>(k.tMs)));
-                o.Set("v", json::Value(static_cast<double>(k.value)));
-                o.Set("i", json::Value(static_cast<double>(static_cast<int>(k.interp))));
-                a.Push(o);
-            }
-            return a;
-        };
-        root.Set("speed", vals(speed));
-        root.Set("timeOfDay", vals(timeOfDay));
-        root.Set("freezeTime", json::Value(freezeTimeOfDay));
-        root.Set("in", json::Value(inMs));
-        root.Set("out", json::Value(outMs));
-        json::Value visual = json::Value::MakeObject();
-        visual.Set("hideHud", json::Value(scene.hideHud));
-        visual.Set("players", json::Value(scene.showPlayers));
-        visual.Set("entities", json::Value(scene.showEntities));
-        visual.Set("nametags", json::Value(scene.showNametags));
-        visual.Set("fog", json::Value(scene.fog));
-        visual.Set("fogColor", json::Value(scene.fogColor));
-        visual.Set("fogDistance", json::Value(static_cast<double>(scene.fogDistance)));
-        visual.Set("weather", json::Value(scene.weather));
-        root.Set("scene", visual);
-        json::Value clips = json::Value::MakeArray();
-        for (const auto& c : media) {
-            json::Value o = json::Value::MakeObject();
-            o.Set("kind", json::Value(static_cast<int>(c.kind)));
-            o.Set("file", json::Value(c.file));
-            o.Set("label", json::Value(c.label));
-            o.Set("start", json::Value(c.startMs));
-            o.Set("end", json::Value(c.endMs));
-            o.Set("offset", json::Value(c.offsetMs));
-            o.Set("x", json::Value(static_cast<double>(c.x)));
-            o.Set("y", json::Value(static_cast<double>(c.y)));
-            o.Set("width", json::Value(static_cast<double>(c.width)));
-            o.Set("height", json::Value(static_cast<double>(c.height)));
-            o.Set("volume", json::Value(static_cast<double>(c.volume)));
-            clips.Push(o);
-        }
-        root.Set("media", clips);
-        return root.Dump();
-    }
-
-    bool Timeline::FromJson(const std::string& text, Timeline& out) {
-        json::Value root;
-        std::string err;
-        if (!json::Value::Parse(text, root, err))
-            return false;
-        Timeline tl;
-        const auto num = [](const json::Value& o, const char* k, double d) {
-            const json::Value* f = o.Find(k);
-            return f ? f->NumberOr(d) : d;
-        };
-        const auto interpolation = [&](const json::Value& key, Interp fallback) {
-            const int value = static_cast<int>(num(key, "i", static_cast<int>(fallback)));
-            return static_cast<Interp>(
-                std::clamp(value, static_cast<int>(Interp::Smooth), static_cast<int>(Interp::EaseInOut)));
-        };
-        if (const json::Value* a = root.Find("camera"); a && a->IsArray())
-            for (const json::Value& o : a->ArrayOrEmpty()) {
-                CamKey k;
-                k.tMs = num(o, "t", 0);
-                k.x = num(o, "x", 0);
-                k.y = num(o, "y", 0);
-                k.z = num(o, "z", 0);
-                k.yaw = static_cast<float>(num(o, "yaw", 0));
-                k.pitch = static_cast<float>(num(o, "pitch", 0));
-                k.roll = static_cast<float>(num(o, "roll", 0));
-                k.fov = static_cast<float>(num(o, "fov", 70));
-                k.interp = interpolation(o, Interp::Smooth);
-                tl.camera.push_back(k);
-            }
-        const auto readVals = [&](const char* name, std::vector<ValueKey>& v) {
-            if (const json::Value* a = root.Find(name); a && a->IsArray())
-                for (const json::Value& o : a->ArrayOrEmpty()) {
-                    ValueKey k;
-                    k.tMs = num(o, "t", 0);
-                    k.value = static_cast<float>(num(o, "v", 1));
-                    k.interp = interpolation(o, Interp::Linear);
-                    v.push_back(k);
-                }
-        };
-        readVals("speed", tl.speed);
-        readVals("timeOfDay", tl.timeOfDay);
-        if (const json::Value* f = root.Find("freezeTime"))
-            tl.freezeTimeOfDay = f->BoolOr(false);
-        const auto bounded = [&](const json::Value& o, const char* key, double fallback, double lo,
-                                 double hi) {
-            const double n = num(o, key, fallback);
-            return std::isfinite(n) ? std::clamp(n, lo, hi) : fallback;
-        };
-        tl.inMs = bounded(root, "in", -1, -1, kMaxTimestampMs);
-        tl.outMs = bounded(root, "out", -1, -1, kMaxTimestampMs);
-        if (tl.inMs >= 0 && tl.outMs >= 0 && tl.inMs >= tl.outMs)
-            tl.outMs = -1;
-        const auto string = [](const json::Value& o, const char* key) {
-            const auto* p = o.Find(key);
-            return p ? p->StringOr("") : std::string();
-        };
-        if (const auto* v = root.Find("scene"); v && v->IsObject()) {
-            const auto flag = [&](const char* key) {
-                const auto* f = v->Find(key);
-                return !f || f->BoolOr(true);
-            };
-            tl.scene.hideHud = flag("hideHud");
-            tl.scene.showPlayers = flag("players");
-            tl.scene.showEntities = flag("entities");
-            tl.scene.showNametags = flag("nametags");
-            tl.scene.fog = static_cast<int>(bounded(*v, "fog", 0, 0, 2));
-            tl.scene.fogColor = static_cast<int>(bounded(*v, "fogColor", 0, 0, 5));
-            tl.scene.fogDistance = static_cast<float>(bounded(*v, "fogDistance", 96, 4, 16384));
-            tl.scene.weather = static_cast<int>(bounded(*v, "weather", 0, 0, 3));
-        }
-        if (const auto* a = root.Find("media"); a && a->IsArray())
-            for (const auto& o : a->ArrayOrEmpty()) {
-                if (tl.media.size() >= 128)
-                    break;
-                MediaClip c;
-                c.file = string(o, "file");
-                c.label = string(o, "label").substr(0, 160);
-                if (!SafeMediaName(c.file))
-                    continue;
-                c.kind = static_cast<MediaKind>(static_cast<int>(bounded(o, "kind", 0, 0, 2)));
-                c.startMs = bounded(o, "start", 0, 0, kMaxTimestampMs);
-                c.endMs = bounded(o, "end", 5000, 0, kMaxTimestampMs);
-                if (c.endMs <= c.startMs)
-                    continue;
-                c.offsetMs = bounded(o, "offset", 0, 0, kMaxTimestampMs);
-                c.width = static_cast<float>(bounded(o, "width", 0.3, 0.02, 1));
-                c.height = static_cast<float>(bounded(o, "height", 0.3, 0.02, 1));
-                c.x = static_cast<float>(bounded(o, "x", 0.05, 0, 1 - c.width));
-                c.y = static_cast<float>(bounded(o, "y", 0.05, 0, 1 - c.height));
-                c.volume = static_cast<float>(bounded(o, "volume", 1, 0, 2));
-                tl.media.push_back(std::move(c));
-            }
-        const auto byTime = [](const auto& a, const auto& b) {
-            return a.tMs < b.tMs;
-        };
-        std::ranges::sort(tl.camera, byTime);
-        std::ranges::sort(tl.speed, byTime);
-        std::ranges::sort(tl.timeOfDay, byTime);
-        out = std::move(tl);
-        return true;
     }
 
     namespace {
