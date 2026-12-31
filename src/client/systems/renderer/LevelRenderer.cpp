@@ -89,6 +89,9 @@ namespace perlin {
     void LevelRenderer::Stop() {
         stopping = true;
         meshJobsOutstanding->Wait();
+        // The light rules outlive this renderer, and light workers may still ask them.
+        if (std::exchange(lightingConfigured, false))
+            lightRegistry.SetDerivedOpacity({});
     }
 
     std::future<LevelRenderer::AssetLoad> LevelRenderer::ReleaseAssetJob() {
