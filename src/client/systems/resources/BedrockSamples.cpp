@@ -196,10 +196,10 @@ namespace perlin {
         return false;
 #else
         job.stage = assets::Stage::Checking;
-        job.problem = samples::StorageProblem(root);
+        std::string reason = "the disk is full";
+        job.problem = samples::StorageProblem(root, &reason);
         if (job.problem != assets::Problem::None) {
-            Log("samples", "cannot store the game files in {}: {}", targetDir,
-                job.problem == assets::Problem::DiskFull ? "the disk is full" : "writing is refused");
+            Log("samples", "cannot store the game files in {}: {}", targetDir, reason);
             job.stage = assets::Stage::Failed;
             return false;
         }

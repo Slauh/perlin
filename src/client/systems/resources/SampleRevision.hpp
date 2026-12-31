@@ -2,11 +2,13 @@
 #include "client/systems/resources/AssetJobs.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace perlin::samples {
     inline bool ValidRevision(std::string_view value) {
@@ -32,7 +34,7 @@ namespace perlin::samples {
     }
 
     // What keeps this device from storing the files, if anything.
-    inline assets::Problem StorageProblem(const std::filesystem::path& dir) {
+    inline assets::Problem StorageProblem(const std::filesystem::path& dir, std::string* reason = nullptr) {
         namespace fs = std::filesystem;
         constexpr std::uintmax_t needed = std::uintmax_t{600} << 20; // the archive and its files
         std::error_code ec;
@@ -41,10 +43,13 @@ namespace perlin::samples {
         if (!ec && space.available < needed)
             return assets::Problem::DiskFull;
         const auto probe = dir / ".write-test";
+        errno = 0;
         std::ofstream out(probe, std::ios::binary | std::ios::trunc);
         out << std::string(4096, 'x');
         out.close();
         const bool written = static_cast<bool>(out);
+        if (!written && reason)
+            *reason = std::generic_category().message(errno);
         fs::remove(probe, ec);
         return written ? assets::Problem::None : assets::Problem::NotWritable;
     }
