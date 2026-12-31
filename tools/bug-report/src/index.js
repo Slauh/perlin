@@ -14,20 +14,21 @@ async function askLimits(env, action, question) {
     return answer.json();
 }
 
-async function post(env, message, logs) {
+async function post(env, message, files) {
     const form = new FormData();
     form.set("payload_json", JSON.stringify(message));
-    logs.forEach((log, i) => form.set(`files[${i}]`, new Blob([log.text], { type: "text/plain" }), log.name));
+    files.forEach((file, i) => form.set(`files[${i}]`, new Blob([file.data], { type: file.type }), file.name));
     return fetch(`${env.DISCORD_WEBHOOK}?wait=true`, { method: "POST", body: form });
 }
 
-async function deliver(env, report, logs, id) {
-    const message = discordMessage(report, id);
+async function deliver(env, report, files, id) {
+    const picture = files.find((file) => file.type.startsWith("image/"))?.name;
+    const message = discordMessage(report, id, picture);
     let forum = true;
-    let answer = await post(env, { ...message, thread_name: threadName(report) }, logs);
+    let answer = await post(env, { ...message, thread_name: threadName(report) }, files);
     if (answer.status === 400 && (await answer.json()).code === ONLY_FORUMS_HAVE_THREADS) {
         forum = false;
-        answer = await post(env, message, logs);
+        answer = await post(env, message, files);
     }
     if (!answer.ok) return null;
     const posted = await answer.json();
@@ -62,14 +63,14 @@ async function take(request, env, address) {
     } catch {
         throw new Rejected(400, "invalid_report");
     }
-    const { report, logs } = await readReport(form);
+    const { report, files } = await readReport(form);
 
     const { id, refused } = await askLimits(env, "count", { address, text: report.title + "\n" + report.description });
     if (refused) throw new Rejected(refused === "duplicate" ? 409 : 429, refused);
 
     let delivered = null;
     try {
-        delivered = await deliver(env, report, logs, id);
+        delivered = await deliver(env, report, files, id);
     } finally {
         if (!delivered) await askLimits(env, "count", { release: id });
     }

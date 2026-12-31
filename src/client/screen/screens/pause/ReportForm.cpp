@@ -183,7 +183,8 @@ namespace perlin::screen::report_form {
             l.idea = {left + width - half, l.bug.y, half, kRow};
             l.title = {left, l.bug.y + kRow + kGap, width, kRow};
             l.description = {left, l.title.y + kRow + kGap, width, description};
-            l.contact = {left, l.description.y + description + kGap, width, kRow};
+            l.contact = {left, l.description.y + description + kGap, half, kRow};
+            l.picture = {left + width - half, l.contact.y, half, kRow};
             l.noticeTop = l.contact.y + kRow + kGap + 1;
             l.sharing = {left + width - kSharingWidth, l.noticeTop - 1, kSharingWidth, kRow};
         };
@@ -371,6 +372,10 @@ namespace perlin::screen::report_form {
             sharingFocus = -1;
             return Target::None;
         }
+        if (on(layout.picture)) {
+            Focus(Field::None);
+            return Target::Picture;
+        }
         constexpr std::array fields{Target::Title, Target::Description, Target::Contact};
         for (size_t i = 0; i < fields.size(); ++i)
             if (const Box& box = BoxOf(layout, kFields[i]); on(box)) {
@@ -527,6 +532,10 @@ namespace perlin::screen::report_form {
         for (const Field field : kFields)
             DrawField(scene, field, BoxOf(l, field), panel, caretVisible);
 
+        Button(scene, "reportpicture", l.picture,
+               draft.picture ? i18n::TrOr("perlin.report.picture.added", "Picture Added")
+                             : i18n::TrOr("perlin.report.picture.add", "Add a Picture..."),
+               locked, draft.picture ? "#baff94" : "");
         const bool failed = status.state == report::State::Failed;
         std::vector<std::string> lines = l.notice;
         if (failed) {

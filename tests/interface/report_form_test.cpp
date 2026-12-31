@@ -1,4 +1,5 @@
 #include "client/screen/screens/pause/ReportForm.hpp"
+#include "client/screen/screens/pause/ReportPicture.hpp"
 #include "client/screen/screens/pause/PauseScreen.hpp"
 #include "client/systems/bindings/Keys.hpp"
 
@@ -49,7 +50,26 @@ namespace {
         EXPECT_FALSE(form.Type({.key = Key::Escape}));
     }
 
+    TEST(ReportPicturePage, FitsEveryWindow) {
+        for (const auto& [w, h] : {std::pair{320, 240}, {427, 240}, {600, 270}, {960, 540}})
+            for (const bool hasPicture : {false, true}) {
+                const auto l = PicturePage::Arrange(w, h, hasPicture);
+                EXPECT_GE(l.frame.x, 0);
+                EXPECT_GE(l.frame.y, 0);
+                EXPECT_LE(l.frame.y + l.frame.h, h);
+                EXPECT_LE(l.preview.y + l.preview.h, l.shoot.y);
+                EXPECT_LE(l.noticeTop + 10 * static_cast<float>(l.notice.size()), l.done.y);
+                EXPECT_EQ(PicturePage::Find(l, l.shoot.x + 2, l.shoot.y + 2), PicturePage::Target::Shoot);
+                EXPECT_EQ(PicturePage::Find(l, l.file.x + 2, l.file.y + 2), PicturePage::Target::File);
+                EXPECT_EQ(PicturePage::Find(l, l.done.x + 2, l.done.y + 2), PicturePage::Target::Done);
+                EXPECT_EQ(PicturePage::Find(l, l.preview.x + 2, l.done.y + 2),
+                          hasPicture ? PicturePage::Target::Remove : PicturePage::Target::Done);
+            }
+    }
+
     TEST_F(ReportFormTest, IsFilledInWithThePointer) {
+        EXPECT_EQ(Press(layout.picture), Target::Picture);
+        EXPECT_EQ(form.Focused(), Field::None);
         EXPECT_EQ(Press(layout.idea), Target::Idea);
         EXPECT_EQ(form.draft.kind, report::Kind::Idea);
         EXPECT_EQ(Press(layout.title), Target::Title);

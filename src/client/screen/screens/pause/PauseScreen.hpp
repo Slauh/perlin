@@ -4,6 +4,7 @@
 #include "ScreenshotGallery.hpp"
 #include "client/screen/PauseNavigation.hpp"
 #include "ReportForm.hpp"
+#include "ReportPicture.hpp"
 #include "MyReports.hpp"
 #include "options/SettingsPanel.hpp"
 #include "client/screen/OverlayScreen.hpp"
@@ -316,6 +317,8 @@ namespace perlin::screen {
             return OnReport() && reportForm.Focused() != report_form::Field::None;
         }
         bool WantsKeyboard() const;
+        // False unless a report is open and the file is a picture.
+        bool TakeReportPicture(const std::string& path);
 
         settings::State panel;
         std::unique_ptr<Options> panelSaved;
@@ -417,6 +420,7 @@ namespace perlin::screen {
         void CloseReport(ui::Hud& hud);
         void SendReport();
         void UpdateReportPage(PauseFrame& f);
+        void UpdateReportPicture(PauseFrame& f);
         void UpdateMyReports(PauseFrame& f);
         void ShowReport(ui::Hud& hud, int page);
         void CloseMyReports(ui::Hud& hud);
@@ -496,6 +500,7 @@ namespace perlin::screen {
         void UpdateWardrobe(PauseFrame& f);
 
         report_form::Form reportForm;
+        report_form::PicturePage reportPicture;
         report::Draft reportTried;
         ui::Scene reportScene;
         struct {

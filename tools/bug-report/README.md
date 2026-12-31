@@ -41,6 +41,7 @@ Somebody with many lines can still use up the reports of everybody, or the free 
 | --- | --- |
 | `report` | JSON with `title`, `description`, `version` and optionally `kind` (`bug`, `idea` or `crash`), `contact`, `commit`, `os`, `gpu`, `renderer`, `game`, `place` |
 | `log`, `previousLog` | Optional text files, 1 MB each |
+| `picture` | Optional JPEG or PNG, 2 MB. It is shown in the message and deleted with it |
 
 It answers `201 {"id": "7K3QF2AB", "key": "..."}`, or another status and `{"error": "too_many"}`. The errors are in `src/report.js` and `src/index.js`. The first reports have numbers of six digits.
 

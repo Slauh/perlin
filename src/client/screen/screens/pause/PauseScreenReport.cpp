@@ -1,5 +1,6 @@
 #include "client/screen/PauseNavigation.hpp"
 #include "client/screen/screens/pause/PauseFrame.hpp"
+#include "util/PackPath.hpp"
 #include "util/Platform.hpp"
 
 #include <chrono>
@@ -13,6 +14,7 @@ namespace perlin::screen {
     }
 
     void PauseScreen::CloseReport(ui::Hud& hud) {
+        reportPicture.open = false;
         reportForm.Focus(report_form::Field::None);
         if (services.reports.Update().state == report::State::Sent)
             services.reports.Write();
@@ -31,8 +33,65 @@ namespace perlin::screen {
         services.reports.Send(reportForm.draft);
     }
 
+    bool PauseScreen::TakeReportPicture(const std::string& path) {
+        if (!OnReport() || !screenshots::Catalog::Supported(paths::PackPath(path)))
+            return false;
+        reportPicture.open = true;
+        reportPicture.Load(path, services.runWardrobeTask);
+        return true;
+    }
+
+    void PauseScreen::UpdateReportPicture(PauseFrame& f) {
+        using Target = report_form::PicturePage::Target;
+        auto& page = reportPicture;
+        auto& backend = f.hud.Overlay();
+        if (page.Hides(backend, services.renderer.get(), services.runWardrobeTask, f.now)) {
+            leftDown = f.down;
+            reportScene = {};
+            return;
+        }
+        page.Update();
+        reportForm.draft.picture = page.Picture().jpeg;
+        const auto layout = report_form::PicturePage::Arrange(f.guiW, f.guiH, bool(page.Picture()));
+        const float x = f.mx / static_cast<float>(f.scale), y = f.my / static_cast<float>(f.scale);
+        const bool pressed = f.down && !leftDown && f.clickReady;
+        leftDown = f.down;
+        switch (pressed ? page.Find(layout, x, y) : Target::None) {
+        case Target::Shoot:
+            if (!page.Busy())
+                page.Shoot();
+            break;
+        case Target::File:
+            if (!page.Busy())
+                services.pickFile("screenshot");
+            break;
+        case Target::Remove:
+            page.Remove();
+            reportForm.draft.picture.reset();
+            break;
+        case Target::Done:
+            page.open = false;
+            reportScene = {};
+            break;
+        case Target::None:
+            break;
+        }
+        ui::SceneDoc doc = page.Draw(layout, backend, f.guiW, f.guiH);
+        if (doc.scene != reportScene || !backend.HasOverlay()) {
+            SubmitPackOverlay(f.hud, doc, "report");
+            reportScene = std::move(doc.scene);
+        }
+        backend.MouseMove(x, y);
+        f.hud.UpdateOverlay(f.fbW, f.fbH, services.options.guiScale);
+    }
+
     void PauseScreen::UpdateReportPage(PauseFrame& f) {
         using report_form::Target;
+        if (reportPicture.open)
+            return UpdateReportPicture(f);
+        // Another report starts without the picture of the last one.
+        if (!reportForm.draft.picture && reportPicture.Picture())
+            reportPicture.Remove();
         if (services.reports.Update().state == report::State::Failed && reportForm.draft != reportTried)
             services.reports.Write();
         report::Status status = services.reports.Update();
@@ -60,6 +119,10 @@ namespace perlin::screen {
         if (target == Target::Mine) {
             CloseReport(f.hud);
             ShowReport(f.hud, pause_view::kMyReports);
+            return;
+        } else if (target == Target::Picture) {
+            reportPicture.open = true;
+            reportScene = {};
             return;
         } else if (target == Target::Privacy) {
             services.openUrl(report_form::kPrivacyPage);

@@ -13,6 +13,7 @@ This page covers the Perlin client. Other people run the servers you join, and M
 - What you wrote, and your Discord name if you filled it in.
 - The version of Perlin and of the game, your system, your graphics card and graphics API, and whether you were on a server, in singleplayer or in the menu.
 - `perlin.log` of this session, and the log of the last session if it crashed. The web version sends no log.
+- A picture, only when you add one. You see it before you send. It shows what was on the screen: names, chat and your place can be in it. Perlin makes it smaller and removes what the file says about its origin. Data Sharing does not change it.
 
 **Crash reports** are off until you turn on "Send Crash Reports Automatically" in the Perlin settings. A crash report contains the same things, without a text from you. You can turn the setting off again at any time.
 
@@ -28,7 +29,7 @@ This page covers the Perlin client. Other people run the servers you join, and M
 
 | What | How long |
 | --- | --- |
-| The report with its logs, on Discord | 90 days, then the Worker deletes it. Sooner when you delete it. |
+| The report with its logs and picture, on Discord | 90 days, then the Worker deletes it. Sooner when you delete it. |
 | The number of the report, where it is on Discord and a hash of the key that deletes it, on Cloudflare | As long as the report |
 | Against spam: salted hashes of your IP address, of its network and of the text, on Cloudflare | One day |
 

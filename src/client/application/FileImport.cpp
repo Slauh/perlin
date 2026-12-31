@@ -27,6 +27,8 @@ namespace perlin {
             const bool galleryOpen = pause.IsOpen() && pause.view == pause_view::kScreenshots;
             const auto src = galleryOpen ? paths::PackPath(dropped) : fsys::path(dropped);
             const std::string ext = str::Lower(src.extension().string());
+            if (pause.IsOpen() && pause.TakeReportPicture(dropped))
+                continue;
             if (galleryOpen && screen::screenshots::Catalog::Supported(src)) {
                 pause.gallery.dirty = true;
                 if (pause.gallery.Import(src)) {

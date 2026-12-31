@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -16,6 +17,7 @@ namespace perlin::report {
     struct Draft {
         Kind kind = Kind::Bug;
         std::string title, description, contact;
+        std::shared_ptr<const std::string> picture = {}; // a JPEG file
 
         bool operator==(const Draft&) const = default;
     };

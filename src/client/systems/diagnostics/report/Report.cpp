@@ -50,10 +50,11 @@ namespace perlin::report {
         }
 
         void AppendPart(std::string& body, const std::string& boundary, std::string_view name,
-                        std::string_view file, std::string_view content) {
+                        std::string_view file, std::string_view content,
+                        std::string_view type = "text/plain") {
             body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + std::string(name) + '"';
             if (!file.empty())
-                body += "; filename=\"" + std::string(file) + "\"\r\nContent-Type: text/plain";
+                body += "; filename=\"" + std::string(file) + "\"\r\nContent-Type: " + std::string(type);
             body += "\r\n\r\n";
             body += content;
             body += "\r\n";
@@ -104,19 +105,23 @@ namespace perlin::report {
 
     Form Encode(const Report& report) {
         const std::string fields = ToJson(report);
+        const auto& picture = report.text.picture;
         std::string boundary = "perlin-report";
         while (fields.contains(boundary) || report.log.contains(boundary) ||
-               report.previousLog.contains(boundary))
+               report.previousLog.contains(boundary) || (picture && picture->contains(boundary)))
             boundary += '-' + std::to_string(boundary.size());
 
         Form form;
         form.contentType = "multipart/form-data; boundary=" + boundary;
-        form.body.reserve(fields.size() + report.log.size() + report.previousLog.size() + 1024);
+        form.body.reserve(fields.size() + report.log.size() + report.previousLog.size() +
+                          (picture ? picture->size() : 0) + 1024);
         AppendPart(form.body, boundary, "report", {}, fields);
         if (!report.log.empty())
             AppendPart(form.body, boundary, "log", "perlin.log", report.log);
         if (!report.previousLog.empty())
             AppendPart(form.body, boundary, "previousLog", "perlin.prev.log", report.previousLog);
+        if (picture && !picture->empty())
+            AppendPart(form.body, boundary, "picture", "picture.jpg", *picture, "image/jpeg");
         form.body += "--" + boundary + "--\r\n";
         return form;
     }

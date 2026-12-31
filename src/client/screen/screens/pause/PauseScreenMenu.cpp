@@ -206,6 +206,13 @@ namespace perlin::screen {
                     }
                     continue;
                 }
+                if (OnReport() && reportPicture.open) {
+                    if (!t.character && t.mouse < 0 && (t.key == Key::Escape || t.key == Key::Enter)) {
+                        reportPicture.open = false;
+                        reportScene = {};
+                    }
+                    continue;
+                }
                 if (OnReport()) {
                     if (!reportForm.Type(t))
                         CloseReport(hud);

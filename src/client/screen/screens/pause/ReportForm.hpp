@@ -16,7 +16,19 @@ namespace perlin::screen::report_form {
         "https://github.com/theperlinproject/perlin/blob/main/PRIVACY.md";
 
     enum class Field : uint8_t { None, Title, Description, Contact };
-    enum class Target : uint8_t { None, Bug, Idea, Title, Description, Contact, Send, Close, Mine, Privacy };
+    enum class Target : uint8_t {
+        None,
+        Bug,
+        Idea,
+        Title,
+        Description,
+        Contact,
+        Send,
+        Close,
+        Mine,
+        Privacy,
+        Picture
+    };
 
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
@@ -27,7 +39,7 @@ namespace perlin::screen::report_form {
     };
 
     struct Layout {
-        Box frame, mine, privacy, bug, idea, title, description, contact, send, close, sharing;
+        Box frame, mine, privacy, bug, idea, title, description, contact, send, close, sharing, picture;
         std::array<Box, 5> choices;
         std::vector<std::string> notice;
         float headingTop = 0, noticeTop = 0;

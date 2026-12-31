@@ -1,5 +1,7 @@
 const MAX_LOG_BYTES = 1024 * 1024;
-export const MAX_BODY_BYTES = 2 * MAX_LOG_BYTES + 64 * 1024;
+const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
+// Discord takes 10 MB in one message.
+export const MAX_BODY_BYTES = 2 * MAX_LOG_BYTES + MAX_PICTURE_BYTES + 64 * 1024;
 
 const FIELDS = {
     kind: 8,
@@ -36,6 +38,21 @@ function clean(value, limit, name) {
     return text;
 }
 
+// What it says it is does not matter, only how it begins.
+function pictureType(bytes) {
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { name: "picture.jpg", type: "image/jpeg" };
+    if ([0x89, 0x50, 0x4e, 0x47].every((byte, i) => bytes[i] === byte)) return { name: "picture.png", type: "image/png" };
+    throw new Rejected(400, "invalid_picture");
+}
+
+async function readPicture(part) {
+    if (part === null) return null;
+    if (typeof part === "string") throw new Rejected(400, "invalid_picture");
+    if (part.size > MAX_PICTURE_BYTES) throw new Rejected(413, "picture_too_large");
+    const data = new Uint8Array(await part.arrayBuffer());
+    return { ...pictureType(data), data };
+}
+
 export async function readReport(form) {
     let fields;
     try {
@@ -56,15 +73,17 @@ export async function readReport(form) {
     report.kind ||= "bug";
     if (!Object.hasOwn(KINDS, report.kind)) throw new Rejected(400, "invalid_kind");
 
-    const logs = [];
+    const files = [];
+    const picture = await readPicture(form.get("picture"));
+    if (picture) files.push(picture);
     for (const [field, name] of Object.entries(LOGS)) {
         const file = form.get(field);
         if (file === null) continue;
         const text = typeof file === "string" ? file : await file.text();
         if (text.length > MAX_LOG_BYTES) throw new Rejected(413, "log_too_large");
-        if (text) logs.push({ name, text });
+        if (text) files.push({ name, type: "text/plain", data: text });
     }
-    return { report, logs };
+    return { report, files };
 }
 
 // Discord would show links with another text, headings and so on.
@@ -76,7 +95,7 @@ export function threadName(report) {
     return `${KINDS[report.kind].label}: ${report.title}`.slice(0, 100);
 }
 
-export function discordMessage(report, id) {
+export function discordMessage(report, id, picture) {
     const system = [
         ["Version", [report.version, report.commit?.slice(0, 9)]],
         ["Game", [report.game, report.place]],
@@ -96,6 +115,7 @@ export function discordMessage(report, id) {
                     .map(([name, values]) => ({ name, value: values.filter(Boolean).map(plain).join(" / ").slice(0, 1024), inline: true }))
                     .filter((field) => field.value),
                 footer: { text: id },
+                ...(picture && { image: { url: `attachment://${picture}` } }),
             },
         ],
     };

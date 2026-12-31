@@ -1,3 +1,4 @@
+#include "client/systems/resources/ReportPicture.hpp"
 #include "client/services/reports/Reports.hpp"
 #include "client/systems/diagnostics/report/LogText.hpp"
 #include "client/systems/diagnostics/report/Report.hpp"
@@ -93,6 +94,47 @@ namespace {
         EXPECT_THAT(form.body, HasSubstr("name=\"log\"; filename=\"perlin.log\"\r\n"
                                          "Content-Type: text/plain\r\n\r\nlog text\r\n"));
         EXPECT_THAT(form.body, HasSubstr("name=\"previousLog\"; filename=\"perlin.prev.log\""));
+    }
+
+    TEST(ReportContent, CarriesAPicture) {
+        Report report = FullReport();
+        EXPECT_THAT(Encode(report).body, Not(HasSubstr("name=\"picture\"")));
+        report.text.picture = std::make_shared<const std::string>("\xFF\xD8 perlin-report \xFF\xD9");
+        const Form form = Encode(report);
+        EXPECT_THAT(form.body, HasSubstr("name=\"picture\"; filename=\"picture.jpg\"\r\n"
+                                         "Content-Type: image/jpeg\r\n\r\n" +
+                                         *report.text.picture + "\r\n"));
+        EXPECT_FALSE(report.text.picture->contains(form.contentType.substr(form.contentType.find('=') + 1)))
+            << "the picture must not end the form";
+    }
+
+    TEST(ReportPicture, IsSmallAndShowsTheSame) {
+        Texture picture;
+        picture.width = 2400;
+        picture.height = 1080;
+        picture.pixels.resize(2400 * 1080 * 4, 255);
+        for (size_t i = 0; i < picture.pixels.size(); i += 4) {
+            const bool left = i / 4 % 2400 < 1200;
+            picture.pixels[i] = left ? 200 : 10;
+            picture.pixels[i + 1] = picture.pixels[i + 2] = 10;
+        }
+        const Picture ready = PreparePicture(picture);
+        ASSERT_TRUE(ready);
+        EXPECT_LE(ready.jpeg->size(), kPictureBytes);
+        EXPECT_THAT(*ready.jpeg, StartsWith("\xFF\xD8\xFF"));
+        EXPECT_EQ(ready.preview.width, 480);
+        EXPECT_EQ(ready.preview.height, 216);
+        EXPECT_EQ(ready.preview.pixels[0], 200);
+        EXPECT_EQ(ready.preview.pixels[479 * 4], 10);
+        EXPECT_FALSE(PreparePicture({})) << "nothing is no picture";
+        EXPECT_FALSE(LoadPicture("not here.png"));
+    }
+
+    TEST(ReportPicture, ACaptureIsTurnedUpright) {
+        const uint8_t bgra[] = {1, 2, 3, 0, 9, 9, 9, 9, 4, 5, 6, 0, 9, 9, 9, 9}; // one pixel a row and padding
+        const Texture picture = CopyCapture(1, 2, 8, bgra, true);
+        EXPECT_THAT(picture.pixels, testing::ElementsAre(6, 5, 4, 255, 3, 2, 1, 255));
+        EXPECT_TRUE(CopyCapture(4, 1, 8, bgra, false).pixels.empty());
     }
 
     TEST(ReportContent, SendsNoPartForAMissingLog) {

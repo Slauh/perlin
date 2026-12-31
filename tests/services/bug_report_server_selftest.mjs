@@ -56,7 +56,7 @@ beforeEach(() => {
         }
         const message = JSON.parse(init.body.get("payload_json"));
         if (message.thread_name && !forum) return Response.json({ code: 220003 }, { status: 400 });
-        const files = await Promise.all(["files[0]", "files[1]"].map((name) => init.body.get(name)).filter(Boolean)
+        const files = await Promise.all(["files[0]", "files[1]", "files[2]"].map((name) => init.body.get(name)).filter(Boolean)
             .map(async (file) => [file.name, await file.text()]));
         if (discordStatus === 200) sent.push({ url, message, files });
         return Response.json({ id: `m${sent.length}`, channel_id: "c1" }, { status: discordStatus });
@@ -109,6 +109,30 @@ test("a report reaches the forum with its logs", async () => {
     assert.deepEqual(sent[0].files, [["perlin.log", "now"], ["perlin.prev.log", "before"]]);
 });
 
+test("a picture is shown in the message", async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
+    assert.equal((await send(REPORT, { logs: { log: "now", previousLog: "before", picture: jpeg } })).status, 201);
+    assert.deepEqual(sent[0].files.map(([name]) => name), ["picture.jpg", "perlin.log", "perlin.prev.log"]);
+    assert.deepEqual(sent[0].message.embeds[0].image, { url: "attachment://picture.jpg" });
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]);
+    await send(numbered(1), { logs: { picture: png } });
+    assert.equal(sent[1].message.embeds[0].image.url, "attachment://picture.png");
+    await send(numbered(2));
+    assert.equal(sent[2].message.embeds[0].image, undefined);
+});
+
+test("only a small picture is taken", async () => {
+    assert.deepEqual(await send(REPORT, { logs: { picture: "<html>" } }).then(({ status, error }) => ({ status, error })), {
+        status: 400,
+        error: "invalid_picture",
+    });
+    const large = new Uint8Array(2 * 1024 * 1024 + 1).fill(1);
+    large.set([0xff, 0xd8, 0xff]);
+    assert.equal((await send(REPORT, { logs: { picture: large } })).status, 413);
+    assert.equal(sent.length, 0);
+});
+
 test("a text channel gets a message without a thread", async () => {
     forum = false;
     assert.equal((await send()).status, 201);
@@ -140,7 +164,7 @@ test("bad reports are refused", async () => {
     ];
     for (const [report, error] of refusals) assert.deepEqual([400, error], [(await send(report)).status, (await send(report)).error]);
     assert.equal((await send(REPORT, { logs: { log: "x".repeat(1024 * 1024 + 1) } })).error, "log_too_large");
-    assert.equal((await send(REPORT, { logs: { log: "x".repeat(3 * 1024 * 1024) } })).error, "too_large");
+    assert.equal((await send(REPORT, { logs: { log: "x".repeat(5 * 1024 * 1024) } })).error, "too_large");
     assert.equal(sent.length, 0);
 });
 
