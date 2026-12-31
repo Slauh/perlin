@@ -101,7 +101,7 @@ TEST_F(UiLayoutTest, FontsFallBack) {
     auto withoutFonts = EvaluateTree(*root, data, fontServices, 200, 100);
     for (const auto& kid : withoutFonts->kids) {
         EXPECT_NEAR(kid->textWidth, 20, 0.001f);
-        EXPECT_NEAR(kid->h, 8, 0.001f); // bitmap fallback: the game's 8-unit first-line box
+        EXPECT_NEAR(kid->h, 10, 0.001f); // bitmap fallback: a line of the game's font
     }
 }
 

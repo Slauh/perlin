@@ -564,20 +564,21 @@ namespace perlin::ui {
         st.align = n.Str("text_alignment", "left");
         st.linePadding = jsonui::detail::label_number(n.p, "line_padding", 0.f) * scale;
         st.font = TenFont::Resolve(ParseFontKind(n.Str("font_type")));
-        // The padding belongs to both sides of a line. Packs with icons of whole hearts, slots and crosshairs
-        // in their font, or with one line of a padded label per window, are laid out for that.
-        float y = n.ay + st.linePadding * 0.5f;
-        // Bedrock starts its glyphs a little below the top of their line. Packs rely on that room when
-        // a window cuts the top of a text, or ends where the next line starts.
+        // A line of the bitmap font is 10 units high with its 8 unit cell in the middle, and the padding
+        // belongs to both of its sides. Packs with icons of whole hearts, slots and crosshairs in their
+        // font, or with one line of a padded label per window, are laid out for that.
+        const float room = st.font == FontKind::Bitmap ? scale : 0.f;
+        float y = n.ay + room + st.linePadding * 0.5f;
         size_t lines = n.lines.size();
-        if (labelClip && st.font == FontKind::Bitmap && n.Bool("allow_clipping", true)) {
+        if (labelClip && room > 0 && n.Bool("allow_clipping", true)) {
             const float step = 10.f * scale + st.linePadding;
             const float textHeight = 8.f * scale + static_cast<float>(lines - 1) * step;
             const float cut = labelClip->ay - y, bottom = labelClip->ay + labelClip->h;
+            // Small windows neither cut the top of their text nor show a sliver of the next line.
             const bool window = labelClip->h < textHeight + 2.f * step;
-            if (window && cut > 0 && cut < 2.f * scale && labelClip->ay + textHeight <= bottom)
+            if (window && cut > 0 && cut < scale && labelClip->ay + textHeight <= bottom)
                 y = labelClip->ay;
-            while (window && lines > 1 && y + static_cast<float>(lines - 1) * step + scale >= bottom)
+            while (window && lines > 1 && y + static_cast<float>(lines - 1) * step >= bottom)
                 --lines;
         }
         if (lines == n.lines.size())
