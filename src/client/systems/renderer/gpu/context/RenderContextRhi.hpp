@@ -229,6 +229,7 @@ namespace perlin {
         void LimitAtlasLayers(int layers) {
             atlasLayerLimit = layers;
         }
+        int VanillaTilePixels() const override;
         bool DrawsAtlasTile(int tile) const override;
         void UpdateAtlasRegion(int tile, const uint8_t* rgba) override;
         void UpdateAtlasRegions(std::span<const AtlasUpdate> updates, ThreadPool& workers) override;

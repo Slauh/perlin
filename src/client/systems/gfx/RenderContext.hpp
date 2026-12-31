@@ -463,6 +463,10 @@ namespace perlin {
         virtual int MaxAtlasTiles(int) const {
             return kAtlasPageTiles;
         }
+        // The side of a block tile without a texture pack. Flowing liquids have frames of 32 pixels.
+        virtual int VanillaTilePixels() const {
+            return 32;
+        }
         // Whether the world on screen can show this tile. The others need no new animation frames.
         virtual bool DrawsAtlasTile(int) const {
             return true;

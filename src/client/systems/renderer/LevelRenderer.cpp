@@ -398,7 +398,7 @@ namespace perlin {
             if (!stagedBlocks || stagedEpoch != assetEpoch) {
                 stagedBlocks = std::make_shared<BlockLibrary>();
                 stagedBlocks->SetFancy(options.fancyGraphics);
-                stagedBlocks->SetTexturePack(texturePack.Active());
+                stagedBlocks->SetTexturePack(texturePack.Active(), context.VanillaTilePixels());
                 stagedBlocks->SetGlassMode(blocks->GlassMode());
                 stagedBlocks->SetBetterGrass(blocks->BetterGrass());
                 stagedTints = std::make_shared<BiomeTints>();

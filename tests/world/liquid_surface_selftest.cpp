@@ -217,4 +217,8 @@ TEST(LiquidTexture, AFlowingFrameKeepsItsPixels) {
     ASSERT_EQ(pixels.size(), size_t{32 * 32 * 4});
     for (size_t x = 0; x + 1 < 32; ++x)
         EXPECT_NE(pixels[x * 4], pixels[(x + 1) * 4]) << "column " << x;
+
+    BlockLibrary compact;
+    compact.SetTexturePack(false, 16);
+    EXPECT_EQ(compact.OwnTilePx(), 16);
 }

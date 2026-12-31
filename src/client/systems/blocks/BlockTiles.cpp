@@ -53,9 +53,8 @@ namespace perlin {
         return t;
     }
 
-    void BlockLibrary::SetTexturePack(bool active) {
-        // A block shows half of a flowing liquid's frame, and those of the original are 32 pixels wide.
-        int widest = active ? 16 : 32;
+    void BlockLibrary::SetTexturePack(bool active, int vanillaTilePx) {
+        int widest = active ? 16 : vanillaTilePx;
         if (active) {
             static const char* const kProbe[] = {
                 "stone",   "dirt",   "cobblestone", "planks_oak",         "sand",     "grass_side", "log_oak",

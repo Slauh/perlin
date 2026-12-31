@@ -82,7 +82,7 @@ namespace perlin {
             maxTilesValue = std::clamp(tiles, 256, kAtlasTiles * kAtlasTiles);
         }
 
-        void SetTexturePack(bool active);
+        void SetTexturePack(bool active, int vanillaTilePx = 32);
         bool EnsureLoaded(const std::string& perlinPackDir, const std::string& vanillaRpRoot);
         void Reset();
         bool Ready() const {

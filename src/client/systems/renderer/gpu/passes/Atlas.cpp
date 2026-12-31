@@ -430,6 +430,11 @@ namespace perlin {
         return page.used && update.tile % kAtlasPageTiles < AtlasPageRoom(page);
     }
 
+    int RenderContext_rhi::VanillaTilePixels() const {
+        // An animation step can make an OpenGL ES driver copy the whole atlas.
+        return gpu.Api() == conduit::api::gles ? 16 : 32;
+    }
+
     bool RenderContext_rhi::DrawsAtlasTile(int tile) const {
         return meshes.DrawsAtlasTile(static_cast<uint16_t>(tile)) ||
                (frame.portalOverlay > 0 && static_cast<int>(frame.portalTile) == tile);
