@@ -40,16 +40,15 @@ namespace perlin::ui::studio {
                        std::to_string(z));
     }
 
-    void Icon(SceneBuilder& d, float x, float y, const char* name, const char* color, int z) {
-        kit::Image(d, x, y, kIconSide, kIconSide, std::string("mcres:ui/replay/") + name + ".png",
-                   std::to_string(z))
-            .tint = TintOf(color);
+    void Icon(SceneBuilder& d, float x, float y, const char* picture, const char* color, int z) {
+        kit::Image(d, x, y, kIconSide, kIconSide, picture, std::to_string(z)).tint = TintOf(color);
     }
 
     SceneNode& Button(SceneBuilder& d, const std::string& id, float x, float y, float w, float h,
                       const std::string& label, const ButtonLook& look) {
         SceneNode& node = kit::Button(d, id, x, y, w, kit::Plain(look.icon ? "" : label), look.off);
         node.h = h;
+        node.z = std::to_string(look.z);
         if (look.on)
             node.cls += " on";
         if (look.primary)
@@ -77,24 +76,24 @@ namespace perlin::ui::studio {
     }
 
     float Choice(SceneBuilder& d, const std::string& id, float x, float y, float h,
-                 std::span<const Segment> segments, int chosen) {
+                 std::span<const Segment> segments, int chosen, int z) {
         for (size_t i = 0; i < segments.size(); ++i) {
             const int index = static_cast<int>(i);
             Button(d, id + ":" + std::to_string(index), x, y, segments[i].w, h, segments[i].label,
-                   {.on = index == chosen});
+                   {.on = index == chosen, .z = z});
             x += segments[i].w - 1; // neighbours share their border
         }
         return x + 1;
     }
 
     void Checkbox(SceneBuilder& d, const std::string& id, float x, float y, float w, const std::string& label,
-                  bool on) {
+                  bool on, int z) {
         constexpr float side = 12;
-        Button(d, id, x, y, side, side, "", {.primary = on});
+        Button(d, id, x, y, side, side, "", {.primary = on, .z = z});
         if (on)
-            Icon(d, x, y - 1, "check");
-        Text(d, x + side + 5, y + 2, w - side - 5, label);
-        kit::Box(d, x + side, y, w - side, side, "", id, "12");
+            Icon(d, x, y - 1, icon::kCheck, kTextColor, z + 1);
+        Text(d, x + side + 5, y + 2, w - side - 5, label, kTextColor, "left", z);
+        kit::Box(d, x + side, y, w - side, side, "", id, std::to_string(z));
     }
 
     int ChosenOf(const std::string& pressed, const std::string& id) {

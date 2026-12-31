@@ -120,6 +120,17 @@ namespace perlin::replay {
 
     }
 
+    // A compressed, playable MP4 even on SDKs without H.264.
+    void Studio::UsePlayableCodec(ExportConfig& config) {
+        const auto* codec = ffmpeg::FindCodec(config.codec);
+        if (exportUi.cat.available && config.container == "mp4" && config.encoderOverride.empty() && codec &&
+            !ffmpeg::CodecAvailable(*codec, exportUi.cat) &&
+            ffmpeg::CodecAvailable(*ffmpeg::FindCodec("mpeg4"), exportUi.cat)) {
+            config.codec = "mpeg4";
+            exportUi.status = "Selected MPEG-4 MP4 (previous codec not available)";
+        }
+    }
+
     void Studio::ExportOpenMenu() {
         ReleaseCameraInput();
         EditorFinishDrag();
@@ -144,14 +155,7 @@ namespace perlin::replay {
         exportUi.openedAt = Clock::now();
         exportUi.status.clear();
         exportUi.countFps = -1;
-        // Default to a compressed, playable MP4 even on SDKs without H.264.
-        const auto* codec = ffmpeg::FindCodec(exportUi.cfg.codec);
-        if (exportUi.cat.available && exportUi.cfg.container == "mp4" &&
-            exportUi.cfg.encoderOverride.empty() && codec && !ffmpeg::CodecAvailable(*codec, exportUi.cat) &&
-            ffmpeg::CodecAvailable(*ffmpeg::FindCodec("mpeg4"), exportUi.cat)) {
-            exportUi.cfg.codec = "mpeg4";
-            exportUi.status = "Selected MPEG-4 MP4 (previous codec not available)";
-        }
+        UsePlayableCodec(exportUi.cfg);
         if (hud)
             hud->Overlay().ClearOverlay();
     }

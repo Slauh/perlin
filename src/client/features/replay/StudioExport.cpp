@@ -117,7 +117,8 @@ namespace perlin::replay {
         Timeline before = EditorState();
         timeline.media.push_back(std::move(clip));
         EditorRecord(std::move(before));
-        editorUi.open = true;
+        if (!editorUi.open)
+            OpenEditor();
         editorUi.cleanPreview = false;
         editorUi.inspectorTab = ui::ReplayInspector::Media;
         editorUi.layout.inspector = true;
@@ -380,11 +381,11 @@ namespace perlin::replay {
         j.savedSpeed = replayCtl.Speed();
         j.savedTimeMs = replayCtl.TimeMs();
         j.savedMode = replayCtl.cameraMode;
-        if (!timeline.camera.empty())
+        if (!timeline.camera.empty() && !req.keepsView)
             replayCtl.cameraMode = replay::CameraMode::Keyframes;
         replayUi.hideHud = cfg.hideGui;
         replayUi.menuOpen = false;
-        replayUi.scrubbing = false;
+        watchUi.drag = WatchUi::Drag::Idle;
         exportUi.open = false;
         host.ClosePause();
         if (hud)
@@ -503,12 +504,14 @@ namespace perlin::replay {
             message = "Export cancelled (" + std::to_string(j.frame) + " frames kept)";
         } else {
             exportUi.lastOutput = j.outPath;
-            message = (j.screenshot ? "Saved screenshot: " : "Export finished: ") + j.outPath + " (" +
-                      Num(secs, 1) + " s)";
+            message = (j.screenshot ? "Screenshot saved: " : "Video saved: ") +
+                      fs::path(j.outPath).filename().string();
+            Log("export", "wrote {} in {} s", j.outPath, Num(secs, 1));
         }
         Log("export", "{}", message);
         exportUi.status = message;
         SetStatus(message);
+        replayUi.statusOpensFolder = err.empty() && !cancelled;
         replayUi.statusUntil = Clock::now() + std::chrono::seconds(12);
         if (!cancelled && err.empty() && !exportUi.queue.empty())
             ExportStartNext();

@@ -453,11 +453,11 @@ namespace perlin::test {
             r.studio.StartPlayback(file);
             EXPECT_TRUE(r.chat.RecentLines(1).empty()) << "a replay starts with a clean chat log";
             EXPECT_TRUE(r.controller.Playing()) << "a valid replay opens";
-            EXPECT_TRUE(r.studio.EditorVisible()) << "playback opens the editor without a modal panel";
+            EXPECT_TRUE(r.studio.Watching()) << "a replay opens to be watched";
+            EXPECT_FALSE(r.studio.EditorVisible());
             EXPECT_FALSE(r.studio.MenuOpen());
-            EXPECT_EQ(r.studio.GuiScaleOption(r.host.width, r.host.height),
-                      ui::ReplayEditorScale(r.host.width, r.host.height))
-                << "the visible editor uses its own GUI scale";
+            EXPECT_EQ(r.studio.GuiScaleOption(r.host.width, r.host.height), r.options.guiScale);
+            EXPECT_FALSE(r.studio.HidesHud()) << "one sees what the player saw";
             EXPECT_EQ(r.host.failure, std::string()) << "a valid replay reports no failure";
             EXPECT_EQ(r.connectGeneration.load(), uint64_t{1})
                 << "opening a replay invalidates pending connections";
@@ -470,17 +470,15 @@ namespace perlin::test {
             EXPECT_EQ(r.retired.size(), size_t{1}) << "the previous session is retired";
             EXPECT_EQ(r.host.Count("DeactivateTitle"), 1) << "title screen is deactivated";
             EXPECT_EQ(r.host.Count("ResetLoading"), 1) << "loading state is reset for the new world";
-            EXPECT_EQ(r.controller.cameraMode, replay::CameraMode::Free) << "playback starts in free camera";
+            EXPECT_EQ(r.controller.cameraMode, replay::CameraMode::Follow)
+                << "playback starts with the player";
             EXPECT_EQ(r.controller.TimeMs(), 0.0) << "playback starts at the beginning";
 
             r.host.loadingDone = false;
             r.studio.Pump(0.5f);
             EXPECT_EQ(r.controller.TimeMs(), 0.0) << "playback waits while the world is still loading";
             r.host.loadingDone = true;
-            r.studio.Pump(0.1f);
-            EXPECT_TRUE(r.controller.Paused()) << "editor opens paused";
-            EXPECT_EQ(r.controller.TimeMs(), 0.0);
-            r.controller.SetPaused(false);
+            EXPECT_FALSE(r.controller.Paused()) << "a replay plays by itself";
             r.studio.Pump(0.1f);
             EXPECT_GT(r.controller.TimeMs(), 0.0) << "playback advances once loading is done";
             const double first = r.controller.TimeMs();
@@ -502,7 +500,7 @@ namespace perlin::test {
             r.input.OnKeyDown(Key::Escape);
             r.inputManager.Poll();
             r.studio.UpdateScreen(*r.hud, r.session.get(), r.host.width, r.host.height);
-            EXPECT_FALSE(r.controller.Playing()) << "Escape closes the replay editor";
+            EXPECT_FALSE(r.controller.Playing()) << "Escape leaves the replay";
             EXPECT_FALSE(r.studio.EditorVisible());
             EXPECT_FALSE(SimClock::IsVirtual()) << "leaving Studio restores the real clock";
             EXPECT_EQ(r.host.Count("ReturnToReplayList"), 1) << "Escape returns to the replay list once";

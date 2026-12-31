@@ -3,6 +3,7 @@ perlin_test_program(perlin_replay_tests SOURCES
     tests/replay/replay_library_test.cpp
     tests/replay/replay_http_codec_test.cpp
     tests/replay/replay_editor_workspace_selftest.cpp
+    tests/replay/replay_watch_test.cpp
     tests/replay/replay_input_selftest.cpp
     tests/replay/replay_tick_clock_selftest.cpp
     tests/replay/replay_owned_jobs_selftest.cpp

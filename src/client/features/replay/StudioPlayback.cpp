@@ -58,6 +58,7 @@ namespace perlin::replay {
     void Studio::SetStatus(const std::string& text) {
         replayUi.status = text;
         replayUi.statusUntil = Clock::now() + std::chrono::seconds(3);
+        replayUi.statusOpensFolder = false;
         replayUi.signature.clear();
     }
 
@@ -201,18 +202,19 @@ namespace perlin::replay {
         MakeSession();
         host.DeactivateTitle();
         host.ResetLoading();
-        replayCtl.cameraMode = replay::CameraMode::Free;
+        playerPerspective = camera.mode;
         exportUi.open = false;
+        clipUi.open = false;
+        watchUi = WatchUi{};
         keyframeDefaults = KeyframeDefaults{};
         editorUi = EditorUi{};
         LoadTimeline();
         editorUi.inspectorTab = timeline.camera.empty() && timeline.media.empty() ? ui::ReplayInspector::Help
                                                                                   : ui::ReplayInspector::Keys;
-        editorUi.open = true;
-        editorUi.openedAt = Clock::now();
-        replayUi.menuOpen = false;
+        SetView(ui::watch::View::Player);
+        OpenWatch();
         replayCtl.Seek(0);
-        replayCtl.SetPaused(true);
+        replayCtl.SetPaused(false);
     }
 
     void Studio::ExitPlayback(ui::Hud& hud) {
@@ -222,6 +224,8 @@ namespace perlin::replay {
             host.SetCursorCaptured(false);
         SaveTimeline();
         timeline = replay::Timeline{};
+        camera.mode = playerPerspective;
+        CloseClip();
         exportUi.open = false;
         keyframeDefaults = KeyframeDefaults{};
         if (replayUi.dirty) {
@@ -267,8 +271,8 @@ namespace perlin::replay {
     void Studio::PrepareCameraInput(bool focused) {
         auto& u = replayUi;
         u.focused = focused;
-        const bool panel = MenuOpen();
-        const bool blocked = panel || host.PauseOpen() || exportJob.active || !focused ||
+        const bool panel = exportUi.open;
+        const bool blocked = MenuOpen() || host.PauseOpen() || exportJob.active || !focused ||
                              !host.LoadingDone() || editorUi.drag != ui::ReplayDrag::Idle ||
                              editorUi.sideDrag.active || editorUi.panning || input.TextMode();
         if (!host.PauseOpen() && host.LoadingDone())
@@ -277,7 +281,7 @@ namespace perlin::replay {
         if (blocked || input.IsMouseDown(Mouse::Left))
             u.grab = false;
         // Calculate the viewport from the current dimensions, not the last drawn frame.
-        bool inView = !editorUi.open && !u.menuOpen;
+        bool inView = !editorUi.open && !watchUi.onPanel;
         if (editorUi.open) {
             int w = 0, h = 0;
             host.FramebufferSize(w, h);
@@ -307,7 +311,7 @@ namespace perlin::replay {
                 input.IsMouseDown(Mouse::Left); // Consume presses originating in another surface.
         u.cameraActive = decision.look;
         if (decision.capture && replayCtl.cameraMode != CameraMode::Free)
-            replayCtl.cameraMode = CameraMode::Free;
+            SetView(ui::watch::View::Free);
         if (decision.look && u.camInit && replayCtl.cameraMode == CameraMode::Free) {
             const auto look = inputManager.Look();
             camera.Rotate(look.yaw, look.pitch);
@@ -516,219 +520,7 @@ namespace perlin::replay {
             return UpdateExportMenu(hud, fbW, fbH);
         if (editorUi.open)
             return UpdateEditor(hud, fbW, fbH);
-        const auto [scale, guiW, guiH] = ui::OverlayViewport(hud, fbW, fbH);
-        const ui::ReplayBarLayout layout = ui::ComputeReplayBarLayout(guiW, guiH);
-
-        bool escape = false;
-        if (inputManager.Pressed(Action::Pause)) {
-            if (replayUi.grab)
-                replayUi.grab = false;
-            else
-                escape = true;
-        }
-        const auto keyEdge = [&](int code) {
-            const bool down = input.IsKeyDown(code);
-            const bool edge = down && !replayUi.keyPrev[code & 255];
-            replayUi.keyPrev[code & 255] = down;
-            return edge;
-        };
-        const bool kSpace = keyEdge(Key::Space), kLeft = keyEdge('J'), kRight = keyEdge('L'),
-                   kM = keyEdge('M'), kC = keyEdge('C'), kK = keyEdge('K'), kI = keyEdge('I'),
-                   kO = keyEdge('O'), kTab = keyEdge(Key::Tab), kComma = keyEdge(Key::Comma),
-                   kPeriod = keyEdge(Key::Period);
-        const auto openMenu = [&](bool open) {
-            replayUi.menuOpen = open;
-            replayUi.openedAt = now;
-            replayUi.signature.clear();
-            replayUi.leftDown = true;
-            if (!open)
-                hud.Overlay().ClearOverlay();
-        };
-        if (escape)
-            openMenu(!replayUi.menuOpen);
-        if (kTab) {
-            replayUi.grab = !replayUi.grab;
-            SetStatus(replayUi.grab ? "Mouse captured - Tab or Esc to release" : "Mouse released");
-        }
-        const auto togglePlay = [&] {
-            TogglePlayback();
-            replayUi.signature.clear();
-        };
-        const auto setSpeed = [&](int idx) {
-            replayUi.speedIdx = std::clamp(idx, 0, kSpeedStepCount - 1);
-            replayCtl.SetSpeed(replayUi.baseSpeed = kSpeedSteps[replayUi.speedIdx]);
-            char speedText[32];
-            std::snprintf(speedText, sizeof speedText, "Speed %gx", kSpeedSteps[replayUi.speedIdx]);
-            SetStatus(speedText);
-        };
-        if (kSpace)
-            togglePlay();
-        if (kLeft)
-            replayCtl.Seek(replayCtl.TimeMs() - (input.IsKeyDown(Key::Shift) ? kFineJumpMs : kJumpMs));
-        if (kRight)
-            replayCtl.Seek(replayCtl.TimeMs() + (input.IsKeyDown(Key::Shift) ? kFineJumpMs : kJumpMs));
-        if (kComma)
-            setSpeed(replayUi.speedIdx - 1);
-        if (kPeriod)
-            setSpeed(replayUi.speedIdx + 1);
-        const auto cycleCamera = [&] {
-            replayCtl.cameraMode = NextCameraMode(replayCtl.cameraMode);
-            replayUi.signature.clear();
-            static const char* const names[] = {"Camera: free", "Camera: recorded player",
-                                                "Camera: keyframe path"};
-            SetStatus(names[static_cast<int>(replayCtl.cameraMode)]);
-        };
-        if (kC)
-            cycleCamera();
-        if (kK) {
-            if (input.IsKeyDown(Key::Shift)) {
-                if (timeline.RemoveNear(kCameraTrack, replayCtl.TimeMs(), kRemoveKeyToleranceMs)) {
-                    timelineDirty = true;
-                    SetStatus("Camera keyframe removed");
-                }
-            } else {
-                const CamKey ck = CurrentCameraKey();
-                timeline.SetCamera(ck);
-                timelineDirty = true;
-                if (timeline.camera.size() >= 2 && replayCtl.cameraMode != replay::CameraMode::Keyframes)
-                    replayCtl.cameraMode = replay::CameraMode::Keyframes;
-                SetStatus("Camera keyframe " + std::to_string(timeline.camera.size()) + " set at " +
-                          ui::FormatReplayTime(ck.tMs));
-            }
-        }
-        if (kI) {
-            replayUi.inMs = replayCtl.TimeMs();
-            SetStatus("In point set");
-        }
-        if (kO) {
-            replayUi.outMs = replayCtl.TimeMs();
-            SetStatus("Out point set");
-        }
-        const auto addMarker = [&] {
-            replayCtl.AddPlaybackMarker("Marker " + std::to_string(replayCtl.Markers().size() + 1),
-                                        static_cast<uint32_t>(replayCtl.TimeMs()));
-            replayUi.dirty = true;
-            SetStatus("Marker added at " + ui::FormatReplayTime(replayCtl.TimeMs()));
-        };
-        if (kM)
-            addMarker();
-
-        if (!replayUi.status.empty() && now > replayUi.statusUntil) {
-            replayUi.status.clear();
-            replayUi.signature.clear();
-        }
-        ui::ReplayBarModel model;
-        model.open = replayUi.menuOpen;
-        model.paused = replayCtl.Paused();
-        model.ended = replayCtl.AtEnd();
-        model.catching = replayCtl.CatchingUp();
-        model.hideHud = replayUi.hideHud;
-        model.hudShown = !options.showHud;
-        model.cameraMode = static_cast<int>(replayCtl.cameraMode);
-        model.timeMs = replayCtl.TimeMs();
-        model.durationMs = replayCtl.DurationMs();
-        model.scrubMs = replayUi.scrubbing ? replayUi.scrubMs : -1.0;
-        model.speed = replayCtl.Speed();
-        model.inMs = replayUi.inMs;
-        model.outMs = replayUi.outMs;
-        model.title = replayCtl.Meta().name;
-        model.status = replayUi.status;
-        for (const replay::CamKey& ck : timeline.camera)
-            model.keys.push_back({ck.tMs, kCameraTrack});
-        for (const replay::ValueKey& vk : timeline.speed)
-            model.keys.push_back({vk.tMs, kSpeedTrack});
-        for (const replay::ValueKey& vk : timeline.timeOfDay)
-            model.keys.push_back({vk.tMs, kTimeOfDayTrack});
-        for (const replay::Marker& m : replayCtl.Markers())
-            model.markers.push_back({static_cast<double>(m.timeMs), m.color, m.name});
-        std::string signature =
-            std::to_string(guiW) + "x" + std::to_string(guiH) + (model.open ? "O" : "c") +
-            (model.paused ? "P" : "p") + (model.ended ? "E" : "e") + (model.catching ? "S" : "s") +
-            (model.hideHud ? "H" : "h") + (model.hudShown ? "U" : "u") + std::to_string(model.cameraMode) +
-            "|" + std::to_string(static_cast<long long>(model.timeMs / (model.open ? 100.0 : 1000.0))) + "|" +
-            std::to_string(static_cast<long long>(model.scrubMs)) + "|" + std::to_string(model.speed) + "|" +
-            std::to_string(model.inMs) + "|" + std::to_string(model.outMs) + "|" + model.status + "|" +
-            std::to_string(model.markers.size()) + "k" + std::to_string(model.keys.size());
-        if (signature != replayUi.signature || !hud.Overlay().HasOverlay()) {
-            replayUi.signature = signature;
-            std::string error;
-            if (!hud.Overlay().SetOverlay(ui::BuildReplayBar(model, guiW, guiH), error))
-                Log("ui", "replay bar: {}", error);
-        }
-        const float mx = input.MouseX() / static_cast<float>(scale),
-                    my = input.MouseY() / static_cast<float>(scale);
-        hud.Overlay().MouseMove(mx, my);
-        hud.UpdateOverlay(fbW, fbH, options.guiScale);
-        if (!replayUi.menuOpen) {
-            replayUi.leftDown = false;
-            return true;
-        }
-
-        const bool down = input.IsMouseDown(Mouse::Left);
-        const std::string hover = hud.Overlay().OverlayHover();
-        if (down && !replayUi.leftDown && hover == ui::kRbTrack) {
-            replayUi.scrubbing = true;
-        }
-        if (replayUi.scrubbing) {
-            const double frac = std::clamp(
-                (static_cast<double>(mx) - layout.trackX) / std::max(1.0f, layout.trackW), 0.0, 1.0);
-            replayUi.scrubMs = frac * replayCtl.DurationMs();
-            if (!down) {
-                replayUi.scrubbing = false;
-                replayCtl.Seek(replayUi.scrubMs);
-                replayUi.lastScrubSeekMs = -1e9;
-                replayUi.signature.clear();
-            } else {
-                if (std::fabs(replayUi.scrubMs - replayUi.lastScrubSeekMs) > kSeekDragMinMs &&
-                    now - replayUi.lastScrubAt > kSeekDragMinInterval) {
-                    replayCtl.Seek(replayUi.scrubMs);
-                    replayUi.lastScrubSeekMs = replayUi.scrubMs;
-                    replayUi.lastScrubAt = now;
-                }
-                if (static_cast<long long>(replayUi.scrubMs) / 100 !=
-                    static_cast<long long>(model.scrubMs) / 100)
-                    replayUi.signature.clear();
-            }
-        } else if (!down && replayUi.leftDown && now - replayUi.openedAt > kClickGrace) {
-            if (hover == ui::kRbPlay) {
-                togglePlay();
-            } else if (hover == ui::kRbBack) {
-                replayCtl.Seek(replayCtl.TimeMs() - kJumpMs);
-            } else if (hover == ui::kRbFwd) {
-                replayCtl.Seek(replayCtl.TimeMs() + kJumpMs);
-            } else if (hover == ui::kRbSlower) {
-                setSpeed(replayUi.speedIdx - 1);
-            } else if (hover == ui::kRbFaster) {
-                setSpeed(replayUi.speedIdx + 1);
-            } else if (hover == ui::kRbSpeed) {
-                setSpeed(kNormalSpeedIndex);
-            } else if (hover == ui::kRbCamera) {
-                cycleCamera();
-            } else if (hover == ui::kRbMarker) {
-                addMarker();
-            } else if (hover == ui::kRbHud) {
-                replayUi.hideHud = !replayUi.hideHud;
-                replayUi.signature.clear();
-            } else if (hover == ui::kRbOptions) {
-                host.OpenPauseOptions(now);
-                hud.Overlay().ClearOverlay();
-            } else if (hover == ui::kRbExit) {
-                ExitPlayback(hud);
-                return true;
-            } else if (hover == ui::kRbExport) {
-                ExportOpenMenu();
-                return true;
-            } else if (hover == ui::kRbKeyframes) {
-                editorUi.open = true;
-                editorUi.openedAt = now;
-                editorUi.leftDown = true;
-                editorUi.signature.clear();
-                hud.Overlay().ClearOverlay();
-                return true;
-            }
-        }
-        replayUi.leftDown = down;
-        return true;
+        return UpdateWatch(hud, fbW, fbH);
     }
 
     void Studio::ToggleRecording(bool start) {

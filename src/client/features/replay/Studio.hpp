@@ -1,6 +1,7 @@
 #pragma once
 #include "client/ui/Scrollbar.hpp"
 #include "client/ui/ReplayEditorLayout.hpp"
+#include "client/ui/ReplayWatch.hpp"
 #include "client/systems/replay/EditorHistory.hpp"
 #include "client/systems/replay/EditorCameraInput.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
@@ -16,6 +17,7 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
+#include "client/systems/replay/ClipOptions.hpp"
 #include "client/systems/replay/ExportConfig.hpp"
 #include "client/systems/replay/ExportForm.hpp"
 #include "client/systems/replay/Ffmpeg.hpp"
@@ -118,13 +120,17 @@ namespace perlin::replay {
             return exportJob.active;
         }
         bool MenuOpen() const {
-            return exportUi.open;
+            return exportUi.open || clipUi.open;
         }
         bool WantsKeyboard() const {
             return exportUi.open && !exportUi.focus.empty();
         }
         bool EditorVisible() const {
             return editorUi.open && !editorUi.cleanPreview;
+        }
+        // The world fills the window and the controls lie on top of it.
+        bool Watching() const {
+            return replayCtl.Playing() && !editorUi.open && !exportUi.open && !exportJob.active;
         }
         int GuiScaleOption(int w, int h) const {
             return replayCtl.Playing() && (exportUi.open || EditorVisible()) && !exportJob.active &&
@@ -133,7 +139,7 @@ namespace perlin::replay {
                        : options.guiScale;
         }
         bool HidesHud() const {
-            return replayCtl.Playing() && replayUi.hideHud;
+            return replayCtl.Playing() && (Watching() ? watchUi.hideHud : replayUi.hideHud);
         }
         bool ShowsPlayers() const {
             return replayUi.showPlayers;
@@ -213,7 +219,6 @@ namespace perlin::replay {
         bool EditorKeyEdge(int code);
         void EditorSeek(const EditorFrame& f, double ms, bool force);
         void TogglePlayback();
-        static CameraMode NextCameraMode(CameraMode mode);
         void EditorGoToView(const CamKey& key);
         void AdoptCameraKey(const CamKey& key);
         void EditorOpenOptions(const EditorFrame& f);
@@ -231,6 +236,27 @@ namespace perlin::replay {
         void EditorSideAction(const EditorFrame& f, const std::string& id);
         void EditorDrag(const EditorFrame& f);
         void EditorFinishDrag();
+        static CameraMode NextCameraMode(CameraMode mode);
+        void OpenWatch();
+        void OpenEditor();
+        void ShowControls(TimePoint now);
+        bool UpdateWatch(ui::Hud& hud, int fbW, int fbH);
+        ui::WatchModel DescribeWatch(const std::string& hover) const;
+        bool WatchKeys(ui::Hud& hud, TimePoint now);
+        bool WatchHit(ui::Hud& hud, const std::string& id);
+        void WatchDrag(double pointedMs, TimePoint now, bool down);
+        void AddWatchMarker();
+        void SetPlaySpeed(int index);
+        ui::watch::View CurrentView() const;
+        void SetView(ui::watch::View view);
+        double ClipStart() const;
+        double ClipEnd() const;
+        void SetClip(double startMs, double endMs);
+        void OpenClip();
+        void CloseClip();
+        void SaveClip();
+        bool ClipHit(const std::string& id);
+        void DrawClip(ui::Hud& hud, ui::SceneDoc& doc, int guiW, int guiH);
         void RestoreVisibility();
         void CaptureEditorSettings(Timeline& state) const;
         Timeline EditorState() const;
@@ -248,10 +274,12 @@ namespace perlin::replay {
         struct ExportRequest {
             replay::ExportConfig cfg;
             bool screenshot = false;
+            bool keepsView = false; // shows what the screen shows, also when the replay has a camera path
         };
 
         bool UpdateExportMenu(ui::Hud& hud, int fbW, int fbH);
         void ExportOpenMenu();
+        void UsePlayableCodec(ExportConfig& config);
         bool ExportStart(const ExportRequest& req);
         void ExportFinish(bool cancelled, const std::string& error);
         void ExportWriterLoop();
@@ -283,7 +311,7 @@ namespace perlin::replay {
 
         struct ReplayUi {
             bool menuOpen = true, grab = false, hideHud = true, camInit = false, leftDown = false,
-                 scrubbing = false, dirty = false;
+                 dirty = false, statusOpensFolder = false;
             glm::vec3 flyVel{0.0f};
             EditorCameraInput cameraInput;
             bool cameraActive = false, keysMove = false, focused = true;
@@ -298,6 +326,21 @@ namespace perlin::replay {
             bool keyPrev[256] = {};
             float roll = 0, fovOverride = -1;
         } replayUi;
+        struct WatchUi {
+            enum class Drag { Idle, Seek, Start, End } drag = Drag::Idle;
+            bool speeds = false, onPanel = false, hideHud = false;
+            float mouseX = 0, mouseY = 0;
+            double previewEndMs = -1; // the clip plays once and its window comes back
+            TimePoint usedAt;
+        } watchUi;
+        struct ClipPicture;
+        struct ClipUi {
+            bool open = false, loaded = false;
+            ClipOptions options;
+            std::shared_ptr<ClipPicture> capture;
+            std::string picture, status;
+        } clipUi;
+        PerspectiveMode playerPerspective = PerspectiveMode::FirstPerson;
         replay::Timeline timeline;
         std::optional<replay::Timeline> projectTimeline; // set while a shot replaces it
         bool timelineDirty = false;

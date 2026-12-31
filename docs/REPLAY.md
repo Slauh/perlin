@@ -1,9 +1,19 @@
 # Perlin replays
 
 * **Record**: pause menu -> *Start Replay* / *Stop Replay* (side by side; the inactive one is locked). Recording can start mid-game: the world, entities and players are reconstructed from a state cache. Files go to `<data dir>/replays/*.perlinreplay` (a zip: `metadata.json`, `chunk_N.bin`, optional `thumbnail.png`, `editor.json`). Drop a `.perlinreplay` on the window to import it.
-* **Play**: title screen -> *Replays*. Opens Replay Studio directly. See the workspace section below for controls.
+* **Play**: title screen -> *Replays*. The replay opens to be watched and plays at once. See *Watching* below.
 * **Keyframes** (Studio -> Keys): camera path (position, rotation, roll, FOV), playback speed (timelapse/slow motion), time of day (with freeze). Smooth, linear, hold and ease interpolation. Stored in `editor.json` inside the replay.
 * **Export** (Studio -> Export): any resolution up to 16384, any frame rate (e.g. `23.976`, `30000/1001`, `144`), 1-4x supersampling, range (whole / in-out / custom), hide GUI, file name template, output folder, screenshot, queue. Video is encoded by FFmpeg libraries linked into Perlin. No separate executable is shipped or needed for normal video exports. Formats: MP4, MKV, WebM, MOV, AVI, MXF, TS, FLV, OGV, GIF, WebP, APNG and PNG/JPEG/BMP/TIFF/EXR/WebP sequences, plus *Custom* where any ffmpeg encoder/muxer/extension/extra arguments can be typed in. PNG sequences work without ffmpeg.
+
+## Watching
+
+The world fills the window. The controls lie at the bottom and go away after three seconds without the mouse; Esc, a click or any of the keys below brings them back.
+
+- **Track**: click or drag to go somewhere else. The two green handles mark the clip; without a choice it is the whole replay. Kills and deaths of the recorded player show as skulls, other markers as small ticks.
+- **View**: *Player* (through their eyes), *Behind* (from behind them), *Free* (WASD flies, hold the right mouse button to look around), and *Film* once the replay has cameras of its own.
+- **Save clip** opens a small window: shape (16:9, 9:16, 1:1), 720p, 1080p or 4K, 30, 60 or 120 frames per second, game sound and HUD. It shows about how large the file gets and saves an MP4 of the view one is looking at. The other settings of an export are under *Edit* > *Export*.
+- **Edit** opens the Studio, for films with moving cameras, music and text.
+- **Keys**: Space plays and pauses, J/L or the arrow keys move five seconds (with Shift one second), I and O set the start and end of the clip, 1/2/3 or C change the view, H shows the HUD, comma and period change the speed, M adds a marker, E opens the Studio, Esc leaves.
 
 ## FFmpeg and platform encoders
 
@@ -39,7 +49,7 @@ An export records the game sound along with the picture (Export > Output > *Game
 
 ## Replay Studio workspace
 
-Opening a replay takes you directly into Studio, paused at the beginning. New projects open the **Start** inspector with a short guide; existing projects open **Keys**. Drag the top edge of the timeline or the left edge of the inspector to resize the docks. **Panel** hides the inspector. **Preview** (P) hides the editor. P or Esc restores it. From the editor, **Exit** or Esc saves the project and returns to the replay list. If the camera is captured or a drag is active, Esc releases it first. The Fit viewport displays the complete camera frame on supported GPU backends; Fill crops the existing full-window render. The editor uses its own DPI-aware scale, separate from gameplay GUI scale.
+*Edit* on the watch screen opens the Studio. New projects open the **Start** inspector with a short guide; existing projects open **Keys**. Drag the top edge of the timeline or the left edge of the inspector to resize the docks. **Panel** hides the inspector. **Preview** (P) hides the editor. P or Esc restores it. From the editor, **Exit** or Esc saves the project and returns to the replay list. If the camera is captured or a drag is active, Esc releases it first. The Fit viewport displays the complete camera frame on supported GPU backends; Fill crops the existing full-window render. The editor uses its own DPI-aware scale, separate from gameplay GUI scale.
 
 - Start by clicking the timeline ruler, flying the free camera with WASD, holding RMB in the viewport to look around and to go up and down with Space/Shift, then releasing RMB and pressing K or **+ Key**. Move to a later time, create another pose and choose **Play camera path**. Export uses camera keys when present. Tab toggles mouse capture.
 - **Keys** edits camera position, easing, FOV and roll; **Scene** controls HUD, entities, players, nametags, fog, weather and daylight. Speed and daylight tracks appear automatically when used, or select **Tracks** to show all tracks.

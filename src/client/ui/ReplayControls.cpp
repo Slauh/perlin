@@ -13,12 +13,6 @@ namespace perlin::ui {
         std::string N(int v) {
             return std::to_string(v);
         }
-        std::string Hex(unsigned rgb) {
-            char buf[16];
-            std::snprintf(buf, sizeof buf, "#%06x", rgb & 0xFFFFFFu);
-            return buf;
-        }
-
         void Button(SceneBuilder& d, const std::string& id, float x, float y, float w,
                     const std::string& label, bool on = false, bool off = false) {
             SceneNode& n = kit::Button(d, id, x, y, w, kit::Plain(label), off);
@@ -45,106 +39,6 @@ namespace perlin::ui {
             doc.scene.theme = Theme::Replay;
             return doc;
         }
-    }
-
-    ReplayBarLayout ComputeReplayBarLayout(int guiW, int guiH) {
-        ReplayBarLayout l;
-        l.h = 62;
-        l.w = static_cast<float>(guiW);
-        l.x = 0;
-        l.y = static_cast<float>(guiH) - l.h;
-        l.trackX = 40;
-        l.trackW = static_cast<float>(guiW) - 80;
-        l.trackY = l.y + 17;
-        l.trackH = 10;
-        return l;
-    }
-
-    SceneDoc BuildReplayBar(const ReplayBarModel& m, int guiW, int guiH) {
-        SceneDoc doc = ReplayDoc(guiW, guiH);
-        SceneBuilder d(doc.scene.nodes);
-        const ReplayBarLayout l = ComputeReplayBarLayout(guiW, guiH);
-        const std::string shown =
-            FormatReplayTime(m.scrubMs >= 0 ? m.scrubMs : m.timeMs) + " / " + FormatReplayTime(m.durationMs);
-        if (m.hudShown)
-            return doc;
-        if (!m.open) {
-            std::string line = std::string(m.paused ? "Paused  " : "") + shown +
-                               (m.catching ? "  (seeking...)" : "") + "   Esc: replay controls";
-            if (!m.status.empty())
-                line = m.status + "   " + line;
-            Text(d, 4, static_cast<float>(guiH) - 11, static_cast<float>(guiW) - 8, line, "gray");
-            return doc;
-        }
-        Rect(d, l.x, l.y, l.w, l.h, "#000000b4", 3);
-        Rect(d, l.x, l.y, l.w, 1, "#ffffff55", 4);
-        Text(d, 6, l.y + 5, l.w / 2, m.title.empty() ? "Replay" : m.title, "yellow");
-        Text(d, l.w / 2, l.y + 5, l.w / 2 - 6, m.status.empty() ? shown : m.status + "   " + shown, "",
-             "right");
-        Rect(d, l.trackX - 1, l.trackY - 1, l.trackW + 2, l.trackH + 2, "#000000", 5);
-        Rect(d, l.trackX, l.trackY, l.trackW, l.trackH, "#3a3a3a", 5);
-        const double dur = std::max(1.0, m.durationMs);
-        const auto xAt = [&](double t) {
-            return l.trackX + static_cast<float>(std::clamp(t / dur, 0.0, 1.0)) * l.trackW;
-        };
-        if (m.inMs >= 0 || m.outMs >= 0) {
-            const float a = xAt(m.inMs >= 0 ? m.inMs : 0.0), b = xAt(m.outMs >= 0 ? m.outMs : dur);
-            Rect(d, a, l.trackY, b - a, l.trackH, "#3d5a7a", 5);
-        }
-        const double cur = m.scrubMs >= 0 ? m.scrubMs : m.timeMs;
-        Rect(d, l.trackX, l.trackY, xAt(cur) - l.trackX, l.trackH, "#6b8f4e", 5);
-        for (const auto& k : m.keys)
-            Rect(d, xAt(k.timeMs) - 2, l.trackY + 3, 5, 5,
-                 k.track == 0 ? "#ffd84d" : (k.track == 1 ? "#4dc3ff" : "#ff7a4d"), 7);
-        for (const auto& mk : m.markers)
-            Rect(d, xAt(mk.timeMs) - 1, l.trackY - 3, 3, l.trackH + 6, Hex(mk.color), 7);
-        Rect(d, xAt(cur) - 1, l.trackY - 3, 3, l.trackH + 6, "#ffffff", 8);
-        Text(d, 4, l.trackY + 1, 34, FormatReplayTime(cur), "gray");
-        Text(d, l.trackX + l.trackW + 4, l.trackY + 1, 34, FormatReplayTime(m.durationMs), "gray");
-        kit::Box(d, l.trackX - 3, l.trackY - 5, l.trackW + 6, l.trackH + 10, "", kRbTrack, "9");
-
-        struct B {
-            const char* id;
-            std::string label;
-            bool on = false;
-        };
-        char speedBuf[32];
-        if (m.speed >= 1.0 && std::fabs(m.speed - std::round(m.speed)) < 0.001)
-            std::snprintf(speedBuf, sizeof speedBuf, "%.0fx", m.speed);
-        else
-            std::snprintf(speedBuf, sizeof speedBuf, "%gx", m.speed);
-        const char* camLabel =
-            m.cameraMode == 0 ? "Cam: Free" : (m.cameraMode == 1 ? "Cam: Player" : "Cam: Path");
-        const std::vector<B> row = {
-            {kRbBack, "-5s"},         {kRbPlay, m.paused || m.ended ? "Play" : "Pause"},
-            {kRbFwd, "+5s"},          {kRbSlower, "-"},
-            {kRbSpeed, speedBuf},     {kRbFaster, "+"},
-            {kRbCamera, camLabel},    {kRbMarker, "Marker"},
-            {kRbKeyframes, "Editor"}, {kRbHud, m.hideHud ? "HUD: Off" : "HUD: On", !m.hideHud},
-            {kRbExport, "Export"},    {kRbOptions, "Options"},
-            {kRbExit, "Exit"},
-        };
-        std::vector<float> widths;
-        float total = 0;
-        for (const B& b : row) {
-            const float w = static_cast<float>(std::max(20, text::DefaultTextWidth(b.label) + 12));
-            widths.push_back(w);
-            total += w;
-        }
-        const float gap = 3;
-        total += gap * static_cast<float>(row.size() - 1);
-        const float avail = static_cast<float>(guiW) - 8;
-        const float scale = total > avail ? (avail - gap * static_cast<float>(row.size() - 1)) /
-                                                (total - gap * static_cast<float>(row.size() - 1))
-                                          : 1.0f;
-        float x = std::max(4.0f, (static_cast<float>(guiW) - std::min(total, avail)) / 2.0f);
-        const float y = l.y + 36;
-        for (size_t i = 0; i < row.size(); i++) {
-            const float w = std::floor(widths[i] * scale);
-            Button(d, row[i].id, x, y, w, row[i].label, row[i].on);
-            x += w + gap;
-        }
-        return doc;
     }
 
     PanelLayout ComputePanelLayout(const PanelModel& m, int guiW, int guiH) {

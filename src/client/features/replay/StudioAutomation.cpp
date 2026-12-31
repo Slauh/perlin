@@ -177,6 +177,9 @@ namespace perlin::replay {
             error = "Could not open replay (invalid or unsupported archive)";
             return false;
         }
+        // Scripts expect a replay that waits for them.
+        replayCtl.SetPaused(true);
+        replayCtl.cameraMode = CameraMode::Free;
         return true;
     }
 

@@ -1,0 +1,290 @@
+#include "client/ui/ReplayWatch.hpp"
+
+#include "client/ui/ReplayControls.hpp"
+#include "client/ui/ReplayKit.hpp"
+#include "util/TextMetrics.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string_view>
+
+namespace perlin::ui {
+    namespace {
+        using namespace studio;
+
+        constexpr float kMargin = 8, kInset = 6, kRowHeight = 18, kGap = 7;
+        constexpr float kSaveWidth = 94, kSpeedWidth = 34, kIconWidth = 24, kStepWidth = 20;
+        constexpr float kTrackHeight = 4;
+        constexpr const char* kDeathColor = "#ff7a6e";
+        constexpr Segment kViews[] = {{"Player", 42}, {"Behind", 42}, {"Free", 34}, {"Film", 34}};
+
+        std::span<const Segment> Views(const WatchModel& m) {
+            return std::span(kViews).first(m.film ? 4 : 3);
+        }
+
+        float TextWidth(const std::string& text) {
+            return static_cast<float>(text::DefaultTextWidth(text));
+        }
+
+        struct Row {
+            float time, views, speed, right;
+        };
+        // Where the parts of the button row start when they all stand in one line.
+        Row OneRow(const WatchModel& m, float left) {
+            Row row{};
+            row.time = left + kIconWidth + 2 + kStepWidth + 2 + kStepWidth + kGap;
+            const float times =
+                TextWidth(FormatReplayTime(m.durationMs) + " / " + FormatReplayTime(m.durationMs));
+            row.views = row.time + times + kGap;
+            row.speed = row.views + ChoiceWidth(Views(m)) + kGap;
+            row.right = row.speed + kSpeedWidth + 2 + kIconWidth;
+            return row;
+        }
+
+        const char* TipOf(const std::string& id) {
+            constexpr std::pair<std::string_view, const char*> tips[] = {
+                {watch::kBack, "Leave the replay"},
+                {watch::kEdit, "Make a film: moving cameras, music, text"},
+                {watch::kRewind, "5 seconds back"},
+                {watch::kForward, "5 seconds on"},
+                {watch::kStart, "Start of the clip"},
+                {watch::kEnd, "End of the clip"},
+                {"w_view:0", "Through the eyes of the player"},
+                {"w_view:1", "From behind the player"},
+                {"w_view:2", "Fly around: WASD, hold the right mouse button to look"},
+                {"w_view:3", "Your own cameras"},
+                {watch::kSpeed, "Speed"},
+                {watch::kHud, "Hearts, hotbar and chat"},
+                {watch::kSave, "Save the green part as a video"},
+            };
+            const auto* tip = std::ranges::find(tips, id, &std::pair<std::string_view, const char*>::first);
+            return tip == std::end(tips) ? nullptr : tip->second;
+        }
+
+        void Note(SceneBuilder& d, float center, float y, const std::string& text, int guiW, int z) {
+            const float w = std::min(TextWidth(text) + 10, static_cast<float>(guiW) - 4);
+            const float x = std::clamp(std::floor(center - w / 2), 2.0f, static_cast<float>(guiW) - w - 2);
+            Panel(d, x, y, w, 14, z);
+            Text(d, x + 5, y + 3, w - 9, text, kTextColor, "left", z + 1);
+        }
+
+        void DrawTop(SceneBuilder& d, const WatchModel& m, int guiW) {
+            constexpr int bands = 6;
+            for (int i = 0; i < bands; ++i) {
+                char color[16];
+                std::snprintf(color, sizeof color, "#000000%02x", 0x78 * (bands - i) / bands);
+                Fill(d, 0, static_cast<float>(i * 5), static_cast<float>(guiW), 5, color, 2);
+            }
+            Button(d, watch::kBack, 6, 6, 20, kRowHeight, "", {.icon = icon::kBack});
+            const float edit = static_cast<float>(guiW) - 52;
+            Text(d, 32, 6, edit - 38, m.title.empty() ? "Replay" : m.title);
+            Text(d, 32, 16, edit - 38, m.date, kDimColor);
+            Button(d, watch::kEdit, edit, 6, 46, kRowHeight, "Edit", {.icon = icon::kEdit});
+        }
+
+        void DrawTrack(SceneBuilder& d, const WatchModel& m, const WatchLayout& l) {
+            const auto at = [&](double time) {
+                return std::round(l.XAt(time, m.durationMs));
+            };
+            Fill(d, l.trackX - 1, l.trackY - 1, l.trackW + 2, kTrackHeight + 2, kEdgeColor, 12);
+            Fill(d, l.trackX, l.trackY, l.trackW, kTrackHeight, "#3c3e45", 13);
+            const float played = at(m.timeMs), start = at(m.startMs), end = at(m.endMs);
+            Fill(d, l.trackX, l.trackY, played - l.trackX, kTrackHeight, "#c9ccd3", 14);
+            Fill(d, start, l.trackY, end - start, kTrackHeight, kGreen, 15);
+            for (const auto& mark : m.marks) {
+                if (mark.Fight())
+                    Icon(d, at(mark.timeMs) - 6, l.trackY - 10, icon::kKill,
+                         mark.name == "Kill" ? kKillColor : kDeathColor, 16);
+                else
+                    Fill(d, at(mark.timeMs) - 1, l.trackY - 4, 2, 3, kDimColor, 16);
+            }
+            kit::Box(d, l.trackX - 4, l.trackY - 6, l.trackW + 8, kTrackHeight + 10, "", watch::kTrack, "17");
+            Fill(d, played - 2, l.trackY - 4, 5, 12, kEdgeColor, 18);
+            Fill(d, played - 1, l.trackY - 3, 3, 10, kTextColor, 19);
+            const auto handle = [&](const char* id, float x) {
+                const bool hot = m.hover == id;
+                Fill(d, x - 2, l.trackY - 4, 5, kTrackHeight + 8, kEdgeColor, 20);
+                Fill(d, x - 1, l.trackY - 3, 3, kTrackHeight + 6, hot ? kTextColor : kLightGreen, 21);
+                kit::Box(d, x - 4, l.trackY - 5, 9, kTrackHeight + 10, "", id, "22");
+            };
+            handle(watch::kStart, start);
+            handle(watch::kEnd, end);
+        }
+
+        void DrawButtons(SceneBuilder& d, const WatchModel& m, const WatchLayout& l) {
+            const float left = l.x + kInset;
+            const Row row = OneRow(m, left);
+            float y = l.trackY + 13;
+            const bool play = m.paused || m.ended;
+            Button(d, watch::kPlay, left, y, kIconWidth, kRowHeight, "",
+                   {.icon = play ? icon::kPlay : icon::kPause});
+            Button(d, watch::kRewind, left + kIconWidth + 2, y, kStepWidth, kRowHeight, "",
+                   {.icon = icon::kRewind});
+            Button(d, watch::kForward, left + kIconWidth + kStepWidth + 4, y, kStepWidth, kRowHeight, "",
+                   {.icon = icon::kForward});
+            const std::string now = FormatReplayTime(m.timeMs);
+            const float nowWidth = TextWidth(now + " ");
+            Text(d, row.time, y + 5, nowWidth + 2, now, m.seeking ? kDimColor : kTextColor);
+            Text(d, row.time + nowWidth, y + 5, row.views - row.time - nowWidth,
+                 "/ " + FormatReplayTime(m.durationMs), kDimColor);
+            const float speedX = l.twoRows ? l.x + l.w - kInset - kIconWidth - 2 - kSpeedWidth : row.speed;
+            Button(d, watch::kSpeed, speedX, y, kSpeedWidth, kRowHeight, SpeedText(m.speed),
+                   {.on = m.speeds || m.speed != 1});
+            Button(d, watch::kHud, speedX + kSpeedWidth + 2, y, kIconWidth, kRowHeight, "",
+                   {.icon = m.hud ? icon::kEye : icon::kEyeOff, .on = m.hud});
+            if (l.twoRows)
+                y += kRowHeight + 3;
+            Choice(d, watch::kView, l.twoRows ? left : row.views, y, kRowHeight, Views(m),
+                   static_cast<int>(m.view));
+            Button(d, watch::kSave, l.x + l.w - kInset - kSaveWidth, y, kSaveWidth, kRowHeight,
+                   "Save clip " + FormatReplayTime(m.endMs - m.startMs),
+                   {.icon = icon::kClip, .off = m.endMs <= m.startMs, .primary = true});
+            if (!m.speeds)
+                return;
+            constexpr float height = 14;
+            float top = l.y - 4 - height * static_cast<float>(m.speedSteps.size());
+            for (size_t i = 0; i < m.speedSteps.size(); ++i, top += height)
+                Button(d, std::string(watch::kSpeedChoice) + ":" + std::to_string(i), speedX, top,
+                       kSpeedWidth, height + 1, SpeedText(m.speedSteps[i]),
+                       {.on = m.speedSteps[i] == m.speed, .z = 28});
+        }
+
+        void DrawTip(SceneBuilder& d, const WatchModel& m, const WatchLayout& l, int guiW) {
+            const float y = l.y - 16;
+            if (m.hover == watch::kTrack && m.pointedMs >= 0) {
+                std::string text = FormatReplayTime(m.pointedMs);
+                const double reach = m.durationMs * 5 / std::max(1.0f, l.trackW);
+                for (const auto& mark : m.marks)
+                    if (std::abs(mark.timeMs - m.pointedMs) <= reach) {
+                        text = FormatReplayTime(mark.timeMs) + "  " + mark.name;
+                        break;
+                    }
+                Note(d, l.XAt(m.pointedMs, m.durationMs), y, text, guiW, 30);
+                return;
+            }
+            const char* tip = m.speeds ? nullptr : TipOf(m.hover);
+            if (!tip)
+                return;
+            if (m.hover == watch::kBack || m.hover == watch::kEdit)
+                Note(d, m.hover == watch::kBack ? 0 : static_cast<float>(guiW), 28, tip, guiW, 30);
+            else
+                Note(d, l.x + l.w / 2, y, tip, guiW, 30);
+        }
+
+        void DrawStatus(SceneBuilder& d, const WatchModel& m, const WatchLayout& l, int guiW, int guiH) {
+            if (m.status.empty())
+                return;
+            constexpr float folderWidth = 70;
+            const float extra = m.folder ? folderWidth + 4 : 0;
+            const float w = std::min(TextWidth(m.status) + 14 + extra, static_cast<float>(guiW) - 16);
+            const float x = std::floor((static_cast<float>(guiW) - w) / 2);
+            const float y = m.shown ? l.y - 42 : static_cast<float>(guiH) - 40;
+            Panel(d, x, y, w, 22, 25);
+            Text(d, x + 7, y + 7, w - 13 - extra, m.status, kTextColor, "left", 26);
+            if (m.folder)
+                Button(d, watch::kFolder, x + w - folderWidth - 3, y + 3, folderWidth, 16, "Open folder",
+                       {.z = 27});
+        }
+    }
+
+    std::string SpeedText(double speed) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%gx", speed);
+        return text;
+    }
+
+    double WatchLayout::TimeAt(float mouseX, double durationMs) const {
+        return std::clamp(static_cast<double>((mouseX - trackX) / std::max(1.0f, trackW)), 0.0, 1.0) *
+               durationMs;
+    }
+
+    float WatchLayout::XAt(double timeMs, double durationMs) const {
+        return trackX + static_cast<float>(std::clamp(timeMs / std::max(1.0, durationMs), 0.0, 1.0)) * trackW;
+    }
+
+    WatchLayout LayoutWatch(const WatchModel& m, int guiW, int guiH) {
+        WatchLayout l;
+        l.x = kMargin;
+        l.w = static_cast<float>(guiW) - 2 * kMargin;
+        l.twoRows = OneRow(m, l.x + kInset).right + kGap + kSaveWidth + kInset > l.x + l.w;
+        l.h = l.twoRows ? 67.0f : 46.0f;
+        l.y = static_cast<float>(guiH) - l.h - 6;
+        l.trackX = l.x + 10;
+        l.trackW = std::max(1.0f, l.w - 20);
+        l.trackY = l.y + 10;
+        return l;
+    }
+
+    void BuildWatch(SceneDoc& doc, const WatchModel& m, int guiW, int guiH) {
+        doc.scene.theme = Theme::Replay;
+        SceneBuilder d(doc.scene.nodes);
+        const WatchLayout l = LayoutWatch(m, guiW, guiH);
+        DrawStatus(d, m, l, guiW, guiH);
+        if (!m.shown)
+            return;
+        DrawTop(d, m, guiW);
+        Panel(d, l.x, l.y, l.w, l.h, 8, true);
+        DrawTrack(d, m, l);
+        DrawButtons(d, m, l);
+        DrawTip(d, m, l, guiW);
+    }
+
+    void BuildClip(SceneDoc& doc, const ClipModel& m, int guiW, int guiH) {
+        SceneBuilder d(doc.scene.nodes);
+        kit::Rect(d, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "#0000009e", "40", "",
+                  "c_shade");
+        constexpr float w = 272, h = 172, pictureW = 98, pictureH = 56;
+        const float x = std::floor((static_cast<float>(guiW) - w) / 2);
+        const float y = std::floor((static_cast<float>(guiH) - h) / 2);
+        Panel(d, x, y, w, h, 42);
+        Text(d, x + 10, y + 8, w - 20, "Save clip", kTextColor, "center", 45);
+        Fill(d, x + 2, y + 21, w - 4, 1, kLineColor, 45);
+
+        const float px = x + 11, py = y + 31;
+        Fill(d, px, py, pictureW, pictureH, kEdgeColor, 45);
+        const float inW = pictureW - 2, inH = pictureH - 2;
+        const float shownW = std::floor(std::min(inW, inH * m.pictureAspect));
+        const float shownH = std::floor(std::min(inH, inW / m.pictureAspect));
+        const float shownX = px + 1 + std::floor((inW - shownW) / 2);
+        const float shownY = py + 1 + std::floor((inH - shownH) / 2);
+        if (!m.picture.empty())
+            kit::Image(d, shownX, shownY, shownW, shownH, m.picture, "46");
+        else
+            Fill(d, shownX, shownY, shownW, shownH, kBackColor, 46);
+        const std::string length = FormatReplayTime(m.lengthMs);
+        const float lengthWidth = static_cast<float>(text::DefaultTextWidth(length)) + 7;
+        Fill(d, px + 1, py + pictureH - 11, lengthWidth, 10, "#0000008c", 47);
+        Text(d, px + 5, py + pictureH - 10, lengthWidth, length, kTextColor, "left", 48);
+
+        constexpr int z = 50;
+        Button(d, watch::kClipPlay, px + 39, py + 19, 20, 18, "", {.icon = icon::kPlay, .z = z});
+        char size[40];
+        const bool large = m.megabytes >= 1000;
+        std::snprintf(size, sizeof size, large ? "About %.1f GB" : "About %.0f MB",
+                      large ? m.megabytes / 1000 : std::max(1.0, m.megabytes));
+        Text(d, px, y + 93, pictureW, size, kDimColor, "center", z);
+        Checkbox(d, watch::kClipSound, x + 12, y + 108, 108, "Game sound", m.sound, z);
+        Checkbox(d, watch::kClipHud, x + 12, y + 124, 108, "Show the HUD", m.hud, z);
+
+        constexpr float choiceW = 47, choicesX = 122;
+        const auto row = [&](float top, const char* name, const char* id, std::span<const Segment> choices,
+                             int chosen) {
+            Text(d, x + choicesX, y + top, 140, name, kDimColor, "left", z);
+            Choice(d, id, x + choicesX, y + top + 10, 16, choices, chosen, z);
+        };
+        constexpr Segment shapes[] = {{"16:9", choiceW}, {"9:16", choiceW}, {"1:1", choiceW}};
+        constexpr Segment qualities[] = {{"720p", choiceW}, {"1080p", choiceW}, {"4K", choiceW}};
+        constexpr Segment rates[] = {{"30", choiceW}, {"60", choiceW}, {"120", choiceW}};
+        row(28, "Shape", watch::kClipShape, shapes, m.shape);
+        row(60, "Quality", watch::kClipQuality, qualities, m.quality);
+        row(92, "Frames per second", watch::kClipRate, rates, m.rate);
+
+        Fill(d, x + 2, y + h - 28, w - 4, 1, kLineColor, 45);
+        Button(d, watch::kClipCancel, x + 10, y + h - 23, 80, 17, "Cancel", {.z = z});
+        Button(d, watch::kClipSave, x + w - 120, y + h - 23, 110, 17, "Save video",
+               {.icon = icon::kDown, .primary = true, .z = z});
+        if (!m.status.empty())
+            Note(d, static_cast<float>(guiW) / 2, y + h + 4, m.status, guiW, 60);
+    }
+}
