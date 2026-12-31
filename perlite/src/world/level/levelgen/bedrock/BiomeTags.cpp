@@ -54,9 +54,9 @@ namespace perlin::server::bedrock {
              [](const BiomeTraits& b) {
                  return b.name.contains("jungle");
              }},
-            {"conifer",
+            {"taiga_land",
              [](const BiomeTraits& b) {
-                 return b.name.contains("taiga") || b.name == "grove";
+                 return b.name.contains("taiga");
              }},
             {"birch",
              [](const BiomeTraits& b) {
@@ -74,11 +74,13 @@ namespace perlin::server::bedrock {
              [](const BiomeTraits& b) {
                  return b.badlands;
              }},
-            {"rabbit_land", [](const BiomeTraits& b) {
+            {"rabbit_land",
+             [](const BiomeTraits& b) {
                  return OneOf(b, {"desert", "taiga", "flower_forest"}) ||
                         (b.snow && !OneOf(b, {"grove", "deep_frozen_ocean"}));
              }},
-            {"flower_meadow", [](const BiomeTraits& b) {
+            {"flower_meadow",
+             [](const BiomeTraits& b) {
                  return OneOf(b, {"meadow", "cherry_grove"});
              }},
             {"temperate_land",
@@ -90,9 +92,26 @@ namespace perlin::server::bedrock {
              [](const BiomeTraits& b) {
                  return b.generated && !OneOf(b, {"mushroom_fields", "deep_dark"});
              }},
-            {"horse_land",
+            {"horse_plains",
              [](const BiomeTraits& b) {
-                 return OneOf(b, {"plains", "sunflower_plains"}) || b.name.contains("savanna");
+                 return OneOf(b, {"plains", "sunflower_plains"});
+             }},
+            {"wolf_forest",
+             [](const BiomeTraits& b) {
+                 return b.name == "forest";
+             }},
+            {"extreme_hills",
+             [](const BiomeTraits& b) {
+                 return OneOf(b, {"windswept_hills", "windswept_gravelly_hills", "windswept_forest"});
+             }},
+            {"goat_peaks",
+             [](const BiomeTraits& b) {
+                 return OneOf(b, {"snowy_slopes", "jagged_peaks", "frozen_peaks"});
+             }},
+            {"frozen_land",
+             [](const BiomeTraits& b) {
+                 return OneOf(b, {"snowy_plains", "ice_spikes", "frozen_river", "snowy_slopes",
+                                  "jagged_peaks", "frozen_peaks"});
              }},
             {"mountain",
              [](const BiomeTraits& b) {

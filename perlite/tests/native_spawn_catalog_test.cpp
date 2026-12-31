@@ -51,6 +51,17 @@ int main() {
         !can("minecraft:pig", 192, "minecraft:grass_block", 7) ||
         can("minecraft:chicken", 192, "minecraft:grass_block", 15))
         return 12;
+    if (!can("minecraft:parrot", 21, "minecraft:grass_block", 7) ||
+        can("minecraft:parrot", 21, "minecraft:jungle_leaves", 15) ||
+        can("minecraft:ocelot", 21, "minecraft:podzol", 15) ||
+        !can("minecraft:goat", 184, "minecraft:snow", 15) ||
+        can("minecraft:goat", 3, "minecraft:stone", 15) || !can("minecraft:fox", 32, "minecraft:podzol", 7) ||
+        can("minecraft:horse", 1, "minecraft:podzol", 15) ||
+        !can("minecraft:wolf", 4, "minecraft:grass_block", 15) ||
+        can("minecraft:wolf", 27, "minecraft:grass_block", 15) ||
+        !can("minecraft:polar_bear", 46, "minecraft:ice", 15) ||
+        can("minecraft:polar_bear", 46, "minecraft:stone", 15))
+        return 13;
     const auto mobs = NativeMobRules();
     if (mobs.at("minecraft:slime").sizes.size() != 3 || mobs.at("minecraft:slime").sizes[0].health != 1 ||
         mobs.at("minecraft:magma_cube").sizes[2].variant != 4 ||
