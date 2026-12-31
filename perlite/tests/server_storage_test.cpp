@@ -276,6 +276,18 @@ static void PauseSaves(const fs::path& dir) {
     server.Stop();
 }
 
+static void DamagedLevelFile(const fs::path& dir) {
+    WorldStorage storage;
+    std::string error;
+    CHECK(storage.Open((dir / "damaged").string(), error));
+    LevelInfo info;
+    info.seed = 77;
+    CHECK(storage.SaveLevel(info) && storage.SaveLevel(info));
+    fs::resize_file(dir / "damaged" / "level.dat", 0);
+    LevelInfo back;
+    CHECK(storage.LoadLevel(back) && back.seed == 77);
+}
+
 int main() {
     RoundTripSections();
 
@@ -495,6 +507,7 @@ int main() {
         reopened.Stop();
     }
     PauseSaves(dir);
+    DamagedLevelFile(dir);
     fs::remove_all(dir, ec);
     if (g_failed) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failed);

@@ -673,8 +673,12 @@ namespace perlin::server {
     bool WorldStorage::LoadLevel(LevelInfo& info) const {
         nbt::Value root;
         uint32_t version = 0;
-        if (!ReadLevelDat(fs::path(dir) / "level.dat", root, version))
-            return false;
+        const fs::path level = fs::path(dir) / "level.dat", previous = fs::path(dir) / "level.dat_old";
+        if (!ReadLevelDat(level, root, version)) {
+            if (!ReadLevelDat(previous, root, version))
+                return false;
+            LogWarn("perlite", "level.dat of {} is damaged; using the one of the save before", dir);
+        }
         ReadLevelTags(root, info);
         return true;
     }
