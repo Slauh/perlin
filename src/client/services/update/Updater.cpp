@@ -229,23 +229,6 @@ namespace perlin::update {
             return fs::path(paths::DataDir()) / "update" / std::string(stable ? "stable" : "nightly");
         }
 
-        std::string LatestCommit() {
-            const http::Response r = http::Request(
-                "api.github.com", 443, true, "GET", "/repos/" + std::string(kRepo) + "/git/ref/tags/nightly",
-                {}, {}, {{"User-Agent", "Perlin-updater"}, {"Accept", "application/vnd.github+json"}}, 15);
-            if (r.status != 200)
-                return {};
-            const size_t object = r.body.find("\"object\"");
-            const size_t key = r.body.find("\"sha\"", object == std::string::npos ? 0 : object);
-            if (key == std::string::npos)
-                return {};
-            const size_t open = r.body.find('"', r.body.find(':', key) + 1);
-            const size_t close = r.body.find('"', open + 1);
-            return open == std::string::npos || close == std::string::npos
-                       ? std::string()
-                       : r.body.substr(open + 1, close - open - 1);
-        }
-
         bool Extract(const fs::path& zipPath, const fs::path& into) {
             mz_zip_archive zip{};
             FILE* file = nullptr;
@@ -404,10 +387,6 @@ namespace perlin::update {
                 (!manual && (AlreadyInstalled(false, sha == kCommit, sequence, PERLIN_UPDATE_RUN) ||
                              sequence <= State_().skipThrough))) {
                 Set(State::UpToDate, manual ? "Already installed" : "Up to date");
-                return;
-            }
-            if (!stable && !archived && sha != LatestCommit()) {
-                Set(State::Failed, "Nightly release is still publishing");
                 return;
             }
             const auto found = std::ranges::find_if(files->ArrayOrEmpty(), [&](const json::Value& file) {
