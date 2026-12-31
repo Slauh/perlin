@@ -403,20 +403,22 @@ namespace perlin::entity {
         return cache.texture;
     }
 
-    void EntityRenderer::RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in) {
+    void EntityRenderer::RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in,
+                                             const MenuScene* menu) {
+        BlockEntityPieces& pieces = menu ? menuBlockEntityPieces : blockEntityPieces;
         if (in.pluginCull)
             in.pluginCull->blocks.clear();
         if (!renderer)
             return;
         if (draws.empty()) {
-            blockEntityPieces = {};
+            pieces = {};
             return;
         }
         if (uiAssets.VanillaRoot().empty())
             return;
         ui::SyncFontTexture(*renderer, font, fontSync);
         fontTexture = fontSync.handle;
-        const bool packLit = renderer->JavaPackDrawing();
+        const bool packLit = renderer->JavaPackDrawing() && !menu;
         BlockEntityScene scene;
         scene.camera = in.camera;
         scene.frustum = in.frustum;
@@ -428,7 +430,7 @@ namespace perlin::entity {
         scene.font = &font;
         scene.signTextAvailable = fontTexture != 0 && !(in.pluginCull && !in.pluginCull->signText);
         scene.pluginCull = in.pluginCull;
-        const BlockEntityBatches& batches = BuildBlockEntityBatches(draws, scene, blockEntityPieces);
+        const BlockEntityBatches& batches = BuildBlockEntityBatches(draws, scene, pieces);
         // Signs may have drawn glyphs for the first time.
         ui::SyncFontTexture(*renderer, font, fontSync);
 
@@ -458,7 +460,14 @@ namespace perlin::entity {
                 draw.packKind = UiDraw::PackKind::BlockText;
             if (packLit)
                 draw.vertexLight = batch.light.data();
-            renderer->UiSubmit(UiLayer::World, draw);
+            if (menu) {
+                const glm::mat4 model = glm::translate(menu->toScreen, glm::vec3(-menu->origin));
+                std::copy_n(&model[0][0], 16, draw.model);
+                draw.material = DrawMaterial::Entity;
+                draw.scissor = true;
+                std::ranges::copy(menu->clip, draw.scissorRect);
+            }
+            renderer->UiSubmit(menu ? menu->layer : UiLayer::World, draw);
         };
         for (const auto& [texture, batch] : batches.models)
             if (!batch.overlay)
