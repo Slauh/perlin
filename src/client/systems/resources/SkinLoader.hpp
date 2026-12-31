@@ -1,4 +1,6 @@
 #pragma once
+#include "client/systems/resources/SkinModel.hpp"
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -26,11 +28,16 @@ namespace perlin {
         bool perlinBadge = false;
         std::shared_ptr<const std::vector<uint8_t>> capeFrames;
         bool providerCape = false;
+        // Only this player sees it. The game leaves the models of packs a player adds out of its packets.
+        SkinModel model;
         bool hasSkin() const {
             return !skinRgba.empty();
         }
         bool hasCape() const {
             return !capeRgba.empty();
+        }
+        bool hasModel() const {
+            return !model.json.empty();
         }
     };
 

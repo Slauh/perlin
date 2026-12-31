@@ -251,6 +251,8 @@ namespace {
     const char* WebImportTypes(std::string_view kind, bool image) {
         if (kind == "screenshot")
             return ".png,.bmp,.jpg,.jpeg";
+        if (kind == "skin")
+            return ".png,.json,.mcpack,.zip";
         if (kind == "replay_media")
             return "image/*,audio/*,video/*";
         if (image)
@@ -299,7 +301,7 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
     if (args.headless)
         return false;
 #if defined(__EMSCRIPTEN__) || defined(SDL_PLATFORM_ANDROID)
-    const bool image = kind == "skin" || kind == "cape";
+    const bool image = kind == "cape";
 #endif
 #if defined(PERLIN_IOS)
     return perlin::ios::PickDocument(kind, [this, kind](const char* source) {
@@ -371,7 +373,8 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
     if (kind == "skin" || kind == "cape") {
         SDL_RunOnMainThread(
             [](void* userdata) {
-                static const SDL_DialogFileFilter images[] = {{"PNG image", "png"}};
+                static const SDL_DialogFileFilter images[] = {
+                    {"Skins, models and skin packs", "png;json;mcpack;zip"}};
                 SDL_ShowOpenFileDialog(
                     [](void* context, const char* const* files, int) {
                         if (!files)

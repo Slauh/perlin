@@ -146,7 +146,7 @@ namespace perlin::worldview {
                 if (liveHandSkin.skinId != own.skinId || liveHandSkin.slimArms != own.slimArms) {
                     liveHandSkin = own;
                     ValidateSkinAlpha(liveHandSkin.skinRgba, liveHandSkin.skinWidth, liveHandSkin.skinHeight,
-                                      false);
+                                      own.hasModel());
                 }
                 handSkin = &liveHandSkin;
 

@@ -52,7 +52,4 @@ namespace perlin::entity::policy {
                          std::string(folder).append(material).append("_baby")};
     }
 
-    inline bool ClassicName(std::string_view name) {
-        return name.empty() || name == "geometry.humanoid.custom" || name == "geometry.humanoid.customSlim";
-    }
 }

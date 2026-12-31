@@ -25,9 +25,22 @@ namespace perlin::screen {
 
         std::string StampOf(const std::string& path) {
             std::error_code e;
-            return std::to_string(static_cast<unsigned long long>(fsys::file_size(path, e))) + ":" +
-                   std::to_string(
-                       static_cast<long long>(fsys::last_write_time(path, e).time_since_epoch().count()));
+            const auto written = [&e](const fsys::path& file) {
+                return std::to_string(
+                    static_cast<long long>(fsys::last_write_time(file, e).time_since_epoch().count()));
+            };
+            std::string stamp = std::to_string(static_cast<unsigned long long>(fsys::file_size(path, e))) +
+                                ":" + written(path);
+            if (const auto model = SkinModelPath(path); !path.empty() && fsys::exists(model, e))
+                stamp += ":" + written(model);
+            return stamp;
+        }
+
+        // The model of a removed skin goes with its picture.
+        void PutModelAway(const std::string& skin, const std::string& backup) {
+            std::error_code e;
+            if (const auto model = SkinModelPath(skin); fsys::exists(model, e))
+                fsys::rename(model, backup + ".json", e);
         }
 
         std::string Stem(const std::string& path) {
@@ -64,6 +77,7 @@ namespace perlin::screen {
         state.drag = false;
         state.listedAt = {};
         state.previewSource.clear();
+        state.modelChanged = false;
         RegisterPanelIcons();
         state.skin = deps.options.skin;
         state.cape = deps.options.cape;
@@ -127,7 +141,7 @@ namespace perlin::screen {
 
     void WardrobeController::RenderCard(const std::string& key, const std::vector<unsigned char>* skin,
                                         int sw, int sh, bool slim, const std::vector<unsigned char>* cape,
-                                        int cw, int ch, float yaw) {
+                                        int cw, int ch, float yaw, const SkinModel* model) {
         if (cape) {
             auto icon = wardrobe_ui::CapeThumbnail(*cape, cw, ch);
             if (!icon.pixels.empty())
@@ -145,7 +159,13 @@ namespace perlin::screen {
         v.slim = slim;
         v.yaw = yaw;
         v.pitch = 6;
-        auto portrait = ui::RenderSkin3D(v, 72, 162);
+        attachable::GeometryLibrary library;
+        if (model) {
+            library.Load(model->json);
+            v.model = library.Find(model->name);
+        }
+        // The usual player is cut below the arms. A model can have its face anywhere.
+        auto portrait = ui::RenderSkin3D(v, 72, v.model ? 72 : 162);
         portrait.height = 72;
         portrait.pixels.resize(72 * 72 * 4);
         deps.uiAssets.SetHead(key, std::move(portrait));
@@ -163,12 +183,13 @@ namespace perlin::screen {
         std::string err;
         if (!LoadSkinConfig(cfg, loaded, err))
             return;
-        state.slimGuess[path] = DetectSlimSkin(loaded.skinRgba, loaded.skinWidth, loaded.skinHeight);
+        state.slimGuess[path] =
+            !loaded.hasModel() && DetectSlimSkin(loaded.skinRgba, loaded.skinWidth, loaded.skinHeight);
         const auto& models = deps.options.wardrobeAuto;
         if (auto it = models.find(stamp + "|" + Stem(path)); it != models.end())
             state.slimGuess[path] = it->second;
         RenderCard("skin:" + path, &loaded.skinRgba, loaded.skinWidth, loaded.skinHeight, SlimOf(path),
-                   nullptr, 0, 0, -32.0f);
+                   nullptr, 0, 0, -32.0f, loaded.hasModel() ? &loaded.model : nullptr);
     }
 
     void WardrobeController::EnsureCape(const std::string& path) {
@@ -207,6 +228,7 @@ namespace perlin::screen {
         options.skin = state.skin;
         options.cape = state.cape;
         options.skinSlim = state.slim;
+        state.modelChanged = false;
         deps.setSkin(deps.activeAccountId(), options.skin, options.cape);
         options.slimArms = loaded.slimArms;
         options.Save();
@@ -358,6 +380,9 @@ namespace perlin::screen {
             std::string err;
             if (!LoadSkinConfig(cfg, state.previewLoaded, err))
                 state.previewLoaded = {};
+            state.previewModel = {};
+            if (state.previewLoaded.hasModel())
+                state.previewModel.Load(state.previewLoaded.model.json);
         }
         const auto& parts = deps.options.skinParts;
         const LoadedSkin& loaded = state.previewLoaded;
@@ -372,6 +397,7 @@ namespace perlin::screen {
         v.capeW = loaded.capeWidth;
         v.capeH = loaded.capeHeight;
         v.slim = slimNow;
+        v.model = loaded.hasModel() ? state.previewModel.Find(loaded.model.name) : nullptr;
         v.yaw = state.yaw;
         v.pitch = state.pitch;
         v.jacket = parts.jacket;
@@ -428,6 +454,7 @@ namespace perlin::screen {
         Options& options = deps.options;
         std::error_code e;
         fsys::rename(current, current + ".removed", e);
+        PutModelAway(current, current + ".removed");
         if (options.skin == current)
             options.skin.clear();
         if (options.cape == current)
@@ -655,6 +682,8 @@ namespace perlin::screen {
         fsys::rename(row.path, backup, ec);
         if (ec)
             return false;
+        if (!row.cape)
+            PutModelAway(row.path, backup);
         auto& options = deps.options;
         state.panel.names.erase(row.key);
         options.wardrobeNames.erase(row.key);
@@ -834,8 +863,8 @@ namespace perlin::screen {
                     v.toolHover = i;
         v.slim = SlimOf(state.skin);
         v.model = state.slim.contains(state.skin) ? (v.slim ? 2 : 1) : 0;
-        const bool outfitChanged =
-            state.skin != options.skin || state.cape != p.baseCape || state.slim != options.skinSlim;
+        const bool outfitChanged = state.skin != options.skin || state.cape != p.baseCape ||
+                                   state.slim != options.skinSlim || state.modelChanged;
         v.dirty =
             outfitChanged || options.wardrobeNames != p.names || options.wardrobeFavorites != p.favorites;
         const auto query = settings::Fold(p.search);
@@ -1020,6 +1049,7 @@ namespace perlin::screen {
                 state.cape = p.baseCape;
                 p.names = options.wardrobeNames;
                 state.slim = options.skinSlim;
+                state.modelChanged = false;
                 p.favorites = options.wardrobeFavorites;
                 p.reveal = true;
             } else if (hit(l.footer[1]) || hit(l.footer[2])) {

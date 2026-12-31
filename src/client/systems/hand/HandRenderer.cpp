@@ -534,7 +534,10 @@ namespace perlin {
     void HandRenderer::DrawArm(const FrameIn& in, bool rightArm, const glm::mat4& m) {
         BuildArms(in.Slim());
         EnsureSkin(in);
-        const ArmModel& arm = (in.Slim() ? armSlim : armClassic)[rightArm ? 0 : 1];
+        const size_t side = rightArm ? 0 : 1;
+        const ArmModel& arm = modelArms && !skinFallback ? (*modelArms)[side]
+                              : in.Slim()                ? armSlim[side]
+                                                         : armClassic[side];
         const auto drawArmPart = [&](const Model& part, bool opaque) {
             DrawModel(part.quads, skinTexture, m, in.light, 0.1f, false, &part, 0.0f, opaque,
                       in.armHurtColor);
@@ -542,7 +545,7 @@ namespace perlin {
         drawArmPart(arm.base, true);
         if (rightArm ? in.rightSleeve : in.leftSleeve) {
             EnsureSleeves3d(in);
-            const Model& voxels = sleeve3d[rightArm ? 0 : 1];
+            const Model& voxels = sleeve3d[side];
             if (sleeve3dValid && !voxels.quads.empty())
                 drawArmPart(voxels, false);
             else
@@ -614,7 +617,7 @@ namespace perlin {
         sleeve3d[1] = {};
         sleeve3dValid = false;
         const LoadedSkin* skin = in.skin;
-        if (!in.skins3d || skinFallback || !skin || !skin->hasSkin() || skin->skinWidth < 64 ||
+        if (!in.skins3d || skinFallback || modelArms || !skin || !skin->hasSkin() || skin->skinWidth < 64 ||
             skin->skinHeight < 64)
             return;
         attachable::Geometry source;

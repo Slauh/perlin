@@ -1,10 +1,13 @@
 #include "client/systems/resources/SkinLoader.hpp"
 
 #include "client/systems/resources/TextureLoader.hpp"
+#include "util/FileIo.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <string_view>
 
 namespace perlin {
     SkinConfig MakeSkinConfig(const std::string& skinPath, const std::string& capePath,
@@ -21,12 +24,15 @@ namespace perlin {
     }
 
     namespace {
-        std::string HashId(const char* prefix, const std::vector<uint8_t>& data, int w, int h) {
+        std::string HashId(const char* prefix, const std::vector<uint8_t>& data, int w, int h,
+                           std::string_view model = {}) {
             uint64_t hash = 1469598103934665603ULL;
-            for (uint8_t b : data) {
+            const auto add = [&hash](uint8_t b) {
                 hash ^= b;
                 hash *= 1099511628211ULL;
-            }
+            };
+            std::ranges::for_each(data, add);
+            std::ranges::for_each(model, add);
             char buf[96];
             std::snprintf(buf, sizeof(buf), "%s_%dx%d_%016llx", prefix, w, h,
                           static_cast<unsigned long long>(hash));
@@ -171,7 +177,17 @@ namespace perlin {
                         std::to_string(tex.height) + "; Minecraft accepts 64x32, 64x64 or 128x128";
                 return false;
             }
-            if (tex.width == 64 && tex.height == 32) {
+            const auto modelPath = SkinModelPath(config.skinPath);
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(modelPath, ec)) {
+                auto model = ReadSkinModel(file::Read(modelPath));
+                if (!model) {
+                    error = "skin '" + config.skinPath + "': " + model.error();
+                    return false;
+                }
+                out.model = std::move(*model);
+            }
+            if (tex.width == 64 && tex.height == 32 && !out.hasModel()) {
                 out.skinRgba = UpgradeLegacySkin(tex.pixels);
                 out.skinWidth = out.skinHeight = 64;
             } else {
@@ -179,10 +195,12 @@ namespace perlin {
                 out.skinWidth = tex.width;
                 out.skinHeight = tex.height;
             }
-            if (config.autoSlim)
+            if (out.hasModel())
+                out.slimArms = false;
+            else if (config.autoSlim)
                 out.slimArms = DetectSlimSkin(out.skinRgba, out.skinWidth, out.skinHeight);
-            out.skinId =
-                HashId("Custom", out.skinRgba, out.skinWidth, out.skinHeight) + (out.slimArms ? "_slim" : "");
+            out.skinId = HashId("Custom", out.skinRgba, out.skinWidth, out.skinHeight, out.model.json) +
+                         (out.slimArms ? "_slim" : "");
         }
         if (!config.capePath.empty()) {
             Texture tex;

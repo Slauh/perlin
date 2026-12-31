@@ -16,6 +16,7 @@ perlin_test_program(perlin_entity_tests SOURCES
     tests/entity/animal_pose_selftest.cpp
     tests/entity/entity_decodes_selftest.cpp
     tests/entity/entity_geometry_policy_selftest.cpp
+    tests/entity/skin_import_test.cpp
     tests/entity/molang_query_selftest.cpp
     tests/entity/emote_selftest.cpp
     tests/entity/damage_selftest.cpp

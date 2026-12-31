@@ -114,6 +114,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <map>
@@ -222,6 +223,8 @@ namespace perlin {
         void tearDownRenderThread();
         void beginFrame(FrameContext& f);
         void importDroppedFiles();
+        void importSkinPack(const std::filesystem::path& file);
+        void importSkinModel(const std::filesystem::path& file);
         void updateLook(FrameContext& f);
         void updateCameraEffects(FrameContext& f);
         void updateSleepingCamera(FrameContext& f);

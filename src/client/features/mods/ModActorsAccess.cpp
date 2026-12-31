@@ -94,6 +94,8 @@ namespace perlin {
             skin.capeHeight = own.capeHeight;
             skin.capeRgba = own.capeRgba;
             skin.slim = own.slimArms;
+            skin.geometryName = own.model.name;
+            skin.geometryJson = own.model.json;
             return skin;
         }
 

@@ -61,7 +61,8 @@ namespace perlin::screen {
         void RefreshListing();
         bool SlimOf(const std::string& path) const;
         void RenderCard(const std::string& key, const std::vector<unsigned char>* skin, int sw, int sh,
-                        bool slim, const std::vector<unsigned char>* cape, int cw, int ch, float yaw);
+                        bool slim, const std::vector<unsigned char>* cape, int cw, int ch, float yaw,
+                        const SkinModel* model = nullptr);
         void EnsureSkin(const std::string& path);
         void EnsureCape(const std::string& path);
         void EnsureDefaultCards();

@@ -39,7 +39,7 @@ namespace perlin::entity {
             arms.slimArms = right == 3;
             textureWidth = static_cast<int>(rig->textureWidth);
             textureHeight = static_cast<int>(rig->textureHeight);
-        } else if (!policy::ClassicName(skin.geometryName)) {
+        } else if (!ClassicModelName(skin.geometryName)) {
             return std::nullopt;
         }
 

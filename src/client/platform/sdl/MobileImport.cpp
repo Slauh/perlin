@@ -76,7 +76,8 @@ namespace perlin::platform {
                 return {};
         } else if (kind != "screenshot" || !IsPicture(extension)) {
             const std::string_view bytes(buffer.data(), count);
-            const auto detected = kind == "screenshot" && bytes.starts_with("\xFF\xD8\xFF")
+            const auto detected = kind == "skin" && extension == ".json" ? std::string_view(".json")
+                                  : kind == "screenshot" && bytes.starts_with("\xFF\xD8\xFF")
                                       ? std::string_view(".jpg")
                                       : ImportExtension(extension, bytes);
             if (detected.empty())

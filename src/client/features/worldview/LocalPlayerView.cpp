@@ -213,7 +213,9 @@ namespace perlin::worldview {
             data->skinWidth = loaded.skinWidth;
             data->skinHeight = loaded.skinHeight;
             data->skinRgba = loaded.skinRgba;
-            ValidateSkinAlpha(data->skinRgba, data->skinWidth, data->skinHeight, false);
+            ValidateSkinAlpha(data->skinRgba, data->skinWidth, data->skinHeight, loaded.hasModel());
+            data->geometryName = loaded.model.name;
+            data->geometryJson = loaded.model.json;
             data->capeWidth = loaded.capeWidth;
             data->capeHeight = loaded.capeHeight;
             data->capeRgba = loaded.capeRgba;

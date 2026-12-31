@@ -2,8 +2,14 @@
 #include <vector>
 #include "client/systems/resources/TextureLoader.hpp"
 
+namespace perlin::attachable {
+    struct Geometry;
+}
+
 namespace perlin::ui {
     struct SkinView {
+        // Replaces the usual player. The picture is then made as large as the model allows.
+        const attachable::Geometry* model = nullptr;
         const std::vector<unsigned char>* skin = nullptr;
         int skinW = 0, skinH = 0;
         const std::vector<unsigned char>* cape = nullptr;

@@ -445,6 +445,8 @@ namespace perlin {
         uint64_t skinSerialUploaded = ~0ull;
         bool skinFallback = true;
         ArmModel armClassic[2], armSlim[2];
+        // The arms of a skin with its own model, right first.
+        std::optional<std::array<ArmModel, 2>> modelArms;
         bool armsBuilt = false;
         std::vector<uint32_t> pendingMeshes;
         std::vector<uint32_t> worldMeshes;

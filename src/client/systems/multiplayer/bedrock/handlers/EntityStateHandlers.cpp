@@ -22,11 +22,20 @@ namespace perlin {
                    a.geometryJson == b.geometryJson && a.skinRgba == b.skinRgba && a.capeRgba == b.capeRgba;
         }
 
+        // Servers give the skin of the login back, which never had the model that this player sees.
+        bool LacksOnlyItsModel(const LoadedSkin& own, const entity::SkinData& skin) {
+            if (!own.hasModel() || !ClassicModelName(skin.geometryName))
+                return false;
+            auto rgba = own.skinHeight < own.skinWidth ? UpgradeLegacySkin(own.skinRgba) : own.skinRgba;
+            ValidateSkinAlpha(rgba, own.skinWidth, own.skinWidth, false);
+            return rgba == skin.skinRgba;
+        }
+
         // The game keeps the player's own skin unless the server marks the
         // one it sends as overriding. A skin without a usable image also gives the player's own back.
-        void WearServerSkin(session::ServerUiState& ui, bool overriding,
+        void WearServerSkin(session::ServerUiState& ui, const LoadedSkin& own, bool overriding,
                             const std::shared_ptr<const entity::SkinData>& skin) {
-            if (!overriding || skin->skinRgba.empty())
+            if (!overriding || skin->skinRgba.empty() || LacksOnlyItsModel(own, *skin))
                 ui.ownSkin.reset();
             else if (!ui.ownSkin || !SameAppearance(*ui.ownSkin, *skin))
                 ui.ownSkin = skin;
@@ -43,7 +52,8 @@ namespace perlin {
                     auto skin = ConvertSkin(r.skinData);
                     game.Entities().SetSkin(key, skin);
                     if (game.IsOwnListEntry(r.entityUniqueId, r.xboxUserId))
-                        WearServerSkin(uiState, r.skinData.overridingPlayerAppearance, skin);
+                        WearServerSkin(uiState, game.Connection().skin, r.skinData.overridingPlayerAppearance,
+                                       skin);
                     bool found = false;
                     for (session::TabPlayer& t : uiState.tabPlayers)
                         if (t.uuid == key) {
@@ -83,7 +93,8 @@ namespace perlin {
                 if (t.uuid == key) {
                     t.skin = skin;
                     if (game.IsOwnListEntry(t.uid, t.xuid))
-                        WearServerSkin(game.ServerUi(), p.skin.overridingPlayerAppearance, skin);
+                        WearServerSkin(game.ServerUi(), game.Connection().skin,
+                                       p.skin.overridingPlayerAppearance, skin);
                 }
         });
 

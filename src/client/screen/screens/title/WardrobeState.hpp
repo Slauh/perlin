@@ -1,5 +1,6 @@
 #pragma once
 #include "WardrobePanel.hpp"
+#include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/resources/SkinDownload.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
 
@@ -48,7 +49,10 @@ namespace perlin::screen {
         std::unordered_map<std::string, bool> slimGuess;
         std::string skin, cape;
         bool init = false;
+        // The chosen skin keeps its name but has another model than the one that is worn.
+        bool modelChanged = false;
         std::map<std::string, bool> slim;
         LoadedSkin previewLoaded;
+        attachable::GeometryLibrary previewModel;
     };
 }

@@ -1,3 +1,4 @@
+#include "client/systems/resources/SkinModel.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
 
 #include <gtest/gtest.h>
@@ -15,9 +16,9 @@ TEST(EntityGeometryPolicy, MatchesBoneNamePatterns) {
           Case{"left*arm*", "rightarm", false}, Case{"root", "rooted", false}, Case{"", "", true},
           Case{"*", "", true}, Case{"a*b*c", "axbyc", true}, Case{"a*b*c", "axbyd", false}})
         ASSERT_EQ(BoneMatches(c.p, c.b), c.match);
-    EXPECT_TRUE(ClassicName(""));
-    EXPECT_TRUE(ClassicName("geometry.humanoid.customSlim"));
-    EXPECT_FALSE(ClassicName("geometry.test:rig"));
+    EXPECT_TRUE(perlin::ClassicModelName(""));
+    EXPECT_TRUE(perlin::ClassicModelName("geometry.humanoid.customSlim"));
+    EXPECT_FALSE(perlin::ClassicModelName("geometry.test:rig"));
     EXPECT_TRUE(ArmorCoversSkinLayer("hat", true, false, false, false));
     EXPECT_FALSE(ArmorCoversSkinLayer("hat", false, true, true, true));
     EXPECT_TRUE(ArmorCoversSkinLayer("leftsleeve", false, true, false, false));

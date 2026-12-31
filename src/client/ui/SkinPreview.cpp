@@ -6,7 +6,11 @@
 #include <future>
 #include <thread>
 
+#include "client/systems/attachable/Geometry.hpp"
+#include "client/systems/attachable/Pose.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
+
+#include <glm/glm.hpp>
 
 namespace perlin::ui {
     namespace {
@@ -40,6 +44,59 @@ namespace perlin::ui {
                 return true;
             }
         };
+
+        struct Screen {
+            int i0, i1, j0, j1;
+        };
+
+        struct Triangle {
+            glm::vec3 p[3];
+            glm::vec2 uv[3];
+            float light = 1.0f;
+            Screen screen{};
+
+            bool Crosses(float x, float y, float& depth, glm::vec2& at) const {
+                const glm::vec2 a = p[1] - p[0], b = p[2] - p[0], d = glm::vec2(x, y) - glm::vec2(p[0]);
+                const float area = a.x * b.y - b.x * a.y;
+                const float v = (d.x * b.y - b.x * d.y) / area, w = (a.x * d.y - d.x * a.y) / area;
+                constexpr float edge = -1e-4f;
+                if (v < edge || w < edge || v + w > 1.0f - edge)
+                    return false;
+                depth = p[0].z + v * (p[1].z - p[0].z) + w * (p[2].z - p[0].z);
+                at = uv[0] + v * (uv[1] - uv[0]) + w * (uv[2] - uv[0]);
+                return true;
+            }
+        };
+
+        constexpr float kFarthest = 4096.0f;
+
+        // The model looks at -Z, the player of the preview at +Z.
+        std::vector<attachable::Quad> ModelQuads(const SkinView& view) {
+            const auto visible = [&view](const std::string& bone) {
+                return !((bone == "cape") || (bone == "hat" && !view.hat) ||
+                         (bone == "jacket" && !view.jacket) || (bone == "leftsleeve" && !view.leftSleeve) ||
+                         (bone == "rightsleeve" && !view.rightSleeve) ||
+                         (bone == "leftpants" && !view.leftPants) ||
+                         (bone == "rightpants" && !view.rightPants));
+            };
+            attachable::Pose pose;
+            pose["head"].rotation = {view.headPitch, -view.headYaw, 0.0f};
+            attachable::BuiltMesh mesh;
+            attachable::BuildMesh(*view.model, pose, {}, mesh, visible, nullptr, true, nullptr,
+                                  attachable::BoxLayout::Bedrock);
+            std::erase_if(mesh.body, [](const attachable::Quad& quad) {
+                return !std::ranges::all_of(quad.p, [](const glm::vec3& p) {
+                    return std::abs(p.x) < kFarthest && std::abs(p.y) < kFarthest &&
+                           std::abs(p.z) < kFarthest;
+                });
+            });
+            for (attachable::Quad& quad : mesh.body) {
+                for (glm::vec3& p : quad.p)
+                    p.z = -p.z;
+                quad.n.z = -quad.n.z;
+            }
+            return std::move(mesh.body);
+        }
 
         // Some skins leave the bottom of the head transparent or uniformly zeroed.
         // Extend the last front-face row across missing pixels before forcing base opacity.
@@ -142,16 +199,19 @@ namespace perlin::ui {
         out.height = outH;
         out.pixels.assign(static_cast<size_t>(outW) * static_cast<size_t>(outH) * 4, 0);
         const bool haveSkin =
-            view.skin && view.skinW >= 64 && view.skinH >= 64 &&
+            view.skin && view.skinW >= 64 && view.skinH >= (view.model ? 32 : 64) &&
             view.skin->size() >= static_cast<size_t>(view.skinW) * static_cast<size_t>(view.skinH) * 4;
         if (!haveSkin || outW <= 0 || outH <= 0)
             return out;
         std::vector<unsigned char> validated = *view.skin;
-        ValidateSkinAlpha(validated, view.skinW, view.skinH, false);
-        if (view.studioLighting && view.skinW == view.skinH && (view.skinW == 64 || view.skinW == 128))
+        ValidateSkinAlpha(validated, view.skinW, view.skinH, view.model != nullptr);
+        if (!view.model && view.studioLighting && view.skinW == view.skinH &&
+            (view.skinW == 64 || view.skinW == 128))
             FillMissingChin(validated, view.skinW);
         const Sampler skin{&validated, view.skinW, view.skinH, static_cast<float>(view.skinW) / 64.0f,
                            static_cast<float>(view.skinH) / 64.0f};
+        const Sampler atlas{&validated, view.skinW, view.skinH, static_cast<float>(view.skinW),
+                            static_cast<float>(view.skinH)};
         const bool haveCape =
             view.cape && view.capeW >= 22 && view.capeH >= 17 &&
             view.cape->size() >= static_cast<size_t>(view.capeW) * static_cast<size_t>(view.capeH) * 4;
@@ -174,7 +234,7 @@ namespace perlin::ui {
             boxes.push_back(b);
         };
         const int iaw = view.slim ? 3 : 4;
-        for (int layer = 0; layer < 2; layer++) {
+        for (int layer = 0; layer < 2 && !view.model; layer++) {
             const float g = layer == 0 ? 0.0f : 0.5f;
             const bool ov = layer == 1;
             if (!ov || view.hat)
@@ -197,7 +257,21 @@ namespace perlin::ui {
         }
         const float cy = std::cos(view.yaw * 0.017453292f), sy = std::sin(view.yaw * 0.017453292f);
         const float cp = std::cos(view.pitch * 0.017453292f), sp = std::sin(view.pitch * 0.017453292f);
-        const float scale = static_cast<float>(outH) / 36.0f;
+        float scale = static_cast<float>(outH) / 36.0f, centre = 16.0f;
+        std::vector<attachable::Quad> quads;
+        if (view.model) {
+            quads = ModelQuads(view);
+            float low = 0.0f, high = 32.0f, reach = 0.0f;
+            for (const attachable::Quad& quad : quads)
+                for (const glm::vec3& p : quad.p) {
+                    low = std::min(low, p.y);
+                    high = std::max(high, p.y);
+                    reach = std::max(reach, std::hypot(p.x, p.z));
+                }
+            centre = (low + high) * 0.5f;
+            scale = std::min(static_cast<float>(outH) / (high - low + 4.0f),
+                             static_cast<float>(outW) / (2.0f * reach + 2.0f));
+        }
         const auto toModel = [&](const float* a, float* r, bool direction) {
             const float x1 = a[0];
             const float y1 = cp * a[1] + sp * a[2];
@@ -206,7 +280,11 @@ namespace perlin::ui {
             r[1] = y1;
             r[2] = sy * x1 + cy * z1;
             if (!direction)
-                r[1] += 16.0f;
+                r[1] += centre;
+        };
+        const auto toView = [&](const glm::vec3& a) {
+            const float z = -sy * a.x + cy * a.z;
+            return glm::vec3(cy * a.x + sy * a.z, cp * a.y - sp * z, sp * a.y + cp * z);
         };
         const float dirView[3] = {0.0f, 0.0f, -1.0f};
         float md[3];
@@ -239,8 +317,8 @@ namespace perlin::ui {
         // Transform a soft upper-left key and a weaker right fill into model space once.
         // The light stays fixed relative to the camera as the player turns.
         float shade[2][3][2]{};
+        const float keyView[] = {-.48f, .72f, .5f}, fillView[] = {.85f, .28f, .44f};
         if (view.studioLighting) {
-            const float keyView[] = {-.48f, .72f, .5f}, fillView[] = {.85f, .28f, .44f};
             float key[2][3], fill[2][3];
             toModel(keyView, key[0], true);
             toModel(fillView, fill[0], true);
@@ -254,8 +332,12 @@ namespace perlin::ui {
                         shade[head][axis][side > 0] = std::sqrt(diffuse);
                     }
         }
-        struct Screen {
-            int i0, i1, j0, j1;
+        const auto onScreen = [&](float minX, float maxX, float minY, float maxY) {
+            const float middleX = static_cast<float>(outW) * 0.5f, middleY = static_cast<float>(outH) * 0.5f;
+            return Screen{std::max(0, static_cast<int>(std::floor(minX * scale + middleX)) - 1),
+                          std::min(outW - 1, static_cast<int>(std::ceil(maxX * scale + middleX)) + 1),
+                          std::max(0, static_cast<int>(std::floor(middleY - maxY * scale)) - 1),
+                          std::min(outH - 1, static_cast<int>(std::ceil(middleY - minY * scale)) + 1)};
         };
         std::vector<Screen> bounds(boxes.size());
         for (size_t k = 0; k < boxes.size(); k++) {
@@ -265,7 +347,7 @@ namespace perlin::ui {
                 const float px = (c & 1) ? b.mx[0] : b.mn[0];
                 const float py = (c & 2) ? b.mx[1] : b.mn[1];
                 const float pz = (c & 4) ? b.mx[2] : b.mn[2];
-                const float qy = py - 16.0f;
+                const float qy = py - centre;
                 const float vx = cy * px + sy * pz;
                 const float z1 = -sy * px + cy * pz;
                 const float vy = cp * qy - sp * z1;
@@ -281,22 +363,47 @@ namespace perlin::ui {
                 minY -= 3.0f;
                 maxY += 3.0f;
             }
-            Screen s;
-            s.i0 =
-                std::max(0, static_cast<int>(std::floor(minX * scale + static_cast<float>(outW) * 0.5f)) - 1);
-            s.i1 = std::min(outW - 1,
-                            static_cast<int>(std::ceil(maxX * scale + static_cast<float>(outW) * 0.5f)) + 1);
-            s.j0 =
-                std::max(0, static_cast<int>(std::floor(static_cast<float>(outH) * 0.5f - maxY * scale)) - 1);
-            s.j1 = std::min(outH - 1,
-                            static_cast<int>(std::ceil(static_cast<float>(outH) * 0.5f - minY * scale)) + 1);
-            bounds[k] = s;
+            bounds[k] = onScreen(minX, maxX, minY, maxY);
+        }
+
+        std::vector<Triangle> triangles;
+        triangles.reserve(quads.size() * 2);
+        for (const attachable::Quad& quad : quads) {
+            glm::vec3 corners[4];
+            for (int c = 0; c < 4; c++)
+                corners[c] = toView(quad.p[c] - glm::vec3(0.0f, centre, 0.0f));
+            float light = 1.0f;
+            if (view.studioLighting) {
+                glm::vec3 normal = toView(quad.n);
+                if (normal.z < 0.0f)
+                    normal = -normal;
+                const float key = glm::dot(normal, glm::vec3(keyView[0], keyView[1], keyView[2]));
+                const float fill = glm::dot(normal, glm::vec3(fillView[0], fillView[1], fillView[2]));
+                light = std::sqrt(.38f + .96f * std::max(0.f, key) + .28f * std::max(0.f, fill));
+            }
+            for (const int c : {1, 2}) {
+                const Triangle triangle{{corners[0], corners[c], corners[c + 1]},
+                                        {quad.uv[0], quad.uv[c], quad.uv[c + 1]},
+                                        light};
+                const glm::vec2 a = triangle.p[1] - triangle.p[0], b = triangle.p[2] - triangle.p[0];
+                if (std::abs(a.x * b.y - b.x * a.y) < 1e-6f)
+                    continue;
+                const auto [left, right] = std::minmax({triangle.p[0].x, triangle.p[1].x, triangle.p[2].x});
+                const auto [bottom, top] = std::minmax({triangle.p[0].y, triangle.p[1].y, triangle.p[2].y});
+                triangles.push_back(triangle);
+                triangles.back().screen = onScreen(left, right, bottom, top);
+            }
         }
 
         const auto renderRows = [&](int rowFrom, int rowTo) {
             std::vector<Hit> hits;
             hits.reserve(24);
+            std::vector<const Triangle*> row;
             for (int j = rowFrom; j < rowTo; j++) {
+                row.clear();
+                for (const Triangle& triangle : triangles)
+                    if (j >= triangle.screen.j0 && j <= triangle.screen.j1)
+                        row.push_back(&triangle);
                 const float vy = (static_cast<float>(outH) * 0.5f - static_cast<float>(j) - 0.5f) / scale;
                 for (int i = 0; i < outW; i++) {
                     const float vx = (static_cast<float>(i) + 0.5f - static_cast<float>(outW) * 0.5f) / scale;
@@ -345,6 +452,23 @@ namespace perlin::ui {
                         }
                         hits.push_back(h);
                     }
+                    for (const Triangle* triangle : row) {
+                        float depth;
+                        glm::vec2 at;
+                        if (i < triangle->screen.i0 || i > triangle->screen.i1 ||
+                            !triangle->Crosses(vx, vy, depth, at))
+                            continue;
+                        Hit h;
+                        h.t = 60.0f - depth;
+                        atlas.Get(at.x, at.y, h.c);
+                        if (h.c[3] < 20)
+                            continue;
+                        h.c[3] = 255;
+                        for (int channel = 0; channel < 3; channel++)
+                            h.c[channel] = static_cast<unsigned char>(
+                                std::min(255.f, h.c[channel] * triangle->light + .5f));
+                        hits.push_back(h);
+                    }
                     if (hits.empty())
                         continue;
                     std::ranges::sort(hits, [](const Hit& a, const Hit& b) {
@@ -378,6 +502,10 @@ namespace perlin::ui {
         for (const Screen& s : bounds) {
             top = std::min(top, s.j0);
             bottom = std::max(bottom, s.j1);
+        }
+        for (const Triangle& triangle : triangles) {
+            top = std::min(top, triangle.screen.j0);
+            bottom = std::max(bottom, triangle.screen.j1);
         }
         if (bottom < top)
             return out;

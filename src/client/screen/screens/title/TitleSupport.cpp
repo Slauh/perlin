@@ -2,6 +2,7 @@
 #include "client/screen/screens/title/TitleSupport.hpp"
 
 #include "client/screen/screens/ScreenModels.hpp"
+#include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/ui/JsonScreen.hpp"
@@ -185,6 +186,11 @@ namespace perlin::screen::title {
         v.skin = loaded.skinRgba.empty() ? &steve.pixels : &loaded.skinRgba;
         v.skinW = loaded.skinRgba.empty() ? steve.width : loaded.skinWidth;
         v.skinH = loaded.skinRgba.empty() ? steve.height : loaded.skinHeight;
+        attachable::GeometryLibrary library;
+        if (loaded.hasModel()) {
+            library.Load(loaded.model.json);
+            v.model = library.Find(loaded.model.name);
+        }
         v.slim = ui::GuessSlimSkin(*v.skin, v.skinW, v.skinH);
         if (showCape && !loaded.capeRgba.empty()) {
             v.cape = &loaded.capeRgba;

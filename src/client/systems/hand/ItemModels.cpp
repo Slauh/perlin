@@ -1,5 +1,6 @@
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/resources/TextureAnimation.hpp"
+#include "client/systems/attachable/ModelArm.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/resources/ItemVisualDefinition.hpp"
@@ -383,9 +384,24 @@ namespace perlin {
             renderer->UiDestroyTexture(skinTexture);
         skinTexture = 0;
         skinSerialUploaded = serial;
+        modelArms.reset();
+        if (skin && skin->hasModel()) {
+            attachable::GeometryLibrary library;
+            library.Load(skin->model.json);
+            if (const attachable::Geometry* model = library.Find(skin->model.name)) {
+                modelArms.emplace();
+                for (const bool right : {true, false}) {
+                    attachable::ModelArm arm = attachable::ArmOfModel(*model, right);
+                    ArmModel& drawn = (*modelArms)[right ? 0 : 1];
+                    drawn.base.quads = std::move(arm.base);
+                    drawn.sleeve.quads = std::move(arm.sleeve);
+                }
+            }
+        }
 
-        bool usable = skin && skin->hasSkin() && skin->skinWidth >= 64 && skin->skinHeight >= 64 &&
-                      skin->skinWidth <= 128 && skin->skinHeight <= 128 &&
+        bool usable = skin && skin->hasSkin() && skin->skinWidth >= 64 &&
+                      skin->skinHeight >= (modelArms ? 32 : 64) && skin->skinWidth <= 128 &&
+                      skin->skinHeight <= 128 &&
                       skin->skinRgba.size() == static_cast<size_t>(skin->skinWidth) * skin->skinHeight * 4;
         if (usable) {
             size_t opaque = 0;

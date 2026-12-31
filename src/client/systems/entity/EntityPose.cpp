@@ -125,9 +125,9 @@ namespace perlin::entity {
     namespace {
         bool ClassicRig(const Entity& e, const attachable::Geometry* geometry) {
             if (!e.isPlayer || !geometry ||
-                (e.skin && (e.skin->persona || !policy::ClassicName(e.skin->geometryName))))
+                (e.skin && (e.skin->persona || !ClassicModelName(e.skin->geometryName))))
                 return false;
-            if (!policy::ClassicName(geometry->id))
+            if (!ClassicModelName(geometry->id))
                 return false;
             // A custom rig may deliberately reuse the stock identifier. Do not
             // impose Java limb transforms on additional independent bones.
