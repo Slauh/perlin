@@ -299,7 +299,11 @@ namespace perlin {
         };
         const float bobOffs = hash(1) * 2.0f * kPi;
         const itemdisplay::Entry& groundDisplay = *model.display;
-        const bool tabled = !bedrockRendering && groundDisplay.found && groundDisplay.ground.present;
+        // The model of the statue is only upright with its display pose.
+        const bool statue =
+            model.special && groundDisplay.special == "copper_golem_statue" && groundDisplay.hasLocal;
+        const bool tabled =
+            (statue || !bedrockRendering) && groundDisplay.found && groundDisplay.ground.present;
         const float scale = tabled ? groundDisplay.ground.scale.y : (model.block ? 0.25f : 0.5f);
         const float display = model.block ? 3.0f / 16.0f : 2.0f / 16.0f;
         const float yOff = std::sin(age / 10.0f + bobOffs) * 0.1f + 0.1f;
@@ -314,10 +318,7 @@ namespace perlin {
         const bool solid = model.block;
         const float kz = tabled ? groundDisplay.ground.scale.z : scale;
         // A statue's feet are one model unit below its ground display pivot.
-        const float lift = model.special && groundDisplay.special == "copper_golem_statue" &&
-                                   groundDisplay.hasLocal && tabled
-                               ? size * scale
-                               : 0.25f * scale;
+        const float lift = statue && tabled ? size * scale : 0.25f * scale;
         glm::mat4 base =
             T(static_cast<float>(feet.x), static_cast<float>(feet.y), static_cast<float>(feet.z));
         if (lying) {
