@@ -233,6 +233,9 @@ namespace perlin::entity {
                     v.gait.Reset(v.pos, facing);
                 v.lastFacing = facing;
             }
+            // A hit makes the legs of a Java actor kick.
+            if (look == PlayerLook::Java && e.hurtSerial != v.hurtSerial)
+                v.limbSpd = 1.5f;
             v.limbAcc += dt;
             int ticks = 0;
             while (v.limbAcc >= 0.05 && ticks < 8) {

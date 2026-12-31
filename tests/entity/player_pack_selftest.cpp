@@ -635,6 +635,22 @@ TEST(ActorView, KeepsItsBodyTurnedWhileNobodyLooks) {
     }
 }
 
+TEST(ActorView, HitsKickTheLegsOfJavaPlayers) {
+    if (vanillaPack().empty())
+        GTEST_SKIP() << "no vanilla pack";
+    Stage stage("player");
+    stage.in.playerModel = PlayerModel::Java189;
+    stage.in.bedrockAnimations = false;
+    (Pack::instance().renderer.*reach(Choose{}))(stage.in);
+    stage.run(0.5);
+    EXPECT_LT(stage.view.limbAmount, 0.01f);
+    stage.tracker.Hurt(Stage::id);
+    stage.run(0.05);
+    EXPECT_GT(stage.view.limbAmount, 0.8f) << "without a step";
+    stage.run(1.5);
+    EXPECT_LT(stage.view.limbAmount, 0.01f);
+}
+
 TEST_F(PlayerPack, ListsNestedUiFilesForExtraction) {
     write("Nested/manifest.json", kManifest);
     write("Nested/ui/_ui_defs.json", R"({"ui_defs":["ui/toolkit/Widgets.json"]})");
