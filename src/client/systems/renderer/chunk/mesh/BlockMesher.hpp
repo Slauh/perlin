@@ -234,8 +234,9 @@ namespace perlin::mesh_detail {
     int BambooKind(uint16_t id);
     uint16_t ResolveDoor(uint16_t self, uint16_t other, bool selfUpper);
     uint16_t ResolveWall(uint16_t id, BlockRegistry& palette);
-    // Block entities draw blocks of this kind too, but only their arm.
-    inline constexpr int kPistonKind = 6;
+    // The mesh has a part of these blocks, and the block entities draw the rest: the arm of a piston and
+    // the stars of an End portal.
+    inline constexpr int kMeshedSpecial = 6;
     int SpecialKind(uint16_t id);
     bool IsDoorId(uint16_t id);
     const ModelEntry* ModelFor(BlockLibrary* library, uint16_t id);

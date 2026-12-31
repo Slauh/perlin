@@ -523,7 +523,7 @@ namespace perlin::mesh_detail {
                 return;
             if (special) {
                 tess.AddSpecial(baseX + x, y, baseZ + z, id);
-                if (special != kPistonKind)
+                if (special != kMeshedSpecial)
                     return;
             }
         }

@@ -475,6 +475,8 @@ namespace perlin::entity {
                           const FrameIn::ModStyle* style, double distanceSquared, const FrameIn& in);
         void SetPackLightAt(const glm::dvec3& at, const FrameIn& in);
         void DrawMovingBlock(const BlockEntityDraw& d, const FrameIn& in);
+        void DrawEndPortals(const std::vector<BlockEntityDraw>& draws, const FrameIn& in);
+        std::array<glm::vec3, 16> endPortalColors{};
         void DrawBlockEntity(const Entity& e, const ActorLook& look, const View& v, const FrameIn& in);
         void DrawCargo(const Entity& e, const ActorLook& look, const View& v, const FrameIn& in);
         void DrawDroppedItem(const Entity& e, View& v, const FrameIn& in);
