@@ -199,7 +199,7 @@ TEST(TouchLook, TurnsEvenlyWhateverComesUnevenly) {
     const std::tuple<const char*, Swipe, double> swipes[] = {
         {"an even screen", {}, 0.02},
         {"late reports", {.unevenMs = 6}, 0.12},
-        {"several reports at once", {.touchMs = 1000.0 / 240, .batch = 4, .unevenMs = 2}, 0.06},
+        {"several reports at once", {.touchMs = 1000.0 / 240, .unevenMs = 2, .batch = 4}, 0.06},
         {"uneven frames", {.frameUnevenMs = 4}, 0.06},
         {"120 Hz", {.unevenMs = 2, .frameMs = 1000.0 / 120, .frameUnevenMs = 2}, 0.12},
         {"a slow touch screen", {.touchMs = 1000.0 / 60, .unevenMs = 3}, 0.12},
