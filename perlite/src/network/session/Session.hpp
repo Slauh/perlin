@@ -179,6 +179,9 @@ namespace perlin::server {
         }
 
         std::string StorageId() const;
+        std::string NameId() const;
+        // The player whose game runs this server. Their name changes with the account.
+        bool OwnsWorld() const;
         nbt::Value SaveState() const;
         void LoadState(const nbt::Value& root);
 

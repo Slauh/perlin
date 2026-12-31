@@ -6,7 +6,7 @@
 #include "protocol/Packets.hpp"
 #include "server/Server.hpp"
 #include "util/ThreadPool.hpp"
-#include "world/level/storage/LevelDb.hpp"
+#include "world/level/storage/WorldStorage.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -50,7 +50,7 @@ namespace {
             }
             return true;
         }
-        void Join(int radius) {
+        void Join(int radius, const std::string& name = "Solo") {
             proto::RequestNetworkSettingsPacket settings;
             settings.clientProtocol = 2259;
             Send(settings);
@@ -62,8 +62,8 @@ namespace {
             proto::LoginPacket login;
             login.protocolVersion = 2259;
             login.tokens.identity = "{\"AuthenticationType\":2,\"Token\":\"" +
-                                    unsignedToken(R"({"cpk":"key","xname":"Solo"})") + "\"}";
-            login.tokens.client = unsignedToken(R"({"ThirdPartyName":"Solo","SkinId":"s"})");
+                                    unsignedToken(R"({"cpk":"key","xname":")" + name + "\"}") + "\"}";
+            login.tokens.client = unsignedToken(R"({"ThirdPartyName":")" + name + R"(","SkinId":"s"})");
             Send(login);
             CHECK(WaitFor(proto::ResourcePacksInfoPacket::kId));
             using Status = proto::ResourcePackClientResponsePacketResponseStatus;
@@ -152,57 +152,66 @@ namespace {
                "\",\"world_folder\":\"" + folder + "\"}";
     }
 
-    void SavesAndReopens(const fs::path& dir, perlin::ThreadPool& workers) {
-        float x[2]{};
-        for (int visit = 0; visit < 2; visit++) {
-            const auto world = std::make_shared<LocalWorld>();
-            const auto transport = world->Connect();
-            std::thread play([&] {
-                std::vector<StartStep> steps;
-                const auto started =
-                    world->Start(dir.string(), ConfigFor("home"), workers, [&](StartStep step) {
-                        steps.push_back(step);
-                    });
-                CHECK(started && steps.size() == 5 && std::ranges::is_sorted(steps));
-                if (started) {
-                    world->Play();
-                    world->Close();
-                }
+    // Joins, walks two blocks along x and leaves. Returns the x where the player stood first.
+    float Visit(const fs::path& dir, perlin::ThreadPool& workers, const std::string& folder,
+                const std::string& name) {
+        const auto world = std::make_shared<LocalWorld>();
+        const auto transport = world->Connect();
+        std::thread play([&] {
+            std::vector<StartStep> steps;
+            const auto started = world->Start(dir.string(), ConfigFor(folder), workers, [&](StartStep step) {
+                steps.push_back(step);
             });
-            CHECK(transport->Info().protocol == 2259); // waits for the start
-            Client client{[&](perlin::Packet p) {
-                              return transport->SendPacket(std::move(p));
-                          },
-                          [&](perlin::Packet& p) {
-                              return transport->TryReceivePacket(p);
-                          },
-                          {}};
-            client.Join(4);
-            CHECK(client.WaitFor(proto::PlayStatusPacket::kId, 2));
-            for (const auto& packet : client.seen)
-                if (packet.id == proto::StartGamePacket::kId) {
-                    proto::StartGamePacket start;
-                    net::ReadStream stream(packet.body.data(), packet.body.size());
-                    CHECK(proto::Read(stream, start));
-                    x[visit] = start.playerPosition.x;
-                }
-            client.Send(proto::SetLocalPlayerAsInitializedPacket{});
-            proto::MovePlayerPacket move;
-            move.position = {x[visit] + 2, 0, 0.5f};
-            for (const auto& packet : client.seen)
-                if (packet.id == proto::StartGamePacket::kId) {
-                    proto::StartGamePacket start;
-                    net::ReadStream stream(packet.body.data(), packet.body.size());
-                    CHECK(proto::Read(stream, start));
-                    move.position.y = start.playerPosition.y;
-                    move.position.z = start.playerPosition.z;
-                }
-            client.Send(move);
-            world->Leave();
-            play.join();
-            CHECK(!transport->IsConnected());
-        }
-        CHECK(std::abs(x[1] - x[0] - 2) < 0.1f);
+            CHECK(started && steps.size() == 5 && std::ranges::is_sorted(steps));
+            if (started) {
+                world->Play();
+                world->Close();
+            }
+        });
+        CHECK(transport->Info().protocol == 2259); // waits for the start
+        Client client{[&](perlin::Packet p) {
+                          return transport->SendPacket(std::move(p));
+                      },
+                      [&](perlin::Packet& p) {
+                          return transport->TryReceivePacket(p);
+                      },
+                      {}};
+        client.Join(4, name);
+        CHECK(client.WaitFor(proto::PlayStatusPacket::kId, 2));
+        proto::StartGamePacket start;
+        for (const auto& packet : client.seen)
+            if (packet.id == proto::StartGamePacket::kId) {
+                net::ReadStream stream(packet.body.data(), packet.body.size());
+                CHECK(proto::Read(stream, start));
+            }
+        client.Send(proto::SetLocalPlayerAsInitializedPacket{});
+        proto::MovePlayerPacket move;
+        move.position = start.playerPosition;
+        move.position.x += 2;
+        client.Send(move);
+        world->Leave();
+        play.join();
+        CHECK(!transport->IsConnected());
+        return start.playerPosition.x;
+    }
+
+    // The name of the player changes with the account, for example at the first sign-in.
+    void KeepsItsOwner(const fs::path& dir, perlin::ThreadPool& workers) {
+        const float first = Visit(dir, workers, "home", "Solo");
+        CHECK(std::abs(Visit(dir, workers, "home", "Solo") - first - 2) < 0.1f);
+        CHECK(std::abs(Visit(dir, workers, "home", "Renamed") - first - 4) < 0.1f);
+
+        std::string error;
+        perlin::nbt::Value owner;
+        WorldStorage home, older;
+        CHECK(home.Open((dir / "worlds" / "home").string(), error));
+        CHECK(home.LoadPlayer("local_player", owner));
+        CHECK(older.Open((dir / "worlds" / "older").string(), error));
+        older.SavePlayer("name_former", owner);
+        home.Close();
+        older.Close();
+        CHECK(std::abs(Visit(dir, workers, "older", "Renamed") - first - 6) < 0.1f);
+        CHECK(std::abs(Visit(dir, workers, "older", "Former") - first - 8) < 0.1f);
     }
 
     void LeavesWhileStarting(const fs::path& dir, perlin::ThreadPool& workers) {
@@ -223,7 +232,7 @@ int main() {
     PrepareWorlds();
     AnswersBetweenTicks(dir);
     if (LevelDb::Available())
-        SavesAndReopens(dir, workers);
+        KeepsItsOwner(dir, workers);
     LeavesWhileStarting(dir, workers);
     fs::remove_all(dir);
     if (g_failed)

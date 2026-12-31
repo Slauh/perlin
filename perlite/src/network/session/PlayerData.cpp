@@ -24,9 +24,19 @@ namespace perlin::server {
     }
 
     std::string Session::StorageId() const {
+        if (OwnsWorld())
+            return "local_player";
         if (!xuid.empty())
             return xuid;
+        return NameId();
+    }
+
+    std::string Session::NameId() const {
         return "name_" + str::Lower(name);
+    }
+
+    bool Session::OwnsWorld() const {
+        return connection->CarriesPackets();
     }
 
     nbt::Value Session::SaveState() const {

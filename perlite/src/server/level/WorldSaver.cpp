@@ -13,6 +13,8 @@
 #include "server/player/PlayerList.hpp"
 #include "world/container/Containers.hpp"
 #include "world/level/end/DragonFight.hpp"
+#include "world/actor/component/Shooter.hpp"
+#include "world/actor/component/Tamed.hpp"
 #include "world/actor/storage/ActorStorage.hpp"
 #include "world/level/storage/WorldStorage.hpp"
 
@@ -20,6 +22,7 @@
 #include <atomic>
 #include <filesystem>
 #include <string_view>
+#include <vector>
 
 namespace perlin::server {
     namespace fs = std::filesystem;
@@ -226,10 +229,41 @@ namespace perlin::server {
             Save();
     }
 
-    void WorldSaver::LoadPlayer(Session& who) const {
+    void WorldSaver::LoadPlayer(Session& who) {
+        if (!storage)
+            return;
         nbt::Value data;
-        if (storage && storage->LoadPlayer(who.StorageId(), data))
-            who.LoadState(data);
+        const std::string id = who.StorageId();
+        if (!storage->LoadPlayer(id, data)) {
+            const std::string earlier = who.OwnsWorld() ? EarlierIdOf(who) : std::string();
+            if (earlier.empty() || !storage->LoadPlayer(earlier, data))
+                return;
+            PassOn(earlier, id);
+        }
+        who.LoadState(data);
+    }
+
+    // Worlds used to keep their owner under the name of the account.
+    std::string WorldSaver::EarlierIdOf(const Session& owner) const {
+        std::vector<std::string> named = storage->PlayerIds();
+        std::erase_if(named, [](const std::string& id) {
+            return !id.starts_with("name_");
+        });
+        if (std::ranges::find(named, owner.NameId()) != named.end())
+            return owner.NameId();
+        return named.size() == 1 ? named.front() : std::string();
+    }
+
+    void WorldSaver::PassOn(const std::string& from, const std::string& to) {
+        for (int d = 0; d < kDimensionCount; ++d) {
+            auto& actors = parts.actors.In(d).World();
+            for (const auto [mob, tamed] : actors.view<actor::Tamed>().each())
+                if (tamed.account == from)
+                    tamed.account = to;
+            for (const auto [shot, shooter] : actors.view<actor::Shooter>().each())
+                if (shooter.account == from)
+                    shooter.account = to;
+        }
     }
 
     void WorldSaver::SavePlayer(const Session& who) const {

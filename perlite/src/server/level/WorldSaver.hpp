@@ -59,7 +59,7 @@ namespace perlin::server {
         // The last chance before the process dies. Runs once.
         void EmergencySave();
         void Autosave();
-        void LoadPlayer(Session& who) const;
+        void LoadPlayer(Session& who);
         void SavePlayer(const Session& who) const;
 
         bool held = false; // /save hold keeps the autosaves away
@@ -67,6 +67,8 @@ namespace perlin::server {
     private:
         void Restore(const LevelInfo& info);
         LevelInfo Describe() const;
+        std::string EarlierIdOf(const Session& owner) const;
+        void PassOn(const std::string& from, const std::string& to);
 
         SavedParts parts;
         std::unique_ptr<WorldStorage> storage;

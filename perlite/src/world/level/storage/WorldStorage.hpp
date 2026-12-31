@@ -78,6 +78,7 @@ namespace perlin::server {
 
         bool LoadPlayer(const std::string& id, nbt::Value& data) const;
         void SavePlayer(const std::string& id, const nbt::Value& data);
+        std::vector<std::string> PlayerIds() const;
 
         // Perlite's versioned entity snapshot. It deliberately does not claim BDS actorprefix/digp interoperability.
         bool BindCustomDimension(const std::string& id) {

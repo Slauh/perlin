@@ -67,6 +67,7 @@ namespace perlin::server {
         constexpr uint8_t kTagFinalized = 54;
         constexpr uint8_t kTagLegacyVersion = 118;
         constexpr int kSubChunkFormat = 9;
+        constexpr std::string_view kPlayerKey = "player_server_";
 
         void PutLe32(std::string& out, uint32_t v) {
             for (int i = 0; i < 4; i++)
@@ -693,7 +694,7 @@ namespace perlin::server {
 
     bool WorldStorage::LoadPlayer(const std::string& id, nbt::Value& data) const {
         std::string value;
-        if (!db.Get("player_server_" + id, value))
+        if (!db.Get(std::string(kPlayerKey) + id, value))
             return false;
         return nbt::Read(
             std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(value.data()), value.size()),
@@ -703,7 +704,17 @@ namespace perlin::server {
     void WorldStorage::SavePlayer(const std::string& id, const nbt::Value& data) {
         std::vector<uint8_t> bytes;
         nbt::Write(data, nbt::Encoding::LittleEndian, bytes);
-        db.Put("player_server_" + id, Bytes(bytes));
+        db.Put(std::string(kPlayerKey) + id, Bytes(bytes));
+    }
+
+    std::vector<std::string> WorldStorage::PlayerIds() const {
+        std::vector<std::string> ids;
+        std::string end(kPlayerKey);
+        ++end.back();
+        db.Scan(kPlayerKey, end, [&](std::string_view key, std::string_view) {
+            ids.emplace_back(key.substr(kPlayerKey.size()));
+        });
+        return ids;
     }
 
     bool WorldStorage::LoadActors(int dimension, nbt::Value& data) const {
