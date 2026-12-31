@@ -243,9 +243,11 @@ namespace perlin::server {
         who.LoadState(data);
     }
 
-    // Worlds used to keep their owner under the name of the account.
+    // Worlds used to keep their owner under the id or the name of the account.
     std::string WorldSaver::EarlierIdOf(const Session& owner) const {
         std::vector<std::string> named = storage->PlayerIds();
+        if (!owner.Xuid().empty() && std::ranges::contains(named, owner.Xuid()))
+            return owner.Xuid();
         std::erase_if(named, [](const std::string& id) {
             return !id.starts_with("name_");
         });
