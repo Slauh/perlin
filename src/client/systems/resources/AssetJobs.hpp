@@ -7,8 +7,12 @@
 namespace perlin::assets {
     enum class Stage : int { Idle, Checking, Downloading, Extracting, Done, Failed };
 
+    // Why this device cannot keep the files.
+    enum class Problem : int { None, DiskFull, NotWritable };
+
     struct Job {
         std::atomic<Stage> stage{Stage::Idle};
+        std::atomic<Problem> problem{Problem::None};
         download::Progress bytes;
         std::atomic<uint64_t> filesDone{0};
         std::atomic<uint64_t> filesTotal{0};

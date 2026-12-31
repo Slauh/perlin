@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -92,7 +93,8 @@ namespace {
                   std::vector<std::string>& subdirs, bool& truncated, const std::string& ref = kBranch,
                   const std::atomic<bool>* cancel = nullptr) {
         const std::string url = std::string("https://api.github.com/repos/") + kRepository + "/git/trees/" +
-                                ref + ":" + Encode(dir) + (recursive ? "?recursive=1" : "");
+                                ref + (dir.empty() ? "" : ":" + Encode(dir)) +
+                                (recursive ? "?recursive=1" : "");
         perlin::http::Response res;
         for (int attempt = 0; attempt < 3; attempt++) {
             if (cancel && *cancel)
@@ -125,13 +127,27 @@ namespace {
             const perlin::json::Value* type = entry.Find("type");
             if (!path || !type)
                 continue;
-            const std::string full = dir + "/" + path->StringOr("");
+            const std::string full = (dir.empty() ? "" : dir + "/") + path->StringOr("");
             if (type->StringOr("") == "blob")
                 files.push_back(full);
             else if (type->StringOr("") == "tree")
                 subdirs.push_back(full);
         }
         return true;
+    }
+
+    bool Wanted(const std::string& rel);
+
+    // Everything at once. GitHub answers sixty of these requests an hour, and one for every directory uses
+    // them up after a few launches.
+    bool CollectAll(std::vector<std::string>& files, const std::string& ref,
+                    const std::atomic<bool>* cancel) {
+        std::vector<std::string> all, subdirs;
+        bool truncated = false;
+        if (!ListTree("", true, all, subdirs, truncated, ref, cancel) || truncated)
+            return false;
+        std::ranges::copy_if(all, std::back_inserter(files), Wanted);
+        return !files.empty();
     }
 
     bool CollectDirectory(const std::string& dir, std::vector<std::string>& files,
@@ -170,6 +186,7 @@ namespace {
                                        const fs::path& repo, const char* label, perlin::assets::Job& job,
                                        int connections) {
         std::atomic<size_t> next{0};
+        std::atomic<bool> stopped{false};
         std::mutex failedGate;
         std::vector<std::string> failed;
         const size_t total = files.size();
@@ -183,7 +200,7 @@ namespace {
             cli.set_follow_location(true);
 #endif
             for (;;) {
-                if (job.bytes.cancel)
+                if (job.bytes.cancel || stopped)
                     return;
                 const size_t i = next.fetch_add(1);
                 if (i >= total)
@@ -223,14 +240,20 @@ namespace {
                         return;
                     fs::create_directories(target.parent_path(), ec);
                     const fs::path temp = target.string() + ".part";
-                    {
-                        std::ofstream out(temp, std::ios::binary);
-                        out.write(body.data(), static_cast<std::streamsize>(body.size()));
-                        if (!out.good())
-                            continue;
+                    std::ofstream out(temp, std::ios::binary);
+                    out.write(body.data(), static_cast<std::streamsize>(body.size()));
+                    out.close();
+                    if (out)
+                        fs::rename(temp, target, ec);
+                    ok = out && !ec;
+                    if (!ok && attempt >= 2) {
+                        const auto problem = perlin::samples::StorageProblem(repo);
+                        if (problem != perlin::assets::Problem::None) {
+                            job.problem = problem;
+                            stopped = true;
+                            return;
+                        }
                     }
-                    fs::rename(temp, target, ec);
-                    ok = !ec;
                 }
                 if (!ok) {
                     std::lock_guard lock(failedGate);
@@ -257,12 +280,12 @@ namespace {
         // A few files out of thousands always fail on a bad connection. Ask for those again, more gently.
         for (const int connections : {12, 4, 2}) {
             left = FetchOnce(prefix, left, repo, label, job, connections);
-            if (left.empty() || job.bytes.cancel)
+            if (left.empty() || job.bytes.cancel || job.problem != perlin::assets::Problem::None)
                 break;
             perlin::Log("samples", "{}: {} of {} files failed, as {}", label, left.size(), files.size(),
                         left.front());
         }
-        return left.empty() && !job.bytes.cancel;
+        return left.empty() && !job.bytes.cancel && job.problem == perlin::assets::Problem::None;
     }
 
     bool Wanted(const std::string& rel) {
@@ -490,15 +513,8 @@ namespace perlin {
             return false;
         job.stage = assets::Stage::Downloading;
         job.bytes.total = 0;
-        std::vector<std::string> files, subdirs;
-        bool truncated = false;
-        if (!ListTree("resource_pack", false, files, subdirs, truncated, revision, &job.bytes.cancel) ||
-            truncated)
-            return false;
-        for (const auto& dir : Directories())
-            if (!CollectDirectory(dir, files, revision, &job.bytes.cancel))
-                return false;
-        return !files.empty() &&
+        std::vector<std::string> files;
+        return CollectAll(files, revision, &job.bytes.cancel) &&
                FetchAll(std::string("/") + kRepository + "/" + revision + "/", files, repo, "snapshot", job);
     }
 
@@ -558,18 +574,8 @@ namespace perlin {
         std::error_code ec;
         fs::create_directories(repo, ec);
         std::vector<std::string> files;
-        std::vector<std::string> subdirs;
-        bool truncated = false;
-        if (!ListTree("resource_pack", false, files, subdirs, truncated))
+        if (!CollectAll(files, kBranch, nullptr))
             return false;
-        std::vector<std::string> roots;
-        roots.reserve(files.size());
-        for (const std::string& f : files)
-            roots.push_back(f);
-        files = roots;
-        for (const std::string& dir : Directories())
-            if (!CollectDirectory(dir, files))
-                return false;
         perlin::Log("samples", "downloading {} files", files.size());
         const std::string prefix = std::string("/") + kRepository + "/" + kBranch + "/";
         return FetchAll(prefix, files, repo, "samples");

@@ -138,6 +138,12 @@ namespace perlin::screen {
         }
         if (failed && !busy) {
             t.subtitle = "Some downloads failed. Check your internet connection.";
+            for (const assets::Job* job : jobs) {
+                if (job->problem == assets::Problem::DiskFull)
+                    t.subtitle = "Not enough disk space. Perlin needs 1 GB for the game files.";
+                else if (job->problem == assets::Problem::NotWritable)
+                    t.subtitle = "Perlin is not allowed to save files in its bedrock-samples folder.";
+            }
             t.retry = "Retry";
             t.skip = "Continue anyway";
         }
@@ -147,8 +153,8 @@ namespace perlin::screen {
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" + t.title + "|" +
                                 t.subtitle + "|" + t.retry + "|" + t.skip;
         for (const ui::DownloadRow& r : t.rows)
-            signature += "|" + r.label + "|" + r.status + "|" +
-                         std::to_string(static_cast<int>(r.progress * 1000.0f));
+            signature +=
+                "|" + r.label + "|" + r.status + "|" + std::to_string(static_cast<int>(r.progress * 1000.0f));
         if (indeterminate)
             signature += "|" + std::to_string(static_cast<int>(time * 30.0));
         if (signature != asset.signature || !hud.Overlay().HasOverlay()) {

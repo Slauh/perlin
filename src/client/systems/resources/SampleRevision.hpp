@@ -1,5 +1,8 @@
 #pragma once
+#include "client/systems/resources/AssetJobs.hpp"
+
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -8,8 +11,8 @@
 namespace perlin::samples {
     inline bool ValidRevision(std::string_view value) {
         return value.size() == 40 && std::ranges::all_of(value, [](char c) {
-            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-        });
+                   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+               });
     }
 
     inline std::string ReadRevision(const std::filesystem::path& repo) {
@@ -28,6 +31,24 @@ namespace perlin::samples {
         return static_cast<bool>(out);
     }
 
+    // What keeps this device from storing the files, if anything.
+    inline assets::Problem StorageProblem(const std::filesystem::path& dir) {
+        namespace fs = std::filesystem;
+        constexpr std::uintmax_t needed = std::uintmax_t{600} << 20; // the archive and its files
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        const auto space = fs::space(dir, ec);
+        if (!ec && space.available < needed)
+            return assets::Problem::DiskFull;
+        const auto probe = dir / ".write-test";
+        std::ofstream out(probe, std::ios::binary | std::ios::trunc);
+        out << std::string(4096, 'x');
+        out.close();
+        const bool written = static_cast<bool>(out);
+        fs::remove(probe, ec);
+        return written ? assets::Problem::None : assets::Problem::NotWritable;
+    }
+
     inline bool NeedsRefresh(bool complete, std::string_view cached, std::string_view upstream) {
         return !complete || (ValidRevision(upstream) && cached != upstream);
     }
@@ -37,11 +58,15 @@ namespace perlin::samples {
         namespace fs = std::filesystem;
         std::error_code ec;
         const bool repoExists = fs::exists(root / "repo", ec);
-        if (ec) return false;
-        if (repoExists) return true;
+        if (ec)
+            return false;
+        if (repoExists)
+            return true;
         const bool previousExists = fs::exists(root / ".previous-repo", ec);
-        if (ec) return false;
-        if (previousExists) fs::rename(root / ".previous-repo", root / "repo", ec);
+        if (ec)
+            return false;
+        if (previousExists)
+            fs::rename(root / ".previous-repo", root / "repo", ec);
         return !ec;
     }
 
@@ -54,12 +79,15 @@ namespace perlin::samples {
         const auto repo = root / "repo";
         const auto backup = root / ".previous-repo";
         const bool hadRepo = fs::exists(repo, ec);
-        if (ec) return false;
+        if (ec)
+            return false;
         if (hadRepo) {
             // Never recursively delete a large tree on the startup thread.
-            if (fs::exists(backup, ec) || ec) return false;
+            if (fs::exists(backup, ec) || ec)
+                return false;
             fs::rename(repo, backup, ec);
-            if (ec) return false;
+            if (ec)
+                return false;
         }
         fs::rename(staged, repo, ec);
         if (ec) {

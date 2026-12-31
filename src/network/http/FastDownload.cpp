@@ -67,13 +67,26 @@ namespace perlin::download {
             return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
         }
 
+        // Virus scanners like to open a new file at once, and it cannot be renamed until they are done.
+        bool Publish(const fs::path& part, const fs::path& target) {
+            std::error_code ec;
+            for (int attempt = 0; attempt < 20; ++attempt) {
+                fs::rename(part, target, ec);
+                if (!ec)
+                    return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            }
+            Log("download", "cannot rename {}: {}", part.string(), ec.message());
+            fs::remove(part, ec);
+            return false;
+        }
+
         uint64_t TotalFromContentRange(const std::string& value) {
             const size_t slash = value.rfind('/');
             if (slash == std::string::npos || value.compare(slash + 1, std::string::npos, "*") == 0)
                 return 0;
             return std::strtoull(value.c_str() + slash + 1, nullptr, 10);
         }
-
 
     }
 
@@ -130,7 +143,8 @@ namespace perlin::download {
             if (!Split(current, dest))
                 return false;
             auto cli = MakeClient(dest.origin, options.timeoutSecs);
-            if (prog.cancel) return false;
+            if (prog.cancel)
+                return false;
             std::ofstream whole;
             int probeStatus = 0;
             uint64_t expectedBytes = 0;
@@ -139,30 +153,37 @@ namespace perlin::download {
                 dest.path, httplib::Headers{{"Range", "bytes=0-0"}, {"Accept-Encoding", "identity"}},
                 [&](const httplib::Response& r) {
                     probeStatus = r.status;
-                    if (prog.cancel) return false;
-                    if (r.status != 200) return true;
+                    if (prog.cancel)
+                        return false;
+                    if (r.status != 200)
+                        return true;
                     whole.open(part, std::ios::binary | std::ios::trunc);
                     haveLength = r.has_header("Content-Length");
                     if (haveLength)
-                        expectedBytes = std::strtoull(r.get_header_value("Content-Length").c_str(), nullptr, 10);
+                        expectedBytes =
+                            std::strtoull(r.get_header_value("Content-Length").c_str(), nullptr, 10);
                     prog.total = expectedBytes;
                     prog.done = 0;
                     return whole.good();
                 },
                 [&](const char* data, size_t length) {
-                    if (prog.cancel) return false;
-                    if (probeStatus != 200) return true;
+                    if (prog.cancel)
+                        return false;
+                    if (probeStatus != 200)
+                        return true;
                     whole.write(data, static_cast<std::streamsize>(length));
                     prog.done += length;
                     return whole.good();
                 });
-            if (whole.is_open()) whole.close();
+            if (whole.is_open())
+                whole.close();
             if (prog.cancel) {
                 fs::remove(part, ec);
                 return false;
             }
             if (!res) {
-                if (probeStatus == 200) fs::remove(part, ec);
+                if (probeStatus == 200)
+                    fs::remove(part, ec);
                 if (++failures >= 3) {
                     Log("download", "could not reach {}: {}", dest.origin, perlin::http::Describe(res));
                     return false;
@@ -182,12 +203,13 @@ namespace perlin::download {
             }
             if (res->status == 200) {
                 if (!whole.good() || (haveLength && prog.done.load() != expectedBytes)) {
+                    Log("download", "{} ended after {} of {} bytes", current, prog.done.load(),
+                        expectedBytes);
                     fs::remove(part, ec);
                     return false;
                 }
                 prog.total = prog.done.load();
-                fs::rename(part, target, ec);
-                return !ec;
+                return Publish(part, target);
             }
             Log("download", "{} answered {}", current, res->status);
             return false;
@@ -198,12 +220,15 @@ namespace perlin::download {
 
         {
             std::ofstream create(part, std::ios::binary | std::ios::trunc);
-            if (!create)
+            if (!create) {
+                Log("download", "cannot create {}", part.string());
                 return false;
+            }
         }
+        // It only reserves the room. The blocks below can also make the file grow.
         fs::resize_file(part, total, ec);
         if (ec)
-            return false;
+            Log("download", "cannot reserve {} bytes for {}: {}", total, part.string(), ec.message());
 
         const uint64_t chunk = std::max<uint64_t>(options.chunkBytes, 256 * 1024);
         const uint64_t chunks = (total + chunk - 1) / chunk;
@@ -272,8 +297,7 @@ namespace perlin::download {
             fs::remove(part, ec);
             return false;
         }
-        fs::rename(part, target, ec);
-        return !ec;
+        return Publish(part, target);
     }
 }
 #else

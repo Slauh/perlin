@@ -196,6 +196,13 @@ namespace perlin {
         return false;
 #else
         job.stage = assets::Stage::Checking;
+        job.problem = samples::StorageProblem(root);
+        if (job.problem != assets::Problem::None) {
+            Log("samples", "cannot store the game files in {}: {}", targetDir,
+                job.problem == assets::Problem::DiskFull ? "the disk is full" : "writing is refused");
+            job.stage = assets::Stage::Failed;
+            return false;
+        }
         const std::string upstream = LatestSamplesRevision();
         if (!upstream.empty() && StageSnapshot(root, upstream, job, false)) {
             // This is the required first-install job. No existing readers can use an incomplete cache.
@@ -209,7 +216,7 @@ namespace perlin {
         // Legacy fallback when a commit cannot be obtained or fetched. It downloads the branch head,
         // so record that revision when it is known; an unrecorded cache would be downloaded again
         // on every launch.
-        for (int attempt = 0; attempt < 3; ++attempt) {
+        for (int attempt = 0; attempt < 3 && job.problem == assets::Problem::None; ++attempt) {
             if (DownloadSamples(targetDir) && Complete(root / "repo")) {
                 std::error_code ec;
                 if (samples::ValidRevision(upstream))
