@@ -220,6 +220,10 @@ namespace perlin::screen {
                 view.slots[20] = Item("minecraft:diamond", 3);
                 if (PERLIN_ENV("PERLIN_PREVIEW_WORKBENCH"))
                     view.window = &ui::workbenchWindow;
+                if (const char* smithing = PERLIN_ENV("PERLIN_PREVIEW_SMITHING")) {
+                    ShowSmithing(view, std::atoi(smithing));
+                    return;
+                }
                 const char* chest = PERLIN_ENV("PERLIN_PREVIEW_CHEST");
                 if (!chest || (std::string_view(chest).ends_with(".json") && ReadFile(chest, view)))
                     return;
@@ -252,6 +256,28 @@ namespace perlin::screen {
             }
 
         private:
+            // 0: an empty table, 1: a trim, 2: an upgrade, 3: pieces that do not fit together.
+            static void ShowSmithing(ui::InventoryView& view, int kind) {
+                view.window = &ui::smithingWindow;
+                view.title = i18n::Tr("container.smithing_table.upgrade");
+                view.chestItems.resize(inventory::kSmithingSlots);
+                if (kind == 0)
+                    return;
+                const bool upgrade = kind == 2;
+                view.chestItems[inventory::kSmithingTemplate] =
+                    Item(upgrade ? "minecraft:netherite_upgrade_smithing_template"
+                                 : "minecraft:coast_armor_trim_smithing_template",
+                         1);
+                view.chestItems[inventory::kSmithingBase] = Item("minecraft:diamond_chestplate", 1);
+                view.chestItems[inventory::kSmithingAddition] =
+                    Item(upgrade ? "minecraft:netherite_ingot" : "minecraft:gold_ingot", 1);
+                if (kind == 3)
+                    return;
+                view.output =
+                    Item(upgrade ? "minecraft:netherite_chestplate" : "minecraft:diamond_chestplate", 1);
+                if (!upgrade)
+                    view.output.trim = {"gold", "coast"};
+            }
             // A container of a server, to look at the screens that its resource pack draws:
             // {"title": "...", "slots": 54, "items": {"6": {"id": "...", "name": "...", "lore": ["..."]}}}
             static bool ReadFile(const char* path, ui::InventoryView& view) {
