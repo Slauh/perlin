@@ -288,6 +288,9 @@ namespace {
             const glm::dvec3 tnt = seated("minecraft:player", 0, "minecraft:tnt", {}, classic);
             EXPECT_NEAR(tnt.y - mountAt.y, entity::kPlayerEye - 0.49, 1e-6)
                 << "TNT with an empty seat still follows the centre of its carrier";
+            const glm::dvec3 arrow = seated("minecraft:player", 0, "minecraft:arrow", {}, classic);
+            EXPECT_NEAR(arrow.y - mountAt.y, entity::kPlayerEye, 1e-6)
+                << "an arrow flies at the eyes of the hidden player that carries it";
         }
     }
 

@@ -164,11 +164,13 @@ namespace perlin::entity {
             } else {
                 if (nativeRider)
                     e.riderRootYOffset = bedrock::RiderRootYOffset(v.type);
-                if (serverSeated && e.riderSeatOffset) {
-                    e.pos =
-                        motion::BedrockRiderSeat(v.pos, v.isPlayer, mountYaw, *e.riderSeatOffset, e.isPlayer);
-                    e.prevPos = motion::BedrockRiderSeat(v.prevPos, v.isPlayer, prevMountYaw,
-                                                         *e.riderSeatOffset, e.isPlayer);
+                // Servers let hidden players carry arrows and other actors, without naming a seat.
+                const bool carried = serverSeated && v.isPlayer && !e.isPlayer;
+                if ((serverSeated && e.riderSeatOffset) || carried) {
+                    const auto seat = e.riderSeatOffset.value_or(std::array<float, 3>{});
+                    e.pos = motion::BedrockRiderSeat(v.pos, v.isPlayer, mountYaw, seat, e.isPlayer);
+                    e.prevPos =
+                        motion::BedrockRiderSeat(v.prevPos, v.isPlayer, prevMountYaw, seat, e.isPlayer);
                 } else if (!playerSeated) {
                     e.pos = SeatPosition(v, e.isPlayer, v.pos, mountYaw);
                     e.prevPos = SeatPosition(v, e.isPlayer, v.prevPos, prevMountYaw);
