@@ -148,8 +148,10 @@ namespace perlin::bedrock {
         InvSnapshot CaptureInventory() const;
         void RecordInventoryPrediction(InvSnapshot& snapshot);
         void RollbackInventory(const InvSnapshot& snapshot);
-        // Requests sent together build on each other: refusing one takes back every later one too.
+        // Refusing a request takes back every later one that was built on it too.
         void RollbackRequests(int32_t refused);
+        // Later requests go back to what the server made of this slot.
+        void ConfirmForLater(int32_t accepted, int address, int count, std::optional<int32_t> stackId);
         // An accepted request only keeps the slots that its answer lists.
         void DropUnlistedPredictions(int32_t accepted, const std::bitset<inventory::kTotal>& listed);
         // The cursor outlives every window.

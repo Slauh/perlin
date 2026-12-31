@@ -178,29 +178,63 @@ namespace perlin {
     }
 
     void bedrock::InventoryState::RollbackRequests(int32_t refused) {
-        // IDs descend, so later requests come first.
         const auto first = snapshots.find(refused);
         if (first == snapshots.end())
             return;
         InvSnapshot& before = first->second;
-        const uint64_t generation = before.containerGeneration;
-        for (auto later = snapshots.begin(); later != first; ++later) {
-            if (later->second.containerGeneration != generation)
+        std::vector<int32_t> undone{refused};
+        // IDs descend, so later requests come first. One that shares no slot stands on its own.
+        for (auto it = std::make_reverse_iterator(first); it != snapshots.rend(); ++it) {
+            const InvSnapshot& later = it->second;
+            if (later.containerGeneration != before.containerGeneration ||
+                (later.journal.changed & before.journal.changed).none())
                 continue;
-            for (size_t a = 0; a < itemSlotRevisions.size(); ++a)
-                if (later->second.journal.Owns(a, itemSlotRevisions[a])) {
+            const int end =
+                inventory::kChest0 + static_cast<int>(std::min(before.chest.size(), later.chest.size()));
+            for (int a = 0; a < end; ++a) {
+                if (!later.journal.changed.test(a))
+                    continue;
+                if (!before.journal.changed.test(a)) {
+                    before.Raw(a) = later.Raw(a);
+                    before.Info(a) = later.Info(a);
                     before.journal.changed.set(a);
-                    before.journal.revision[a] = itemSlotRevisions[a];
                 }
+                before.journal.revision[a] = later.journal.revision[a];
+            }
+            undone.push_back(it->first);
         }
         RollbackInventory(before);
-        for (auto it = snapshots.begin(); it != snapshots.end();) {
-            if (it->second.containerGeneration == generation && it->first <= refused) {
-                inFlight.erase(it->first);
-                summaries.erase(it->first);
-                it = snapshots.erase(it);
-            } else
-                ++it;
+        for (const int32_t id : undone) {
+            inFlight.erase(id);
+            summaries.erase(id);
+            snapshots.erase(id);
+        }
+    }
+
+    void bedrock::InventoryState::ConfirmForLater(int32_t accepted, int address, int count,
+                                                  std::optional<int32_t> stackId) {
+        const auto found = snapshots.find(accepted);
+        if (found == snapshots.end())
+            return;
+        const uint64_t revision = found->second.journal.revision[address];
+        for (auto later = snapshots.begin(); later != found; ++later) {
+            InvSnapshot& next = later->second;
+            if (address >= inventory::kChest0 + static_cast<int>(next.chest.size()) ||
+                next.journal.Before(address) != revision)
+                continue;
+            ItemV4& raw = next.Raw(address);
+            session::ItemStackInfo& info = next.Info(address);
+            if (count == 0) {
+                raw = {};
+                info = {};
+            } else if (raw.networkId != 0) {
+                raw.count = static_cast<uint16_t>(count);
+                info.count = count;
+                if (stackId.value_or(0) != 0) {
+                    raw.stackId = stackId;
+                    raw.hasStackId = true;
+                }
+            }
         }
     }
 
@@ -233,7 +267,7 @@ namespace perlin {
     }
 
     void bedrock::InventoryState::ForgetInventoryRequests(bool rollback) {
-        if (rollback && !snapshots.empty())
+        while (rollback && !snapshots.empty())
             RollbackRequests(snapshots.rbegin()->first);
         snapshots.clear();
         inFlight.clear();
@@ -248,7 +282,7 @@ namespace perlin {
 
     // The game only sends requests from a screen, where the player stands still. Servers kick who walks.
     bool bedrock::InventoryState::NeedsStandstill() const {
-        return !legacyInventory && !queue.empty() && inFlight.empty();
+        return !legacyInventory && !queue.empty();
     }
 
     void bedrock::InventoryState::Enqueue(Action action) {
@@ -284,19 +318,13 @@ namespace perlin {
         while (!game.World().IsEmbeddedPaused() && (Busy() || closeWanted)) {
             // Pausing stops dispatch, but pending requests age in real time.
             const auto now = std::chrono::steady_clock::now();
-            if (!inFlight.empty()) {
-                if (now - inFlight.begin()->second < kRequestTimeout) {
-                    // The player walks on after closing, so everything leaves before.
-                    if (!closeWanted)
-                        return;
-                } else {
-                    // The server may have applied an unacknowledged request.
-                    // Revert only still-owned predictions and abandon dependent
-                    // clicks instead of replaying them against unknown IDs.
-                    Log("inventory", "request {} timed out; discarding dependent inventory actions",
-                        inFlight.begin()->first);
-                    ForgetInventoryRequests(true);
-                }
+            if (!inFlight.empty() && now - inFlight.rbegin()->second >= kRequestTimeout) {
+                // The server may have applied an unacknowledged request.
+                // Revert only still-owned predictions and abandon dependent
+                // clicks instead of replaying them against unknown IDs.
+                Log("inventory", "request {} timed out; discarding dependent inventory actions",
+                    inFlight.rbegin()->first);
+                ForgetInventoryRequests(true);
             }
             if (!legacyInventory && !queue.empty() && game.Movement().walking)
                 return;

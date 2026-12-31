@@ -108,16 +108,19 @@ namespace {
             Inject(packet);
         }
 
-        void
-        AckLatest(proto::ItemStackResponsesEntryStatus status = proto::ItemStackResponsesEntryStatus::Ok) {
-            if (requests.empty())
-                return;
+        void Ack(size_t request,
+                 proto::ItemStackResponsesEntryStatus status = proto::ItemStackResponsesEntryStatus::Ok) {
             proto::ItemStackResponsePacket p;
             if (status == proto::ItemStackResponsesEntryStatus::Ok)
-                p.responses.push_back(test::Accepted(session.Carried().inventory, requests.back()));
+                p.responses.push_back(test::Accepted(session.Carried().inventory, requests.at(request)));
             else
-                p.responses.push_back({.status = status, .requestId = requests.back().requestId});
+                p.responses.push_back({.status = status, .requestId = requests.at(request).requestId});
             Inject(p);
+        }
+        void
+        AckLatest(proto::ItemStackResponsesEntryStatus status = proto::ItemStackResponsesEntryStatus::Ok) {
+            if (!requests.empty())
+                Ack(requests.size() - 1, status);
         }
 
         void Instabuild(bool enabled) {
@@ -555,7 +558,7 @@ namespace perlin::test {
         EXPECT_EQ(rig.packetIds, std::vector<uint32_t>{proto::ContainerClosePacket::kId});
     }
 
-    TEST(ItemUsePackets, ClosingSendsEverythingAtOnce) {
+    TEST(ItemUsePackets, RequestsDoNotWaitForAnAnswer) {
         Rig rig(kBedrockProtocol);
         proto::ContainerOpenPacket open;
         open.windowId = static_cast<proto::WindowID>(1);
@@ -566,14 +569,49 @@ namespace perlin::test {
         auto& inventory = rig.session.Inventory();
         inventory.SwapSlots(0, 1);
         inventory.SwapSlots(1, 2);
-        ASSERT_EQ(rig.requests.size(), 1) << "an open inventory waits for the answer";
-        rig.packetIds.clear();
-        inventory.Close();
-        ASSERT_EQ(rig.requests.size(), 2);
+        ASSERT_EQ(rig.requests.size(), 2) << "a click leaves before the answer to the one before";
         EXPECT_EQ(rig.requests[1].actions[0].source.stackId, rig.requests[0].requestId)
             << "a swapped stack goes by the request that moved it";
-        EXPECT_EQ(rig.packetIds, (std::vector<uint32_t>{proto::ItemStackRequestPacket::kId,
-                                                        proto::ContainerClosePacket::kId}));
+        rig.packetIds.clear();
+        inventory.Close();
+        EXPECT_EQ(rig.packetIds, std::vector<uint32_t>{proto::ContainerClosePacket::kId});
+    }
+
+    TEST(ItemUsePackets, ARefusedDropLeavesTheOtherDropsAlone) {
+        Rig rig(kBedrockProtocol);
+        for (int slot = 0; slot < 4; ++slot)
+            rig.Slot(0, slot, Item(10, 3, 27 + slot));
+        auto& inventory = rig.session.Inventory();
+        const auto& hotbar = rig.session.Carried().inventory.hotbar;
+        inventory.DropSlot(0, false);
+        inventory.DropSlot(1, true);
+        inventory.DropSlot(0, true);
+        ASSERT_EQ(rig.requests.size(), 3) << "every drop leaves at once";
+        EXPECT_EQ(rig.requests[2].actions[0].source.stackId, rig.requests[0].requestId)
+            << "the rest of a stack goes by the drop that changed it";
+        rig.Ack(0, proto::ItemStackResponsesEntryStatus::Error);
+        EXPECT_EQ(hotbar[0].count, 3) << "both drops from this slot are taken back";
+        EXPECT_TRUE(hotbar[1].Empty()) << "the drop from another slot stands";
+        EXPECT_TRUE(inventory.Busy());
+        rig.Ack(1);
+        EXPECT_TRUE(hotbar[1].Empty());
+        EXPECT_FALSE(inventory.Busy());
+
+        inventory.DropSlot(2, false);
+        inventory.DropSlot(2, false);
+        proto::ItemStackResponsePacket accepted;
+        accepted.responses.push_back(
+            test::Accepted(rig.session.Carried().inventory, rig.requests.at(rig.requests.size() - 2)));
+        auto& answered = accepted.responses[0].containers->front().slots.front();
+        answered.count = 2;
+        answered.itemStackId = 90;
+        rig.Inject(accepted);
+        EXPECT_EQ(hotbar[2].count, 1) << "an answer does not undo a later drop";
+        rig.AckLatest(proto::ItemStackResponsesEntryStatus::Error);
+        EXPECT_EQ(hotbar[2].count, 2) << "refusing the second drop keeps the first one";
+        inventory.DropSlot(2, true);
+        EXPECT_EQ(rig.requests.back().actions[0].source.stackId, 90)
+            << "the stack goes by the ID that the server gave it";
     }
 
     TEST(ItemUsePackets, RejectedDropIsNotRetried) {
@@ -633,20 +671,19 @@ namespace perlin::test {
             rig.Slot(0, 1, Item(12, 30, 72));
             rig.session.Inventory().ClickSlot(0, false);
             rig.session.Inventory().ClickSlot(1, false);
-            ASSERT_EQ(rig.requests.size(), 1) << "dependent inventory click waits for the first response";
-            rig.AckLatest();
+            ASSERT_EQ(rig.requests.size(), 2) << "the second click does not wait for the first answer";
             const auto view = rig.session.Carried().inventory;
             EXPECT_TRUE(view.hotbar[0].Empty())
                 << "wind charges merge to their native stack limit of64 and retain the excess on the cursor";
             EXPECT_EQ(view.hotbar[1].count, 64);
             EXPECT_EQ(view.cursor.count, 6);
-            ASSERT_EQ(rig.requests.size(), 2)
+            ASSERT_EQ(rig.requests.back().actions.size(), 1)
                 << "wind-charge merge names the moved stack by its request and the untouched one by its ID";
-            ASSERT_EQ(rig.requests.back().actions.size(), 1);
             EXPECT_EQ(rig.requests.back().actions[0].count, 34);
             EXPECT_EQ(rig.requests.back().actions[0].source.stackId, rig.requests.front().requestId);
             EXPECT_EQ(rig.requests.back().actions[0].destination.stackId, 72);
-            rig.AckLatest();
+            rig.Ack(0);
+            rig.Ack(1);
             rig.Slot(0, 1, Item(12, 32, 99));
             rig.session.Inventory().ClickSlot(1, true);
             EXPECT_EQ(rig.session.Carried().inventory.hotbar[1].count, 33)
@@ -665,13 +702,11 @@ namespace perlin::test {
         rig.session.Inventory().ClickSlot(1, false);
         rig.Slot(0, 1, Item(12, 12, 99));
         rig.Slot(0, 0, Item(12, 8, 100));
-        rig.AckLatest(proto::ItemStackResponsesEntryStatus::Error);
+        rig.Ack(0, proto::ItemStackResponsesEntryStatus::Error);
         const auto v = rig.session.Carried().inventory;
-        EXPECT_EQ(v.hotbar[0].count, 8)
-            << "rejected request does not overwrite newer server corrections or send dependent clicks";
+        EXPECT_EQ(v.hotbar[0].count, 8) << "a rejected request does not overwrite newer server corrections";
         EXPECT_EQ(v.hotbar[1].count, 12);
-        EXPECT_TRUE(v.cursor.Empty());
-        EXPECT_EQ(rig.requests.size(), 1);
+        EXPECT_TRUE(v.cursor.Empty()) << "the click that was built on it falls with it";
         EXPECT_FALSE(rig.session.Inventory().Busy());
     }
 

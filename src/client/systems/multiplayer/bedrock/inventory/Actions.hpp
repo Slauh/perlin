@@ -52,6 +52,9 @@ namespace perlin {
         bool LockedInSlot(const proto::ItemV4& raw);
         uint8_t LegacyActionId(proto::ItemStackRequestActionsEntryTypeId id);
         int CraftGridAddress(bool workbench, int cell);
+        // Until the server answers, a changed stack goes by the ID of the request that changed it. Some
+        // servers give it a new ID at once and refuse the old one in the very next action.
+        void NameByRequest(proto::ItemV4& raw, const proto::ItemStackRequest& request);
     }
 
 }

@@ -162,6 +162,8 @@ namespace perlin {
             if (cursor.count <= 0) {
                 cursor = session::ItemStackInfo{};
                 raw = ItemV4{};
+            } else if (!legacyInventory) {
+                NameByRequest(raw, request);
             }
             return true;
         });
@@ -212,6 +214,8 @@ namespace perlin {
             if (shown.count == 0) {
                 shown = {};
                 raw = {};
+            } else if (!legacyInventory) {
+                NameByRequest(raw, request);
             }
             if (inventory::IsCraftAddr(slot))
                 RecomputeOutput();

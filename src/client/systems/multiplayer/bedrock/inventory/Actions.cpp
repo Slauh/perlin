@@ -54,6 +54,10 @@ namespace perlin {
             return (workbench ? inventory::kWork0 : inventory::kCraft0) + cell;
         }
 
+        void NameByRequest(ItemV4& raw, const ItemStackRequest& request) {
+            raw.stackId = request.requestId;
+            raw.hasStackId = true;
+        }
     }
 
     void bedrock::InventoryState::StackAddress(StackRequestSlotInfo& s, int a, const ItemV4& raw) {
@@ -142,12 +146,6 @@ namespace perlin {
         if (quickMoving && src >= inventory::kInventoryCount && dst < inventory::kInventoryCount)
             action.destination.slotType.containerId = ContainerSlotType::HotbarAndInventory;
         request.actions.push_back(action);
-        // Until the server answers, a changed stack goes by the ID of the request that changed it. Some
-        // servers give it a new ID at once and refuse the old one in the very next action.
-        const auto rename = [&](ItemV4& raw) {
-            raw.stackId = request.requestId;
-            raw.hasStackId = true;
-        };
         const bool renames = !items.legacyInventory;
         if (destinationInfo.Empty()) {
             const bool split = n != sourceInfo.count;
@@ -156,12 +154,12 @@ namespace perlin {
             destinationInfo.count = n;
             destinationRaw.count = static_cast<uint16_t>(n);
             if (split || renames)
-                rename(destinationRaw);
+                NameByRequest(destinationRaw, request);
         } else {
             destinationInfo.count += n;
             destinationRaw.count = static_cast<uint16_t>(destinationRaw.count + n);
             if (renames)
-                rename(destinationRaw);
+                NameByRequest(destinationRaw, request);
         }
         sourceInfo.count -= n;
         sourceRaw.count = static_cast<uint16_t>(sourceRaw.count - n);
@@ -169,7 +167,7 @@ namespace perlin {
             sourceInfo = session::ItemStackInfo{};
             sourceRaw = ItemV4{};
         } else if (renames) {
-            rename(sourceRaw);
+            NameByRequest(sourceRaw, request);
         }
         return true;
     }
@@ -192,10 +190,8 @@ namespace perlin {
         std::swap(items.Raw(a), items.Raw(b));
         if (!items.legacyInventory)
             for (ItemV4* raw : {&items.Raw(a), &items.Raw(b)})
-                if (raw->count != 0) {
-                    raw->stackId = request.requestId;
-                    raw->hasStackId = true;
-                }
+                if (raw->count != 0)
+                    NameByRequest(*raw, request);
         return true;
     }
 
@@ -268,6 +264,8 @@ namespace perlin {
             if (ingredient.count <= 0) {
                 ingredient = session::ItemStackInfo{};
                 rawIngredient = ItemV4{};
+            } else if (!items.legacyInventory) {
+                NameByRequest(rawIngredient, request);
             }
         }
     }

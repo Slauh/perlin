@@ -310,6 +310,8 @@ namespace perlin {
                                 continue;
                             }
                             listed.set(static_cast<size_t>(slot));
+                            if (before)
+                                items.ConfirmForLater(r.requestId, slot, s.count, s.itemStackId);
                             if (before && (before->stateRevision != items.itemStateRevision ||
                                            items.OfClosedWindow(*before, slot) ||
                                            before->journal.revision[slot] != items.itemSlotRevisions[slot]))
