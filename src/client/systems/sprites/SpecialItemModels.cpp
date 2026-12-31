@@ -75,7 +75,7 @@ namespace perlin::ui::special {
             else if (kind == "wither_skeleton")
                 out = Plain("textures/entity/skeleton/wither_skeleton", 64, 32, false);
             else if (kind == "zombie")
-                out = Plain("textures/entity/zombie/zombie", 64, 64, true);
+                out = Plain("textures/entity/zombie/zombie", 64, 32, true);
             else if (kind == "player")
                 out = Plain("textures/entity/steve", 64, 64, true);
             else if (kind == "creeper")
