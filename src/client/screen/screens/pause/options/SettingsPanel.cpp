@@ -205,7 +205,9 @@ namespace perlin::screen {
                     } else if (x >= end - v.ActionStep() - v.ActionWidth() && x < end - v.ActionStep()) {
                         if (r.value != "Unbound")
                             r.clearKey();
-                    } else if (x < end - 2 * v.ActionStep() && r.apply)
+                    } else if (r.addKey && x >= end - v.AddOffset() && x < end - 2 * v.ActionStep())
+                        r.addKey();
+                    else if (x < end - v.ToolsWidth() + v.BindingWidth(r) && r.apply)
                         r.apply(0, true);
                 } else if (click && r.packIndex >= 0) {
                     if (tools && x >= end - v.packTools) {
@@ -282,8 +284,10 @@ namespace perlin::screen {
                     l.row[i] - v.scroll < -100)
                     continue;
                 panel.refresh = now + std::chrono::milliseconds(16);
-                key += "|" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                     now.time_since_epoch()).count() / 16);
+                key += "|" + std::to_string(
+                                 std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch())
+                                     .count() /
+                                 16);
                 break;
             }
         }
@@ -293,7 +297,7 @@ namespace perlin::screen {
             key += "|" + std::to_string(val);
         for (const auto& r : m.rows)
             key += "|" + r.label + "|" + r.description + "|" + r.icon + "|" + r.value +
-                   (r.configure ? "gear" : "") + std::to_string(r.packIndex) +
+                   (r.configure ? "gear" : "") + (r.addKey ? "more" : "") + std::to_string(r.packIndex) +
                    (r.locked     ? "-"
                     : r.resetKey ? "!"
                                  : "+") +

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace perlin {
     enum class Action : uint8_t {
@@ -72,6 +73,14 @@ namespace perlin {
     };
 
     using KeyBindings = std::array<Binding, kActionCount>;
+
+    // Further keys of an action, for all devices.
+    using AlternateBindings = std::array<std::vector<Binding>, kActionCount>;
+    constexpr size_t kMaxAlternates = 8;
+    // Puts another key at `index`. No key, or one that is there already, only removes the old one.
+    void SetAlternate(std::vector<Binding>& keys, size_t index, const Binding& key);
+    // Takes the keys of a controller, or those of the keyboard and the mouse, from `from`.
+    void ReplaceAlternates(std::vector<Binding>& keys, const std::vector<Binding>& from, bool pad);
 
     namespace Pad {
         constexpr int A = 0, B = 1, X = 2, Y = 3, Back = 4, Guide = 5, Start = 6, LeftStick = 7,

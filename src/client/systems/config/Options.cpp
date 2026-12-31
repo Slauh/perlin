@@ -571,7 +571,7 @@ namespace perlin {
             if (auto alt = stored.alternateKeys.find(id); alt != stored.alternateKeys.end()) {
                 auto& dest = o.alternateKeys[i];
                 for (const auto& name : alt->second) {
-                    if (dest.size() >= 8)
+                    if (dest.size() >= kMaxAlternates)
                         break;
                     if (name.empty() || name.size() > 128)
                         continue;

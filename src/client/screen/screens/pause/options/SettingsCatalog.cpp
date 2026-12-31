@@ -783,6 +783,8 @@ namespace perlin::screen {
                 return change.device == 0 && change.target >= 0;
             });
             o.keys = saved.keys;
+            for (size_t i = 0; i < kActionCount; ++i)
+                ReplaceAlternates(o.alternateKeys[i], saved.alternateKeys[i], false);
             o.mouseSensitivity = saved.mouseSensitivity;
             o.invertMouse = saved.invertMouse;
             o.mouseWheelHotbar = saved.mouseWheelHotbar;
@@ -796,6 +798,8 @@ namespace perlin::screen {
                 return change.device == 1;
             });
             o.padKeys = saved.padKeys;
+            for (size_t i = 0; i < kActionCount; ++i)
+                ReplaceAlternates(o.alternateKeys[i], saved.alternateKeys[i], true);
             o.padSensitivity = saved.padSensitivity;
             o.padDeadzone = saved.padDeadzone;
             o.padInvertY = saved.padInvertY;

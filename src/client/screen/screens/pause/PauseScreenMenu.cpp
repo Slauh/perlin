@@ -855,6 +855,7 @@ namespace perlin::screen {
                     services.options.SetPadKey(static_cast<Action>(u.target), u.previous);
                 else
                     services.options.SetKey(static_cast<Action>(u.target), u.previous);
+                AlternatesOf(static_cast<Action>(u.target)) = u.alternates;
             } else {
                 services.manager.SetKeyBinding(u.plugin, u.id, u.previous.Serialize());
             }
@@ -866,6 +867,23 @@ namespace perlin::screen {
         else
             services.options.Save();
         optionsUi.signature.clear();
+    }
+
+    void PauseScreen::StartCapture(int device, int action, int slot) {
+        optionsUi.bindDevice = device;
+        optionsUi.bindCapture = action;
+        optionsUi.bindSlot = slot;
+        optionsUi.bindStartedAt = Clock::now();
+        optionsUi.bindLeftArmed = false;
+        optionsUi.signature.clear();
+    }
+
+    void PauseScreen::StoreCaptured(Action a, const Binding& key) {
+        if (optionsUi.bindSlot < 0)
+            return SetBindingOf(a, key);
+        RememberBinding(a);
+        SetAlternate(AlternatesOf(a), static_cast<size_t>(optionsUi.bindSlot),
+                     key == BindingOf(a) ? Binding{} : key);
     }
 
     void PauseScreen::CaptureBinding(PauseFrame& f) {
@@ -887,7 +905,7 @@ namespace perlin::screen {
                 Clock::now() - optionsUi.bindStartedAt > std::chrono::milliseconds(300))
                 for (int code = 0; code < 40 && !captured; code++)
                     if (host.input.IsPadDown(code)) {
-                        SetBindingOf(static_cast<Action>(optionsUi.bindCapture), Binding::PadButton(code));
+                        StoreCaptured(static_cast<Action>(optionsUi.bindCapture), Binding::PadButton(code));
                         captured = true;
                     }
             for (const auto& t : host.inputManager.TakeTyped()) {
@@ -904,7 +922,7 @@ namespace perlin::screen {
                 if (optionsUi.bindCapture >= 1000)
                     setPlugin(static_cast<size_t>(optionsUi.bindCapture - 1000), chosen);
                 else
-                    SetBindingOf(static_cast<Action>(optionsUi.bindCapture), chosen);
+                    StoreCaptured(static_cast<Action>(optionsUi.bindCapture), chosen);
                 captured = true;
             }
             if (!host.input.IsMouseDown(Mouse::Left))
@@ -915,7 +933,7 @@ namespace perlin::screen {
                     if (optionsUi.bindCapture >= 1000)
                         setPlugin(static_cast<size_t>(optionsUi.bindCapture - 1000), Binding::MouseButton(b));
                     else
-                        SetBindingOf(static_cast<Action>(optionsUi.bindCapture), Binding::MouseButton(b));
+                        StoreCaptured(static_cast<Action>(optionsUi.bindCapture), Binding::MouseButton(b));
                     captured = true;
                 }
             if (captured) {
@@ -1021,7 +1039,8 @@ namespace perlin::screen {
                 ui::KeybindRow r;
                 r.label = it.second;
                 const Binding& b = BindingOf(it.first);
-                const bool waiting = optionsUi.bindCapture == static_cast<int>(it.first);
+                const bool waiting =
+                    optionsUi.bindCapture == static_cast<int>(it.first) && optionsUi.bindSlot < 0;
                 r.value = waiting ? "> " + keyText(b) + " <" : keyText(b);
                 r.color = waiting ? 2 : 0;
                 r.canReset = !(b == defaults[static_cast<size_t>(it.first)]);
@@ -1085,13 +1104,16 @@ namespace perlin::screen {
             if (key.device != Binding::Device::None)
                 ++counts[{key.device, key.code}];
         }
-        for (size_t i = 0; i < rows.size(); ++i) {
-            if (rowKeys[i].device == Binding::Device::None || optionsUi.bindCapture == rowAction[i])
-                continue;
-            const auto count = counts.at({rowKeys[i].device, rowKeys[i].code});
-            if (count > 1)
-                rows[i].value += " ×" + std::to_string(count);
-        }
+        for (const auto& keys : services.options.alternateKeys)
+            for (const Binding& key : keys)
+                ++counts[{key.device, key.code}];
+        const auto shared = [&](const Binding& key) {
+            const auto count = counts.at({key.device, key.code});
+            return count > 1 ? " ×" + std::to_string(count) : std::string();
+        };
+        for (size_t i = 0; i < rows.size(); ++i)
+            if (rowKeys[i].device != Binding::Device::None && optionsUi.bindCapture != rowAction[i])
+                rows[i].value += shared(rowKeys[i]);
         if (target) {
             const int device = optionsUi.bindDevice;
             const auto category = device ? settings::Page::Controller : settings::Page::Mouse;
@@ -1113,15 +1135,12 @@ namespace perlin::screen {
                     continue;
                 }
                 const int action = rowAction[i];
-                const auto valueLabel =
-                    optionsUi.bindCapture == action ? std::string("Press a key...") : row.value;
-                target->rows.emplace_back(row.label, valueLabel, -1.f, [this, device, action](float, bool) {
-                    optionsUi.bindDevice = device;
-                    optionsUi.bindCapture = action;
-                    optionsUi.bindStartedAt = Clock::now();
-                    optionsUi.bindLeftArmed = false;
-                    optionsUi.signature.clear();
-                });
+                const bool captured = optionsUi.bindCapture == action;
+                const std::string press = "Press a key...";
+                target->rows.emplace_back(row.label, captured && optionsUi.bindSlot < 0 ? press : row.value,
+                                          -1.f, [this, device, action](float, bool) {
+                                              StartCapture(device, action);
+                                          });
                 auto& result = target->rows.back();
                 result.action = true;
                 result.keywords = "key bindings keybind rebind clear unbind " + row.value;
@@ -1143,19 +1162,61 @@ namespace perlin::screen {
                     }
                     optionsUi.signature.clear();
                 };
-                if (optionsUi.bindCapture != action &&
+                if ((!captured || optionsUi.bindSlot >= 0) &&
                     (action < 1000
                          ? BindingOf(static_cast<Action>(action)).device == Binding::Device::None
                          : Binding::Parse(pluginKeys[action - 1000].binding).device == Binding::Device::None))
                     result.value = "Unbound";
-                if (action < 1000)
-                    result.keywords += " " + std::string(ActionId(static_cast<Action>(action)));
-                if (row.canReset) {
-                    result.resetKey = [this, device, action, value = defaults[action]] {
+                if (action >= 1000)
+                    continue;
+                result.keywords += " " + std::string(ActionId(static_cast<Action>(action)));
+                const auto& alternates = AlternatesOf(static_cast<Action>(action));
+                const auto ofPage = [device](const Binding& key) {
+                    return (key.device == Binding::Device::Gamepad) == (device == 1);
+                };
+                if (row.canReset || std::ranges::any_of(alternates, ofPage)) {
+                    result.resetKey = [this, device, action, category, value = defaults[action]] {
                         optionsUi.bindDevice = device;
-                        SetBindingOf(static_cast<Action>(action), value);
-                        panel.changed.set(
-                            size_t(device ? settings::Page::Controller : settings::Page::Mouse));
+                        const auto a = static_cast<Action>(action);
+                        RememberBinding(a);
+                        if (device == 1)
+                            services.options.SetPadKey(a, value);
+                        else
+                            services.options.SetKey(a, value);
+                        ReplaceAlternates(AlternatesOf(a), {}, device == 1);
+                        panel.changed.set(size_t(category));
+                        optionsUi.signature.clear();
+                    };
+                }
+                const int used = static_cast<int>(alternates.size());
+                if (result.value != "Unbound" && alternates.size() < kMaxAlternates) {
+                    result.keywords += " second additional key";
+                    result.addKey = [this, device, action, used] {
+                        StartCapture(device, action, used);
+                    };
+                }
+                int number = 1;
+                for (int slot = 0; slot <= used; ++slot) {
+                    const bool waiting = captured && optionsUi.bindSlot == slot;
+                    if (slot < used ? !ofPage(alternates[slot]) : !waiting)
+                        continue;
+                    const std::string value =
+                        waiting ? press : keyText(alternates[slot]) + shared(alternates[slot]);
+                    target->rows.emplace_back(row.label + " (Key " + std::to_string(++number) + ")", value,
+                                              -1.f, [this, device, action, slot](float, bool) {
+                                                  StartCapture(device, action, slot);
+                                              });
+                    auto& extra = target->rows.back();
+                    extra.action = true;
+                    extra.keywords =
+                        "key bindings keybind rebind clear unbind second additional key " + value;
+                    extra.clearKey = [this, device, action, category, slot] {
+                        optionsUi.bindDevice = device;
+                        const auto a = static_cast<Action>(action);
+                        RememberBinding(a);
+                        SetAlternate(AlternatesOf(a), static_cast<size_t>(slot), Binding{});
+                        panel.changed.set(size_t(category));
+                        optionsUi.signature.clear();
                     };
                 }
             }
@@ -1226,10 +1287,7 @@ namespace perlin::screen {
                         continue;
                     const float y = kl.RowY(i, optionsUi.kbScroll);
                     if (inside(kl.keyX, y, kl.keyW, 20.0f)) {
-                        optionsUi.bindCapture = action;
-                        optionsUi.bindStartedAt = Clock::now();
-                        optionsUi.bindLeftArmed = false;
-                        optionsUi.signature.clear();
+                        StartCapture(optionsUi.bindDevice, action);
                         break;
                     }
                     if (inside(kl.resetX, y, kl.resetW, 20.0f) && rows[static_cast<size_t>(i)].canReset) {

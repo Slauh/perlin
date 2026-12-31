@@ -1,5 +1,6 @@
 #include "client/systems/bindings/KeyMapping.hpp"
 
+#include <algorithm>
 #include <string_view>
 
 namespace perlin {
@@ -76,6 +77,25 @@ namespace perlin {
         if (int button = MouseFromName(text); button >= 0)
             return MouseButton(button);
         return {};
+    }
+
+    void SetAlternate(std::vector<Binding>& keys, size_t index, const Binding& key) {
+        if (index < keys.size())
+            keys.erase(keys.begin() + static_cast<std::ptrdiff_t>(index));
+        if (key.device == Binding::Device::None || std::ranges::contains(keys, key) ||
+            keys.size() >= kMaxAlternates)
+            return;
+        keys.insert(keys.begin() + static_cast<std::ptrdiff_t>(std::min(index, keys.size())), key);
+    }
+
+    void ReplaceAlternates(std::vector<Binding>& keys, const std::vector<Binding>& from, bool pad) {
+        const auto ofPage = [pad](const Binding& key) {
+            return (key.device == Binding::Device::Gamepad) == pad;
+        };
+        std::erase_if(keys, ofPage);
+        for (const Binding& key : from)
+            if (ofPage(key))
+                SetAlternate(keys, keys.size(), key);
     }
 
     const char* ActionId(Action action) {

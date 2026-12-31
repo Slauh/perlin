@@ -1,3 +1,4 @@
+#include "client/screen/screens/ScreenSupport.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/input/Input.hpp"
 #include "client/systems/input/InputManager.hpp"
@@ -132,6 +133,54 @@ namespace {
                 EXPECT_FALSE(typed[2].ctrl);
             }
         }
+    }
+
+    TEST(InputPress, EveryKeyOfAnActionWorks) {
+        Input input;
+        Options options;
+        InputManager manager(input, options);
+        auto& jump = options.alternateKeys[static_cast<size_t>(Action::Jump)];
+        SetAlternate(jump, 0, Binding::KeyboardKey('G'));
+        SetAlternate(jump, 1, Binding::PadButton(Pad::Guide));
+        for (const int key : {static_cast<int>(Key::Space), static_cast<int>('G')}) {
+            input.OnKeyDown(key);
+            manager.Poll();
+            EXPECT_TRUE(manager.Pressed(Action::Jump)) << key;
+            EXPECT_TRUE(manager.IsDown(Action::Jump)) << key;
+            input.OnKeyUp(key);
+            manager.Poll();
+            EXPECT_FALSE(manager.IsDown(Action::Jump)) << key;
+        }
+        InputManager::Typed typed{};
+        typed.key = 'G';
+        typed.mouse = -1;
+        EXPECT_TRUE(screen::MatchesBinding(options, typed, Action::Jump));
+        typed.character = true;
+        EXPECT_FALSE(screen::MatchesBinding(options, typed, Action::Jump));
+    }
+
+    TEST(InputPress, FurtherKeysAreReplacedAndRemoved) {
+        const auto g = Binding::KeyboardKey('G'), h = Binding::KeyboardKey('H');
+        const auto side = Binding::MouseButton(Mouse::Forward), pad = Binding::PadButton(Pad::Guide);
+        using Keys = std::vector<Binding>;
+        Keys keys;
+        SetAlternate(keys, 0, g);
+        SetAlternate(keys, 1, pad);
+        SetAlternate(keys, 2, g);
+        EXPECT_EQ(keys, (Keys{g, pad})) << "a key is listed once";
+        SetAlternate(keys, 0, g);
+        EXPECT_EQ(keys, (Keys{g, pad})) << "the same key again changes nothing";
+        SetAlternate(keys, 0, h);
+        EXPECT_EQ(keys, (Keys{h, pad}));
+        ReplaceAlternates(keys, {side, Binding::PadButton(Pad::A)}, false);
+        EXPECT_EQ(keys, (Keys{pad, side})) << "the page of the keyboard leaves the controller alone";
+        ReplaceAlternates(keys, {}, true);
+        EXPECT_EQ(keys, Keys{side});
+        SetAlternate(keys, 0, {});
+        EXPECT_TRUE(keys.empty());
+        for (int i = 0; i < 20; ++i)
+            SetAlternate(keys, keys.size(), Binding::KeyboardKey('A' + i));
+        EXPECT_EQ(keys.size(), kMaxAlternates);
     }
 
 #ifndef PERLIN_UWP

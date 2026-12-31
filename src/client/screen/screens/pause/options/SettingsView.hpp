@@ -200,6 +200,14 @@ namespace perlin::screen::settings {
         int BindingWidth() const {
             return ToolsWidth() - 2 * ActionStep();
         }
+        // The button that gives an action another key ends where the binding would.
+        static constexpr int addWidth = 20, addStep = addWidth + 4;
+        int BindingWidth(const OptRow& r) const {
+            return BindingWidth() - (r.addKey ? addStep : 0);
+        }
+        int AddOffset() const {
+            return 2 * ActionStep() + addWidth;
+        }
         int ToolY(int y, int height, bool binding = false) const {
             return StackTools(binding) ? y + height - 26 : y + height / 2 - 10;
         }

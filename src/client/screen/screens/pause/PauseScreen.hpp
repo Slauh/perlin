@@ -332,6 +332,8 @@ namespace perlin::screen {
             int drag = -1, page = options_page::kMain, sub = 0;
             std::string dragLabel;
             int bindCapture = -1, controlsTab = 0, bindDevice = 0;
+            // The further key of the action that is bound, or -1 for its first one.
+            int bindSlot = -1;
             bool bindWasCapturing = false;
             bool bindLeftArmed = false;
             struct BindUndo {
@@ -339,6 +341,7 @@ namespace perlin::screen {
                 int device = 0;
                 std::string plugin, id;
                 Binding previous;
+                std::vector<Binding> alternates{};
             };
             std::vector<BindUndo> bindUndo;
             TimePoint bindStartedAt;
@@ -469,13 +472,20 @@ namespace perlin::screen {
         const Binding& BindingOf(Action a) const {
             return optionsUi.bindDevice == 1 ? services.options.GetPadKey(a) : services.options.GetKey(a);
         }
+        std::vector<Binding>& AlternatesOf(Action a) {
+            return services.options.alternateKeys[static_cast<size_t>(a)];
+        }
+        void RememberBinding(Action a) {
+            optionsUi.bindUndo.push_back(
+                {static_cast<int>(a), optionsUi.bindDevice, {}, {}, BindingOf(a), AlternatesOf(a)});
+            if (optionsUi.bindUndo.size() > 64)
+                optionsUi.bindUndo.erase(optionsUi.bindUndo.begin());
+        }
+        void StartCapture(int device, int action, int slot = -1);
+        void StoreCaptured(Action a, const Binding& key);
         void SetBindingOf(Action a, const Binding& b) {
-            if (!(BindingOf(a) == b)) {
-                optionsUi.bindUndo.push_back(
-                    {static_cast<int>(a), optionsUi.bindDevice, {}, {}, BindingOf(a)});
-                if (optionsUi.bindUndo.size() > 64)
-                    optionsUi.bindUndo.erase(optionsUi.bindUndo.begin());
-            }
+            if (!(BindingOf(a) == b))
+                RememberBinding(a);
             if (optionsUi.bindDevice == 1)
                 services.options.SetPadKey(a, b);
             else

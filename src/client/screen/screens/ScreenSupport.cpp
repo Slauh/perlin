@@ -31,10 +31,11 @@ namespace perlin::screen {
     }
 
     bool MatchesBinding(const Options& options, const InputManager::Typed& event, Action action) {
-        const Binding& binding = options.GetKey(action);
-        if (event.mouse >= 0)
-            return binding.device == Binding::Device::Mouse && binding.code == event.mouse;
-        return !event.character && binding.device == Binding::Device::Keyboard && event.key == binding.code;
+        if (event.mouse < 0 && event.character)
+            return false;
+        const Binding key =
+            event.mouse >= 0 ? Binding::MouseButton(event.mouse) : Binding::KeyboardKey(event.key);
+        return options.GetKey(action) == key || options.HasAlternate(action, key);
     }
 
     void DumpGenerated(const std::string& relative, std::string_view text) {

@@ -738,6 +738,22 @@ TEST(SettingsPanel, FrameLimitsChangeOnlyAtTheirControls) {
     }
 }
 
+TEST(SettingsPanel, AnotherKeyHasItsOwnButton) {
+    for (const auto [w, h] : sizes) {
+        const panel::SettingsView v(w, h);
+        OptRow row("Jump", "Space", -1, nullptr);
+        row.clearKey = [] {};
+        const int plain = v.BindingWidth(row);
+        row.addKey = [] {};
+        const int bindingEnd = v.ToolsWidth() - v.BindingWidth(row);
+        EXPECT_GE(v.BindingWidth(row), 50) << w;
+        EXPECT_GT(plain, v.BindingWidth(row));
+        // Counted from the end of the row: the binding, the new button, Clear and Reset.
+        EXPECT_GT(bindingEnd, v.AddOffset());
+        EXPECT_GT(v.AddOffset() - v.addWidth, v.ActionStep() + v.ActionWidth());
+    }
+}
+
 TEST(SettingsPanel, InlineDescriptionsAndPackControls) {
     for (const auto [w, h] : sizes) {
         panel::SettingsView v(w, h);

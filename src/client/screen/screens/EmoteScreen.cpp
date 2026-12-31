@@ -54,7 +54,6 @@ namespace perlin::screen {
         const auto oldSelection = menu.selected;
         bool cancel = false;
         ui::EmoteTarget action;
-        const Binding& binding = host.options.GetKey(Action::Emotes);
         for (const auto& key : host.inputManager.TakeTyped()) {
             if (!key.character && !key.repeat && IsEscape(key)) {
                 if (menu.searching)
@@ -112,8 +111,7 @@ namespace perlin::screen {
             }
             if (key.character || key.repeat)
                 continue;
-            if ((key.mouse >= 0 && binding == Binding::MouseButton(key.mouse)) ||
-                (key.mouse < 0 && binding == Binding::KeyboardKey(key.key))) {
+            if (MatchesBinding(host.options, key, Action::Emotes)) {
                 cancel = true;
                 break;
             }
@@ -177,7 +175,8 @@ namespace perlin::screen {
         }
         if (menu.browsing) {
             if (grab >= 0)
-                menu.scroll = wheel.DragScroll(menu, pointer(host.input.ScreenX(), host.input.ScreenY()).second, grab);
+                menu.scroll =
+                    wheel.DragScroll(menu, pointer(host.input.ScreenX(), host.input.ScreenY()).second, grab);
             else if (const float steps = host.inputManager.Scroll(); steps != 0.f) {
                 scrollRemainder += steps;
                 const int rows = static_cast<int>(scrollRemainder);

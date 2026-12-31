@@ -46,8 +46,8 @@ namespace perlin::screen::settings {
                     for (int j = 0; j < 5; ++j)
                         kit::Rect(b, end - offset + 8 - j, ty + 9 + (d ? 2 - j : j - 2), 1 + j * 2, 1,
                                   disabled ? "#92969e" : "#ffffff", "6");
-                    kit::Rect(b, end - offset + 7, ty + (d ? 5 : 11), 3, 3,
-                              disabled ? "#92969e" : "#ffffff", "6");
+                    kit::Rect(b, end - offset + 7, ty + (d ? 5 : 11), 3, 3, disabled ? "#92969e" : "#ffffff",
+                              "6");
                 }
                 if (state.packDrag == r.packIndex || (state.packDrag >= 0 && hover))
                     kit::Rect(b, inset, y, 2, height, "#ffffff");
@@ -55,8 +55,7 @@ namespace perlin::screen::settings {
             if (PackControls::Gear(r)) {
                 const int offset = PackControls::GearOffset(r);
                 button(offset, PackControls::gear, "", false);
-                kit::Image(b, end - offset + 2, ty + 2, 16, 16, "textures/ui/settings_glyph_color_2x",
-                           "6");
+                kit::Image(b, end - offset + 2, ty + 2, 16, 16, "textures/ui/settings_glyph_color_2x", "6");
             }
             button(PackControls::packButton, PackControls::packButton, r.value, r.locked);
         }
@@ -392,8 +391,8 @@ namespace perlin::screen::settings {
                 r.drawPreview(b, 8, y + height, end - 10);
             }
             const int mid = y + height / 2;
-            const bool toggle = r.toggle || (r.fraction < 0 && !r.action && !r.choice &&
-                                             (r.value == yes || r.value == no));
+            const bool toggle =
+                r.toggle || (r.fraction < 0 && !r.action && !r.choice && (r.value == yes || r.value == no));
             const bool tools = r.clearKey || !r.icon.empty();
             const bool stack = tools && v.StackTools(bool(r.clearKey));
             const int ty = v.ToolY(y, height, bool(r.clearKey));
@@ -440,7 +439,9 @@ namespace perlin::screen::settings {
                                 ty, size, kit::Plain(Fit(label, size - 4)), disabled);
                 };
                 if (r.clearKey) {
-                    button(v.ToolsWidth(), v.BindingWidth(), r.value, false);
+                    button(v.ToolsWidth(), v.BindingWidth(r), r.value, false);
+                    if (r.addKey)
+                        button(v.AddOffset(), v.addWidth, "+", false);
                     button(v.ActionStep() + v.ActionWidth(), v.ActionWidth(), "Clear", r.value == "Unbound");
                     button(v.ActionWidth(), v.ActionWidth(), "Reset", !r.resetKey);
                 } else {
