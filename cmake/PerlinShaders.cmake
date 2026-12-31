@@ -7,6 +7,14 @@ set(PERLIN_DXC_STAMP "2025_02_20" CACHE STRING "Date stamp in the DXC release fi
 set(PERLIN_SLANGC "" CACHE FILEPATH "slangc to compile shaders with; fetched for the build machine when empty")
 set(PERLIN_SHADER_JOBS "0" CACHE STRING "Maximum concurrent shader compiler processes (0 = automatic)")
 set(PERLIN_DXC_LIBS "" CACHE PATH "directory with dxcompiler and dxil for DXIL output; fetched when empty")
+# A build directory from a cache can name tools that the dependency cache does not hold. Fetch those again.
+foreach(_tool PERLIN_SLANGC PERLIN_DXC_LIBS)
+    if(IS_ABSOLUTE "${${_tool}}" AND NOT EXISTS "${${_tool}}")
+        message(STATUS "Perlin: ${_tool} names ${${_tool}}, which is gone")
+        unset(${_tool} CACHE)
+        unset(${_tool})
+    endif()
+endforeach()
 
 set(PERLIN_SHADER_PACK_PREBUILT "" CACHE FILEPATH "perlin_shaders.pack built elsewhere for the same graphics backends")
 if(PERLIN_SHADER_PACK_PREBUILT)
