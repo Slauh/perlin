@@ -382,6 +382,20 @@ namespace perlin {
             game.Events().PushParticle(std::move(pe));
         });
 
+        game.On<EntityEventPacket>([&game](const EntityEventPacket& p) {
+            entity::Entity rocket;
+            if (p.eventId != EntityEventPacketEventId::FireworkParticles ||
+                !game.Entities().Find(p.runtimeEntityId, rocket))
+                return;
+            session::ParticleEvent pe;
+            pe.name = "minecraft:firework";
+            pe.x = rocket.pos.x;
+            pe.y = rocket.pos.y;
+            pe.z = rocket.pos.z;
+            pe.firework = particle::Firework{rocket.pos, rocket.pos - rocket.prevPos, rocket.fireworkBlasts};
+            game.Events().PushParticle(std::move(pe));
+        });
+
         game.On<SetEntityLinkPacket>([&game](const SetEntityLinkPacket& p) {
             ApplyEntityLink(game, p.link);
         });

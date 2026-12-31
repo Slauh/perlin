@@ -3,6 +3,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
+#include <span>
+
+#include <glm/gtc/constants.hpp>
 
 #include "world/level/NearbyBlocks.hpp"
 #include "world/level/block/BlockDefinition.hpp"
@@ -811,12 +815,142 @@ namespace perlin::particle {
             p.vel.x *= 0.7;
             p.vel.z *= 0.7;
         }
+        if (p.fade && p.age > p.lifetime / 2)
+            p.colour += (*p.fade - p.colour) * 0.2f;
+        if (p.trail && p.age < p.lifetime / 2 && (p.age + p.lifetime) % 2 == 0) {
+            Particle spark = MakeSpark(p.pos, glm::dvec3(0.0), p.colour);
+            spark.age = spark.lifetime / 2;
+            spark.fade = p.fade;
+            spark.flicker = p.flicker;
+            pendingTrails.push_back(spark);
+        }
+    }
+
+    // Sparks share the amount setting of the totem, whose particles move and fade the same way.
+    ParticleSystem::Particle ParticleSystem::MakeSpark(const glm::dvec3& at, const glm::dvec3& velocity,
+                                                       const glm::vec3& colour) {
+        Particle p;
+        Base(p, at, glm::dvec3(0.0));
+        p.kind = Kind::Totem;
+        p.vel = velocity;
+        p.friction = 0.91f;
+        p.gravity = 0.1f;
+        p.quadSize *= 0.75f;
+        p.lifetime = 48 + RandInt(12);
+        p.byAge = true;
+        p.cellY = 10;
+        p.fullbright = true;
+        p.colour = colour;
+        return p;
+    }
+
+    void ParticleSystem::AddRocketSpark(const glm::dvec3& at, const glm::dvec3& rocketVelocity) {
+        std::normal_distribution<double> gaussian(0.0, 0.05);
+        const double x = gaussian(rng), z = gaussian(rng);
+        Enqueue(MakeSpark(at, {x, -rocketVelocity.y * 0.5, z}, glm::vec3(1.0f)));
+    }
+
+    void ParticleSystem::AddFirework(Firework firework) {
+        if (!firework.blasts || firework.blasts->empty()) {
+            std::normal_distribution<double> gaussian(0.0, 0.05);
+            for (int i = RandInt(3) + 2; i > 0; --i) {
+                const double x = gaussian(rng), z = gaussian(rng);
+                Spawn(Kind::Poof, firework.at, {x, 0.005, z});
+            }
+            return;
+        }
+        if (fireworks.size() < 256)
+            fireworks.push_back({std::move(firework)});
+    }
+
+    void ParticleSystem::Blast(const Firework& firework, const FireworkBlast& blast) {
+        std::normal_distribution<double> gaussian(0.0, 1.0);
+        const auto pick = [&](const std::vector<glm::vec3>& colours) {
+            return colours[static_cast<size_t>(RandInt(static_cast<int>(colours.size())))];
+        };
+        const auto spark = [&](const glm::dvec3& velocity) {
+            Particle p = MakeSpark(firework.at, velocity, pick(blast.colours));
+            if (!blast.fades.empty())
+                p.fade = pick(blast.fades);
+            p.trail = blast.trail;
+            p.flicker = blast.flicker;
+            Enqueue(p);
+        };
+        // Only the shell of the cube of directions, so that the ball is hollow.
+        const auto ball = [&](double speed, int size) {
+            for (int y = -size; y <= size; ++y)
+                for (int x = -size; x <= size; ++x) {
+                    const bool side = std::abs(y) == size || std::abs(x) == size;
+                    for (int z = -size; z <= size; z += side ? 1 : size * 2) {
+                        const glm::dvec3 way(x + (Rand() - Rand()) * 0.5, y + (Rand() - Rand()) * 0.5,
+                                             z + (Rand() - Rand()) * 0.5);
+                        spark(way / (glm::length(way) / speed + gaussian(rng) * 0.05));
+                    }
+                }
+        };
+        // Half of an outline, mirrored and drawn three times around the vertical axis.
+        const auto outline = [&](std::span<const glm::dvec2> points, double turn) {
+            constexpr double speed = 0.5;
+            spark({points[0].x * speed, points[0].y * speed, 0.0});
+            const double start = Rand() * glm::pi<double>();
+            for (int copy = 0; copy < 3; ++copy) {
+                const double angle = start + copy * glm::pi<double>() * turn;
+                for (size_t i = 1; i < points.size(); ++i)
+                    for (int part = 1; part <= 4; ++part) {
+                        const glm::dvec2 at = glm::mix(points[i - 1], points[i], part * 0.25) * speed;
+                        const glm::dvec3 way(at.x * std::cos(angle), at.y, at.x * std::sin(angle));
+                        spark({-way.x, way.y, -way.z});
+                        spark(way);
+                    }
+            }
+        };
+        switch (blast.shape) {
+            using enum FireworkBlast::Shape;
+        case SmallBall:
+            ball(0.25, 2);
+            break;
+        case LargeBall:
+            ball(0.5, 4);
+            break;
+        case Star: {
+            static const glm::dvec2 points[] = {{0.0, 1.0},        {0.3455, 0.309},   {0.9511, 0.309},
+                                                {0.3796, -0.1265}, {0.6122, -0.8041}, {0.0, -0.3592}};
+            outline(points, 0.34);
+            break;
+        }
+        case Creeper: {
+            static const glm::dvec2 points[] = {{0.0, 0.2},  {0.2, 0.2},  {0.2, 0.6},  {0.6, 0.6},
+                                                {0.6, 0.2},  {0.2, 0.2},  {0.2, 0.0},  {0.4, 0.0},
+                                                {0.4, -0.6}, {0.2, -0.6}, {0.2, -0.4}, {0.0, -0.4}};
+            outline(points, 0.034);
+            break;
+        }
+        case Burst: {
+            const double leanX = gaussian(rng) * 0.05, leanZ = gaussian(rng) * 0.05;
+            for (int i = 0; i < 70; ++i) {
+                const double x = firework.velocity.x * 0.5 + gaussian(rng) * 0.15 + leanX;
+                const double z = firework.velocity.z * 0.5 + gaussian(rng) * 0.15 + leanZ;
+                spark({x, firework.velocity.y * 0.5 + Rand() * 0.5, z});
+            }
+            break;
+        }
+        }
+        Particle flash;
+        flash.kind = Kind::Totem;
+        flash.pos = flash.prev = firework.at;
+        flash.lifetime = 4;
+        flash.physics = false;
+        flash.fullbright = true;
+        flash.flash = true;
+        flash.colour = blast.colours.front();
+        Enqueue(flash);
     }
 
     void ParticleSystem::Clear() {
         particles.clear();
         debris.clear();
         totems.clear();
+        fireworks.clear();
         criticalEmitters.clear();
     }
 
@@ -908,6 +1042,16 @@ namespace perlin::particle {
             EmitTotem(totem);
             return totem.emitted >= 30;
         });
+        std::erase_if(fireworks, [&](FireworkShow& show) {
+            if (!show.waits)
+                Blast(show.firework, (*show.firework.blasts)[show.shown++]);
+            show.waits = !show.waits;
+            return show.shown >= show.firework.blasts->size();
+        });
+        for (const Particle& spark : pendingTrails)
+            if (particles.size() < 6000)
+                particles.push_back(spark);
+        pendingTrails.clear();
         for (const auto& [at, vel] : pendingSmoke)
             Spawn(Kind::Smoke, at, vel);
         pendingSmoke.clear();
@@ -1027,6 +1171,8 @@ namespace perlin::particle {
         for (const Particle& p : particles) {
             if (p.delay > 0 || (hiddenKinds & (1u << static_cast<unsigned>(p.kind))))
                 continue;
+            if (p.flicker && p.age >= p.lifetime / 3 && (p.age + p.lifetime) / 3 % 2 != 0)
+                continue;
 
             Quad q;
             q.centre = p.prev + (p.pos - p.prev) * static_cast<double>(partial);
@@ -1046,6 +1192,9 @@ namespace perlin::particle {
             default:
                 break;
             }
+            const float flashTime = (static_cast<float>(p.age) + partial - 1.0f) * 0.25f;
+            if (p.flash)
+                size = 7.1f * std::sin(flashTime * glm::pi<float>());
             q.half = std::max(size, 0.0f);
             if (world.frustum) {
                 // Rotation cannot move a corner farther than sqrt(2) half widths.
@@ -1068,7 +1217,7 @@ namespace perlin::particle {
                 colour = glm::mix(colour, *p.endColour, progress);
             }
 
-            float alpha = p.alpha;
+            float alpha = p.flash ? 0.6f - flashTime * 0.5f : p.alpha;
             if (p.sprite == java::ParticleSprite::Shriek) {
                 q.half *= std::clamp(t * 0.75f, 0.f, 1.f);
                 alpha *= 1.f - std::clamp(t, 0.f, 1.f);
@@ -1087,6 +1236,11 @@ namespace perlin::particle {
                 q.v0 = cv;
                 q.u1 = cu + 0.25f;
                 q.v1 = cv + 0.25f;
+            } else if (p.flash) {
+                q.u0 = 0.25f;
+                q.v0 = 0.125f;
+                q.u1 = 0.46875f;
+                q.v1 = 0.34375f;
             } else {
                 int cx = p.cellX, cy = p.cellY;
                 if (p.byAge) {

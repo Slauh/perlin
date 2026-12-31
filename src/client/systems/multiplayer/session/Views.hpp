@@ -8,6 +8,7 @@
 #include "client/systems/hud/StoredItem.hpp"
 #include "client/systems/multiplayer/session/VehicleCorrection.hpp"
 #include "client/systems/particle/BlockExplosion.hpp"
+#include "client/systems/particle/Firework.hpp"
 #include "network/java/JavaWindows.hpp"
 #include "network/java/JavaWorldEvents.hpp"
 #include "protocol/Packets.hpp"
@@ -171,6 +172,7 @@ namespace perlin::session {
         // The entity that was saved by a totem.
         std::optional<uint64_t> totemTarget;
         std::optional<particle::BlockExplosion> explosion;
+        std::optional<particle::Firework> firework;
     };
 
     struct PendingPlace {

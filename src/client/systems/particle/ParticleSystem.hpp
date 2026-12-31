@@ -1,6 +1,7 @@
 #pragma once
 #include "client/systems/config/ParticleDensity.hpp"
 #include "client/systems/particle/BlockExplosion.hpp"
+#include "client/systems/particle/Firework.hpp"
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -118,6 +119,8 @@ namespace perlin::particle {
         void AddJavaCrit(uint64_t entity, const glm::dvec3& feet, float width, float height, bool enchanted);
         // Particles leave the body of the entity for 30 ticks and follow it. Without an entity they stay.
         void AddTotem(std::optional<uint64_t> entity, const glm::dvec3& feet, float width, float height);
+        void AddFirework(Firework firework);
+        void AddRocketSpark(const glm::dvec3& at, const glm::dvec3& rocketVelocity);
         void UpdateDebris(float dt, const WorldAccess& world);
         void Tick(const WorldAccess& world, const glm::dvec3& around);
         void Collect(float partial, const WorldAccess& world, std::vector<Quad>& out,
@@ -160,6 +163,8 @@ namespace perlin::particle {
             java::ParticleSprite sprite = java::ParticleSprite::Default;
             float roll = 0;
             int delay = 0;
+            std::optional<glm::vec3> fade;
+            bool trail = false, flicker = false, flash = false;
         };
         std::array<Density, Rates{}.size()> density{};
         void Enqueue(const Particle& particle);
@@ -172,6 +177,15 @@ namespace perlin::particle {
         };
         std::vector<TotemEmitter> totems;
         void EmitTotem(TotemEmitter& emitter);
+        struct FireworkShow {
+            Firework firework;
+            size_t shown = 0;
+            bool waits = false;
+        };
+        std::vector<FireworkShow> fireworks;
+        std::vector<Particle> pendingTrails;
+        Particle MakeSpark(const glm::dvec3& at, const glm::dvec3& velocity, const glm::vec3& colour);
+        void Blast(const Firework& firework, const FireworkBlast& blast);
 
         struct CriticalEmitter {
             uint64_t entity;

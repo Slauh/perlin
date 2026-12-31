@@ -63,6 +63,10 @@
 #include <unordered_set>
 #include <vector>
 
+namespace perlin::particle {
+    struct FireworkBlast;
+}
+
 namespace perlin {
     class ThreadPool;
 }
@@ -258,6 +262,7 @@ namespace perlin::entity {
         int chargeAmount = 0;
         int tradeTier = 0, skinId = 0, hornCount = 0, horseFlags = 0, standPose = 0;
         int rocketAttached = 0;
+        std::shared_ptr<const std::vector<particle::FireworkBlast>> fireworkBlasts;
         std::optional<int> limitedLife; // ticks
         float health = -1.0f;
         uint32_t hurtSerial = 0;
@@ -492,6 +497,8 @@ namespace perlin::entity {
         void SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,
                         std::optional<int> color);
         void SetPotion(uint64_t rid, int potion);
+        void SetFireworkBlasts(uint64_t rid,
+                               std::shared_ptr<const std::vector<particle::FireworkBlast>> blasts);
         void SetChargeAmount(uint64_t rid, int amount);
         void SetLimitedLife(uint64_t rid, int ticks);
         void SetShulkerPeek(uint64_t rid, int percent);

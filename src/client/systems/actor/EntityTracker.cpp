@@ -469,6 +469,13 @@ namespace perlin::entity {
             entity->variant = static_cast<int>(items::potionLook(potion));
     }
 
+    void
+    EntityTracker::SetFireworkBlasts(uint64_t rid,
+                                     std::shared_ptr<const std::vector<particle::FireworkBlast>> blasts) {
+        if (auto* entity = FindActor(rid); entity && entity->type == "minecraft:fireworks_rocket")
+            entity->fireworkBlasts = std::move(blasts);
+    }
+
     void EntityTracker::SetChargeAmount(uint64_t rid, int amount) {
         if (auto* entity = FindActor(rid))
             entity->chargeAmount = amount;

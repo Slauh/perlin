@@ -48,7 +48,9 @@ namespace perlin::audio {
         AudioDirector& operator=(const AudioDirector&) = delete;
 
         void Update(GameSession* live, double now, float dt, bool background = false);
-        void StopMusic() { music.Stop(); }
+        void StopMusic() {
+            music.Stop();
+        }
         void FillSubtitles(ui::HudState& hud);
         void NoteLocalPlace(int x, int y, int z, Clock::time_point at) {
             lastLocalPlace = {x, y, z, at};
@@ -70,6 +72,8 @@ namespace perlin::audio {
         void UpdateListener(GameSession* live, bool background);
         void DispatchRequests(GameSession& live);
         void UpdateMovement(GameSession& live, float dt);
+        void UpdateGlide(float dt);
+        void EndGlide();
         bool EchoesLocalPlace(const session::SoundRequest& r, const std::string& lowered) const;
 
         Deps deps;
@@ -90,5 +94,8 @@ namespace perlin::audio {
         std::vector<uint64_t> activeVoices;
         std::unordered_map<uint64_t, std::pair<uint32_t, std::string>> javaVoices;
         glm::dvec3 listenerPosition{0.0};
+        float glideTicks = 0.0f;
+        uint64_t glideVoice = 0;
+        bool glideHeard = false;
     };
 }

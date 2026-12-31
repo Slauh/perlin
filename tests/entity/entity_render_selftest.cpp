@@ -6,6 +6,7 @@
 #include "client/systems/actor/EntityScale.hpp"
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/particle/ParticleSystem.hpp"
+#include "util/Nbt.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include <gtest/gtest.h>
@@ -91,6 +92,47 @@ TEST(EntityRender, BlockDebris) {
     bedrock = false;
     particles.Destroy(0, 0, 0, 1);
     EXPECT_EQ(particles.Count(), 64) << "Java style retains its existing grid";
+}
+
+TEST(EntityRender, FireworksBurstInTheirColours) {
+    using namespace particle;
+    auto explosion = nbt::Value::Make(nbt::Compound);
+    auto colours = nbt::Value::Make(nbt::ByteArray);
+    colours.bytes = {15};
+    explosion.Set("FireworkColor", colours);
+    explosion.SetByte("FireworkTrail", 0);
+    auto explosions = nbt::Value::Make(nbt::List);
+    explosions.listType = nbt::Compound;
+    explosions.list = {explosion};
+    auto fireworks = nbt::Value::Make(nbt::Compound);
+    fireworks.Set("Explosions", explosions);
+    auto rocket = nbt::Value::Make(nbt::Compound);
+    rocket.Set("Fireworks", fireworks);
+    auto item = nbt::Value::Make(nbt::Compound);
+    item.Set("tag", rocket);
+    ASSERT_EQ(ReadFireworkBlasts(rocket).size(), 1);
+    const auto blasts = ReadFireworkBlasts(item);
+    ASSERT_EQ(blasts.size(), 1) << "the whole item holds the same data";
+    EXPECT_EQ(blasts[0].shape, FireworkBlast::Shape::SmallBall);
+    EXPECT_EQ(blasts[0].colours, std::vector<glm::vec3>{glm::vec3(240 / 255.0f)});
+    EXPECT_FALSE(blasts[0].trail);
+
+    ParticleSystem particles;
+    particles.SetDensity(100, NormalRates());
+    const WorldAccess world;
+    particles.AddFirework({{0, 80, 0}, {}, std::make_shared<std::vector<FireworkBlast>>(blasts)});
+    particles.Tick(world, {});
+    EXPECT_EQ(particles.Count(), 99) << "the shell of a small ball and its flash";
+    std::vector<Quad> quads;
+    particles.Collect(0.5f, world, quads);
+    ASSERT_FALSE(quads.empty());
+    EXPECT_EQ(quads.front().abgr & 0xFFFFFFu, 0xF0F0F0u);
+    for (int i = 0; i < 10; ++i)
+        particles.Tick(world, {});
+    EXPECT_EQ(particles.Count(), 98) << "the flash is short";
+    for (int i = 0; i < 60; ++i)
+        particles.Tick(world, {});
+    EXPECT_EQ(particles.Count(), 0) << "sparks burn out";
 }
 
 TEST(EntityRender, JavaTotemParticles) {
