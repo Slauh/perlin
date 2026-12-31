@@ -116,6 +116,8 @@ namespace perlin::test {
             const auto end = ui::ComputeOptionsLayout(rows, width, height, layout.maxScroll);
             EXPECT_TRUE(end.visible.back()) << "the last option is reachable above Done";
             EXPECT_LE(end.y.back() + end.h, end.doneY);
+            EXPECT_EQ(layout.doneY, static_cast<float>(height - 27))
+                << "Done stays at the bottom when every row fits";
             if (layout.scrolling) {
                 EXPECT_EQ(ui::OptionsScrollbar(layout, 0, width).top, layout.listTop)
                     << "the scrollbar follows the list and scrolled rows clear the title";

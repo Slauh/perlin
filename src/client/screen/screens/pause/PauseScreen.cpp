@@ -90,8 +90,7 @@ namespace perlin::ui {
         }
         l.doneW = 200.0f;
         l.doneX = cx - 100.0f;
-        l.doneY = l.scrolling ? static_cast<float>(guiH) - 27.0f
-                              : std::min(y + 12.0f, static_cast<float>(guiH) - 27.0f);
+        l.doneY = static_cast<float>(guiH) - 27.0f;
         return l;
     }
 
