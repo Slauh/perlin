@@ -540,6 +540,19 @@ namespace perlin::mesh_detail {
                 }
     }
 
+    void BlockCache::KeepOnly(const MeshArea& area, ChunkPos pos) {
+        for (int y = yBase; y < yBase + yRows; ++y)
+            for (int z = -1; z <= 16; ++z)
+                for (int x = -1; x <= 16; ++x) {
+                    const int wx = pos.x * 16 + x, wz = pos.z * 16 + z;
+                    if (wx >= area.lo.x && wx < area.hi.x && y >= area.lo.y && y < area.hi.y &&
+                        wz >= area.lo.z && wz < area.hi.z)
+                        continue;
+                    cells[Idx(x, y, z)] = 0;
+                    liquid[Idx(x, y, z)] = 0;
+                }
+    }
+
     static uint8_t FluidOf(BlockLibrary* library, uint16_t id) {
         const int kind = LiquidKind(library, id);
         return static_cast<uint8_t>(kind ? kind << 4 | std::clamp(GeomFor(id).liquidDepth, 0, 15) : 0);

@@ -193,6 +193,7 @@ namespace perlin::mesh_detail {
         }
         using Snapshot = std::array<std::optional<Chunk>, 9>;
         void FillRaw(const Snapshot& snapshot, int yLo, int yHi, bool blendGrass);
+        void KeepOnly(const MeshArea& area, ChunkPos pos);
         void Classify(BlockLibrary* library);
         static bool ComputeSolid(BlockLibrary* library, uint16_t id);
         PERLIN_HOT uint16_t Get(int x, int y, int z) const {
