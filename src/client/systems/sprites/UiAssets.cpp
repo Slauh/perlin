@@ -245,7 +245,7 @@ namespace perlin::ui {
             }
             // Fallback for packs that supply neither sprites nor an atlas.
             constexpr std::pair<const char*, unsigned> palette[] = {
-                {"pink", 0xec00b8}, {"blue", 0x436aff}, {"red", 0xe73434}, {"green", 0x42ce37},
+                {"pink", 0xec00b8},   {"blue", 0x436aff},   {"red", 0xe73434},  {"green", 0x42ce37},
                 {"yellow", 0xf5c934}, {"purple", 0xab34ed}, {"white", 0xffffff}};
             unsigned rgb = 0xec00b8;
             for (const auto& [name, color] : palette)
@@ -254,7 +254,10 @@ namespace perlin::ui {
             out.width = 182;
             out.height = 5;
             out.pixels.assign(182 * 5 * 4, 0);
-            const int count = key == "notched_6" ? 6 : key == "notched_10" ? 10 : key == "notched_12" ? 12 : 20;
+            const int count = key == "notched_6"    ? 6
+                              : key == "notched_10" ? 10
+                              : key == "notched_12" ? 12
+                                                    : 20;
             constexpr int shade[] = {80, 255, 200, 152, 80};
             for (int y = 0; y < 5; ++y)
                 for (int x = 0; x < 182; ++x) {
