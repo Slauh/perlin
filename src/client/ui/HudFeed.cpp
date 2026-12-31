@@ -124,24 +124,25 @@ namespace perlin::ui {
         return t;
     }
 
-    Texture SkinHeadTexture(const std::vector<uint8_t>& rgba, int skinWidth) {
-        const int sc = std::max(1, skinWidth / 64);
+    Texture SkinHeadTexture(const std::vector<uint8_t>& rgba, int skinWidth, int detail) {
+        const int sc = std::max(1, skinWidth / 64), size = kHeadSize * detail;
         Texture t;
-        t.width = t.height = kHeadSize;
-        t.pixels.assign(kHeadSize * kHeadSize * 4, 255);
+        t.width = t.height = size;
+        t.pixels.assign(static_cast<size_t>(size) * size * 4, 255);
         const auto sample = [&](int ox, int oy, int x, int y, uint8_t out[4]) {
-            const size_t i = (static_cast<size_t>((oy + y) * sc + sc / 2) * skinWidth +
-                              static_cast<size_t>((ox + x) * sc + sc / 2)) *
-                             4;
+            const size_t i =
+                (static_cast<size_t>(((oy * detail + y) * 2 + 1) * sc / (2 * detail)) * skinWidth +
+                 static_cast<size_t>(((ox * detail + x) * 2 + 1) * sc / (2 * detail))) *
+                4;
             for (int c = 0; c < 4; c++)
                 out[c] = i + 3 < rgba.size() ? rgba[i + c] : 255;
         };
-        for (int y = 0; y < kHeadSize; y++)
-            for (int x = 0; x < kHeadSize; x++) {
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++) {
                 uint8_t face[4], hat[4];
                 sample(8, 8, x, y, face);
                 sample(40, 8, x, y, hat);
-                uint8_t* o = &t.pixels[static_cast<size_t>(y * kHeadSize + x) * 4];
+                uint8_t* o = &t.pixels[(static_cast<size_t>(y) * size + x) * 4];
                 const float a = hat[3] / 255.0f;
                 for (int c = 0; c < 3; c++)
                     o[c] = static_cast<uint8_t>(face[c] * (1.0f - a) + hat[c] * a);

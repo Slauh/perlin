@@ -4,7 +4,9 @@
 #include <cmath>
 #include <atomic>
 #include <future>
+#include <string>
 #include <thread>
+#include <unordered_set>
 
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/attachable/Pose.hpp"
@@ -531,5 +533,84 @@ namespace perlin::ui {
         for (auto& j : jobs)
             j.get();
         return out;
+    }
+
+    Texture RenderFace(std::span<const HeadModel> models, int size) {
+        constexpr float headSize = 8.0f;
+        const float scale = static_cast<float>(size) / headSize;
+        Texture out;
+        out.width = out.height = size;
+        out.pixels.assign(static_cast<size_t>(size) * static_cast<size_t>(size) * 4, 0);
+        std::vector<float> nearest(out.pixels.size() / 4, kFarthest);
+        bool drawn = false;
+        for (const HeadModel& model : models) {
+            if (!model.geometry || !model.texture || model.width <= 0 || model.height <= 0 ||
+                model.texture->size() <
+                    static_cast<size_t>(model.width) * static_cast<size_t>(model.height) * 4)
+                continue;
+            const Sampler texture{model.texture, model.width, model.height, static_cast<float>(model.width),
+                                  static_cast<float>(model.height)};
+            const auto& bones = model.geometry->bones;
+            const auto head = std::ranges::find(bones, "head", &attachable::Bone::name);
+            if (head == bones.end())
+                continue;
+            // What hangs on the head, such as the hat and the hair. Parents come before their children.
+            std::unordered_set<std::string> parts{"head"};
+            for (const auto& bone : bones)
+                if (bone.parent >= 0 && parts.contains(bones[static_cast<size_t>(bone.parent)].name))
+                    parts.insert(bone.name);
+            attachable::BuiltMesh mesh;
+            attachable::BuildMesh(
+                *model.geometry, {}, {}, mesh,
+                [&parts](const std::string& bone) {
+                    return parts.contains(bone);
+                },
+                nullptr, true, nullptr, attachable::BoxLayout::Bedrock);
+            // The model looks at -Z. In the picture x goes right, y down and the depth away from the viewer.
+            const auto place = [&](const glm::vec3& p) {
+                return glm::vec3((p.x - head->pivot.x + headSize * 0.5f) * scale,
+                                 (head->pivot.y + headSize - p.y) * scale, p.z);
+            };
+            for (const attachable::Quad& quad : mesh.body)
+                for (const int corner : {1, 2}) {
+                    const Triangle triangle{
+                        {place(quad.p[0]), place(quad.p[corner]), place(quad.p[corner + 1])},
+                        {quad.uv[0], quad.uv[corner], quad.uv[corner + 1]}};
+                    const glm::vec2 a = triangle.p[1] - triangle.p[0], b = triangle.p[2] - triangle.p[0];
+                    if (!(std::abs(a.x * b.y - b.x * a.y) > 1e-6f))
+                        continue;
+                    const auto range = [&](int axis) {
+                        const auto [low, high] =
+                            std::minmax({triangle.p[0][axis], triangle.p[1][axis], triangle.p[2][axis]});
+                        const auto limit = static_cast<float>(size);
+                        return std::pair{static_cast<int>(std::floor(std::clamp(low, 0.0f, limit))),
+                                         static_cast<int>(std::ceil(std::clamp(high, 0.0f, limit)))};
+                    };
+                    const auto [left, right] = range(0);
+                    const auto [top, bottom] = range(1);
+                    for (int y = top; y < bottom; y++)
+                        for (int x = left; x < right; x++) {
+                            float depth;
+                            glm::vec2 at;
+                            if (!triangle.Crosses(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f,
+                                                  depth, at))
+                                continue;
+                            const size_t pixel =
+                                static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x);
+                            // Not true for the depth of a model with endless numbers.
+                            if (!(depth < nearest[pixel]))
+                                continue;
+                            unsigned char color[4];
+                            texture.Get(at.x, at.y, color);
+                            if (color[3] < 20)
+                                continue;
+                            nearest[pixel] = depth;
+                            color[3] = 255;
+                            std::copy_n(color, 4, &out.pixels[pixel * 4]);
+                            drawn = true;
+                        }
+                }
+        }
+        return drawn ? out : Texture{};
     }
 }

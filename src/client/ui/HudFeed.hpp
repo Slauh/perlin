@@ -40,7 +40,8 @@ namespace perlin::ui {
     std::string RarityItemName(int rarity, bool customNamed, const std::string& name);
     float ItemNameAlpha(int toolTimer);
 
-    Texture SkinHeadTexture(const std::vector<uint8_t>& rgba, int skinWidth);
+    // Has `detail` pixels for each of the eight that the face of a skin of 64 pixels has.
+    Texture SkinHeadTexture(const std::vector<uint8_t>& rgba, int skinWidth, int detail = 1);
     Texture DefaultHeadTexture();
     bool SkinHasHead(int skinWidth, int skinHeight);
     // Keeps the head of a skin with the textures of the interface and returns its key.
