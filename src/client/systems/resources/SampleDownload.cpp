@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -88,12 +89,14 @@ namespace {
     }
 
     bool ListTree(const std::string& dir, bool recursive, std::vector<std::string>& files,
-                  std::vector<std::string>& subdirs, bool& truncated, const std::string& ref = kBranch, const std::atomic<bool>* cancel = nullptr) {
+                  std::vector<std::string>& subdirs, bool& truncated, const std::string& ref = kBranch,
+                  const std::atomic<bool>* cancel = nullptr) {
         const std::string url = std::string("https://api.github.com/repos/") + kRepository + "/git/trees/" +
                                 ref + ":" + Encode(dir) + (recursive ? "?recursive=1" : "");
         perlin::http::Response res;
         for (int attempt = 0; attempt < 3; attempt++) {
-            if (cancel && *cancel) return false;
+            if (cancel && *cancel)
+                return false;
             res = perlin::http::GetUrl(url, {{"Accept", "application/vnd.github+json"}}, 60);
             if (res.status == 200)
                 break;
@@ -150,12 +153,26 @@ namespace {
         return true;
     }
 
-    bool FetchAll(const std::string& prefix, const std::vector<std::string>& files, const fs::path& repo,
-                  const char* label, perlin::assets::Job& job = perlin::assets::Samples()) {
-        std::atomic<size_t> next{0}, done{0}, failed{0};
+    // How long to leave a server alone that refuses a file, by the number of times it refused.
+    std::chrono::milliseconds Pause(int status, int attempt) {
+        const bool limited = status == 429 || status == 403 || status == 503;
+        return std::chrono::milliseconds((limited ? 5000 : 300) * (attempt + 1));
+    }
+
+    void Wait(std::chrono::milliseconds time, const std::atomic<bool>& cancel) {
+        const auto until = std::chrono::steady_clock::now() + time;
+        while (!cancel && std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+
+    // One pass over the files. Those that are there already count as done. Returns the ones that failed.
+    std::vector<std::string> FetchOnce(const std::string& prefix, const std::vector<std::string>& files,
+                                       const fs::path& repo, const char* label, perlin::assets::Job& job,
+                                       int connections) {
+        std::atomic<size_t> next{0};
+        std::mutex failedGate;
+        std::vector<std::string> failed;
         const size_t total = files.size();
-        job.filesTotal = total;
-        job.filesDone = 0;
         auto worker = [&] {
 #if !defined(__ANDROID__)
             httplib::SSLClient cli("raw.githubusercontent.com", 443);
@@ -166,19 +183,17 @@ namespace {
             cli.set_follow_location(true);
 #endif
             for (;;) {
-                if (job.bytes.cancel) return;
+                if (job.bytes.cancel)
+                    return;
                 const size_t i = next.fetch_add(1);
                 if (i >= total)
                     break;
                 const fs::path target = repo / files[i];
                 std::error_code ec;
-                if (fs::exists(target, ec) && fs::file_size(target, ec) > 0) {
-                    done++;
-                    continue;
-                }
-                bool ok = false;
-                for (int attempt = 0; attempt < 4 && !ok && !job.bytes.cancel; attempt++) {
+                bool ok = fs::exists(target, ec) && fs::file_size(target, ec) > 0;
+                for (int attempt = 0; attempt < 6 && !ok && !job.bytes.cancel; attempt++) {
                     std::string body;
+                    int status = 0;
 #if defined(__ANDROID__)
                     // Android's network stack first, with OpenSSL as its fallback (http::Request).
                     const std::string origin = prefix.starts_with("http")
@@ -186,20 +201,26 @@ namespace {
                                                    : std::string("https://raw.githubusercontent.com");
                     perlin::http::Response res =
                         perlin::http::GetUrl(origin + prefix + Encode(files[i]), {}, 60);
-                    if (res.status != 200) {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(300 * (attempt + 1)));
-                        continue;
-                    }
+                    status = res.status;
                     body = std::move(res.body);
 #else
                     httplib::Result res = cli.Get(prefix + Encode(files[i]));
-                    if (!res || res->status != 200) {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(300 * (attempt + 1)));
+                    if (res) {
+                        status = res->status;
+                        body = std::move(res->body);
+                    }
+#endif
+                    if (status == 404) {
+                        perlin::Log("samples", "{} does not exist any more", files[i]);
+                        ok = true;
+                        break;
+                    }
+                    if (status != 200) {
+                        Wait(Pause(status, attempt), job.bytes.cancel);
                         continue;
                     }
-                    body = std::move(res->body);
-#endif
-                    if (job.bytes.cancel) return;
+                    if (job.bytes.cancel)
+                        return;
                     fs::create_directories(target.parent_path(), ec);
                     const fs::path temp = target.string() + ".part";
                     {
@@ -211,22 +232,37 @@ namespace {
                     fs::rename(temp, target, ec);
                     ok = !ec;
                 }
-                if (!ok)
-                    failed++;
-                const size_t n = ++done;
-                job.filesDone = n;
-                if (n % 500 == 0)
-                    perlin::Log("samples", "{} {}/{}", label, n, total);
+                if (!ok) {
+                    std::lock_guard lock(failedGate);
+                    failed.push_back(files[i]);
+                    continue;
+                }
+                if (const size_t n = ++job.filesDone; n % 500 == 0)
+                    perlin::Log("samples", "{} {}/{}", label, n, job.filesTotal.load());
             }
         };
         std::vector<std::thread> threads;
-        threads.reserve(12);
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < connections; i++)
             threads.emplace_back(worker);
         for (std::thread& t : threads)
             t.join();
-        perlin::Log("samples", "{} done, {} failed of {}", label, failed.load(), total);
-        return failed.load() == 0 && !job.bytes.cancel;
+        return failed;
+    }
+
+    bool FetchAll(const std::string& prefix, const std::vector<std::string>& files, const fs::path& repo,
+                  const char* label, perlin::assets::Job& job = perlin::assets::Samples()) {
+        job.filesTotal = files.size();
+        job.filesDone = 0;
+        std::vector<std::string> left = files;
+        // A few files out of thousands always fail on a bad connection. Ask for those again, more gently.
+        for (const int connections : {12, 4, 2}) {
+            left = FetchOnce(prefix, left, repo, label, job, connections);
+            if (left.empty() || job.bytes.cancel)
+                break;
+            perlin::Log("samples", "{}: {} of {} files failed, as {}", label, left.size(), files.size(),
+                        left.front());
+        }
+        return left.empty() && !job.bytes.cancel;
     }
 
     bool Wanted(const std::string& rel) {
@@ -234,7 +270,8 @@ namespace {
             rel.find(':') != std::string::npos || rel.front() == '/')
             return false;
         for (const auto& part : fs::path(rel))
-            if (part == ".." || part == ".") return false;
+            if (part == ".." || part == ".")
+                return false;
         if (rel.starts_with("resource_pack/") && rel.find('/', 14) == std::string::npos)
             return true;
         for (const std::string& dir : Directories())
@@ -245,7 +282,8 @@ namespace {
 
     bool ExtractSamplesZip(const fs::path& zipPath, const fs::path& repo,
                            perlin::assets::Job& job = perlin::assets::Samples()) {
-        if (job.bytes.cancel) return false;
+        if (job.bytes.cancel)
+            return false;
         mz_zip_archive zip{};
         if (!mz_zip_reader_init_file(&zip, zipPath.string().c_str(), 0)) {
             perlin::Log("samples", "the downloaded archive is not a valid zip");
@@ -302,7 +340,13 @@ namespace {
                     break;
                 const fs::path target = repo / entries[k].second;
                 fs::create_directories(target.parent_path(), ec);
-                if (!mz_zip_reader_extract_to_file(&z, entries[k].first, target.string().c_str(), 0)) {
+                // A file that has its name is whole: later attempts keep it.
+                const fs::path temp = target.string() + ".part";
+                const bool extracted =
+                    mz_zip_reader_extract_to_file(&z, entries[k].first, temp.string().c_str(), 0);
+                if (extracted)
+                    fs::rename(temp, target, ec);
+                if (!extracted || ec) {
                     perlin::Log("samples", "could not extract {}", entries[k].second);
                     failed = true;
                     break;
@@ -381,14 +425,15 @@ namespace {
 
 namespace perlin {
     std::string LatestSamplesRevision() {
-        const auto response = http::GetUrl(std::string("https://api.github.com/repos/") + kRepository +
-                                               "/commits/" + kBranch,
-                                           {{"Accept", "application/vnd.github+json"}}, 6);
+        const auto response =
+            http::GetUrl(std::string("https://api.github.com/repos/") + kRepository + "/commits/" + kBranch,
+                         {{"Accept", "application/vnd.github+json"}}, 6);
         json::Value value;
         std::string error;
         if (response.status == 200 && json::Value::Parse(response.body, value, error)) {
             const auto* sha = value.Find("sha");
-            if (const std::string revision = sha ? sha->StringOr("") : std::string{}; samples::ValidRevision(revision))
+            if (const std::string revision = sha ? sha->StringOr("") : std::string{};
+                samples::ValidRevision(revision))
                 return revision;
         }
         // The REST API allows 60 unauthenticated requests an hour. Git's own ref advertisement has no
@@ -399,7 +444,8 @@ namespace perlin {
         if (refs.status != 200)
             return {};
         const std::string wanted = std::string(" refs/heads/") + kBranch;
-        for (std::size_t at = refs.body.find(wanted); at != std::string::npos; at = refs.body.find(wanted, at + 1)) {
+        for (std::size_t at = refs.body.find(wanted); at != std::string::npos;
+             at = refs.body.find(wanted, at + 1)) {
             const auto end = at + wanted.size();
             if (at < 40 || (end < refs.body.size() && refs.body[end] != '\n' && refs.body[end] != '\0'))
                 continue;
@@ -410,15 +456,16 @@ namespace perlin {
         return {};
     }
 
-    bool DownloadPinnedSamples(const std::string& targetDir, const std::string& revision,
-                               assets::Job& job, bool optional) {
+    bool DownloadPinnedSamples(const std::string& targetDir, const std::string& revision, assets::Job& job,
+                               bool optional) {
         if (!samples::ValidRevision(revision) || job.bytes.cancel)
             return false;
         const fs::path root(targetDir);
         const fs::path repo = root / "repo";
         std::error_code ec;
         fs::create_directories(repo, ec);
-        if (ec) return false;
+        if (ec)
+            return false;
         const fs::path archive = root / "snapshot.zip";
         // A commit-specific archive prevents mixing files from different upstream revisions.
         fs::remove(archive, ec);
@@ -428,29 +475,31 @@ namespace perlin {
         options.connections = 12;
         options.timeoutSecs = 30;
         options.chunkBytes = 4ull << 20;
-        const bool downloaded = download::Fetch(std::string("https://codeload.github.com/") +
-                                                    kRepository + "/zip/" + revision,
-                                                archive, &job.bytes, options);
+        const bool downloaded =
+            download::Fetch(std::string("https://codeload.github.com/") + kRepository + "/zip/" + revision,
+                            archive, &job.bytes, options);
         if (downloaded && ExtractSamplesZip(archive, repo, job)) {
             fs::remove(archive, ec);
             return true;
         }
         fs::remove(archive, ec);
-        if (job.bytes.cancel) return false;
-        // Never reuse partially extracted files as evidence of a complete snapshot.
-        fs::remove_all(repo, ec);
-        if (ec) return false;
-        fs::create_directories(repo, ec);
-        if (ec) return false;
+        if (job.bytes.cancel)
+            return false;
+        // The first install tries the release archive before it asks for thousands of files.
+        if (!optional)
+            return false;
         job.stage = assets::Stage::Downloading;
         job.bytes.total = 0;
         std::vector<std::string> files, subdirs;
         bool truncated = false;
-        if (!ListTree("resource_pack", false, files, subdirs, truncated, revision, optional ? &job.bytes.cancel : nullptr) || truncated)
+        if (!ListTree("resource_pack", false, files, subdirs, truncated, revision, &job.bytes.cancel) ||
+            truncated)
             return false;
         for (const auto& dir : Directories())
-            if (!CollectDirectory(dir, files, revision, optional ? &job.bytes.cancel : nullptr)) return false;
-        return !files.empty() && FetchAll(std::string("/") + kRepository + "/" + revision + "/", files, repo, "snapshot", job);
+            if (!CollectDirectory(dir, files, revision, &job.bytes.cancel))
+                return false;
+        return !files.empty() &&
+               FetchAll(std::string("/") + kRepository + "/" + revision + "/", files, repo, "snapshot", job);
     }
 
     bool DownloadSamples(const std::string& targetDir) {
@@ -528,8 +577,12 @@ namespace perlin {
 }
 #else
 namespace perlin {
-    std::string LatestSamplesRevision() { return {}; }
-    bool DownloadPinnedSamples(const std::string&, const std::string&, assets::Job&, bool) { return false; }
+    std::string LatestSamplesRevision() {
+        return {};
+    }
+    bool DownloadPinnedSamples(const std::string&, const std::string&, assets::Job&, bool) {
+        return false;
+    }
     bool DownloadSamples(const std::string&) {
         return false;
     }

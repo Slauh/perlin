@@ -47,6 +47,9 @@ namespace perlin {
     bool DownloadPinnedSamples(const std::string& target, const std::string& sha, assets::Job& job,
                                bool optional) {
         EXPECT_TRUE(optional) << "unexpected blocking installation";
+        const auto partial = fs::path(target) / "repo" / "partial";
+        EXPECT_EQ(fs::exists(partial), downloads > 0) << "an interrupted download keeps its files";
+        fs::create_directories(partial);
         ++downloads;
         job.bytes.total = 100;
         job.bytes.done = 42;

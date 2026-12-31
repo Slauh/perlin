@@ -6,8 +6,11 @@
 #include "util/Log.hpp"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <string>
+#include <thread>
 #include <vector>
 
 #ifndef PERLIN_SAMPLES_REVISION
@@ -28,9 +31,10 @@ namespace perlin {
 
         bool Complete(const fs::path& repo) {
             std::error_code ec;
-            for (const char* name : {"resource_pack/blocks.json", "resource_pack/textures/terrain_texture.json",
-                                     "metadata/vanilladata_modules/mojang-blocks.json", "resource_pack/ui/hud_screen.json",
-                                     "resource_pack/textures/ui/hotbar_0.png"})
+            for (const char* name :
+                 {"resource_pack/blocks.json", "resource_pack/textures/terrain_texture.json",
+                  "metadata/vanilladata_modules/mojang-blocks.json", "resource_pack/ui/hud_screen.json",
+                  "resource_pack/textures/ui/hotbar_0.png"})
                 if (!fs::is_regular_file(repo / name, ec) || fs::file_size(repo / name, ec) == 0 || ec)
                     return false;
             return fs::is_directory(repo / "behavior_pack/blocks", ec);
@@ -66,40 +70,62 @@ namespace perlin {
 
         bool RemoveRefreshTree(const fs::path& path, const std::atomic<bool>& cancel) {
             std::error_code ec;
-            if (!fs::exists(path, ec)) return !ec;
+            if (!fs::exists(path, ec))
+                return !ec;
             std::vector<fs::path> dirs;
             for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
-                if (cancel) return false;
-                if (it->is_directory(ec) && !it->is_symlink(ec)) dirs.push_back(it->path());
-                else if (!ec) fs::remove(it->path(), ec);
-                if (ec) return false;
+                if (cancel)
+                    return false;
+                if (it->is_directory(ec) && !it->is_symlink(ec))
+                    dirs.push_back(it->path());
+                else if (!ec)
+                    fs::remove(it->path(), ec);
+                if (ec)
+                    return false;
             }
-            if (ec) return false;
+            if (ec)
+                return false;
             for (auto it = dirs.rbegin(); it != dirs.rend(); ++it) {
-                if (cancel) return false;
+                if (cancel)
+                    return false;
                 fs::remove(*it, ec);
-                if (ec) return false;
+                if (ec)
+                    return false;
             }
-            if (cancel) return false;
+            if (cancel)
+                return false;
             fs::remove(path, ec);
             return !ec;
         }
 
-        bool StageSnapshot(const fs::path& root, const std::string& revision, assets::Job& job, bool optional) {
+        bool StageSnapshot(const fs::path& root, const std::string& revision, assets::Job& job,
+                           bool optional) {
             const auto staging = root / ".refresh";
             std::error_code ec;
-            if (job.bytes.cancel) return false;
+            if (job.bytes.cancel)
+                return false;
             if (samples::ReadRevision(staging / "repo") == revision && Complete(staging / "repo") &&
                 HasRenderingData(staging / "repo"))
                 return true;
-            // Never write any part of an optional download into the active cache.
-            if (optional) {
-                if (!RemoveRefreshTree(staging, job.bytes.cancel)) return false;
-            } else {
-                fs::remove_all(staging, ec);
-                if (ec) return false;
+            // An interrupted download of the same revision goes on with the files it has.
+            const auto target = staging / ".revision";
+            std::string started;
+            std::ifstream(target) >> started;
+            if (started != revision) {
+                // Never write any part of an optional download into the active cache.
+                if (optional) {
+                    if (!RemoveRefreshTree(staging, job.bytes.cancel))
+                        return false;
+                } else {
+                    fs::remove_all(staging, ec);
+                    if (ec)
+                        return false;
+                }
+                fs::create_directories(staging, ec);
+                std::ofstream(target) << revision;
             }
-            if (job.bytes.cancel) return false;
+            if (job.bytes.cancel)
+                return false;
             return DownloadPinnedSamples(staging.string(), revision, job, optional) && !job.bytes.cancel &&
                    Complete(staging / "repo") && HasRenderingData(staging / "repo") &&
                    samples::WriteRevision(staging / "repo", revision);
@@ -109,15 +135,34 @@ namespace perlin {
             const auto staged = root / ".refresh" / "repo";
             const auto revision = samples::ReadRevision(staged);
             if (revision.empty() || !Complete(staged) || !HasRenderingData(staged) ||
-                (Cached(root) && revision == samples::ReadRevision(root / "repo") && HasRenderingData(root / "repo")))
+                (Cached(root) && revision == samples::ReadRevision(root / "repo") &&
+                 HasRenderingData(root / "repo")))
                 return false;
             if (!samples::Publish(root, staged)) {
-                Log("samples", "could not activate staged revision {}; retaining the existing cache", revision);
+                Log("samples", "could not activate staged revision {}; retaining the existing cache",
+                    revision);
                 return false;
             }
             std::ofstream(root / kMarker).close();
             Log("samples", "activated samples revision {}", revision);
             return true;
+        }
+
+        // Virus scanners keep thousands of new files open for a while, and their folder cannot be renamed.
+        bool ActivateDownload(const fs::path& root) {
+            for (int attempt = 0; attempt < 20; ++attempt) {
+                if (ActivateStaged(root))
+                    return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            }
+            Log("samples", "the new files cannot be moved; copying them");
+            std::error_code ec;
+            const auto staged = root / ".refresh" / "repo";
+            const auto revision = samples::ReadRevision(staged);
+            fs::remove(root / "repo" / ".upstream-revision", ec);
+            fs::copy(staged, root / "repo",
+                     fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+            return !ec && !revision.empty() && samples::WriteRevision(root / "repo", revision);
         }
     }
 
@@ -129,7 +174,8 @@ namespace perlin {
         const std::string cached = samples::ReadRevision(root / "repo");
         constexpr std::string_view buildRevision = PERLIN_SAMPLES_REVISION;
         if (samples::ValidRevision(buildRevision) && cached != buildRevision)
-            Log("samples", "cache revision {} differs from build snapshot {}; checking upstream asynchronously",
+            Log("samples",
+                "cache revision {} differs from build snapshot {}; checking upstream asynchronously",
                 cached.empty() ? "untracked" : cached, buildRevision);
 #endif
     }
@@ -155,7 +201,7 @@ namespace perlin {
             // This is the required first-install job. No existing readers can use an incomplete cache.
             std::error_code ec;
             fs::remove_all(root / ".previous-repo", ec);
-            if (!ec && ActivateStaged(root)) {
+            if (!ec && ActivateDownload(root)) {
                 job.stage = assets::Stage::Done;
                 return true;
             }
@@ -175,6 +221,15 @@ namespace perlin {
                 return true;
             }
         }
+        // Playable, though some files are missing. The next refresh gets them in the background.
+        if (Complete(root / "repo") && HasRenderingData(root / "repo")) {
+            std::error_code ec;
+            fs::remove(root / "repo" / ".upstream-revision", ec);
+            std::ofstream(root / kMarker).close();
+            Log("samples", "some files could not be fetched; starting without them");
+            job.stage = assets::Stage::Done;
+            return true;
+        }
         job.stage = assets::Stage::Failed;
         return false;
 #endif
@@ -183,7 +238,8 @@ namespace perlin {
     void BedrockSamples::CheckForRefresh(const std::string& targetDir) {
 #ifndef __EMSCRIPTEN__
         auto expected = RefreshState::Idle;
-        if (!refreshState.compare_exchange_strong(expected, RefreshState::Checking)) return;
+        if (!refreshState.compare_exchange_strong(expected, RefreshState::Checking))
+            return;
         const fs::path root(targetDir);
         const std::string cached = samples::ReadRevision(root / "repo");
         const std::string upstream = LatestSamplesRevision();
@@ -197,8 +253,8 @@ namespace perlin {
             refreshState = RefreshState::Done;
             return;
         }
-        if (samples::ReadRevision(root / ".refresh" / "repo") == upstream && Complete(root / ".refresh" / "repo") &&
-            HasRenderingData(root / ".refresh" / "repo")) {
+        if (samples::ReadRevision(root / ".refresh" / "repo") == upstream &&
+            Complete(root / ".refresh" / "repo") && HasRenderingData(root / ".refresh" / "repo")) {
             Log("samples", "samples {} already staged; restart to activate", upstream);
             refreshState = RefreshState::Staged;
             return;
@@ -224,7 +280,8 @@ namespace perlin {
         // starts as soon as an update is found and keeps going in or out of the menus.
         (void)menu;
         auto expected = RefreshState::Pending;
-        if (refreshState.load() != expected) return;
+        if (refreshState.load() != expected)
+            return;
         auto& job = assets::SamplesRefresh();
         job.bytes.cancel = false;
         job.bytes.done = 0;
@@ -232,29 +289,31 @@ namespace perlin {
         job.filesDone = 0;
         job.filesTotal = 0;
         job.stage = assets::Stage::Checking;
-        if (!refreshState.compare_exchange_strong(expected, RefreshState::Downloading)) return;
+        if (!refreshState.compare_exchange_strong(expected, RefreshState::Downloading))
+            return;
         if (!workers.TrySubmit([targetDir] {
-            const fs::path root(targetDir);
-            auto& job = assets::SamplesRefresh();
-            Log("samples", "downloading samples revision {}", refreshRevision);
-            // Clean an old rollback tree only here, never on the render/startup thread.
-            const bool staged = RemoveRefreshTree(root / ".previous-repo", job.bytes.cancel) &&
-                                StageSnapshot(root, refreshRevision, job, true);
-            const bool cancelled = job.bytes.cancel;
-            job.stage = staged ? assets::Stage::Done : (cancelled ? assets::Stage::Idle : assets::Stage::Failed);
-            if (staged) {
-                Log("samples", "samples {} staged; will activate on next launch", refreshRevision);
-                refreshState = RefreshState::Staged;
-            } else {
-                // A cancelled download (shutdown) resumes on the next tick. A network failure
-                // waits until the next launch instead of looping every frame.
-                if (cancelled)
-                    Log("samples", "refresh interrupted; will retry");
-                else
-                    Log("samples", "refresh failed; keeping the existing cache and retrying next launch");
-                refreshState = cancelled ? RefreshState::Pending : RefreshState::Failed;
-            }
-        })) {
+                const fs::path root(targetDir);
+                auto& job = assets::SamplesRefresh();
+                Log("samples", "downloading samples revision {}", refreshRevision);
+                // Clean an old rollback tree only here, never on the render/startup thread.
+                const bool staged = RemoveRefreshTree(root / ".previous-repo", job.bytes.cancel) &&
+                                    StageSnapshot(root, refreshRevision, job, true);
+                const bool cancelled = job.bytes.cancel;
+                job.stage =
+                    staged ? assets::Stage::Done : (cancelled ? assets::Stage::Idle : assets::Stage::Failed);
+                if (staged) {
+                    Log("samples", "samples {} staged; will activate on next launch", refreshRevision);
+                    refreshState = RefreshState::Staged;
+                } else {
+                    // A cancelled download (shutdown) resumes on the next tick. A network failure
+                    // waits until the next launch instead of looping every frame.
+                    if (cancelled)
+                        Log("samples", "refresh interrupted; will retry");
+                    else
+                        Log("samples", "refresh failed; keeping the existing cache and retrying next launch");
+                    refreshState = cancelled ? RefreshState::Pending : RefreshState::Failed;
+                }
+            })) {
             job.stage = assets::Stage::Idle;
             refreshState = RefreshState::Pending;
         }
