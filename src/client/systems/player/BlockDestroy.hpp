@@ -19,7 +19,7 @@ namespace perlin::destroy {
 
     struct Conditions {
         std::string heldItem;
-        bool onGround = true;
+        bool steady = true; // On the ground or flying, and not in a seat.
         bool inWater = false;
         bool creative = false;
         bool beta = false;

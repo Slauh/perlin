@@ -1,6 +1,7 @@
 #include "InteractionFixture.hpp"
 #include "MovementProtocolFixtures.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
+#include "client/systems/player/BlockDestroy.hpp"
 #include "network/Stream.hpp"
 #include "network/Transport.hpp"
 
@@ -275,6 +276,17 @@ namespace perlin {
         EXPECT_EQ(digs.back().action, proto::Action::AbortBreak);
         EXPECT_EQ(digs.back().x, 8);
         EXPECT_EQ(digs.back().tick, digs.front().tick) << "the next movement packet takes them all";
+    }
+
+    TEST(MiningSpeed, FollowsTheGame) {
+        const destroy::BlockInfo stone{.known = true, .hardness = 1.5f};
+        const auto speed = [&](const destroy::Conditions& conditions) {
+            return destroy::ProgressPerTick(stone, conditions) / destroy::ProgressPerTick(stone, {});
+        };
+        EXPECT_FLOAT_EQ(speed({.haste = 2}), 1.4f);
+        EXPECT_FLOAT_EQ(speed({.miningFatigue = 2}), 0.09f);
+        EXPECT_FLOAT_EQ(speed({.steady = false}), 0.2f);
+        EXPECT_FLOAT_EQ(speed({.steady = false, .inWater = true}), 0.04f);
     }
 
     TEST_F(ArmSwing, AHitBeforeMiningAddsNoReports) {

@@ -496,21 +496,24 @@ namespace perlin::interaction {
 
     // How much of the block one tick of mining removes.
     float Player::BreakStep(GameSession& live, const ui::HudItem& held, const std::string& blockName,
-                            bool onGround, bool inWater) const {
+                            bool steady, bool inWater) const {
         if (blockName.empty() || blockName == "minecraft:air")
             return 0.0f;
         destroy::Conditions c;
         c.heldItem = held.Empty() ? std::string() : held.name;
-        c.onGround = onGround;
+        c.steady = steady;
         c.inWater = inWater;
         c.beta = live.World().betaWorld;
         if (c.beta)
             return destroy::ProgressPerTick(
                 destroy::Lookup(blockName, serverBlocks.MiningHardness(blockName)), c);
-        constexpr int efficiencyEnchantment = 15;
+        constexpr int efficiencyEnchantment = 15, aquaAffinityEnchantment = 8;
         for (const auto& [id, level] : held.enchants)
             if (id == efficiencyEnchantment)
                 c.efficiency = std::max(c.efficiency, level);
+        for (const auto& [id, level] : player.Equipped().armor[0].enchants)
+            if (id == aquaAffinityEnchantment && level > 0)
+                c.inWater = false;
         for (const auto& fx : live.Player().EffectsAt(live.Movement().LastAuthTick())) {
             if (fx.id == 3 || fx.id == 26)
                 c.haste = std::max(c.haste, fx.amplifier + 1);
@@ -798,8 +801,8 @@ namespace perlin::interaction {
         const std::string name = blockPalette.Registry().Name(block);
         const LevelCollision world(live.NetLevel(), levelRenderer ? &levelRenderer->Blocks() : nullptr);
         const bool inWater = EyeInWater(world, glm::vec3(player.AimEye()));
-        return {BreakStep(live, held, name, player.State().onGround, inWater),
-                serverBlocks.MiningHardness(name) == 0.0f};
+        const bool steady = !player.Riding() && (player.State().onGround || player.Flying());
+        return {BreakStep(live, held, name, steady, inWater), serverBlocks.MiningHardness(name) == 0.0f};
     }
 
     void Player::ReportMining(GameSession& live, const MiningStep& step) {

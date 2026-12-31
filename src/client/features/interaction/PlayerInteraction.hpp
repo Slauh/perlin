@@ -176,8 +176,8 @@ namespace perlin::interaction {
         void SwingAtBlock(GameSession& live);
         bool MinesAimedBlock(GameSession& live, const ui::HudItem& held) const;
         void ShowCrack();
-        float BreakStep(GameSession& live, const ui::HudItem& held, const std::string& blockName,
-                        bool onGround, bool inWater) const;
+        float BreakStep(GameSession& live, const ui::HudItem& held, const std::string& blockName, bool steady,
+                        bool inWater) const;
         void HitBlock(const BreakingBlock& target, const std::string& blockName);
         void ShowBlockBreak(glm::ivec3 cell, uint16_t block);
         void RemoveBrokenBlock(GameSession& live, glm::ivec3 cell);

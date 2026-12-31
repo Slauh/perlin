@@ -37,14 +37,12 @@ namespace perlin::destroy {
             used += static_cast<float>(c.efficiency * c.efficiency + 1);
 
         if (c.haste > 0)
-            used *= (1.0f + 0.2f * static_cast<float>(c.haste)) *
-                    static_cast<float>(std::pow(1.2, static_cast<double>(c.haste)));
+            used *= 1.0f + 0.2f * static_cast<float>(c.haste);
         if (c.miningFatigue > 0)
-            used *= static_cast<float>(std::pow(0.3, static_cast<double>(c.miningFatigue))) *
-                    static_cast<float>(std::pow(0.7, static_cast<double>(c.miningFatigue)));
+            used *= static_cast<float>(std::pow(static_cast<double>(0.3f), c.miningFatigue));
         if (c.inWater)
             used /= 5.0f;
-        if (!c.onGround)
+        if (!c.steady)
             used /= 5.0f;
         const bool canHarvest = block.harvestLevel == 0 || (heldTool == ToolKind::Pickaxe &&
                                                             items::toolTier(material) >= block.harvestLevel);
