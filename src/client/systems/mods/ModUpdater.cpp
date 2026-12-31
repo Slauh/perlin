@@ -126,7 +126,16 @@ namespace perlin::mods {
     }
 
     void ModUpdater::RunCheck() {
-        const auto mods = ModManager::Instance().List();
+        auto mods = ModManager::Instance().List();
+        for (int wait = 0; mods.empty() && wait < 12; ++wait) {
+            {
+                std::lock_guard lock(mutex_);
+                if (stopping_)
+                    break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            mods = ModManager::Instance().List();
+        }
         const std::map<std::string, std::string> headers = {
             {"Accept", "application/vnd.github+json"},
             {"User-Agent", "perlin-mod-updater"},
@@ -146,18 +155,23 @@ namespace perlin::mods {
             if (res.status != 200 || res.body.empty()) {
                 if (res.status == 403 || res.status == 429)
                     Log("mods", "update check rate-limited for {}", mod.name);
+                else
+                    Log("mods", "update check failed for {} (status={})", mod.name, res.status);
                 continue;
             }
 
             json::Value root;
             std::string error;
-            if (!json::Value::Parse(res.body, root, error) || !root.IsObject())
+            if (!json::Value::Parse(res.body, root, error) || !root.IsObject()) {
+                Log("mods", "update check invalid JSON for {}", mod.name);
                 continue;
+            }
 
             const json::Value* tagVal = root.Find("tag_name");
             const std::string tag = tagVal ? tagVal->StringOr("") : std::string();
             if (tag.empty() || !IsNewerVersion(tag, mod.version))
                 continue;
+            Log("mods", "update available for {}: {} -> {}", mod.name, mod.version, tag);
 
             const json::Value* assets = root.Find("assets");
             if (!assets || !assets->IsArray())
