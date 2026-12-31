@@ -98,11 +98,7 @@ namespace perlin::screen {
             m.Toggle("Vibration", services.options.padVibration);
             bindsRow("Controller Binds...", 1);
         } else {
-            m.Slider("Look Sensitivity", Percent(services.options.touchSensitivity),
-                     services.options.touchSensitivity / 4.0f, [this](float f) {
-                         services.options.touchSensitivity =
-                             std::round(std::clamp(f, 0.025f, 1.0f) * 400.0f) / 100.0f;
-                     });
+            m.TouchSensitivitySlider(services.options.touchSensitivity);
             m.Slider("Button Size", Percent(services.options.touchScale),
                      (services.options.touchScale - 0.5f) / 1.3f, [this](float f) {
                          services.options.touchScale =

@@ -215,6 +215,16 @@ namespace perlin::screen {
                            applied = distance;
                    });
         }
+        // Squared, so that the slow half of the slider stays precise.
+        void TouchSensitivitySlider(float& sensitivity) {
+            static constexpr float slowest = Options::kMinTouchSensitivity,
+                                   fastest = Options::kMaxTouchSensitivity;
+            Slider("Look Sensitivity", options_detail::Percent(sensitivity), std::sqrt(sensitivity / fastest),
+                   [&sensitivity](float f) {
+                       sensitivity =
+                           std::round(std::clamp(f * f * fastest, slowest, fastest) * 100.0f) / 100.0f;
+                   });
+        }
         void AnimationStyle(Options& options) {
             const std::vector<std::string> names{"Java", "Bedrock", "Beta 1.7.3"};
             const int current = static_cast<int>(options.ShownAnimations());

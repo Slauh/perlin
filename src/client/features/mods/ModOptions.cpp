@@ -169,7 +169,8 @@ namespace perlin::mods {
         real("hand.armScale", options.hand.armScale, 0.1f, 4.0f);
         real("hand.itemScale", options.hand.itemScale, 0.1f, 4.0f);
         real("padSensitivity", options.padSensitivity, 0.1f, 4.0f);
-        real("touchSensitivity", options.touchSensitivity, 0.1f, 4.0f);
+        real("touchSensitivity", options.touchSensitivity, Options::kMinTouchSensitivity,
+             Options::kMaxTouchSensitivity);
         real("zoom.inSeconds", options.zoom.inSeconds, 0.0f, 5.0f);
         real("zoom.outSeconds", options.zoom.outSeconds, 0.0f, 5.0f);
         real("zoom.smoothing", options.zoom.smoothing, 0.0f, 100.0f);

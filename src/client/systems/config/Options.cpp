@@ -611,7 +611,7 @@ namespace perlin {
         o.padDeadzone = std::clamp(stored.padDeadzone, 0.0f, 0.6f);
         o.padInvertY = stored.padInvertY;
         o.padVibration = stored.padVibration;
-        o.touchSensitivity = std::clamp(extra.touchSensitivity, 0.1f, 4.0f);
+        o.touchSensitivity = std::clamp(extra.touchSensitivity, kMinTouchSensitivity, kMaxTouchSensitivity);
         o.touchScale = std::clamp(extra.touchScale, 0.5f, 1.8f);
         o.touchOpacity = std::clamp(extra.touchOpacity, 0.2f, 1.0f);
         o.touchDpad = extra.touchDpad;

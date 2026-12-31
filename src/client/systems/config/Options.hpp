@@ -306,6 +306,7 @@ namespace perlin {
         float padDeadzone = 0.15f;
         bool padInvertY = false;
         bool padVibration = true;
+        static constexpr float kMinTouchSensitivity = 0.1f, kMaxTouchSensitivity = 10.0f;
         float touchSensitivity = 1.0f;
         float touchScale = 1.0f;
         float touchOpacity = 0.85f;

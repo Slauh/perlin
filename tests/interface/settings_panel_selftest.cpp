@@ -118,6 +118,22 @@ TEST(SettingsPanel, FrameLimitsRequireConfirmationAndAcceptTypedRates) {
     EXPECT_FALSE(state.pendingLimits.foreground.has_value());
 }
 
+TEST(SettingsPanel, TouchSensitivityKeepsEverySavedSpeed) {
+    perlin::screen::OptionsModel model;
+    float speed = 0;
+    for (int percent = 10; percent <= 1000; ++percent) {
+        speed = static_cast<float>(percent) / 100.0f;
+        model.rows.clear();
+        model.TouchSensitivitySlider(speed);
+        model.rows.front().apply(model.rows.front().fraction, false);
+        EXPECT_FLOAT_EQ(speed, static_cast<float>(percent) / 100.0f);
+    }
+    model.rows.front().apply(0, false);
+    EXPECT_FLOAT_EQ(speed, 0.1f);
+    model.rows.front().apply(1, false);
+    EXPECT_FLOAT_EQ(speed, 10.0f);
+}
+
 TEST(SettingsPanel, FrameRateSlider) {
     using namespace perlin::screen::settings;
     for (int rate : {0, 5, 25, 50, 100, 125, 200}) {
