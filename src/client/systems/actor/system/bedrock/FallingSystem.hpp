@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/actor/EntityTracker.hpp"
 #include "client/systems/actor/component/shared/BlockCollision.hpp"
 #include "client/systems/actor/component/shared/Collected.hpp"
 #include "client/systems/actor/component/shared/CollisionBox.hpp"
@@ -13,8 +14,9 @@
 namespace perlin::entity {
     using namespace ecs;
 
-    void fallBedrock(Query<ReadWrite<Transform>, ReadWrite<PreviousTransform>, ReadWrite<Velocity>,
-                           ReadWrite<MoveSerial>, ReadWrite<Falling>, Without<Collected>, Maybe<CollisionBox>>
-                         actors,
-                     Change<OnGround> ground, Shared<BlockCollision> blocks);
+    void
+    fallBedrock(Query<Read<Actor>, ReadWrite<Transform>, ReadWrite<PreviousTransform>, ReadWrite<Velocity>,
+                      ReadWrite<MoveSerial>, ReadWrite<Falling>, Without<Collected>, Maybe<CollisionBox>>
+                    actors,
+                Change<OnGround> ground, Shared<BlockCollision> blocks);
 }

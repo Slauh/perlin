@@ -307,6 +307,22 @@ TEST(ActorLerp, FallingItemsFollowTheServer) {
     EXPECT_LT(Get(t, 9).pos.y - before, 0.4);
 }
 
+TEST(ActorLerp, TextsOfServersStayInTheAir) {
+    using Kind = EntityTracker::MoveKind;
+    EntityTracker t;
+    t.SetItemCollider([](double, double y0, double, double, double, double) {
+        return y0 < 0.0;
+    });
+    t.AddEntity(9, 9, "minecraft:falling_block", {0.5, 20, 0.5}, 0, 0, 0, flag::Immobile, 1, 0, 0, 0);
+    for (int tick = 0; tick < 40; ++tick)
+        t.TickInterpolation();
+    EXPECT_EQ(Get(t, 9).pos.y, 20.0);
+    t.Move(9, {0.5, 21, 0.5}, 0, 0, 0, false, Kind::Lerp);
+    for (int tick = 0; tick < 20; ++tick)
+        t.TickInterpolation();
+    EXPECT_NEAR(Get(t, 9).pos.y, 21.0, 1e-3) << "the server can still move it";
+}
+
 TEST(ActorLerp, ArrowsPredictBetweenUpdates) {
     // Real tracker regressions: sparse motion updates, ground anchor, and impacts.
     EntityTracker t;

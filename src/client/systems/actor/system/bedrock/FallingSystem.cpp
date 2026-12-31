@@ -15,13 +15,22 @@ namespace perlin::entity {
         }
     }
 
-    void fallBedrock(Query<ReadWrite<Transform>, ReadWrite<PreviousTransform>, ReadWrite<Velocity>,
-                           ReadWrite<MoveSerial>, ReadWrite<Falling>, Without<Collected>, Maybe<CollisionBox>>
-                         actors,
-                     Change<OnGround> ground, Shared<BlockCollision> blocks) {
-        for (const auto [actor, transform, previous, velocity, moves, falling] : actors.each()) {
-            const auto* box = actors.find<CollisionBox>(actor);
+    void
+    fallBedrock(Query<Read<Actor>, ReadWrite<Transform>, ReadWrite<PreviousTransform>, ReadWrite<Velocity>,
+                      ReadWrite<MoveSerial>, ReadWrite<Falling>, Without<Collected>, Maybe<CollisionBox>>
+                    actors,
+                Change<OnGround> ground, Shared<BlockCollision> blocks) {
+        for (const auto [entity, actor, transform, previous, velocity, moves, falling] : actors.each()) {
+            const auto* box = actors.find<CollisionBox>(entity);
             falling.ticksSinceServer = std::min(falling.ticksSinceServer + 1, 1000000);
+            // Servers write in the air with the name of a falling block that cannot move.
+            if (!falling.tnt && actor.Has(flag::Immobile)) {
+                const glm::dvec3 step = falling.correction * 0.5;
+                falling.correction -= step;
+                velocity.vel = glm::dvec3(0.0);
+                settle(transform, moves, transform.pos + step);
+                continue;
+            }
             if (!blocks->hits || !terrainReady(transform.pos, velocity.vel, box, falling, blocks->terrain)) {
                 holdAtServer(transform, previous, falling, *blocks);
                 continue;
@@ -46,7 +55,7 @@ namespace perlin::entity {
                 velocity.vel = slowed;
             }
             settle(transform, moves, pos);
-            ground.set(actor, grounded);
+            ground.set(entity, grounded);
         }
     }
 }
