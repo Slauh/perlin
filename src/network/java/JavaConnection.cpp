@@ -181,7 +181,8 @@ namespace perlin::java {
         deadline = std::chrono::steady_clock::now() + std::chrono::seconds(status ? 5 : 30);
         if (socket.Open({.id = 1,
                          .url = "tcp://" + authority + ":" + std::to_string(port),
-                         .timeoutMs = status ? 4000 : 10000}) != util::SocketResult::Ok) {
+                         .timeoutMs = status ? 4000 : 10000,
+                         .localNetwork = true}) != util::SocketResult::Ok) {
             Fail("Unable to open Java TCP connection");
             return false;
         }
@@ -228,7 +229,7 @@ namespace perlin::java {
 
         case State::Login:
             return version == Version::Release1201 ? ValidateModernLogin(id, body)
-                                                    : ValidateServerboundLogin(id, body);
+                                                   : ValidateServerboundLogin(id, body);
 
         case State::Status:
             return ValidateStatus(id, body, false);
