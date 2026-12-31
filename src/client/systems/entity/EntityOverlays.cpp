@@ -1,3 +1,4 @@
+#include "client/systems/entity/LightningBolt.hpp"
 #include "client/systems/entity/EntityView.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/actor/ProjectileMotion.hpp"
@@ -293,43 +294,39 @@ namespace perlin::entity {
         }
     }
 
-    // Lightning has no model: it is a jagged bolt from the sky to the strike point, a bright core with a
-    // wider glow, re-shaped a few times a second while the entity lives (about a second).
-    void EntityRenderer::QueueLightning(std::span<const Entity* const> bolts, const FrameIn& in) {
-        for (const Entity* entity : bolts) {
-            const Entity& bolt = *entity;
-            const auto bv = views.find(bolt.runtimeId);
-            const glm::dvec3 ground = bv != views.end() ? bv->second->pos : bolt.pos;
-            const uint64_t flicker = static_cast<uint64_t>(in.time * 12.0);
-            uint64_t seed = (bolt.runtimeId * 0x9E3779B97F4A7C15ull) ^ (flicker * 0xBF58476D1CE4E5B9ull);
-            const auto next = [&seed]() {
-                seed ^= seed >> 30;
-                seed *= 0xBF58476D1CE4E5B9ull;
-                seed ^= seed >> 27;
-                seed *= 0x94D049BB133111EBull;
-                seed ^= seed >> 31;
-                return static_cast<double>(seed & 0xFFFFFF) / static_cast<double>(0xFFFFFF) - 0.5;
-            };
-            constexpr int kSegments = 16;
-            constexpr double kHeight = 128.0;
-            glm::dvec3 previous = ground + glm::dvec3(0.0, kHeight, 0.0);
-            double ox = 0.0, oz = 0.0;
-            for (int i = 1; i <= kSegments; i++) {
-                const double y = kHeight * (1.0 - static_cast<double>(i) / kSegments);
-                if (i < kSegments) {
-                    ox += next() * 3.0;
-                    oz += next() * 3.0;
-                    ox *= 0.85;
-                    oz *= 0.85;
-                } else {
-                    ox = oz = 0.0;
-                }
-                const glm::dvec3 point = ground + glm::dvec3(ox, y, oz);
-                lines.push_back({previous, point, 0x60FFC8B0u, 9.0f});
-                lines.push_back({previous, point, 0xFFFFF4EEu, 3.0f});
-                previous = point;
-            }
+    void EntityRenderer::DrawLightning(std::span<const Entity* const> bolts, const FrameIn& in) {
+        if (bolts.empty())
+            return;
+        std::vector<UiVertex> vertices;
+        for (const Entity* bolt : bolts) {
+            const auto view = views.find(bolt->runtimeId);
+            const glm::dvec3 ground = view != views.end() ? view->second->pos : bolt->pos;
+            // A strike flashes a few times, in another shape each time.
+            const uint64_t flash =
+                static_cast<uint64_t>(in.time * 4.0 + static_cast<double>(bolt->runtimeId % 4) * 0.25);
+            const uint64_t seed = (bolt->runtimeId * 0x9E3779B97F4A7C15ull) ^ (flash * 0xBF58476D1CE4E5B9ull);
+            AppendLightningBolt(vertices, glm::vec3(ground - in.camera), static_cast<uint32_t>(seed >> 32));
         }
+        const uint32_t mesh =
+            renderer->UiCreateFrameQuadMesh(vertices.data(), static_cast<uint32_t>(vertices.size()));
+        if (!mesh)
+            return;
+        pendingMeshes.push_back(mesh);
+        UiDraw draw;
+        draw.mesh = mesh;
+        draw.premultiplied = false;
+        draw.blend = 1;
+        draw.customBlend = true;
+        draw.blendSrc = BlendFactor::SrcAlpha;
+        draw.blendDst = BlendFactor::One;
+        draw.depth = true;
+        draw.depthWrite = false;
+        glm::mat4 model(1.0f);
+        model[3] = glm::vec4(glm::vec3(in.camera), 1.0f);
+        std::copy_n(&model[0][0], 16, draw.model);
+        draw.shadowOnly = shadowOnlyPass;
+        draw.packKind = UiDraw::PackKind::Lightning;
+        renderer->UiSubmit(UiLayer::World, draw);
     }
 
     void EntityRenderer::QueueFishingLines(std::span<const Entity* const> hooks,

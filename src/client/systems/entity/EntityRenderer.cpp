@@ -1266,7 +1266,7 @@ namespace perlin::entity {
             if (in.chunkBorders)
                 QueueChunkBorders(in);
             QueueFishingLines(hooks, entities, in);
-            QueueLightning(bolts, in);
+            DrawLightning(bolts, in);
             for (const auto* crystal : crystals) {
                 const auto feet = crystal->InterpolatedPosition(in.partialTick);
                 const glm::dvec3 target(*crystal->beamTarget);

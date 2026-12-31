@@ -501,7 +501,7 @@ namespace perlin::entity {
         void QueueChunkBorders(const FrameIn& in);
         void QueueFishingLines(std::span<const Entity* const> hooks, const std::vector<Entity>& entities,
                                const FrameIn& in);
-        void QueueLightning(std::span<const Entity* const> bolts, const FrameIn& in);
+        void DrawLightning(std::span<const Entity* const> bolts, const FrameIn& in);
         static void TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, PlayerLook look);
         struct EffectMaterial {
             std::string name;
