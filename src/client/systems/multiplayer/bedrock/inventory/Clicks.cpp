@@ -193,6 +193,10 @@ namespace perlin {
             }
             if (inventory::IsCraftAddr(addr))
                 RecomputeOutput();
+            if (!ok)
+                Log("inventory",
+                    "shift click moved nothing: slot {} has {} x{} (sent as x{}), locked {}, chest {}", addr,
+                    slotItem.name, slotItem.count, Raw(addr).count, LockedInSlot(Raw(addr)), slots.chestOpen);
             return ok;
         });
     }
