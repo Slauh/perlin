@@ -70,6 +70,7 @@ namespace perlin::items {
         bool glides = false;
         bool repeatsAirUse = false;
         bool allowedInOffhand = false;
+        bool quickMovesToOffhand = false;
         // Using it in the main hand does nothing, so the off hand may act instead.
         bool yieldsToOffhand = false;
         float useMovementModifier = 0.35f;

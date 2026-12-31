@@ -1,6 +1,7 @@
 #include "util/Env.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
+#include "world/item/Items.hpp"
 #include "world/movement/StatusEffect.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 
@@ -182,12 +183,12 @@ namespace perlin {
                 const int slot = ArmorSlotOf(slotItem.name);
                 if (slot >= 0 && Info(inventory::kArmor0 + slot).Empty())
                     ok = mover.QuickMove(addr, {{inventory::kArmor0 + slot, inventory::kArmor0 + slot}});
-                if (slotItem.name == "minecraft:shield" || slotItem.name == "minecraft:totem_of_undying")
+                if (items::find(slotItem.name).quickMovesToOffhand)
                     ok = mover.QuickMove(addr, {{inventory::kOffhand, inventory::kOffhand}});
-                if (!ok)
-                    ok = mover.QuickMove(addr, addr < inventory::kHotbarCount
-                                                   ? std::vector<std::pair<int, int>>{kMainRange}
-                                                   : std::vector<std::pair<int, int>>{kHotbarRange});
+                if (!slotItem.Empty())
+                    ok |= mover.QuickMove(addr, addr < inventory::kHotbarCount
+                                                    ? std::vector<std::pair<int, int>>{kMainRange}
+                                                    : std::vector<std::pair<int, int>>{kHotbarRange});
             } else {
                 ok = mover.QuickMove(addr, mainThenHotbar);
             }

@@ -1108,7 +1108,7 @@ namespace {
     TEST(HandlerDispatch, QuickMoveHoldsTotemsAndShieldsInTheOffhand) {
         using namespace perlin;
         using C = proto::ContainerSlotType;
-        const auto shiftClick = [](const std::string& name, bool offhandTaken) {
+        const auto shiftClick = [](const std::string& name, int offhandCount, int count = 1) {
             InventoryRig rig;
             rig.shields = name == "minecraft:shield";
             proto::ItemRegistryPacket registry;
@@ -1117,18 +1117,21 @@ namespace {
             item.runtimeId = 5;
             registry.itemstates.push_back(item);
             Inject(rig.session, registry);
-            if (offhandTaken)
-                rig.Store(119, C::Offhand, 0, 1, 31);
-            rig.Store(0, C::HotbarAndInventory, 0, 1, 32);
+            if (offhandCount)
+                rig.Store(119, C::Offhand, 0, offhandCount, 31);
+            rig.Store(0, C::HotbarAndInventory, 0, count, 32);
             rig.session.Inventory().ShiftClick(0);
             const auto& slots = rig.session.Carried().inventory;
             EXPECT_TRUE(slots.hotbar[0].Empty());
             return std::pair{slots.offhand.count, slots.main[0].count};
         };
-        EXPECT_EQ(shiftClick("minecraft:totem_of_undying", false), std::pair(1, 0));
-        EXPECT_EQ(shiftClick("minecraft:totem_of_undying", true), std::pair(1, 1)) << "a full offhand";
-        EXPECT_EQ(shiftClick("minecraft:shield", false), std::pair(1, 0));
-        EXPECT_EQ(shiftClick("minecraft:arrow", false), std::pair(0, 1));
+        EXPECT_EQ(shiftClick("minecraft:totem_of_undying", 0), std::pair(1, 0));
+        EXPECT_EQ(shiftClick("minecraft:totem_of_undying", 1), std::pair(1, 1)) << "a full offhand";
+        EXPECT_EQ(shiftClick("minecraft:shield", 0), std::pair(1, 0));
+        EXPECT_EQ(shiftClick("minecraft:arrow", 0), std::pair(0, 1)) << "allowed there, but not moved";
+        EXPECT_EQ(shiftClick("minecraft:filled_map", 0), std::pair(1, 0));
+        EXPECT_EQ(shiftClick("minecraft:nautilus_shell", 0), std::pair(1, 0));
+        EXPECT_EQ(shiftClick("minecraft:firework_rocket", 40, 30), std::pair(64, 6)) << "the rest moves on";
     }
 
     TEST(HandlerDispatch, HotbarKeyStacksMatchingPartialStacksBeforeSwapping) {
