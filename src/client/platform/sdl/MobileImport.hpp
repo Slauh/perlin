@@ -13,6 +13,7 @@ namespace perlin::platform {
         return "import_";
     }
 
+    // `name` is what the user knows the file as. It can be empty.
     std::filesystem::path StageMobileImport(const std::filesystem::path& directory, const char* source,
-                                            std::string_view kind, std::string extension);
+                                            std::string_view kind, std::string_view name);
 }

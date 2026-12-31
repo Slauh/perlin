@@ -206,8 +206,8 @@ void AppPlatform_SDL::OpenUrl(const std::string& url) {
 namespace {
 
 #ifdef SDL_PLATFORM_ANDROID
-    std::string DocumentExtension(const char* source) {
-        std::string ext;
+    std::string DocumentName(const char* source) {
+        std::string name;
         auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
         if (std::string_view(source).starts_with("content://") && env) {
             if (env->PushLocalFrame(8) < 0) {
@@ -217,13 +217,13 @@ namespace {
             auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
             jclass cls = activity ? env->GetObjectClass(activity) : nullptr;
             jmethodID method =
-                cls ? env->GetMethodID(cls, "documentExtension", "(Ljava/lang/String;)Ljava/lang/String;")
+                cls ? env->GetMethodID(cls, "documentName", "(Ljava/lang/String;)Ljava/lang/String;")
                     : nullptr;
             jstring uri = method ? env->NewStringUTF(source) : nullptr;
             auto result = uri ? static_cast<jstring>(env->CallObjectMethod(activity, method, uri)) : nullptr;
             if (!env->ExceptionCheck() && result) {
                 if (const char* chars = env->GetStringUTFChars(result, nullptr)) {
-                    ext = chars;
+                    name = chars;
                     env->ReleaseStringUTFChars(result, chars);
                 }
             }
@@ -231,7 +231,8 @@ namespace {
                 env->ExceptionClear();
             env->PopLocalFrame(nullptr);
         }
-        return ext.empty() ? std::filesystem::path(source).extension().string() : ext;
+        const bool provided = std::string_view(source).starts_with("content://");
+        return name.empty() && !provided ? std::filesystem::path(source).filename().string() : name;
     }
 #endif
 
@@ -275,7 +276,9 @@ EM_JS(void, perlin_js_pick_file, (const char* accept, const char* dir, const cha
         if (!file) return;
         const data = new Uint8Array(await file.arrayBuffer());
         const dot = file.name.lastIndexOf(".");
-        const path = folder + "/" + pre + Date.now() + (dot >= 0 ? file.name.substring(dot).toLowerCase() : "");
+        const stem = file.name.substring(0, dot).replace(/[^A-Za-z0-9 ._+()-]/g, "_").replace(/^[. ]+/, "");
+        const name = pre === "import_" && stem ? stem.substring(0, 80) : pre + Date.now();
+        const path = folder + "/" + name + (dot >= 0 ? file.name.substring(dot).toLowerCase() : "");
         FS.writeFile(path, data);
         const size = lengthBytesUTF8(path) + 1, ptr = _malloc(size);
         stringToUTF8(path, ptr, size);
@@ -301,7 +304,7 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
 #if defined(PERLIN_IOS)
     return perlin::ios::PickDocument(kind, [this, kind](const char* source) {
         const auto path = perlin::platform::StageMobileImport(
-            ImportDir(), source, kind, std::filesystem::path(source).extension().string());
+            ImportDir(), source, kind, std::filesystem::path(source).filename().string());
         if (!path.empty())
             PushDropped(path.string());
     });
@@ -338,8 +341,8 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
                     if (!files)
                         return;
                     for (const char* const* f = files; *f; f++) {
-                        const auto path = perlin::platform::StageMobileImport(ImportDir(), *f, req->kind,
-                                                                              DocumentExtension(*f));
+                        const auto path =
+                            perlin::platform::StageMobileImport(ImportDir(), *f, req->kind, DocumentName(*f));
                         if (!path.empty())
                             req->self->PushDropped(path.string());
                     }

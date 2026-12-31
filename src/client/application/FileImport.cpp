@@ -95,6 +95,10 @@ namespace perlin {
             } else
                 fsys::copy(src, destination,
                            fsys::copy_options::overwrite_existing | fsys::copy_options::recursive, e);
+            // Phones hand over a copy of their own.
+            if (std::error_code ignored;
+                !e && fsys::equivalent(src.parent_path(), paths::DataDir() + "/imports", ignored))
+                fsys::remove(src, ignored);
             chat.AddMessage(e ? "Could not add " + src.filename().string()
                               : "Added " + src.filename().string() + " to " + sub,
                             hudAnim.ticks);

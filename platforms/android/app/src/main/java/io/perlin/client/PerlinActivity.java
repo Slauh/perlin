@@ -261,13 +261,12 @@ public class PerlinActivity extends SDLActivity {
     }
 
     // A DocumentsProvider URI can end in an opaque id, even for a named file.
-    public String documentExtension(String uri) {
+    public String documentName(String uri) {
         try (Cursor cursor = getContentResolver().query(Uri.parse(uri),
                 new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 String name = cursor.getString(0);
-                int dot = name == null ? -1 : name.lastIndexOf('.');
-                if (dot >= 0) return name.substring(dot);
+                if (name != null) return name;
             }
         } catch (RuntimeException e) {
             Log.w("Perlin", "Document provider did not supply a display name", e);

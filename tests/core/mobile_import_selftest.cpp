@@ -27,7 +27,7 @@ TEST(MobileImport, StagesFilesByTheirContent) {
     }
     EXPECT_EQ(StageMobileImport(root, source.c_str(), "pack", ".MCPACK").extension(), ".mcpack")
         << "provider pack name";
-    EXPECT_EQ(StageMobileImport(root, source.c_str(), "replay_media", ".MOV").extension(), ".mov")
+    EXPECT_EQ(StageMobileImport(root, source.c_str(), "replay_media", "My clip.MOV").extension(), ".mov")
         << "provider video name";
     EXPECT_TRUE(StageMobileImport(root, source.c_str(), "replay_media", "../a").empty())
         << "invalid media extension";
@@ -38,6 +38,18 @@ TEST(MobileImport, StagesFilesByTheirContent) {
             << "invalid replay suffix accepted as pack";
     EXPECT_EQ(StageMobileImport(root, source.c_str(), "replay_media", ".123456A").extension(), ".123456a")
         << "longest valid replay suffix";
+
+    // Packs are listed by their file name, so it has to survive.
+    const auto stagedName = [&](const char* kind, const char* name) {
+        return StageMobileImport(root, source.c_str(), kind, name).filename().string();
+    };
+    EXPECT_EQ(stagedName("pack", "Complementary Reimagined r5.5.zip"), "Complementary Reimagined r5.5.zip");
+    EXPECT_EQ(stagedName("pack", "Complementary Reimagined r5.5.zip"), "Complementary Reimagined r5.5 2.zip")
+        << "an earlier import was overwritten";
+    EXPECT_EQ(stagedName("pack", "../a/b:c.zip"), "_a_b_c.zip") << "the name left its folder";
+    EXPECT_TRUE(stagedName("pack", "...zip").starts_with("import_"));
+    EXPECT_LE(stagedName("pack", (std::string(300, 'a') + ".zip").c_str()).size(), 90u);
+    EXPECT_TRUE(stagedName("skin", "me.png").starts_with("skin_"));
 
     const auto checkSignature = [&](std::string_view bytes, const char* kind, const char* supplied,
                                     const char* prefix, const char* expected) {
@@ -61,6 +73,8 @@ TEST(MobileImport, StagesFilesByTheirContent) {
     checkSignature("\x89PNG", "skin", "", "skin_", ".png");
     checkSignature("\x89PNG", "cape", ".PNG", "cape_", ".png");
     checkSignature("PKxx", "skin", ".PNG", "skin_", ".png");
+    checkSignature("\xFF\xD8\xFF\xE0", "screenshot", "", "import_", ".jpg");
+    checkSignature("\xFF\xD8\xFF\xE0", "skin", "", "", "");
     EXPECT_TRUE(perlin::file::Write(source, "")) << "empty fixture write";
     EXPECT_TRUE(StageMobileImport(root, source.c_str(), "pack", ".zip").empty()) << "empty import accepted";
 }

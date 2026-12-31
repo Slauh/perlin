@@ -45,7 +45,7 @@ assert "SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER" in picker and "dataWithContentsOfU
 sdl = "\n".join((platform / "sdl" / name).read_text()
                 for name in ("SdlAppPlatform.cpp", "SdlDialogs.cpp", "SdlInput.cpp", "SdlWindow.cpp"))
 assert sdl.count("StageMobileImport(") == 2
-assert '"documentExtension"' in sdl and "String documentExtension(String uri)" in activity
+assert '"documentName"' in sdl and "String documentName(String uri)" in activity
 pump = sdl.split("void AppPlatform_SDL::PumpFrame()", 1)[1].split("void AppPlatform_SDL::Run()", 1)[0]
 assert pump.index("SDL_LockProperties") < pump.index("SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER") < \
     pump.index("RetainAndroidWindow") < pump.index("SDL_UnlockProperties")
