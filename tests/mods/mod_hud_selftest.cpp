@@ -317,9 +317,69 @@ namespace perlin {
             EXPECT_FALSE(ui::draw::AnyLayerLook());
         }
 
-        TEST(ModHud, BrokenFontsAreRefused) {
+        // A font of 1000 units with one glyph, a square of 500 units, for the letter A.
+        std::vector<uint8_t> SquareFont() {
+            using Words = std::vector<int>;
+            const std::pair<const char*, Words> tables[] = {
+                {"cmap", {0, 1, 3, 1, 0, 12, 6, 12, 0, 65, 1, 1}},
+                {"glyf", {1, 0, 0, 500, 500, 3, 0, 0x0101, 0x0101, 0, 0, 500, 0, 0, 500, 0, 0}},
+                {"head",
+                 {1, 0, 0, 0, 0, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+                {"hhea", {1, 0, 800, -200, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}},
+                {"hmtx", {300, 0, 600, 0}},
+                {"loca", {0, 0, 17}},
+                {"maxp", {1, 0, 2}}};
+            std::vector<uint8_t> font, body;
+            const auto put = [](std::vector<uint8_t>& out, uint32_t value, int bytes) {
+                for (int i = bytes; i-- > 0;)
+                    out.push_back(static_cast<uint8_t>(value >> (i * 8)));
+            };
+            put(font, 0x00010000, 4);
+            put(font, std::size(tables), 2);
+            put(font, 0, 4);
+            put(font, 0, 2);
+            for (const auto& [name, words] : tables) {
+                font.insert(font.end(), name, name + 4);
+                put(font, 0, 4);
+                put(font, static_cast<uint32_t>(12 + 16 * std::size(tables) + body.size()), 4);
+                put(font, static_cast<uint32_t>(words.size() * 2), 4);
+                for (const int word : words)
+                    put(body, static_cast<uint32_t>(word), 2);
+            }
+            font.insert(font.end(), body.begin(), body.end());
+            return font;
+        }
+
+        TEST(ModHud, FontsAreDrawn) {
+            const auto font = mods::PluginFont::Load(SquareFont(), 10);
+            ASSERT_NE(font, nullptr);
+            EXPECT_FLOAT_EQ(font->LineHeight(), 11);
+            EXPECT_FLOAT_EQ(font->Width("AA"), 12);
+            const auto& glyph = font->Get('A');
+            EXPECT_EQ(glyph.page, 0);
+            EXPECT_FLOAT_EQ(glyph.width, 5);
+            EXPECT_FLOAT_EQ(glyph.height, 5);
+            EXPECT_FLOAT_EQ(glyph.top, 3);
+            EXPECT_EQ(font->Pages()[0].rgba[(5 * mods::PluginFont::kPageSide + 5) * 4 + 3], 255);
+            EXPECT_EQ(font->Get('B').page, -1);
+        }
+
+        TEST(ModHud, BrokenFontsStayInTheirFile) {
             EXPECT_EQ(mods::PluginFont::Load({}, 8), nullptr);
             EXPECT_EQ(mods::PluginFont::Load(std::vector<uint8_t>(5000, 7), 8), nullptr);
+            const auto whole = SquareFont();
+            const auto use = [](std::vector<uint8_t> bytes) {
+                if (const auto font = mods::PluginFont::Load(std::move(bytes), 8))
+                    font->Width("A B\n\xF0\x9F\x98\x80");
+            };
+            for (size_t size = 0; size < whole.size(); ++size)
+                use({whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(size)});
+            for (size_t at = 0; at < whole.size(); ++at)
+                for (const uint8_t value : {0x00, 0x7F, 0x80, 0xFF}) {
+                    auto broken = whole;
+                    broken[at] = value;
+                    use(std::move(broken));
+                }
         }
 
         TEST(ModHud, NumbersMustBeFinite) {
