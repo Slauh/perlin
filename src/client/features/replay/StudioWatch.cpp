@@ -141,6 +141,31 @@ namespace perlin::replay {
                                                     : CameraMode::Follow;
     }
 
+    bool Studio::PressedBack() {
+        if (inputManager.Pressed(Action::Pause))
+            return true;
+        // While a finger points, keys arrive as text.
+        if (!Touching() || !input.TextMode() || exportUi.open || editorUi.typing)
+            return false;
+        return std::ranges::any_of(inputManager.TakeTyped(), [](const auto& typed) {
+            return !typed.character && typed.key == Key::Escape;
+        });
+    }
+
+    void Studio::StartFlying() {
+        if (editorUi.open && !editorUi.cleanPreview)
+            EditorFullScreen();
+        SetView(View::Free);
+        replayUi.startFlying = true;
+        SetStatus("The pause button brings the controls back");
+    }
+
+    ui::TouchFit Studio::TouchRoom(int scale) const {
+        const auto edges = input.SafeInsets();
+        const float size = static_cast<float>(std::max(1, scale));
+        return {Touching(), edges.left / size, edges.top / size, edges.right / size, edges.bottom / size};
+    }
+
     void Studio::ShowControls(TimePoint now) {
         replayUi.menuOpen = true;
         watchUi.usedAt = now;
@@ -265,6 +290,7 @@ namespace perlin::replay {
                 clipUi.picture = h.Overlay().AddGalleryImage(Crop(clipUi.capture->frame, Aspect(options)));
         }
         ui::ClipModel model;
+        model.touch = Touching();
         model.shape = static_cast<int>(options.shape);
         model.quality = static_cast<int>(options.quality);
         model.rate = options.rate;
@@ -308,14 +334,15 @@ namespace perlin::replay {
         const bool views[] = {pressed('1'), pressed('2'), pressed('3'), pressed('4')};
         const bool nextView = pressed('C'), hudKey = pressed('H'), marker = pressed('M'), edit = pressed('E'),
                    grab = pressed(Key::Tab);
-        if (inputManager.Pressed(Action::Pause)) {
+        if (PressedBack()) {
             if (clipUi.open)
                 CloseClip();
             else if (watchUi.speeds)
                 watchUi.speeds = false;
-            else if (replayUi.grab)
-                replayUi.grab = false;
-            else if (!replayUi.menuOpen)
+            else if (replayUi.grab || replayUi.startFlying) {
+                replayUi.grab = replayUi.startFlying = false;
+                ShowControls(now);
+            } else if (!replayUi.menuOpen)
                 ShowControls(now);
             else {
                 ExitPlayback(h);
@@ -377,9 +404,11 @@ namespace perlin::replay {
             OpenClip();
         else if (id == ui::watch::kFolder)
             ExportOpenFolder();
-        else if (const int view = ui::studio::ChosenOf(id, ui::watch::kView); view >= 0)
+        else if (const int view = ui::studio::ChosenOf(id, ui::watch::kView); view >= 0) {
             SetView(static_cast<View>(view));
-        else if (const int speed = ui::studio::ChosenOf(id, ui::watch::kSpeedChoice); speed >= 0)
+            if (Touching() && CurrentView() == View::Free)
+                StartFlying();
+        } else if (const int speed = ui::studio::ChosenOf(id, ui::watch::kSpeedChoice); speed >= 0)
             SetPlaySpeed(speed);
         return true;
     }
@@ -406,8 +435,9 @@ namespace perlin::replay {
         }
     }
 
-    ui::WatchModel Studio::DescribeWatch(const std::string& hover) const {
+    ui::WatchModel Studio::DescribeWatch(const std::string& hover, int scale) const {
         ui::WatchModel model;
+        model.touch = TouchRoom(scale);
         model.shown = replayUi.menuOpen;
         model.paused = replayCtl.Paused();
         model.ended = replayCtl.AtEnd();
@@ -434,6 +464,7 @@ namespace perlin::replay {
 
     bool Studio::UpdateWatch(ui::Hud& h, int fbW, int fbH) {
         constexpr auto shownFor = std::chrono::seconds(3);
+        constexpr auto tapTime = std::chrono::milliseconds(600);
         const auto now = Clock::now();
         const auto [scale, guiW, guiH] = ui::OverlayViewport(h, fbW, fbH);
         const float mx = input.MouseX() / static_cast<float>(scale),
@@ -450,13 +481,19 @@ namespace perlin::replay {
                      (replayCtl.TimeMs() >= watchUi.previewEndMs || replayCtl.AtEnd()))
                 OpenClip();
         }
-        if (mx != watchUi.mouseX || my != watchUi.mouseY || (down && !replayUi.leftDown))
+        const bool touch = Touching(), flying = touch && (replayUi.grab || replayUi.startFlying);
+        if (!flying && (mx != watchUi.mouseX || my != watchUi.mouseY || (down && !replayUi.leftDown))) {
+            if (touch && !wasShown) {
+                watchUi.revealing = true;
+                watchUi.revealedAt = now;
+            }
             ShowControls(now);
+        }
         watchUi.mouseX = mx;
         watchUi.mouseY = my;
         const bool busy = replayCtl.Paused() || replayCtl.AtEnd() || clipUi.open || watchUi.speeds ||
                           watchUi.onPanel || watchUi.drag != WatchUi::Drag::Idle;
-        if (!busy && now - watchUi.usedAt > shownFor)
+        if (flying || (!busy && now - watchUi.usedAt > shownFor))
             replayUi.menuOpen = false;
         else if (busy)
             replayUi.menuOpen = true;
@@ -464,7 +501,9 @@ namespace perlin::replay {
             SetStatus({});
 
         const std::string hover = h.Overlay().OverlayHover();
-        ui::WatchModel model = DescribeWatch(hover);
+        // The pointer stays where a finger was, but nothing is under it any more.
+        const bool points = !touch || down;
+        ui::WatchModel model = DescribeWatch(points ? hover : std::string(), scale);
         const ui::WatchLayout layout = ui::LayoutWatch(model, guiW, guiH);
         model.pointedMs = layout.TimeAt(mx, model.durationMs);
         ui::SceneDoc doc;
@@ -481,7 +520,7 @@ namespace perlin::replay {
         h.Overlay().MouseMove(mx, my);
         h.UpdateOverlay(fbW, fbH, options.guiScale);
 
-        watchUi.onPanel = replayUi.menuOpen && (layout.Holds(mx, my) || !hover.empty());
+        watchUi.onPanel = points && replayUi.menuOpen && (layout.Holds(mx, my) || !hover.empty());
         const bool ready = now - replayUi.openedAt > kClickGrace;
         if (!clipUi.open && wasShown && down && !replayUi.leftDown && ready) {
             using Drag = WatchUi::Drag;
@@ -493,8 +532,14 @@ namespace perlin::replay {
         if (watchUi.drag != WatchUi::Drag::Idle) {
             WatchDrag(model.pointedMs, now, down);
         } else if (!down && replayUi.leftDown && ready) {
-            if (clipUi.open)
+            const bool revealed =
+                std::exchange(watchUi.revealing, false) && now - watchUi.revealedAt < tapTime;
+            if (revealed) {
+                // This tap only brought the controls back.
+            } else if (clipUi.open)
                 ClipHit(hover);
+            else if (touch && hover.empty() && CurrentView() == View::Free && !layout.Holds(mx, my))
+                StartFlying();
             else if (!WatchHit(h, hover))
                 return true;
         }

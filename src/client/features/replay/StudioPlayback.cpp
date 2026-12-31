@@ -254,7 +254,7 @@ namespace perlin::replay {
     }
 
     void Studio::ReleaseCameraInput() {
-        replayUi.grab = false;
+        replayUi.grab = replayUi.startFlying = false;
         replayUi.cameraInput.Cancel();
         replayUi.cameraActive = replayUi.keysMove = false;
         input.SetFreeCursor(true);
@@ -265,15 +265,24 @@ namespace perlin::replay {
     void Studio::PrepareCameraInput(bool focused) {
         auto& u = replayUi;
         u.focused = focused;
-        const bool panel = exportUi.open;
+        const bool fingers = Touching(), typing = exportUi.open || editorUi.typing;
+        const bool left = input.IsMouseDown(Mouse::Left);
         const bool blocked = MenuOpen() || host.PauseOpen() || exportJob.active || !focused ||
                              !host.LoadingDone() || editorUi.drag != ui::ReplayDrag::Idle ||
-                             editorUi.sideDrag.active || editorUi.panning || input.TextMode();
-        if (!host.PauseOpen() && host.LoadingDone())
-            input.SetTextMode(panel || editorUi.typing);
-        input.TakeFocusPause();
-        if (blocked || input.IsMouseDown(Mouse::Left))
+                             editorUi.sideDrag.active || editorUi.panning ||
+                             (input.TextMode() && (!fingers || typing));
+        if (blocked || (left && !fingers))
             u.grab = false;
+        if (blocked)
+            u.startFlying = false;
+        else if (u.startFlying && !left) {
+            u.startFlying = false;
+            u.grab = true;
+        }
+        // A finger points while text mode is on, and moves the sticks of the game otherwise.
+        if (!host.PauseOpen() && host.LoadingDone())
+            input.SetTextMode(typing || (fingers && !u.grab));
+        input.TakeFocusPause();
         // Calculate the viewport from the current dimensions, not the last drawn frame.
         bool inView = !editorUi.open && !watchUi.onPanel;
         if (editorUi.open) {
@@ -284,17 +293,16 @@ namespace perlin::replay {
                     inView = true;
                 else {
                     const int scale = ui::ReplayEditorScale(w, h);
-                    const auto lay =
-                        ui::ComputeEditorLayout(w / scale, h / scale, editorUi.layout, EditorTracks());
-                    inView = lay.InPreview(input.MouseX() / scale, input.MouseY() / scale);
+                    const auto [lay, room] = EditorPlace(w / scale, h / scale, scale);
+                    inView = lay.InPreview(input.MouseX() / static_cast<float>(scale) - room.left,
+                                           input.MouseY() / static_cast<float>(scale));
                 }
             }
         }
         const bool wasCaptured = input.Captured();
         const bool wasRequested = u.cameraInput.requested;
-        const auto decision =
-            u.cameraInput.Update(input.IsMouseDown(Mouse::Right), input.IsMouseDown(Mouse::Left), inView,
-                                 blocked, u.grab, wasCaptured);
+        const auto decision = u.cameraInput.Update(input.IsMouseDown(Mouse::Right), left && !fingers, inView,
+                                                   blocked, u.grab, wasCaptured);
         input.SetFreeCursor(u.cameraInput.FreeCursor());
         if (decision.capture != wasRequested || decision.capture != wasCaptured)
             host.SetCursorCaptured(decision.capture);

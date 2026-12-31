@@ -79,6 +79,17 @@ namespace perlin::replay {
         return tracks;
     }
 
+    std::pair<ui::EditorLayout, ui::TouchFit> Studio::EditorPlace(int guiW, int guiH, int scale) const {
+        ui::TouchFit room = TouchRoom(scale);
+        for (float* edge : {&room.left, &room.right, &room.bottom})
+            *edge = room.on ? std::ceil(*edge) : 0;
+        auto prefs = editorUi.layout;
+        prefs.touch = room.on;
+        return {ui::ComputeEditorLayout(guiW - static_cast<int>(room.left + room.right),
+                                        guiH - static_cast<int>(room.bottom), prefs, EditorTracks()),
+                room};
+    }
+
     bool Studio::EditorKeyEdge(int code) {
         EditorUi& e = editorUi;
         const bool down = input.IsKeyDown(code);
@@ -120,6 +131,10 @@ namespace perlin::replay {
     void Studio::EditorSetView(CameraMode mode) {
         if (mode == CameraMode::Keyframes && timeline.camera.empty())
             return;
+        if (mode == CameraMode::Free && Touching()) {
+            StartFlying();
+            return;
+        }
         using ui::watch::View;
         SetView(mode == CameraMode::Keyframes ? View::Film
                 : mode == CameraMode::Free    ? View::Free
@@ -270,10 +285,12 @@ namespace perlin::replay {
                 shot = static_cast<Shot>(n);
         if (e.typing)
             return false;
-        if (inputManager.Pressed(Action::Pause)) {
-            if (replayUi.cameraInput.requested || replayUi.grab)
+        if (PressedBack()) {
+            if (replayUi.cameraInput.requested || replayUi.grab || replayUi.startFlying) {
                 ReleaseCameraInput();
-            else if (e.drag != Drag::Idle || e.sideDrag.active || e.panning) {
+                if (Touching() && e.cleanPreview)
+                    EditorFullScreen();
+            } else if (e.drag != Drag::Idle || e.sideDrag.active || e.panning) {
                 EditorFinishDrag();
                 e.sideDrag.Reset();
                 e.panning = false;
@@ -362,9 +379,9 @@ namespace perlin::replay {
     void Studio::EditorSyncPointer(EditorFrame& f) {
         f.captured = replayUi.cameraInput.requested;
         if (!f.captured) {
-            f.mx = input.MouseX() / static_cast<float>(f.scale);
+            f.mx = input.MouseX() / static_cast<float>(f.scale) - f.left;
             f.my = input.MouseY() / static_cast<float>(f.scale);
-            f.hud.Overlay().MouseMove(f.mx, f.my);
+            f.hud.Overlay().MouseMove(f.mx + f.left, f.my);
         }
         f.hud.UpdateOverlay(f.fbW, f.fbH, f.scale);
         f.inDock = f.my >= f.lay.dockY;
@@ -637,9 +654,13 @@ namespace perlin::replay {
             replayUi.status.clear();
 
         EditorDropInvalidSelection();
-        f.lay = ui::ComputeEditorLayout(guiW, guiH, e.layout, EditorTracks());
+        const auto [place, room] = EditorPlace(guiW, guiH, scale);
+        f.lay = place;
+        f.left = room.left;
         EditorFillModel(f);
         f.built = ui::BuildEditor(f.model, f.lay);
+        if (room.on)
+            EditorFillEdges(f, room);
         EditorForgetHiddenPictures(f);
         if (const std::string dump = ui::DumpScene(f.built.doc);
             dump != e.signature || !h.Overlay().HasOverlay()) {
@@ -651,7 +672,7 @@ namespace perlin::replay {
 
         EditorSyncPointer(f);
         if (renderer && f.lay.previewW > 1 && f.lay.previewH > 1)
-            renderer->SetReplayEditorPreview(static_cast<int>(std::lround(f.lay.previewX * scale)),
+            renderer->SetReplayEditorPreview(static_cast<int>(std::lround((f.lay.previewX + f.left) * scale)),
                                              static_cast<int>(std::lround(f.lay.previewY * scale)),
                                              static_cast<int>(std::lround(f.lay.previewW * scale)),
                                              static_cast<int>(std::lround(f.lay.previewH * scale)));
@@ -693,6 +714,15 @@ namespace perlin::replay {
         }
         EditorWheel(f);
         const bool pressed = f.down && !e.leftDown && now - e.openedAt > kClickGrace;
+        const bool touch = room.on;
+        if (!f.down) {
+            e.restX = f.mx;
+            e.restY = f.my;
+        } else if (pressed && touch && e.restX >= 0 && e.restY >= 0) {
+            // A finger presses only once it moved or stayed, but means where it came down.
+            f.mx = e.restX;
+            f.my = e.restY;
+        }
         const auto sideBar = ui::EditorSideScrollbar(f.lay, f.model.rows, e.sideScroll);
         if (e.menu.empty() &&
             e.sideDrag.Update(sideBar, f.mx, f.my, pressed && e.drag == Drag::Idle, f.down, e.sideScroll)) {
@@ -700,11 +730,16 @@ namespace perlin::replay {
             return true;
         }
         if (pressed) {
-            const auto* hit = f.built.At(f.mx, f.my);
+            constexpr float fingerReach = 9;
+            const auto* hit = f.built.At(f.mx, f.my, touch ? fingerReach : 0);
             if (!hit && e.typing)
                 EditorFinishTyping();
             if (hit && EditorPress(f, *hit)) {
                 e.leftDown = f.down;
+                return true;
+            }
+            if (!hit && touch && f.lay.InPreview(f.mx, f.my)) {
+                StartFlying();
                 return true;
             }
         }
@@ -714,15 +749,35 @@ namespace perlin::replay {
         return true;
     }
 
+    // Moves the editor out of rounded corners and paints what it leaves free.
+    void Studio::EditorFillEdges(EditorFrame& f, const ui::TouchFit& room) {
+        auto& nodes = f.built.doc.scene.nodes;
+        for (auto& node : nodes)
+            node.x += room.left;
+        const float w = f.lay.guiW, h = f.lay.guiH;
+        const size_t before = nodes.size();
+        ui::SceneBuilder d(nodes);
+        const float all = static_cast<float>(f.guiH), wide = static_cast<float>(f.guiW);
+        ui::studio::Fill(d, 0, 0, room.left, all, ui::studio::kPanelColor, 1);
+        ui::studio::Fill(d, room.left + w, 0, wide - room.left - w, all, ui::studio::kPanelColor, 1);
+        ui::studio::Fill(d, 0, h, wide, all - h, ui::studio::kPanelColor, 1);
+        for (size_t i = before; i < nodes.size(); ++i)
+            nodes[i].layer = "top";
+    }
+
     // Only the picture, and for a moment how to come back.
     void Studio::EditorFullScreenFrame(const EditorFrame& f) {
         constexpr auto noteTime = std::chrono::milliseconds(2500);
         EditorUi& e = editorUi;
         if (e.drag != Drag::Idle)
             EditorFinishDrag();
-        if (f.now - e.fullScreenAt < noteTime && !replayUi.cameraInput.requested) {
+        const bool touch = Touching();
+        if (f.now - e.fullScreenAt < noteTime && (touch || !replayUi.cameraInput.requested)) {
             const auto [scale, guiW, guiH] = ui::OverlayViewport(f.hud, f.fbW, f.fbH);
-            const std::string note = "Click or press Esc to come back";
+            const bool flying = replayUi.startFlying || replayUi.grab;
+            const std::string note = !touch   ? "Click or press Esc to come back"
+                                     : flying ? "The pause button brings the editor back"
+                                              : "Tap to come back";
             const float w = static_cast<float>(text::DefaultTextWidth(note)) + 10;
             ui::SceneDoc doc;
             doc.scene.theme = ui::Theme::Replay;
@@ -741,7 +796,7 @@ namespace perlin::replay {
         const bool down = input.IsMouseDown(Mouse::Left);
         const bool pressed = down && !e.leftDown && f.now - e.openedAt > kClickGrace;
         e.leftDown = down;
-        if (pressed && replayUi.focused && !replayUi.cameraInput.requested)
+        if (pressed && replayUi.focused && !replayUi.cameraInput.requested && !replayUi.startFlying)
             EditorFullScreen();
     }
 }

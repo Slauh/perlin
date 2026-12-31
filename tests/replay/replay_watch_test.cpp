@@ -52,9 +52,11 @@ namespace {
 
 TEST(ReplayWatch, ControlsFitEveryWindow) {
     for (const auto& [w, h] : {std::pair{320, 240}, {427, 240}, {480, 270}, {640, 360}, {960, 540}})
-        for (const bool film : {false, true}) {
+        for (const int kind : {0, 1, 2, 3}) {
             auto m = LongReplay();
-            m.film = film;
+            m.film = kind & 1;
+            if (kind & 2)
+                m.touch = {true, 24, 0, 24, 6};
             m.speeds = true;
             ui::SceneDoc doc;
             ui::BuildWatch(doc, m, w, h);
@@ -73,6 +75,21 @@ TEST(ReplayWatch, HiddenControlsLeaveThePictureAlone) {
     ui::BuildWatch(doc, m, 480, 270);
     ASSERT_EQ(Buttons(doc).size(), size_t{1});
     EXPECT_EQ(Buttons(doc)[0]->id, ui::watch::kFolder);
+}
+
+TEST(ReplayWatch, ControlsKeepOutOfRoundedCorners) {
+    auto m = LongReplay();
+    m.touch = {true, 30, 0, 20, 6};
+    const auto layout = ui::LayoutWatch(m, 600, 270);
+    EXPECT_GE(layout.x, 30);
+    EXPECT_LE(layout.x + layout.w, 580);
+    ui::SceneDoc doc;
+    ui::BuildWatch(doc, m, 600, 270);
+    for (const auto* button : Buttons(doc)) {
+        EXPECT_GE(button->x, 30) << button->id;
+        EXPECT_LE(button->x + button->w, 580) << button->id;
+        EXPECT_GE(button->h, 26) << button->id << " is large enough for a finger";
+    }
 }
 
 TEST(ReplayWatch, TheTrackKnowsItsTimes) {
@@ -97,6 +114,10 @@ TEST(ReplayWatch, TheSaveWindowFitsTheSmallestScreen) {
     ui::ClipModel m;
     m.lengthMs = 22000;
     ui::SceneDoc doc;
+    ui::BuildClip(doc, m, 320, 240);
+    ExpectApart(doc, 320, 240);
+    m.touch = true;
+    doc = {};
     ui::BuildClip(doc, m, 320, 240);
     ExpectApart(doc, 320, 240);
 }

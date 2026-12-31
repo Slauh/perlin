@@ -15,6 +15,7 @@ namespace perlin::replay {
         bool shift;
         ui::EditorModel model;
         ui::EditorBuilt built;
+        float left = 0; // of the editor in the window, right of a rounded corner
         float mx = -1.0f, my = -1.0f;
         bool captured = false, down = false;
         bool inDock = false, inPanel = false;

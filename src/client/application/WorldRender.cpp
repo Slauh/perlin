@@ -209,7 +209,8 @@ namespace perlin {
         touchState.bindings = options.keys;
         ui::SetTextTokenInput(
             {!live || live->hasBedrockContent(), input.ActiveDevice(), options.keys, options.padKeys});
-        touchState.flying = player.Flying();
+        touchState.cameraOnly = replayCtl.Playing();
+        touchState.flying = player.Flying() || touchState.cameraOnly;
         touchState.inWater = player.InWater() && !player.State().onGround;
         touchState.riding = live && live->Movement().RidingUid() != 0;
         touchState.editing = pause.optionsUi.touchEditing;

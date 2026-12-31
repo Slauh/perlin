@@ -634,7 +634,7 @@ namespace perlin::replay {
             j.targetInitialized = true;
             Log("export", "{} capture target", j.offscreen ? "offscreen" : "window");
         }
-        if (!host.Running() || inputManager.Pressed(Action::Pause)) {
+        if (!host.Running() || PressedBack()) {
             ExportFinish(true, "");
             return;
         }

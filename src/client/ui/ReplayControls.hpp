@@ -74,6 +74,7 @@ namespace perlin::ui {
         bool startMoves = true, endMoves = false;
     };
     struct EditorModel {
+        bool touch = false;
         double timeMs = 0, durationMs = 1, viewStartMs = 0, viewSpanMs = 1, inMs = -1, outMs = -1;
         bool paused = false, ended = false, seeking = false, flying = false;
         bool dirty = false, canUndo = false, canRedo = false;
@@ -105,6 +106,7 @@ namespace perlin::ui {
             return tracks[static_cast<size_t>(track)];
         }
     };
+    float EditorRowHeight(const EditorLayout& l, const EditorRow& row);
     // The first row that may stand at the top of the settings when they are scrolled to the end.
     int EditorPanelMaxScroll(const EditorLayout& l, const std::vector<EditorRow>& rows);
     Scrollbar EditorSideScrollbar(const EditorLayout& l, const std::vector<EditorRow>& rows, int scroll);
@@ -118,7 +120,8 @@ namespace perlin::ui {
     struct EditorBuilt {
         SceneDoc doc;
         std::vector<EditorHit> hits; // the last one that holds the pointer is on top
-        const EditorHit* At(float x, float y) const;
+        // A finger that lands within `reach` of something small means it.
+        const EditorHit* At(float x, float y, float reach = 0) const;
     };
     EditorBuilt BuildEditor(const EditorModel& m, const EditorLayout& l);
     std::string FormatReplayTimeMs(double ms);

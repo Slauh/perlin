@@ -157,7 +157,14 @@ namespace perlin::replay {
             rows.Button("s_delete", "Remove text");
         }
 
-        void AddKeyRows(SettingRows& rows) {
+        void AddKeyRows(SettingRows& rows, bool touch) {
+            if (touch) {
+                for (const char* line :
+                     {"Tap the picture: fly", "Pause button: stop", "Drag a shot: go there",
+                      "Drag an edge: longer,", "or shorter", "Swipe up on the shots:", "zoom time"})
+                    rows.Info(line);
+                return;
+            }
             for (const char* line :
                  {"Space: play, stop", "J, L: 5 s back, on", "Arrows: one step", "Home, End: ends",
                   "WASD: fly", "Right button: look", "Tab: look around", "1-5: add a shot",
@@ -184,6 +191,7 @@ namespace perlin::replay {
         ui::EditorModel& m = f.model;
         const TimelineEditor keys(timeline, e.sel);
         const bool filmShown = replayCtl.cameraMode == CameraMode::Keyframes;
+        m.touch = Touching();
         m.timeMs = e.scrubTarget >= 0 ? e.scrubTarget : replayCtl.SeekTargetMs();
         m.dirty = timelineDirty || replayUi.dirty;
         m.canUndo = e.history.CanUndo();
@@ -327,13 +335,15 @@ namespace perlin::replay {
                 break;
             case ui::ReplayInspector::Media:
                 rows.Button("g_import", "Add a file");
-                rows.Info("Or drop it into the");
-                rows.Info("window.");
+                if (!m.touch) {
+                    rows.Info("Or drop it into the");
+                    rows.Info("window.");
+                }
                 for (size_t i = 0; i < timeline.media.size(); ++i)
                     rows.Button("media:" + std::to_string(i), timeline.media[i].label);
                 break;
             case ui::ReplayInspector::Help:
-                AddKeyRows(rows);
+                AddKeyRows(rows, m.touch);
                 break;
             }
         }

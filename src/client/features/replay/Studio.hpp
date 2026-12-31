@@ -46,6 +46,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <utility>
 #include <vector>
 
 namespace perlin::replay {
@@ -218,6 +219,8 @@ namespace perlin::replay {
         void ExitPlayback(ui::Hud& hud);
         void ReleaseCameraInput();
         uint8_t EditorTracks() const;
+        // The layout inside the edges that a phone leaves free, and those edges.
+        std::pair<ui::EditorLayout, ui::TouchFit> EditorPlace(int guiW, int guiH, int scale) const;
         void SetStatus(const std::string& text);
         // Until its shaders are ready, a draw is skipped and a shader pack leaves the built-in look.
         bool ShadersCompiling() const;
@@ -246,6 +249,7 @@ namespace perlin::replay {
         void EditorShotPictures(EditorFrame& f);
         void EditorForgetHiddenPictures(const EditorFrame& f);
         void EditorSyncPointer(EditorFrame& f);
+        static void EditorFillEdges(EditorFrame& f, const ui::TouchFit& room);
         void EditorWheel(const EditorFrame& f);
         bool EditorPress(const EditorFrame& f, const ui::EditorHit& hit);
         bool EditorBarHit(const EditorFrame& f, const std::string& id);
@@ -277,11 +281,19 @@ namespace perlin::replay {
         void EditorTyped();
         void EditorDrag(const EditorFrame& f);
         void EditorFinishDrag();
+        bool Touching() const {
+            return inputManager.Device() == InputDevice::Touch;
+        }
+        // The pause button, Escape or the back key of a phone.
+        bool PressedBack();
+        // On a touch screen the controls make room for the sticks of the game until Pause is pressed.
+        void StartFlying();
+        ui::TouchFit TouchRoom(int scale) const;
         void OpenWatch();
         void OpenEditor();
         void ShowControls(TimePoint now);
         bool UpdateWatch(ui::Hud& hud, int fbW, int fbH);
-        ui::WatchModel DescribeWatch(const std::string& hover) const;
+        ui::WatchModel DescribeWatch(const std::string& hover, int scale) const;
         bool WatchKeys(ui::Hud& hud, TimePoint now);
         bool WatchHit(ui::Hud& hud, const std::string& id);
         void WatchDrag(double pointedMs, TimePoint now, bool down);
@@ -350,8 +362,8 @@ namespace perlin::replay {
         Host& host;
 
         struct ReplayUi {
-            bool menuOpen = true, grab = false, hideHud = true, camInit = false, leftDown = false,
-                 dirty = false, statusOpensFolder = false;
+            bool menuOpen = true, grab = false, startFlying = false, hideHud = true, camInit = false,
+                 leftDown = false, dirty = false, statusOpensFolder = false;
             std::optional<CamPose> player; // the view of the recorded player
             bool throughEyes = false;
             glm::vec3 flyVel{0.0f};
@@ -371,9 +383,10 @@ namespace perlin::replay {
         struct WatchUi {
             enum class Drag { Idle, Seek, Start, End } drag = Drag::Idle;
             bool speeds = false, onPanel = false, hideHud = false;
+            bool revealing = false; // the finger that is down only brought the controls back
             float mouseX = 0, mouseY = 0;
             double previewEndMs = -1; // the clip plays once and its window comes back
-            TimePoint usedAt;
+            TimePoint usedAt, revealedAt;
         } watchUi;
         struct ClipPicture;
         struct ClipUi {
@@ -403,6 +416,7 @@ namespace perlin::replay {
             ui::EditorHit slider;
             double dragOffset = 0;
             float dragMouseX = 0, dragMouseY = 0;
+            float restX = -1, restY = -1; // where a finger touched before it moved and pressed
             bool dragMoved = false;
             double lastSeekMs = -1e9, scrubTarget = -1;
             TimePoint lastSeekAt, openedAt, fullScreenAt;

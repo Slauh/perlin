@@ -35,7 +35,16 @@ namespace perlin::ui {
         enum class View { Player, Behind, Free, Film };
     }
 
+    // What a finger needs that a mouse does not: larger parts, and room for rounded corners.
+    struct TouchFit {
+        bool on = false;
+        float left = 0, top = 0, right = 0, bottom = 0;
+        float Grow() const {
+            return on ? 8.0f : 0.0f;
+        }
+    };
     struct WatchModel {
+        TouchFit touch;
         bool shown = true;
         bool paused = false, ended = false, seeking = false;
         bool hud = true;
@@ -61,6 +70,7 @@ namespace perlin::ui {
     struct WatchLayout {
         float x = 0, y = 0, w = 0, h = 0;
         float trackX = 0, trackY = 0, trackW = 0;
+        float rowsY = 0;
         bool twoRows = false;
         double TimeAt(float mouseX, double durationMs) const;
         float XAt(double timeMs, double durationMs) const;
@@ -72,6 +82,7 @@ namespace perlin::ui {
     void BuildWatch(SceneDoc& doc, const WatchModel& m, int guiW, int guiH);
 
     struct ClipModel {
+        bool touch = false;
         int shape = 0, quality = 1, rate = 1;
         bool sound = true, hud = true;
         double lengthMs = 0, megabytes = 0;

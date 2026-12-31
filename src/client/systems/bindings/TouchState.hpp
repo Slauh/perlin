@@ -26,6 +26,8 @@ namespace perlin {
         bool inWater = false;
         bool riding = false;
         bool editing = false;
+        // Only what moves a free camera, and the button that ends its flight.
+        bool cameraOnly = false;
         int hudScale = 0;
         float hotbarScale = 1.f;
         float scale = 1.0f;

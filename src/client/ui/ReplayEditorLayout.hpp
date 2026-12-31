@@ -34,9 +34,11 @@ namespace perlin::ui {
 
     struct EditorLayoutPrefs {
         bool inspector = true;
+        bool touch = false;
     };
     struct EditorLayout {
         float guiW = 0, guiH = 0;
+        float grow = 0; // how much higher than for a mouse everything is that a finger presses
         float barH = 22;
         float previewX = 0, previewY = 0, previewW = 0, previewH = 0;
         float areaW = 0; // left of the settings
@@ -74,6 +76,18 @@ namespace perlin::ui {
             l.trackRows[static_cast<size_t>(i)] = tracks & (1 << i) ? l.trackCount++ : -1;
 
         constexpr float gap = 5, bottom = 7;
+        if (prefs.touch) {
+            l.grow = 6;
+            l.barH += l.grow;
+            l.panelY += l.grow;
+            l.transportH += l.grow;
+            l.stripH += 3;
+            // The rows only grow as far as the picture keeps its place.
+            const float room = std::floor(l.guiH * 0.42f) - l.stripH - 2 - gap - bottom - 24;
+            const float each = std::floor(room / static_cast<float>(std::max(1, l.trackCount)));
+            l.trackPitch = std::clamp(each, l.trackPitch, l.trackPitch + l.grow);
+            l.trackH = l.trackPitch - 2;
+        }
         const float rows = static_cast<float>(l.trackCount) * l.trackPitch;
         const float around = l.stripH + 2 + gap + rows + bottom;
         const float roomForCards = std::floor(l.guiH * 0.42f) - around;
@@ -97,7 +111,8 @@ namespace perlin::ui {
         }
         l.areaW = prefs.inspector ? l.panelX - 3 : l.guiW;
 
-        constexpr float top = 27, side = 4;
+        constexpr float side = 4;
+        const float top = l.barH + 5;
         const float aspect = l.guiW / l.guiH;
         const float room = std::max(0.0f, l.transportY - 4 - top);
         l.previewW = std::floor(std::max(0.0f, std::min(l.areaW - 2 * side, room * aspect)));

@@ -99,15 +99,18 @@ namespace perlin::ui {
             }
 
             void Shots() {
-                Text(c.d, 8, l.cardsY + std::max(0.0f, l.cardH - 24), l.tlX0 - 12, "Shots", kDimColor);
+                if (l.cardH >= 22 + l.grow)
+                    Text(c.d, 8, l.cardsY + std::max(0.0f, l.cardH - 24 - l.grow), l.tlX0 - 12, "Shots",
+                         kDimColor);
                 Fill(c.d, l.tlX0 - 1, l.cardsY, l.tlX1 - l.tlX0 + 1, l.cardH, kBackColor, 6);
                 c.Hit("cards", l.tlX0, l.cardsY, l.tlX1 - l.tlX0, l.cardH);
-                c.Button("add", 6, l.cardsY + l.cardH - 14, 44, 14, "Add",
+                c.Button("add", 6, l.cardsY + l.cardH - 14 - l.grow, 44, 14 + l.grow, "Add",
                          {.icon = icon::kPlus, .on = m.menu.owner == "add", .primary = m.shots.empty()});
                 if (m.shots.empty()) {
                     const float w = l.tlX1 - l.tlX0 - 8;
                     const std::string full =
-                        "Fly to a view you like (WASD and the right button), then press Add.";
+                        m.touch ? "Tap the picture and fly to a view you like, then press Add."
+                                : "Fly to a view you like (WASD and the right button), then press Add.";
                     const std::string hint =
                         EditorTextWidth(full) <= w ? full : "Find a nice view, then press Add.";
                     Text(c.d, l.tlX0 + 4, l.cardsY + std::floor((l.cardH - 8) / 2), w, Fit(hint, w),
@@ -175,7 +178,8 @@ namespace perlin::ui {
                     if (!l.Shows(track))
                         continue;
                     const float y = l.TrackY(track);
-                    Text(c.d, 8, y + 2, l.tlX0 - 12, kTrackNames[i], kDimColor);
+                    const float text = y + std::floor((l.trackH - 8) / 2);
+                    Text(c.d, 8, text, l.tlX0 - 12, kTrackNames[i], kDimColor);
                     Fill(c.d, l.tlX0 - 1, y, l.tlX1 - l.tlX0 + 1, l.trackH, kBackColor, 6);
                     c.Hit("row", l.tlX0, y, l.tlX1 - l.tlX0, l.trackH);
                     // The chosen one lies on top of what overlaps it.
@@ -194,7 +198,8 @@ namespace perlin::ui {
                 Fill(c.d, s.x, y, s.w, l.trackH, bar.chosen ? kLightGreen : kEdgeColor, z);
                 Fill(c.d, s.x + 1, y + 1, s.w - 2, l.trackH - 2, bar.color, z);
                 if (s.w >= 14)
-                    Text(c.d, s.x + 4, y + 2, s.w - 5, Fit(bar.label, s.w - 7), kTextColor, "left", z + 1);
+                    Text(c.d, s.x + 4, y + std::floor((l.trackH - 8) / 2), s.w - 5, Fit(bar.label, s.w - 7),
+                         kTextColor, "left", z + 1);
                 c.Hit("bar:" + bar.id, s.x, y, s.w, l.trackH);
                 if (s.whole < 3 * kEdgeWidth)
                     return;

@@ -213,7 +213,7 @@ namespace perlin::replay {
         };
         const auto result = std::make_shared<std::promise<Texture>>();
         e.capture = result->get_future();
-        renderer->RequestFrameCapture([result, x = pixel(f.lay.previewX), y = pixel(f.lay.previewY),
+        renderer->RequestFrameCapture([result, x = pixel(f.lay.previewX + f.left), y = pixel(f.lay.previewY),
                                        width = pixel(f.lay.previewW),
                                        height = pixel(f.lay.previewH)](uint32_t w, uint32_t h, uint32_t pitch,
                                                                        const uint8_t* bgra, bool flip) {

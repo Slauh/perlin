@@ -638,8 +638,12 @@ void AppPlatform_SDL::SyncWindowMetrics(bool force) {
     SDL_Rect safe{};
     if (SDL_GetWindowSafeArea(window, &safe) && safe.w > 0 && safe.h > 0 && safe.x >= 0 && safe.y >= 0 &&
         safe.x + safe.w <= next.logical.width && safe.y + safe.h <= next.logical.height) {
-        touch.SetSafeInsets(next.X(safe.x), next.Y(safe.y), next.X(next.logical.width - safe.x - safe.w),
-                            next.Y(next.logical.height - safe.y - safe.h));
+        const perlin::Input::Insets insets{next.X(safe.x), next.Y(safe.y),
+                                           next.X(next.logical.width - safe.x - safe.w),
+                                           next.Y(next.logical.height - safe.y - safe.h)};
+        touch.SetSafeInsets(insets.left, insets.top, insets.right, insets.bottom);
+        if (game)
+            game->GetInput().SetSafeInsets(insets);
     }
 #endif
     const auto old = windowMetrics;

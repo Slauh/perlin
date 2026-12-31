@@ -98,8 +98,8 @@ namespace perlin {
         const bool relayout = s.hudScale != state.hudScale || s.hotbarScale != state.hotbarScale ||
                               s.scale != state.scale || s.dpad != state.dpad ||
                               s.interaction != state.interaction || s.dpadGap != state.dpadGap ||
-                              s.debugButtons != state.debugButtons || s.leftHanded != state.leftHanded ||
-                              (!editing && s.layout != state.layout);
+                              s.debugButtons != state.debugButtons || s.cameraOnly != state.cameraOnly ||
+                              s.leftHanded != state.leftHanded || (!editing && s.layout != state.layout);
         const bool startEditing = s.editing && !lastStateEditing && !editing;
         lastStateEditing = s.editing;
         const bool stopEditing = !s.editing && editing;
@@ -164,7 +164,7 @@ namespace perlin {
             return buttonScale;
         };
         const TouchPlace stick = Place("stick");
-        stickHidden = stick.hidden;
+        stickHidden = stick.hidden && !state.cameraOnly;
         if (state.dpad) {
             dpadCell = 0.105f * shortAxis * controlScale * std::max(0.4f, stick.scale);
             dpadPitch = dpadCell * (1.0f + std::clamp(state.dpadGap, 0.0f, 0.5f));
@@ -248,6 +248,12 @@ namespace perlin {
             for (Layout& bounds : layout)
                 if (bounds.hidden)
                     bounds.visible = false;
+        if (state.cameraOnly && !editing) {
+            for (int i = 0; i < ButtonCount; ++i)
+                layout[i].visible =
+                    i == Pause || ((i == Jump || i == Sneak || i == Sprint) && layout[i].r > 0);
+            hotbarW = 0;
+        }
     }
 
     EditorTool TouchControls::EditorHit(float x, float y) const {
@@ -319,7 +325,7 @@ namespace perlin {
     }
 
     bool TouchControls::OnSlotButton(float x, float y, int& slot) const {
-        if (state.hudScale <= 0)
+        if (state.hudScale <= 0 || state.cameraOnly)
             return false;
         const float guiX = x / static_cast<float>(state.hudScale);
         const float guiY = y / static_cast<float>(state.hudScale);

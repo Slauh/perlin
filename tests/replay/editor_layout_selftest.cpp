@@ -50,12 +50,16 @@ namespace {
     }
 }
 
-TEST(EditorLayout, EverythingLiesInsideEveryWindow) {
+class EditorFits : public testing::TestWithParam<bool> {};
+INSTANTIATE_TEST_SUITE_P(EditorLayout, EditorFits, testing::Bool());
+
+TEST_P(EditorFits, EverythingLiesInsideEveryWindow) {
+    const bool touch = GetParam();
     for (const auto& [w, h] : kGuiSizes)
         for (int tracks = 0; tracks <= kAllEditorTracks; ++tracks) {
             SCOPED_TRACE(std::to_string(w) + "x" + std::to_string(h) + " tracks " + std::to_string(tracks));
             const EditorModel m = FilledModel();
-            const EditorLayout l = ComputeEditorLayout(w, h, {}, static_cast<uint8_t>(tracks));
+            const EditorLayout l = ComputeEditorLayout(w, h, {.touch = touch}, static_cast<uint8_t>(tracks));
             const EditorBuilt built = BuildEditor(m, l);
             for (const EditorHit& hit : built.hits) {
                 EXPECT_GT(hit.w, 0) << hit.id;
@@ -72,7 +76,7 @@ TEST(EditorLayout, EverythingLiesInsideEveryWindow) {
             EXPECT_EQ(Has(built, "bar:text:0"), l.Shows(EditorTrack::Text));
 
             EXPECT_GE(l.previewY, l.barH);
-            EXPECT_GE(l.previewH, 40);
+            EXPECT_GE(l.previewH, touch ? 24 : 40);
             EXPECT_NEAR(l.previewW / l.previewH, l.guiW / l.guiH, 0.06f);
             EXPECT_LE(l.previewY + l.previewH, l.transportY);
             EXPECT_LE(l.transportY + l.transportH, l.dockY);
@@ -90,6 +94,19 @@ TEST(EditorLayout, ButtonsAreWideEnoughForTheirText) {
                 EXPECT_LE(perlin::text::DefaultTextWidth(node.runs.front().text), node.w - 2)
                     << node.id << " at width " << w;
     }
+}
+
+TEST(EditorLayout, AFingerHitsWhatIsSmall) {
+    const EditorLayout l = ComputeEditorLayout(600, 270, {.touch = true});
+    const EditorBuilt built = BuildEditor(FilledModel(), l);
+    const auto handle = std::ranges::find(built.hits, std::string("range_in"), &EditorHit::id);
+    ASSERT_NE(handle, built.hits.end());
+    const float x = handle->x - 3, y = handle->y + 2;
+    EXPECT_NE(built.At(x, y)->id, "range_in");
+    EXPECT_EQ(built.At(x, y, 9)->id, "range_in");
+    for (const EditorHit& hit : built.hits)
+        if (hit.id.starts_with("m_") || hit.id.starts_with("t_") || hit.id == "add" || hit.id == "v_view")
+            EXPECT_GE(hit.h, 20) << hit.id;
 }
 
 TEST(EditorLayout, OnlyTracksThatHoldSomethingTakeSpace) {

@@ -266,6 +266,19 @@ namespace perlin {
             return mouseY.load(std::memory_order_relaxed);
         }
 
+        // What rounded corners, the camera and system bars take from the edges, in framebuffer pixels.
+        struct Insets {
+            float left = 0, top = 0, right = 0, bottom = 0;
+        };
+        void SetSafeInsets(const Insets& insets) {
+            std::lock_guard lock(insetsMutex);
+            safeInsets = insets;
+        }
+        Insets SafeInsets() const {
+            std::lock_guard lock(insetsMutex);
+            return safeInsets;
+        }
+
         // The pointer as the open screen sees it. It differs while a plugin moves or scales that screen.
         struct ScreenMap {
             float scale = 1, x = 0, y = 0;
@@ -338,6 +351,8 @@ namespace perlin {
 
     private:
         ScreenMap screenMap; // of the render thread
+        mutable std::mutex insetsMutex;
+        Insets safeInsets;
         void QueueKey(InputEvent::Type type, int key);
         friend class InputManager;
         std::atomic<bool> consumedPrimary{false};
