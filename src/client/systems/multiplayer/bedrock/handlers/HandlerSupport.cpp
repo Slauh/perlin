@@ -1,5 +1,6 @@
 #include "util/Log.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
+#include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
 #include "client/systems/particle/Firework.hpp"
 #include "util/JsonValue.hpp"
@@ -398,10 +399,10 @@ namespace perlin::handlers {
         }
 
         // Whether both arm strips are painted over exactly their first columns: 14 for slim arms, 16 for wide.
-        bool HasArmLayout(const entity::SkinData& skin, int columns) {
+        bool HasArmLayout(const entity::SkinData& skin, int columns, int textureWidth) {
             if (skin.skinWidth != skin.skinHeight || (skin.skinWidth != 64 && skin.skinWidth != 128))
                 return false;
-            const int scale = skin.skinWidth / 64;
+            const int scale = skin.skinWidth / textureWidth;
             const auto arm = [&](int x, int y) {
                 for (int row = y * scale; row < (y + 12) * scale; ++row)
                     for (int col = x * scale; col < (x + 16) * scale; ++col) {
@@ -412,6 +413,15 @@ namespace perlin::handlers {
                 return true;
             };
             return arm(40, 20) && arm(32, 52);
+        }
+
+        // Some servers keep the usual skin in a corner of a larger texture that also holds the parts they add.
+        int ModelTextureWidth(const entity::SkinData& skin) {
+            attachable::GeometryLibrary library;
+            if (skin.skinWidth > 64 && !skin.geometryJson.empty())
+                library.Load(skin.geometryJson);
+            const auto* model = library.Find(skin.geometryName);
+            return model && model->textureWidth == static_cast<float>(skin.skinWidth) ? skin.skinWidth : 64;
         }
     }
 
@@ -447,6 +457,11 @@ namespace perlin::handlers {
             patchGeometry = name->StringOr("");
         out->slim = out->slim || patchGeometry == "geometry.humanoid.customSlim";
         out->geometryName = patchGeometry;
+        if (!s.geometryData.empty() && s.geometryData.contains("geometry"))
+            out->geometryJson = s.geometryData;
+        const bool custom = !patchGeometry.empty() && patchGeometry != "geometry.humanoid.custom" &&
+                            patchGeometry != "geometry.humanoid.customSlim";
+        const int textureWidth = s.persona || custom ? 64 : ModelTextureWidth(*out);
         if (!s.persona && (patchGeometry.empty() || patchGeometry == "geometry.humanoid.custom")) {
             if (out->skinWidth == 64 && out->skinHeight == 64 && s.geometryData.size() <= 2 &&
                 IsPlaceholderAtlas(out->skinRgba)) {
@@ -456,15 +471,13 @@ namespace perlin::handlers {
             }
             // Some servers report wide arms for a three-pixel texture, and others leave the arm size at
             // zero, which reads as slim, for every player. A complete arm layout settles it.
-            out->slim = HasArmLayout(*out, 14) || (out->slim && !HasArmLayout(*out, 16));
-            if (out->slim)
+            out->slim =
+                HasArmLayout(*out, 14, textureWidth) || (out->slim && !HasArmLayout(*out, 16, textureWidth));
+            if (out->slim && textureWidth == 64)
                 out->geometryName = "geometry.humanoid.customSlim";
         }
-        if (!s.geometryData.empty() && s.geometryData.contains("geometry")) {
-            out->geometryJson = s.geometryData;
-            if (out->geometryName.empty())
-                out->geometryName = out->slim ? "geometry.humanoid.customSlim" : "geometry.humanoid.custom";
-        }
+        if (!out->geometryJson.empty() && out->geometryName.empty())
+            out->geometryName = out->slim ? "geometry.humanoid.customSlim" : "geometry.humanoid.custom";
         // Persona can put the entire head in a second rig with its own atlas.
         const auto* faceRef = rig ? rig->Find("animated_face") : nullptr;
         const auto faceName = faceRef ? faceRef->StringOr("") : std::string{};
@@ -489,14 +502,12 @@ namespace perlin::handlers {
             }
         }
         if (!s.persona) {
-            const bool custom = !patchGeometry.empty() && patchGeometry != "geometry.humanoid.custom" &&
-                                patchGeometry != "geometry.humanoid.customSlim";
             if (!custom && out->skinWidth == 64 && out->skinHeight == 32) {
                 out->skinRgba = UpgradeLegacySkin(out->skinRgba);
                 out->skinHeight = 64;
                 out->legacyUpgraded = true;
             }
-            ValidateSkinAlpha(out->skinRgba, out->skinWidth, out->skinHeight, custom);
+            ValidateSkinAlpha(out->skinRgba, out->skinWidth, out->skinHeight, custom, textureWidth);
         }
         return out;
     }

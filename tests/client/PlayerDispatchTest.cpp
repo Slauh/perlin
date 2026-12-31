@@ -432,6 +432,24 @@ namespace perlin::test::handler {
                     << "missing, empty and classic geometry names repair base alpha without filling overlays";
                 EXPECT_EQ(converted->skinRgba[overlayAlpha], 0);
             }
+            {
+                auto dressed = skin;
+                dressed.skinResourcePack = R"({"geometry":{"default":"geometry.humanoid.custom"}})";
+                dressed.geometryData =
+                    R"({"geometry.humanoid.custom":{"texturewidth":128,"textureheight":128,"bones":[]}})";
+                dressed.skinData.width = dressed.skinData.height = 128;
+                dressed.skinData.data.assign(128 * 128 * 4, 0);
+                const auto alpha = [](int x, int y) {
+                    return static_cast<size_t>((y * 128 + x) * 4 + 3);
+                };
+                converted = handlers::ConvertSkin(dressed);
+                EXPECT_EQ(converted->geometryName, "geometry.humanoid.custom")
+                    << "the arm size does not replace the model that came with the texture";
+                EXPECT_EQ(converted->skinRgba[alpha(8, 8)], 255);
+                EXPECT_EQ(converted->skinRgba[alpha(44, 44)], 0)
+                    << "a skin in the corner of a larger texture keeps its clear sleeves";
+                EXPECT_EQ(converted->skinRgba[alpha(100, 60)], 0);
+            }
             skin.skinResourcePack = R"({"geometry":{"default":"geometry.test.short"}})";
             converted = handlers::ConvertSkin(skin);
             EXPECT_EQ(converted->skinRgba[faceAlpha], 0)

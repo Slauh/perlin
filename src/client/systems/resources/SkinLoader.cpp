@@ -94,7 +94,8 @@ namespace perlin {
         return false;
     }
 
-    void ValidateSkinAlpha(std::vector<uint8_t>& rgba, int width, int height, bool customGeometry) {
+    void ValidateSkinAlpha(std::vector<uint8_t>& rgba, int width, int height, bool customGeometry,
+                           int modelTextureWidth) {
         if (width != height || (width != 64 && width != 128) ||
             rgba.size() != static_cast<size_t>(width) * static_cast<size_t>(height) * 4)
             return;
@@ -110,7 +111,7 @@ namespace perlin {
             {16, 52, 48, 64, true},  {32, 0, 64, 32, false}, {0, 32, 56, 48, false},  {0, 48, 16, 64, false},
             {48, 48, 64, 64, false},
         };
-        const int s = width / 64;
+        const int s = width / modelTextureWidth;
         const auto alphaAt = [&](int x, int y) -> uint8_t& {
             return rgba[(static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 4 +
                         3];
