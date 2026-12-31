@@ -41,6 +41,13 @@ namespace perlin::server::actor {
         velocity.y = (velocity.y - 0.08) * 0.98;
     }
 
+    // A bird that is going nowhere folds its wings and glides down to rest.
+    inline void sinkToPerch(Self<ReadWrite<Velocity>, Has<Creature, Perches>, Without<InWater, Goal>> self) {
+        constexpr double kGlide = 0.6;
+        const auto [velocity] = *self;
+        velocity.y = (velocity.y - 0.08) * 0.98 * kGlide;
+    }
+
     inline void moveThroughBlocks(
         Self<ReadWrite<Position>, ReadWrite<Velocity>, Has<Creature>, Maybe<OnGround, Flies, InWater>, Shape>
             self,

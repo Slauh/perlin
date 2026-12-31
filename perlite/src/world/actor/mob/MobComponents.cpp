@@ -47,7 +47,8 @@ namespace perlin::server::actor {
             mob.emplace<Dragon>();
             return;
         }
-        const bool hostile = is(mobflag::Hostile), roams = is(mobflag::Fly | mobflag::Aquatic);
+        const bool hostile = is(mobflag::Hostile),
+                   roams = is(mobflag::Fly | mobflag::Aquatic) && !is(mobflag::Perches);
         mob.emplace<Pace>();
         mob.emplace<Melee>(brain.meleeReach, hostile ? brain.meleeSpeed : 1.4, brain.meleeCooldown);
         mob.emplace<Strolls>(brain.strollSpeed, brain.strollInterval > 0 ? brain.strollInterval
@@ -70,6 +71,7 @@ namespace perlin::server::actor {
         give(mobflag::Neutral, Neutral{});
         give(mobflag::Panic, Timid{});
         give(mobflag::Fly, Flies{});
+        give(mobflag::Perches, Perches{});
         give(mobflag::Aquatic, Swims{});
         give(mobflag::Burns, BurnsInDaylight{});
         give(mobflag::Spider, ClimbsWalls{});

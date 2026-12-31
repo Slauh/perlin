@@ -52,7 +52,7 @@ namespace perlin::server::actor {
             {"minecraft:ocelot", 8, 200, 40, 80, false, 1.25f, 0.8f},
             {"minecraft:panda", 6, 200, 40, 80, true, 1.25f, 0.8f},
             {"minecraft:parched", 8, 200, 40, 80, true, 1.6f, 0.0f},
-            {"minecraft:parrot", 8, 0, 40, 80, false, 1.25f, 0.8f},
+            {"minecraft:parrot", 8, 200, 20, 40, false, 1.25f, 0.8f},
             {"minecraft:pig", 6, 200, 40, 80, true, 1.25f, 0.8f},
             {"minecraft:piglin", 8, 200, 40, 80, true, 1.6f, 0.0f},
             {"minecraft:piglin_brute", 8, 200, 20, 40, true, 1.6f, 0.0f},

@@ -73,6 +73,7 @@
 #include "world/actor/component/Panicking.hpp"
 #include "world/actor/component/PathDelay.hpp"
 #include "world/actor/component/Patience.hpp"
+#include "world/actor/component/Perches.hpp"
 #include "world/actor/component/Persistent.hpp"
 #include "world/actor/component/Piercing.hpp"
 #include "world/actor/component/Position.hpp"

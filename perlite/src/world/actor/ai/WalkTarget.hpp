@@ -25,6 +25,7 @@ namespace perlin::server::actor {
         int horizontal = 10, vertical = 7;
         bool flying = false, swimming = false, hostile = false;
         const Session* threat = nullptr;
+        bool perching = false;
     };
     inline bool UnderCover(const Level& level, double x, double y, double z) {
         const auto at = blockAt(x, y, z);
@@ -68,7 +69,9 @@ namespace perlin::server::actor {
                 continue;
             if (q.swimming && !q.flying && !water)
                 continue;
-            if (!q.flying && !q.swimming && BlockLeaves(floorBlock))
+            if (q.perching && BlockLiquid(foot))
+                continue;
+            if (!q.flying && !q.swimming && !q.perching && BlockLeaves(floorBlock))
                 continue;
             const auto& floorName = registry.Name(floorBlock);
             float score = 0;
@@ -76,6 +79,8 @@ namespace perlin::server::actor {
                 score = water ? 10.0f : 0.0f;
             else if (q.flying)
                 score = foot == BlockRegistry::kAir ? 10.0f : 0.0f;
+            else if (q.perching)
+                score = BlockLeaves(floorBlock) || floorName.ends_with("_log") ? 10.0f : 0.0f;
             else if (q.hostile) {
                 if (name == "minecraft:silverfish" &&
                     (floorName == "minecraft:stone" || floorName == "minecraft:cobblestone" ||

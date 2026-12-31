@@ -182,6 +182,7 @@ namespace perlin::server::actor {
             turn<jumpOverBlock>,
             turn<climbWalls>,
             turn<fall>,
+            turn<sinkToPerch>,
             turn<fallOutOfWorld>,
         };
 

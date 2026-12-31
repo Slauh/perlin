@@ -194,6 +194,7 @@ namespace perlin::server::actor {
         shown.x = static_cast<float>(position.x);
         shown.y = static_cast<float>(position.y);
         shown.z = static_cast<float>(position.z);
+        shown.onGround = world->all_of<OnGround>(actor);
         if (const auto* rotation = world->try_get<Rotation>(actor)) {
             shown.yaw = angle(rotation->yaw);
             shown.headYaw = angle(rotation->headYaw);
@@ -205,7 +206,8 @@ namespace perlin::server::actor {
         Shown now;
         notePose(actor, now);
         return std::abs(now.x - shown.x) > kVisible || std::abs(now.y - shown.y) > kVisible ||
-               std::abs(now.z - shown.z) > kVisible || now.yaw != shown.yaw || now.headYaw != shown.headYaw;
+               std::abs(now.z - shown.z) > kVisible || now.yaw != shown.yaw || now.headYaw != shown.headYaw ||
+               now.onGround != shown.onGround;
     }
 
     Shown ActorPackets::shownNow(entt::entity actor) const {
@@ -228,6 +230,13 @@ namespace perlin::server::actor {
                                        std::to_string(world->get<ActorId>(actor).value) + " " + def->id);
             }
             player->SendEncoded(packet);
+        }
+        // The spawn does not say that the actor stands.
+        if (!dropped && world->all_of<OnGround>(actor)) {
+            const auto standing = move(actor);
+            for (Session* player : players) {
+                player->SendEncoded(standing);
+            }
         }
         if (!dropped && held(actor)) {
             const auto hand = equipment(actor);

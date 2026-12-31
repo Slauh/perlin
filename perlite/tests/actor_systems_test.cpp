@@ -74,6 +74,22 @@ namespace {
         CHECK(cow.get<Velocity>().y == before);
     }
 
+    void restingParrotsSink() {
+        entt::registry world;
+        const auto parrot = make(world, "minecraft:parrot"), bat = make(world, "minecraft:bat");
+        const auto sinks = turn<sinkToPerch>(world);
+        parrot.emplace<Goal>();
+        sinks(parrot);
+        CHECK(parrot.get<Velocity>().y == 0);
+        parrot.remove<Goal>();
+        for (int i = 0; i < 40; ++i) {
+            sinks(parrot);
+            sinks(bat);
+        }
+        CHECK(parrot.get<Velocity>().y < -0.05 && parrot.get<Velocity>().y > -0.2);
+        CHECK(bat.get<Velocity>().y == 0);
+    }
+
     void pushesFollowTheMob() {
         const auto close = [](double value, double expected) {
             return std::abs(value - expected) < 1e-6;
@@ -157,6 +173,7 @@ namespace {
 int main() {
     definitions();
     turnsOnlyReachMatchingActors();
+    restingParrotsSink();
     pushesFollowTheMob();
     walkingKeepsAPush();
     stepsUpRightInFrontOfTheBlock();

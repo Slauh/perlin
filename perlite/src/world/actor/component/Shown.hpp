@@ -7,6 +7,7 @@ namespace perlin::server::actor {
     struct Shown {
         float x = 0, y = 0, z = 0;
         uint8_t yaw = 0, headYaw = 0;
+        bool onGround = false;
         ActorLook look;
         int16_t held = 0;
     };
