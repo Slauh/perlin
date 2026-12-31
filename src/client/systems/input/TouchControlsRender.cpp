@@ -380,7 +380,29 @@ namespace perlin {
         }
     }
 
+    void TouchControls::ReleaseSprites(RenderContext& renderer) {
+        std::vector<uint32_t> textures{topTexture, guiTexture, guiSheetFull};
+        for (int i = 0; i < static_cast<int>(sprites.size()); ++i)
+            if (i != GuiSheet)
+                textures.push_back(sprites[i].id);
+        std::ranges::sort(textures);
+        const auto repeated = std::ranges::unique(textures);
+        textures.erase(repeated.begin(), repeated.end());
+        for (const uint32_t texture : textures)
+            if (texture)
+                renderer.UiDestroyTexture(texture);
+        topTexture = guiTexture = guiSheetFull = 0;
+        sprites.clear();
+        buttonsValid = false;
+    }
+
     void TouchControls::LoadSprites(RenderContext& renderer) {
+        ui::UiAssets& assets = ui::UiAssets::Instance();
+        const uint64_t generation = assets.TextureGeneration();
+        if (generation != spriteGeneration) {
+            ReleaseSprites(renderer);
+            spriteGeneration = generation;
+        }
         constexpr int retryFrames = 600;
         constexpr int longRetryFrames = 1 << 30;
         constexpr int failureLimit = 3;
@@ -398,8 +420,7 @@ namespace perlin {
                 continue;
             }
             Texture image;
-            if (!ui::UiAssets::Instance().Image(kSpriteNames[i], image) || image.width <= 0 ||
-                image.height <= 0 ||
+            if (!assets.Image(kSpriteNames[i], image) || image.width <= 0 || image.height <= 0 ||
                 image.pixels.size() < static_cast<size_t>(image.width) * image.height * 4) {
                 sprite.nextTry = ++sprite.tries >= failureLimit ? longRetryFrames : retryFrames;
                 continue;

@@ -107,6 +107,7 @@ namespace perlin {
 
         void BuildLayout();
         void LoadSprites(RenderContext& renderer);
+        void ReleaseSprites(RenderContext& renderer);
         void SyncLabels(RenderContext& renderer, const ui::McFont& font, std::vector<UiVertex>& text);
         TouchPlace Place(const char* name) const;
         touchlayout::EditorTool EditorHit(float x, float y) const;
@@ -165,6 +166,7 @@ namespace perlin {
         std::array<Binding, ButtonCount> pressedBinding{};
 
         std::vector<Sprite> sprites;
+        uint64_t spriteGeneration = 0;
         uint32_t discTexture = 0, topTexture = 0, guiTexture = 0, guiSheetFull = 0;
         int guiSheetW = 256, guiSheetH = 256;
         int topW = 18, topH = 18;

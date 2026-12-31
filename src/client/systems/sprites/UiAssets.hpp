@@ -98,6 +98,8 @@ namespace perlin::ui {
         uint32_t Generation() const {
             return generation;
         }
+        // Changes with the packs that images come from.
+        uint64_t TextureGeneration() const;
 
         std::string Localize(const std::string& key);
         std::string ItemName(const std::string& identifier);
@@ -130,7 +132,6 @@ namespace perlin::ui {
         // its "gui" display transform, as a kOverflowIconPx image with the slot in the middle.
         bool BakeSpecialIcon(const std::string& name, Texture& out, const std::string& headTexture = {});
 
-        uint64_t TextureGeneration() const;
         ServerPacks& serverPacks;
         TexturePack& texturePack;
         ServerBlocks& serverBlocks;
