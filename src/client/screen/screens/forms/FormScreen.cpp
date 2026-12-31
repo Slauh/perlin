@@ -24,6 +24,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/ui/TextEdit.hpp"
 #include "client/ui/AssetServices.hpp"
+#include "client/ui/ProfileImages.hpp"
 #include "util/Paths.hpp"
 
 #include <algorithm>
@@ -426,13 +427,15 @@ namespace perlin::screen {
         // Apply capture before the layout key so dragging paints in this frame.
         const auto bar =
             engine ? ui.Thumb().Bar() : ui::FallbackFormScrollbar(gui.w, contentH, viewH, scroll);
-        const bool consumedScroll = scrollDrag.Update(
-            bar, engine && ui.Thumb().horizontal, viewH, mouseX, mouseY, down && !leftDown && hud.Overlay().HasOverlay(), down, scroll);
+        const bool consumedScroll =
+            scrollDrag.Update(bar, engine && ui.Thumb().horizontal, viewH, mouseX, mouseY,
+                              down && !leftDown && hud.Overlay().HasOverlay(), down, scroll);
         // Edits, slider changes and clicks invalidate the signature at their mutation sites.
         const FormStamp stamp{model.id,
                               model.focus,
                               model.openDropdown,
                               ui::FormImageVersion(),
+                              ui::ProfileImages::Instance().Revision(),
                               i18n::Lang::Get().Version(),
                               ui::UiAssets::Instance().Generation(),
                               ui::McFont::Instance().Version(),

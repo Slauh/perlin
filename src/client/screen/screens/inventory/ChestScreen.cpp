@@ -4,6 +4,7 @@
 #include "client/screen/screens/inventory/windows/InventoryWindow.hpp"
 #include "util/Resources.hpp"
 #include "client/ui/AssetServices.hpp"
+#include "client/ui/ProfileImages.hpp"
 #include "client/systems/i18n/Lang.hpp"
 
 #include "client/systems/resources/TexturePack.hpp"
@@ -352,7 +353,7 @@ namespace perlin::ui {
     }
 
     unsigned ChestUi::InteractionRevision() const {
-        return interactionRevision;
+        return interactionRevision + ProfileImages::Instance().Revision();
     }
 
     bool ChestUi::CanBuild(std::string_view screen) const {

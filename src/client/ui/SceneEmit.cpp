@@ -5,6 +5,7 @@
 #include "client/ui/Scrollbar.hpp"
 #include "client/ui/HudOverrides.hpp"
 #include "client/ui/HudRenderers.hpp"
+#include "client/ui/ProfileImages.hpp"
 #include "client/systems/hud/HudState.hpp"
 #include "client/systems/hud/BetaBars.hpp"
 #include "client/ui/BackdropPolicy.hpp"
@@ -1807,6 +1808,7 @@ namespace perlin::ui {
     }
 
     void RegisterPlayerPreviews(SceneEmitter& emitter) {
+        RegisterProfileImages(emitter);
         const auto mark = [](const LNode& n, SceneWriter& out, const char* cls) {
             out.BeginBox(n.ax, n.ay, n.w, n.h, n.layer, cls, "", false);
             out.EndBox();

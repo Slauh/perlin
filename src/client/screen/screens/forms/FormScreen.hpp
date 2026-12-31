@@ -300,7 +300,7 @@ namespace perlin::screen {
         struct FormStamp {
             uint32_t id;
             int focus, dropdown;
-            uint64_t images, language, assets, font, ten;
+            uint64_t images, faces, language, assets, font, ten;
             int width, height;
             bool engine;
             bool operator==(const FormStamp&) const = default;

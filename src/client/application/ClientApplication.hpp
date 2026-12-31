@@ -237,6 +237,7 @@ namespace perlin {
         void updateChat(FrameContext& f);
         void findChatSender(GameSession& live, java::RichChat& line);
         void updateHudAndScreens(FrameContext& f);
+        void updateProfileImages(const GameSession* live);
         bool syncEmbeddedPause();
         void updateTouch(FrameContext& f);
         bool endFrame(FrameContext& f);

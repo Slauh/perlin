@@ -13,6 +13,7 @@ perlin_test_program(perlin_interface_tests SOURCES
     tests/interface/hud_text_background_selftest.cpp
     tests/interface/hud_feed_selftest.cpp
     tests/interface/hud_signature_selftest.cpp
+    tests/interface/profile_images_selftest.cpp
     tests/interface/beta_bars_test.cpp
     tests/interface/hud_transform_selftest.cpp
     tests/interface/hud_overlays_selftest.cpp

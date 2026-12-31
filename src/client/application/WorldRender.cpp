@@ -14,6 +14,7 @@
 #include "client/systems/text/McFont.hpp"
 #include "client/systems/text/TextTokens.hpp"
 #include "client/ui/GuiViewport.hpp"
+#include "client/ui/ProfileImages.hpp"
 #include "client/ui/ServerLayer.hpp"
 #include "util/Clock.hpp"
 #include "util/FileIo.hpp"
@@ -30,6 +31,23 @@
 #include <unordered_set>
 
 namespace perlin {
+    void ClientApplication::updateProfileImages(const GameSession* live) {
+        auto& images = ui::ProfileImages::Instance();
+        if (live) {
+            // The recorded player is in the recorded list. The one who watches has nothing to do with it.
+            const bool own = !replayCtl.Playing() && dollSelf;
+            images.Update(live->ServerUi().tabPlayers,
+                          own ? std::string_view(live->Connection().onlineCreds.xuid) : std::string_view(),
+                          own ? dollSelf->skin : nullptr);
+        } else {
+            images.Update({}, {}, nullptr);
+        }
+        images.Release([this](const std::string& source) {
+            return hud->Overlay().ReleaseImage(source);
+        });
+        hudState.profileImages = images.Revision();
+    }
+
     void ClientApplication::updateHudAndScreens(FrameContext& f) {
         auto& live = f.live;
         if (f.bedrockSleepTime) {
@@ -78,6 +96,7 @@ namespace perlin {
                 if (animateMenus)
                     hud->Overlay().SetPanelMotion(options.uiMotion.AllPanels());
             }
+            updateProfileImages(live);
             hud->Update(hudState, fbW, fbH, replayStudio.GuiScaleOption(fbW, fbH));
             if (pause.optionsUi.touchEditing) {
                 if (!pause.optionsUi.touchEditHidden) {

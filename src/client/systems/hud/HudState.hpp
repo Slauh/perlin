@@ -281,6 +281,7 @@ namespace perlin::ui {
         std::vector<HudEffect> effects;
         std::vector<std::string> debugLeft, debugRight;
         float guiW = 0, guiH = 0;
+        uint32_t profileImages = 0; // changes with the faces that packs show
 
         bool Survival() const {
             return mode == GameMode::Survival || mode == GameMode::Adventure;

@@ -28,6 +28,7 @@
 #include "client/ui/TextEdit.hpp"
 #include "client/ui/UiAnimation.hpp"
 #include "client/ui/AssetServices.hpp"
+#include "client/ui/ProfileImages.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/ui/UiPatches.hpp"
 #include "util/Paths.hpp"
@@ -730,6 +731,7 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(guiW) << 32 | static_cast<uint32_t>(guiH));
             mix(static_cast<uint64_t>(form.focus + 1));
             mix(wantModal ? 1 : 0);
+            mix(ProfileImages::Instance().Revision());
             for (const FormElement& e : form.elements) {
                 mix(std::hash<std::string>{}(e.value));
                 mix(std::hash<std::string>{}(e.placeholder));

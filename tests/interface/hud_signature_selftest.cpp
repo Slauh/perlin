@@ -131,6 +131,8 @@ TEST_F(HudSignatureTest, NativeRedrawsKeepTheServerLayout) {
     repaint();
     state.fpsCounter = 120;
     repaint();
+    ++state.profileImages;
+    repaint();
     state.hotbarCooldown[2] = 0.5f;
     repaint();
     state.debug = true;
