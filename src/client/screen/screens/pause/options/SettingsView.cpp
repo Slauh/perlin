@@ -1,3 +1,4 @@
+#include "client/ui/PanelParts.hpp"
 #include "client/ui/PanelText.hpp"
 #include "SettingsView.hpp"
 #include "client/ui/SceneKit.hpp"
@@ -9,27 +10,11 @@ namespace perlin::screen::settings {
         using ui::panel_text::Fit;
         using ui::panel_text::Text;
         void Cap(SceneBuilder& b, int x, int y, int size, bool hover, bool pressed) {
-            if (hover)
-                kit::Rect(b, x - 1, y - 1, size + 2, size + 2, "#ffffff");
-            kit::Rect(b, x, y, size, size, "#08090b");
-            kit::Rect(b, x + 1, y + 1, size - 2, size - 2, "#646871");
-            kit::Rect(b, x + 1, y + 1, size - 2, size - (pressed ? 2 : 4), "#e9ebef");
-            kit::Rect(b, x + 2, y + 2, size - 4, size - (pressed ? 4 : 6),
-                      pressed ? "#9ca1aa"
-                      : hover ? "#ffffff"
-                              : "#c7cbd2");
+            panel_parts::Cap(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(size), hover,
+                             pressed);
         }
         void Switch(SceneBuilder& b, int x, int y, bool on, bool hover, bool down) {
-            kit::Rect(b, x, y + 1, 34, 14, "#08090b");
-            kit::Rect(b, x + 1, y + 2, 32, 12, on ? "#edf1f7" : "#494c54");
-            kit::Rect(b, x + 2, y + 3, 30, 10, on ? "#c3c9d2" : "#24272d");
-            if (on)
-                kit::Rect(b, x + 8, y + 5, 2, 6, "#14161b");
-            else {
-                kit::Rect(b, x + 22, y + 5, 6, 6, "#aeb3bf");
-                kit::Rect(b, x + 23, y + 6, 4, 4, "#24272d");
-            }
-            Cap(b, x + (on ? 18 : 0), y, 16, hover, hover && down);
+            panel_parts::Switch(b, static_cast<float>(x), static_cast<float>(y), on, hover, down);
         }
         // Eleven per line, without the gap under the last one.
         int TextHeight(const OptRow& r) {
@@ -68,7 +53,7 @@ namespace perlin::screen::settings {
     }
 
     void DrawSwitch(ui::SceneBuilder& b, int x, int y, bool on, bool hover, bool down) {
-        Switch(b, x, y, on, hover, down);
+        settings::Switch(b, x, y, on, hover, down);
     }
     int View::ControlLeft(const OptRow& r) const {
         const int end = layout.End();
@@ -229,11 +214,8 @@ namespace perlin::screen::settings {
                 const int offset = r.stackCaption ? 0 : l.slider + 10;
                 Text(b, rx + offset, mid - (r.stackCaption ? 13 : 4), l.control - offset, r.value, "#ffffff",
                      false, true);
-                kit::Rect(b, rx, track - 3, l.slider, 6, "#08090b");
-                kit::Rect(b, rx + 1, track - 2, l.slider - 2, 4, "#51555e");
-                kit::Rect(b, rx + 2, track - 1, l.slider - 4, 2, "#343841");
-                kit::Rect(b, rx + 1, track - 2, fill + 5, 4, r.locked ? "#747881" : "#ebeef2");
-                kit::Rect(b, rx + 2, track - 1, fill + 4, 2, r.locked ? "#585b62" : "#aeb5bf");
+                ui::panel_parts::Track(b, static_cast<float>(rx), static_cast<float>(track - 3),
+                                       static_cast<float>(l.slider), static_cast<float>(fill), r.locked);
                 for (int tick = 1; tick < r.stops - 1; ++tick)
                     kit::Rect(b, rx + 5 + (l.slider - 12) * tick / (r.stops - 1), track - 2, 2, 4, "#101114");
                 Cap(b, rx + fill, track - 6, 12, hover, hover && v.down);
@@ -455,11 +437,8 @@ namespace perlin::screen::settings {
                 const int offset = r.stackCaption ? 0 : l.slider + 10;
                 Text(b, rx + offset, mid - (r.stackCaption ? 14 : 4), l.control - offset, r.value, "#ffffff",
                      false, true);
-                kit::Rect(b, rx, track - 3, l.slider, 6, "#08090b");
-                kit::Rect(b, rx + 1, track - 2, l.slider - 2, 4, "#51555e");
-                kit::Rect(b, rx + 2, track - 1, l.slider - 4, 2, "#343841");
-                kit::Rect(b, rx + 1, track - 2, fill + 5, 4, r.locked ? "#747881" : "#ebeef2");
-                kit::Rect(b, rx + 2, track - 1, fill + 4, 2, r.locked ? "#585b62" : "#aeb5bf");
+                ui::panel_parts::Track(b, static_cast<float>(rx), static_cast<float>(track - 3),
+                                       static_cast<float>(l.slider), static_cast<float>(fill), r.locked);
                 for (int tick = 1; tick < r.stops - 1; ++tick)
                     kit::Rect(b, rx + 5 + (l.slider - 12) * tick / (r.stops - 1), track - 2, 2, 4, "#101114");
                 Cap(b, rx + fill, track - 6, 12, hover, hover && v.down);

@@ -23,8 +23,8 @@ namespace perlin::ui {
                 Hit(id, x, y, w, h);
         }
         void Field(const std::string& id, float x, float y, float w, float h, const std::string& value,
-                   bool open) {
-            studio::Field(d, id, x, y, w, h, value, open);
+                   bool open, const studio::Glyph* glyph = nullptr) {
+            studio::Field(d, id, x, y, w, h, value, open, glyph);
             Hit(id, x, y, w, h);
         }
     };
@@ -33,5 +33,7 @@ namespace perlin::ui {
         return static_cast<float>(text::DefaultTextWidth(text));
     }
 
+    // What a button or a choice of the editor looks like, null for those without a picture.
+    const studio::Glyph* EditorGlyph(const std::string& id);
     void DrawEditorDock(EditorCanvas& c, const EditorModel& m, const EditorLayout& l);
 }

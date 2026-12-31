@@ -63,11 +63,8 @@ namespace perlin::ui {
             marker.layer = "export";
             doc.scene.nodes.push_back(std::move(marker));
         }
-        Rect(d, l.x, l.y, l.w, l.h, m.studio ? "#202020f5" : "#000000d0", 1);
-        if (m.studio)
-            Rect(d, l.x, l.y, l.w, 30, "#383838", 2);
-        Rect(d, l.x, l.y, l.w, 1, "#ffffff66", 2);
-        Rect(d, l.x, l.y + l.h - 1, l.w, 1, "#ffffff66", 2);
+        Rect(d, l.x, l.y, l.w, l.h, "#08090b", 1);
+        Rect(d, l.x + 1, l.y + 1, l.w - 2, l.h - 2, m.studio ? "#191b20" : "#191b20ee", 1);
         Text(d, l.x + 6, l.y + 4, l.w - 12, m.title, m.studio ? "accent" : "yellow");
         if (!m.status.empty())
             Text(d, l.x + 6, l.y + (m.studio ? 17 : 4), l.w - 12, m.status, m.studio ? "gray" : "green",

@@ -1,5 +1,6 @@
 #include "client/ui/ReplayWatch.hpp"
 
+#include "client/ui/PanelParts.hpp"
 #include "client/ui/ReplayControls.hpp"
 #include "client/ui/ReplayKit.hpp"
 #include "util/TextMetrics.hpp"
@@ -16,20 +17,30 @@ namespace perlin::ui {
         constexpr float kMargin = 8, kInset = 6, kGap = 7;
         constexpr float kTrackHeight = 4;
         constexpr const char* kDeathColor = "#ff7a6e";
-        constexpr Segment kViews[] = {{"Player", 42}, {"Behind", 42}, {"Free", 34}, {"Film", 34}};
+        constexpr Segment kViews[] = {{"Player", 52, &icon::kPlayer},
+                                      {"Behind", 53, &icon::kBehind},
+                                      {"Free", 42, &icon::kCamera},
+                                      {"Film", 42, &icon::kFilm}};
+        constexpr float kViewIcon = 10; // what the pictures add to the width of a view
 
         struct Sizes {
-            float row = 18, save = 94, speed = 34, icon = 24, step = 20, back = 20, edit = 46;
+            float row = 18, save = 90, speed = 32, icon = 24, step = 20, back = 20, edit = 46;
             std::vector<Segment> views;
 
-            explicit Sizes(const WatchModel& m) : views(std::begin(kViews), std::end(kViews)) {
+            explicit Sizes(const WatchModel& m, bool pictures = true)
+                : views(std::begin(kViews), std::end(kViews)) {
                 if (!m.film)
                     views.pop_back();
                 const float grow = m.touch.Grow();
                 for (float* size : {&row, &save, &speed, &icon, &step, &back, &edit})
                     *size += grow;
-                for (Segment& view : views)
+                for (Segment& view : views) {
                     view.w += grow;
+                    if (!pictures) {
+                        view.w -= kViewIcon;
+                        view.icon = nullptr;
+                    }
+                }
             }
         };
 
@@ -50,6 +61,15 @@ namespace perlin::ui {
             row.speed = row.views + ChoiceWidth(size.views) + kGap;
             row.right = row.speed + size.speed + 2 + size.icon;
             return row;
+        }
+
+        bool InOneRow(const WatchModel& m, const Sizes& size, float left, float w) {
+            return OneRow(m, size, left + kInset).right + kGap + size.save + kInset <= left + w;
+        }
+        // The pictures of the views give way before the row breaks.
+        Sizes Fitting(const WatchModel& m, float left, float w) {
+            const Sizes full(m);
+            return InOneRow(m, full, left, w) ? full : Sizes(m, false);
         }
 
         const char* TipOf(const std::string& id) {
@@ -73,27 +93,30 @@ namespace perlin::ui {
         }
 
         void Note(SceneBuilder& d, float center, float y, const std::string& text, int guiW, int z) {
-            const float w = std::min(TextWidth(text) + 10, static_cast<float>(guiW) - 4);
+            const float w = std::min(TextWidth(text) + 11, static_cast<float>(guiW) - 4);
             const float x = std::clamp(std::floor(center - w / 2), 2.0f, static_cast<float>(guiW) - w - 2);
-            Panel(d, x, y, w, 14, z);
-            Text(d, x + 5, y + 3, w - 9, text, kTextColor, "left", z + 1);
+            // Like the hints of the settings.
+            Fill(d, x, y, w, 14, kEdgeColor, z);
+            Fill(d, x + 1, y + 1, w - 2, 12, "#646871", z);
+            Fill(d, x + 2, y + 2, w - 4, 10, "#121418", z);
+            Text(d, x + 6, y + 3, w - 10, text, "#dfe1e6", "left", z + 1);
         }
 
         void DrawTop(SceneBuilder& d, const WatchModel& m, int guiW) {
-            constexpr int bands = 6;
-            for (int i = 0; i < bands; ++i) {
+            constexpr int lines = 36;
+            for (int i = 0; i < lines; ++i) {
                 char color[16];
-                std::snprintf(color, sizeof color, "#000000%02x", 0x78 * (bands - i) / bands);
-                Fill(d, 0, static_cast<float>(i * 5), static_cast<float>(guiW), 5, color, 2);
+                std::snprintf(color, sizeof color, "#000000%02x", 0x90 * (lines - i) / lines);
+                Fill(d, 0, static_cast<float>(i), static_cast<float>(guiW), 1, color, 2);
             }
             const Sizes size(m);
             const float left = 6 + m.touch.left, top = 6 + m.touch.top, middle = top + (size.row - 18) / 2;
-            Button(d, watch::kBack, left, top, size.back, size.row, "", {.icon = icon::kBack});
+            Button(d, watch::kBack, left, top, size.back, size.row, "", {.icon = &icon::kBack});
             const float edit = static_cast<float>(guiW) - 6 - m.touch.right - size.edit;
             const float text = left + size.back + 6;
             Text(d, text, middle, edit - text - 6, m.title.empty() ? "Replay" : m.title);
             Text(d, text, middle + 10, edit - text - 6, m.date, kDimColor);
-            Button(d, watch::kEdit, edit, top, size.edit, size.row, "Edit", {.icon = icon::kEdit});
+            Button(d, watch::kEdit, edit, top, size.edit, size.row, "Edit", {.icon = &icon::kEdit});
         }
 
         void DrawTrack(SceneBuilder& d, const WatchModel& m, const WatchLayout& l) {
@@ -101,9 +124,10 @@ namespace perlin::ui {
                 return std::round(l.XAt(time, m.durationMs));
             };
             Fill(d, l.trackX - 1, l.trackY - 1, l.trackW + 2, kTrackHeight + 2, kEdgeColor, 12);
-            Fill(d, l.trackX, l.trackY, l.trackW, kTrackHeight, "#3c3e45", 13);
+            Fill(d, l.trackX, l.trackY, l.trackW, kTrackHeight, "#51555e", 13);
+            Fill(d, l.trackX + 1, l.trackY + 1, l.trackW - 2, kTrackHeight - 2, "#343841", 13);
             const float played = at(m.timeMs), start = at(m.startMs), end = at(m.endMs);
-            Fill(d, l.trackX, l.trackY, played - l.trackX, kTrackHeight, "#c9ccd3", 14);
+            Fill(d, l.trackX, l.trackY, played - l.trackX, kTrackHeight, "#ebeef2", 14);
             Fill(d, start, l.trackY, end - start, kTrackHeight, kGreen, 15);
             for (const auto& mark : m.marks) {
                 if (mark.Fight())
@@ -115,8 +139,7 @@ namespace perlin::ui {
             const float slack = m.touch.on ? 7.0f : 0.0f;
             kit::Box(d, l.trackX - 4, l.trackY - 6 - slack / 2, l.trackW + 8, kTrackHeight + 10 + slack, "",
                      watch::kTrack, "17");
-            Fill(d, played - 2, l.trackY - 4, 5, 12, kEdgeColor, 18);
-            Fill(d, played - 1, l.trackY - 3, 3, 10, kTextColor, 19);
+            panel_parts::Cap(d, played - 5, l.trackY - 3, 10, false, false, "18");
             const float reach = m.touch.on ? 11.0f : 4.0f, below = m.touch.on ? 8.0f : 0.0f;
             const auto handle = [&](const char* id, float x) {
                 const bool hot = m.hover == id;
@@ -130,17 +153,17 @@ namespace perlin::ui {
         }
 
         void DrawButtons(SceneBuilder& d, const WatchModel& m, const WatchLayout& l) {
-            const Sizes size(m);
+            const Sizes size = Fitting(m, l.x, l.w);
             const float left = l.x + kInset, text = (size.row - 8) / 2;
             const Row row = OneRow(m, size, left);
             float y = l.rowsY;
             const bool play = m.paused || m.ended;
             Button(d, watch::kPlay, left, y, size.icon, size.row, "",
-                   {.icon = play ? icon::kPlay : icon::kPause});
+                   {.icon = play ? &icon::kPlay : &icon::kPause});
             Button(d, watch::kRewind, left + size.icon + 2, y, size.step, size.row, "",
-                   {.icon = icon::kRewind});
+                   {.icon = &icon::kRewind});
             Button(d, watch::kForward, left + size.icon + size.step + 4, y, size.step, size.row, "",
-                   {.icon = icon::kForward});
+                   {.icon = &icon::kForward});
             const std::string now = FormatReplayTime(m.timeMs);
             const float nowWidth = TextWidth(now + " ");
             Text(d, row.time, y + text, nowWidth + 2, now, m.seeking ? kDimColor : kTextColor);
@@ -150,7 +173,7 @@ namespace perlin::ui {
             Button(d, watch::kSpeed, speedX, y, size.speed, size.row, SpeedText(m.speed),
                    {.on = m.speeds || m.speed != 1});
             Button(d, watch::kHud, speedX + size.speed + 2, y, size.icon, size.row, "",
-                   {.icon = m.hud ? icon::kEye : icon::kEyeOff, .on = m.hud});
+                   {.icon = m.hud ? &icon::kEye : &icon::kEyeOff, .on = m.hud});
             if (l.twoRows)
                 y += size.row + 3;
             Choice(d, watch::kView, l.twoRows ? left : row.views, y, size.row, size.views,
@@ -160,7 +183,7 @@ namespace perlin::ui {
             const float save = narrow ? size.save - 44 : size.save;
             Button(d, watch::kSave, l.x + l.w - kInset - save, y, save, size.row,
                    narrow ? "Save" : "Save clip " + FormatReplayTime(m.endMs - m.startMs),
-                   {.icon = icon::kClip, .off = m.endMs <= m.startMs, .primary = true});
+                   {.icon = &icon::kClip, .off = m.endMs <= m.startMs, .primary = true});
             if (!m.speeds || m.speedSteps.empty())
                 return;
             const float count = static_cast<float>(m.speedSteps.size());
@@ -199,7 +222,7 @@ namespace perlin::ui {
         void DrawStatus(SceneBuilder& d, const WatchModel& m, const WatchLayout& l, int guiW, int guiH) {
             if (m.status.empty())
                 return;
-            const float grow = m.touch.on ? 6.0f : 0.0f, folderWidth = 70, high = 22 + grow;
+            const float grow = m.touch.on ? 6.0f : 0.0f, folderWidth = 82, high = 22 + grow;
             const float extra = m.folder ? folderWidth + 4 : 0;
             const float w = std::min(TextWidth(m.status) + 14 + extra, static_cast<float>(guiW) - 16);
             const float x = std::floor((static_cast<float>(guiW) - w) / 2);
@@ -209,7 +232,7 @@ namespace perlin::ui {
             Text(d, x + 7, y + (high - 8) / 2, w - 13 - extra, m.status, kTextColor, "left", 26);
             if (m.folder)
                 Button(d, watch::kFolder, x + w - folderWidth - 3, y + 3, folderWidth, 16 + grow,
-                       m.gallery ? "Show" : "Open folder", {.z = 27});
+                       m.gallery ? "Show" : "Open folder", {.icon = &icon::kFolder, .z = 27});
         }
     }
 
@@ -230,10 +253,10 @@ namespace perlin::ui {
 
     WatchLayout LayoutWatch(const WatchModel& m, int guiW, int guiH) {
         WatchLayout l;
-        const Sizes size(m);
         l.x = std::max(kMargin, m.touch.left + 2);
         l.w = static_cast<float>(guiW) - l.x - std::max(kMargin, m.touch.right + 2);
-        l.twoRows = OneRow(m, size, l.x + kInset).right + kGap + size.save + kInset > l.x + l.w;
+        const Sizes size = Fitting(m, l.x, l.w);
+        l.twoRows = !InOneRow(m, size, l.x, l.w);
         const float above = m.touch.on ? 15.0f : 10.0f, between = m.touch.on ? 16.0f : 13.0f;
         l.h = above + between + size.row + (l.twoRows ? size.row + 3 : 0) + 5;
         l.y = static_cast<float>(guiH) - l.h - std::max(6.0f, m.touch.bottom);
@@ -268,8 +291,8 @@ namespace perlin::ui {
         const float x = std::floor((static_cast<float>(guiW) - w) / 2);
         const float y = std::floor((static_cast<float>(guiH) - h) / 2);
         Panel(d, x, y, w, h, 42);
-        Text(d, x + 10, y + 8, w - 20, "Save clip", kTextColor, "center", 45);
-        Fill(d, x + 2, y + 21, w - 4, 1, kLineColor, 45);
+        Icon(d, x + 10, y + 7, icon::kFilmTile, kTextColor, 45);
+        Heading(d, x + 27, y + 10, w - 37, "Save clip", kTextColor, 45);
 
         const float px = x + 11, py = y + 31;
         Fill(d, px, py, pictureW, pictureH, kEdgeColor, 45);
@@ -288,18 +311,18 @@ namespace perlin::ui {
         Text(d, px + 5, py + pictureH - 10, lengthWidth, length, kTextColor, "left", 48);
 
         constexpr int z = 50;
-        Button(d, watch::kClipPlay, px + 39, py + 19, 20, 18, "", {.icon = icon::kPlay, .z = z});
+        Button(d, watch::kClipPlay, px + 39, py + 19, 20, 18, "", {.icon = &icon::kPlay, .z = z});
         char size[40];
         const bool large = m.megabytes >= 1000;
         std::snprintf(size, sizeof size, large ? "About %.1f GB" : "About %.0f MB",
                       large ? m.megabytes / 1000 : std::max(1.0, m.megabytes));
         Text(d, px, y + 93, pictureW, size, kDimColor, "center", z);
-        Checkbox(d, watch::kClipSound, x + 12, y + 108, 108, "Game sound", m.sound, z);
+        Toggle(d, watch::kClipSound, x + 11, y + 106, 100, "Sound", m.sound, z);
         if (m.touch) {
             kit::Box(d, x + 8, y + 104, 112, 20, "", watch::kClipSound, "52");
             kit::Box(d, x + 8, y + 126, 112, 20, "", watch::kClipHud, "52");
         }
-        Checkbox(d, watch::kClipHud, x + 12, y + 124 + grow, 108, "Show the HUD", m.hud, z);
+        Toggle(d, watch::kClipHud, x + 11, y + 125 + grow, 100, "HUD", m.hud, z);
 
         constexpr float choiceW = 47, choicesX = 122;
         const auto row = [&](float top, const char* name, const char* id, std::span<const Segment> choices,
@@ -317,7 +340,7 @@ namespace perlin::ui {
         Fill(d, x + 2, y + h - 28 - grow, w - 4, 1, kLineColor, 45);
         Button(d, watch::kClipCancel, x + 10, y + h - 23 - grow, 80, 17 + grow, "Cancel", {.z = z});
         Button(d, watch::kClipSave, x + w - 120, y + h - 23 - grow, 110, 17 + grow, "Save video",
-               {.icon = icon::kDown, .primary = true, .z = z});
+               {.icon = &icon::kExport, .primary = true, .z = z});
         if (!m.status.empty())
             Note(d, static_cast<float>(guiW) / 2, y + h + 4, m.status, guiW, 60);
     }

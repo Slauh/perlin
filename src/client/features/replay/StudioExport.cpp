@@ -517,8 +517,7 @@ namespace perlin::replay {
         exportUi.status = message;
         SetStatus(message);
         // A phone has no folder to open, only its gallery.
-        replayUi.statusOpensFolder =
-            err.empty() && !cancelled && (exportUi.published || !platform::kMobile);
+        replayUi.statusOpensFolder = err.empty() && !cancelled && (exportUi.published || !platform::kMobile);
         replayUi.statusUntil = Clock::now() + std::chrono::seconds(12);
         if (!cancelled && err.empty() && !exportUi.queue.empty())
             ExportStartNext();

@@ -47,8 +47,8 @@ namespace perlin::ui {
     inline constexpr const char* kPanelTabPrefix = "pn_tab";
 
     struct EditorRow {
-        enum class Kind { Header, Info, Step, Toggle, Button, Slider, Choice, Input } kind = Kind::Info;
-        std::string id, label, value;
+        enum class Kind { Header, Info, Keys, Step, Toggle, Button, Slider, Choice, Input } kind = Kind::Info;
+        std::string id, label, value; // of Keys: what they do, and the keys in lines
         bool on = false, enabled = true;
         float fraction = 0;
 
@@ -93,6 +93,8 @@ namespace perlin::ui {
         std::vector<Mark> marks;
 
         std::string heading, detail; // of the settings
+        int page = 0;                // of the settings while nothing is chosen
+        float keysWidth = 0;         // room for the keys, so that the texts beside them line up
         bool chosen = false;
         std::vector<EditorRow> rows;
         int sideScroll = 0;

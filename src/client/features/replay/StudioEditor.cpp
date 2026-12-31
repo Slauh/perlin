@@ -585,9 +585,10 @@ namespace perlin::replay {
             return;
         }
         if (e.drag == Drag::Slider) {
-            const double width = std::max(1.0f, e.slider.w);
+            constexpr float inset = ui::studio::kSliderInset;
+            const double width = std::max(1.0f, e.slider.w - 2 * inset);
             const double fraction = f.shift ? e.dragOffset + (f.mx - e.dragMouseX) / width / kSliderSlowdown
-                                            : (f.mx - e.slider.x) / width;
+                                            : (f.mx - e.slider.x - inset) / width;
             const bool ladder = e.slider.id == "s_speed" || e.slider.id == "p_value";
             EditorSetValue(f, e.slider.id, ladder ? fraction : ScaleOf(e.slider.id).Value(fraction, f.shift));
             return;

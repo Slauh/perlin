@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string_view>
+#include <utility>
 
 namespace perlin::ui {
     using namespace studio;
@@ -42,16 +44,19 @@ namespace perlin::ui {
         case Kind::Slider:
             return kSliderHeight;
         case Kind::Header:
-            return 16;
+            return 17;
         case Kind::Info:
             return 11;
+        case Kind::Keys:
+            return 15;
         default:
             return 18;
         }
     }
 
     float EditorRowHeight(const EditorLayout& l, const EditorRow& row) {
-        const bool pressed = row.kind != EditorRow::Kind::Header && row.kind != EditorRow::Kind::Info;
+        using Kind = EditorRow::Kind;
+        const bool pressed = row.kind != Kind::Header && row.kind != Kind::Info && row.kind != Kind::Keys;
         return row.Height() + (pressed ? l.grow : 0);
     }
 
@@ -83,21 +88,62 @@ namespace perlin::ui {
         return hit == hits.rend() ? nullptr : &*hit;
     }
 
+    const Glyph* EditorGlyph(const std::string& id) {
+        static constexpr std::pair<std::string_view, const Glyph*> glyphs[] = {
+            {"add=shot", &icon::kShotsTile},
+            {"add=speed", &icon::kSpeedTile},
+            {"add=music", &icon::kMusicTile},
+            {"add=picture", &icon::kPictureTile},
+            {"add=video", &icon::kVideoTile},
+            {"add=text", &icon::kTextTile},
+            {"add=time", &icon::kDaylightTile},
+            {"add=marker", &icon::kMarker},
+            {"v_view=0", &icon::kFilm},
+            {"v_view=1", &icon::kCamera},
+            {"v_view=2", &icon::kPlayer},
+            {"v_view=3", &icon::kEye},
+            {"v_view=4", &icon::kGear},
+            {"g_page=0", &icon::kFilmTile},
+            {"g_page=1", &icon::kWorldTile},
+            {"g_page=2", &icon::kFilesTile},
+            {"g_page=3", &icon::kKeysTile},
+            {"s_camera", &icon::kCamera},
+            {"s_look", &icon::kEye},
+            {"s_delete", &icon::kTrash},
+            {"s_setview", &icon::kCamera},
+            {"s_goview", &icon::kEye},
+            {"c_split", &icon::kClip},
+            {"p_split", &icon::kClip},
+            {"d_split", &icon::kPlus},
+            {"c_duplicate", &icon::kCopy},
+            {"c_up", &icon::kUp},
+            {"c_down", &icon::kLower},
+            {"g_in", &icon::kBegin},
+            {"g_out", &icon::kFinish},
+            {"g_whole", &icon::kFilm},
+            {"g_options", &icon::kGear},
+            {"g_import", &icon::kFolder},
+            {"m_save", &icon::kSave}};
+        const auto* found = std::ranges::find(glyphs, id, &std::pair<std::string_view, const Glyph*>::first);
+        return found == std::end(glyphs) ? nullptr : found->second;
+    }
+
     namespace {
         void DrawBar(EditorCanvas& c, const EditorModel& m, const EditorLayout& l) {
             constexpr float y = 3;
             const float h = l.barH - 6, text = (l.barH - 8) / 2;
             Fill(c.d, 0, 0, l.guiW, l.barH, kPanelColor, 2);
             Fill(c.d, 0, l.barH, l.guiW, 1, kEdgeColor, 3);
-            c.Button("m_watch", 4, y, 20, h, "", {.icon = icon::kBack});
+            c.Button("m_watch", 4, y, 20, h, "", {.icon = &icon::kBack});
             const bool wide = l.guiW >= 380;
-            float x = l.guiW - (wide ? 76.0f : 50.0f);
-            c.Button("m_export", x, y, wide ? 72.0f : 46.0f, h, "Export",
-                     {.icon = wide ? icon::kDown : nullptr, .primary = true});
+            float x = l.guiW - (wide ? 72.0f : 50.0f);
+            c.Button("m_export", x, y, wide ? 68.0f : 46.0f, h, "Export",
+                     {.icon = wide ? &icon::kExport : nullptr, .primary = true});
             if (wide)
-                c.Button("m_play_film", x -= 50, y, 46, h, "Watch");
-            c.Button("m_redo", x -= wide ? 46.0f : 40.0f, y, 36, h, "Redo", {.off = !m.canRedo});
-            c.Button("m_undo", x -= 38, y, 36, h, "Undo", {.off = !m.canUndo});
+                c.Button("m_play_film", x -= 58, y, 54, h, "Watch", {.icon = &icon::kPlay});
+            c.Button("m_redo", x -= wide ? 28.0f : 24.0f, y, 20, h, "",
+                     {.icon = &icon::kRedo, .off = !m.canRedo});
+            c.Button("m_undo", x -= 22, y, 20, h, "", {.icon = &icon::kUndo, .off = !m.canUndo});
 
             const std::string saved = m.dirty ? "Not saved" : "Saved";
             const float room = x - 36, savedWidth = EditorTextWidth(saved);
@@ -133,33 +179,36 @@ namespace perlin::ui {
             if (note.empty() || l.previewH < 24)
                 return;
             const std::string shown = Fit(note, l.areaW - 18);
-            const float w = EditorTextWidth(shown) + 10;
-            const float x = std::floor((l.areaW - w) / 2), y = bottom - 17;
-            Panel(c.d, x, y, w, 14, 25, true);
-            Text(c.d, x + 5, y + 3, w - 6, shown, kTextColor, "left", 26);
+            const float w = EditorTextWidth(shown) + 11;
+            const float x = std::floor(l.previewX + (l.previewW - w) / 2), y = bottom - 19;
+            Panel(c.d, x, y, w, 16, 25, true);
+            Text(c.d, x + 6, y + 4, w - 7, shown, kTextColor, "left", 26);
         }
 
         void DrawTransport(EditorCanvas& c, const EditorModel& m, const EditorLayout& l) {
-            const float viewW = 50, stepW = 20 + l.grow, playW = 26 + l.grow, zoomW = 15 + l.grow;
+            const float viewW = 66, stepW = 20 + l.grow, playW = 26 + l.grow, zoomW = 15 + l.grow;
             const float buttons = stepW * 2 + playW + 4;
             const float y = l.transportY, h = l.transportH, text = y + std::floor((h - 8) / 2);
-            c.Field("v_view", 6, y, viewW, h, m.view, m.menu.owner == "v_view");
+            const Glyph& view = m.flying ? icon::kCamera : m.view == "Film" ? icon::kFilm : icon::kPlayer;
+            c.Field("v_view", 6, y, viewW, h, m.view, m.menu.owner == "v_view", &view);
             const std::string now = FormatReplayTime(m.timeMs), all = "/ " + FormatReplayTime(m.durationMs);
             const float nowW = EditorTextWidth(now) + 4, allW = EditorTextWidth(all) + 2;
             const float from = 6 + viewW + 6;
             float till = l.areaW - 4;
             if (till - from >= buttons + 8 + nowW + allW + 2 * zoomW + 8) {
-                c.Button("t_zoomin", till -= zoomW, y, zoomW, h, "+");
-                c.Button("t_zoomout", till -= zoomW + 1, y, zoomW, h, "-");
+                c.Button("t_zoomin", till -= zoomW, y, zoomW, h, "", {.icon = &icon::kPlus});
+                c.Button("t_zoomout", till -= zoomW + 1, y, zoomW, h, "", {.icon = &icon::kMinus});
                 till -= 6;
             }
             const bool whole = till - from >= buttons + 8 + nowW + allW;
             const float width = buttons + 8 + nowW + (whole ? allW : 0);
-            float x = std::floor(std::clamp((l.areaW - width) / 2, from, std::max(from, till - width)));
-            c.Button("t_back", x, y, stepW, h, "", {.icon = icon::kRewind});
+            // The buttons stand in the middle of the picture, the time beside them.
+            const float middle = l.previewX + (l.previewW - buttons) / 2;
+            float x = std::floor(std::clamp(middle, from, std::max(from, till - width)));
+            c.Button("t_back", x, y, stepW, h, "", {.icon = &icon::kRewind});
             c.Button("t_play", x += stepW + 2, y, playW, h, "",
-                     {.icon = m.paused || m.ended ? icon::kPlay : icon::kPause});
-            c.Button("t_fwd", x += playW + 2, y, stepW, h, "", {.icon = icon::kForward});
+                     {.icon = m.paused || m.ended ? &icon::kPlay : &icon::kPause});
+            c.Button("t_fwd", x += playW + 2, y, stepW, h, "", {.icon = &icon::kForward});
             x += stepW + 8;
             Text(c.d, x, text, nowW, now, m.seeking ? kDimColor : kTextColor);
             if (whole)
@@ -168,8 +217,8 @@ namespace perlin::ui {
 
         void DrawInput(EditorCanvas& c, const EditorModel& m, const EditorRow& row, float x, float y, float w,
                        float grow) {
-            Fill(c.d, x, y + 1, w, 16 + grow, row.on ? kLightGreen : kLineColor, 12);
-            Fill(c.d, x + 1, y + 2, w - 2, 14 + grow, kEdgeColor, 12);
+            Fill(c.d, x, y + 1, w, 16 + grow, row.on ? kTextColor : kFieldRim, 12);
+            Fill(c.d, x + 1, y + 2, w - 2, 14 + grow, kBackColor, 12);
             c.Hit(row.id, x, y, w, 18 + grow);
             y += grow / 2;
             if (!row.on) {
@@ -197,31 +246,42 @@ namespace perlin::ui {
             const float h = 16 + grow, stepW = 13 + grow / 2, text = y + 5 + grow / 2;
             switch (row.kind) {
             case Kind::Header:
-                Text(c.d, x, y + 5, w, row.label, kLightGreen);
+                Heading(c.d, x, y + 6, w, row.label);
                 break;
+            case Kind::Keys: {
+                const float after = Keys(c.d, x, y + 1, row.value) + 5;
+                Text(c.d, std::max(after, x + m.keysWidth), y + 3, x + w - std::max(after, x + m.keysWidth),
+                     row.label, kDimColor);
+                break;
+            }
             case Kind::Info:
                 Text(c.d, x, y + 2, w, Fit(row.label, w), kDimColor);
                 break;
             case Kind::Choice:
                 Text(c.d, x, text, labelW - 2, row.label, kDimColor);
-                c.Field(row.id, x + labelW, y + 1, w - labelW, h, row.value, m.menu.owner == row.id);
+                c.Field(row.id, x + labelW, y + 1, w - labelW, h, row.value, m.menu.owner == row.id,
+                        EditorGlyph(row.id.starts_with("g_page") ? row.id + "=" + std::to_string(m.page)
+                                                                 : row.id));
                 break;
             case Kind::Step:
                 Text(c.d, x, text, labelW - 2, row.label, kDimColor);
-                c.Button(row.id + ":-", x + labelW, y + 1, stepW, h, "-");
+                c.Button(row.id + ":-", x + labelW, y + 1, stepW, h, "", {.icon = &icon::kMinus});
                 Text(c.d, x + labelW + stepW, text, w - labelW - 2 * stepW, row.value, kTextColor, "center");
-                c.Button(row.id + ":+", x + w - stepW, y + 1, stepW, h, "+");
+                c.Button(row.id + ":+", x + w - stepW, y + 1, stepW, h, "", {.icon = &icon::kPlus});
                 break;
             case Kind::Toggle:
-                Checkbox(c.d, row.id, x, y + 3 + grow / 2, w, row.label, row.on);
-                c.Hit(row.id, x, y + 2, w, 14 + grow);
+                Toggle(c.d, row.id, x, y + 1 + grow / 2, w, row.label, row.on);
+                c.Hit(row.id, x, y + 1, w, 16 + grow);
                 break;
-            case Kind::Button:
-                c.Button(row.id, x, y + 1, w, h, Fit(row.label, w - 6), {.on = row.on, .off = !row.enabled});
+            case Kind::Button: {
+                const Glyph* glyph = EditorGlyph(row.id);
+                c.Button(row.id, x, y + 1, w, h, Fit(row.label, w - (glyph ? 21.0f : 6.0f)),
+                         {.icon = glyph, .on = row.on, .off = !row.enabled});
                 break;
+            }
             case Kind::Slider:
                 Slider(c.d, row.id, x, y + grow / 2, w, row.label, row.value, row.fraction);
-                c.Hit(row.id, x, y + 11 - grow / 2, w, 13 + grow);
+                c.Hit(row.id, x, y + 12 - grow / 2, w, 13 + grow);
                 break;
             case Kind::Input:
                 DrawInput(c, m, row, x, y, w, grow);
@@ -235,10 +295,13 @@ namespace perlin::ui {
             Panel(c.d, l.panelX, l.panelY, l.panelW, l.panelH, 5);
             const float x = l.panelX + 7, w = l.panelW - 13;
             const float detailW = m.detail.empty() ? 0 : EditorTextWidth(m.detail) + 2;
-            Text(c.d, x, l.panelY + 6, w - detailW, Fit(m.heading, w - detailW - 3),
-                 m.chosen ? kLightGreen : kTextColor);
+            const float headingW = w - detailW - (m.detail.empty() ? 0.0f : 5.0f);
+            // Names of files keep their letters.
+            if (HeadingWidth(m.heading) <= headingW)
+                Heading(c.d, x, l.panelY + 7, headingW, m.heading);
+            else
+                Text(c.d, x, l.panelY + 6, headingW + 2, Fit(m.heading, headingW));
             Text(c.d, x + w - detailW, l.panelY + 6, detailW, m.detail, kDimColor, "right");
-            Fill(c.d, l.panelX + 2, l.panelY + 17, l.panelW - 4, 1, kLineColor, 6);
 
             const bool scrolls = EditorPanelMaxScroll(l, m.rows) > 0;
             const float rowW = scrolls ? w - 5 : w;
@@ -254,8 +317,8 @@ namespace perlin::ui {
             if (!scrolls)
                 return;
             const Scrollbar bar = EditorSideScrollbar(l, m.rows, m.sideScroll);
-            Fill(c.d, bar.x, bar.top, bar.w, bar.h, kEdgeColor, 12);
-            Fill(c.d, bar.x + 1, bar.thumbY, bar.w - 2, bar.thumbH, kDimColor, 13);
+            Fill(c.d, bar.x, bar.top, bar.w, bar.h, "#101114", 12);
+            Fill(c.d, bar.x + 1, bar.thumbY, bar.w - 2, bar.thumbH, "#858a92", 13);
         }
 
         void DrawMenu(EditorCanvas& c, const EditorModel& m, const EditorLayout& l) {
@@ -264,10 +327,13 @@ namespace perlin::ui {
             const auto owner = std::ranges::find(c.hits, m.menu.owner, &EditorHit::id);
             if (owner == c.hits.end())
                 return;
-            const float pitch = 14 + l.grow;
+            const float pitch = 15 + l.grow;
+            const bool pictures = std::ranges::any_of(m.menu.items, [](const EditorMenu::Item& item) {
+                return EditorGlyph(item.id) != nullptr;
+            });
             float w = owner->w;
             for (const auto& item : m.menu.items)
-                w = std::max(w, EditorTextWidth(item.label) + 12);
+                w = std::max(w, EditorTextWidth(item.label) + (pictures ? 27.0f : 12.0f));
             const float h = static_cast<float>(m.menu.items.size()) * pitch + 1;
             const float below = owner->y + owner->h;
             const bool right = owner->x + owner->w / 2 > l.guiW / 2;
@@ -277,7 +343,11 @@ namespace perlin::ui {
             c.Hit("menu_shade", 0, 0, l.guiW, l.guiH);
             for (const auto& item : m.menu.items) {
                 c.Button(item.id, x, y, w, pitch + 1, item.label,
-                         {.on = item.on, .off = !item.enabled, .z = 40});
+                         {.icon = EditorGlyph(item.id),
+                          .on = item.on,
+                          .off = !item.enabled,
+                          .left = true,
+                          .z = 40});
                 y += pitch;
             }
         }

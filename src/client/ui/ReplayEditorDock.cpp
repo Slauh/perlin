@@ -8,8 +8,14 @@ namespace perlin::ui {
     using namespace studio;
 
     namespace {
-        constexpr const char* kTrackNames[kEditorTrackCount] = {"Speed",    "Music", "Text",
-                                                                "Daylight", "Video", "Picture"};
+        struct TrackLook {
+            const char* name;
+            const Glyph& glyph;
+        };
+        constexpr TrackLook kTracks[kEditorTrackCount] = {
+            {"Speed", icon::kSpeedTile},       {"Music", icon::kMusicTile}, {"Text", icon::kTextTile},
+            {"Daylight", icon::kDaylightTile}, {"Video", icon::kVideoTile}, {"Picture", icon::kPictureTile}};
+        constexpr float kNameX = 8, kNameTextX = kNameX + 16;
         constexpr const char* kRangeColor = "#6b8f4e44";
         constexpr const char* kDeathColor = "#ff7a6e";
         constexpr float kLeastWidth = 7, kEdgeWidth = 5;
@@ -20,7 +26,8 @@ namespace perlin::ui {
                 : c(canvas), m(model), l(layout) {}
 
             void Draw() {
-                Fill(c.d, 0, l.dockY, l.guiW, l.dockH, kPanelColor, 5);
+                // Two more, for windows that are no whole number of GUI units high.
+                Fill(c.d, 0, l.dockY, l.guiW, l.dockH + 2, kPanelColor, 5);
                 Fill(c.d, 0, l.dockY, l.guiW, 1, kEdgeColor, 6);
                 Rows();
                 Shots();
@@ -99,13 +106,16 @@ namespace perlin::ui {
             }
 
             void Shots() {
-                if (l.cardH >= 22 + l.grow)
-                    Text(c.d, 8, l.cardsY + std::max(0.0f, l.cardH - 24 - l.grow), l.tlX0 - 12, "Shots",
-                         kDimColor);
+                const float addH = 15 + l.grow;
+                if (l.cardH >= 13 + addH) {
+                    const float y = l.cardsY + std::floor((l.cardH - addH - 13) / 2);
+                    Icon(c.d, kNameX, y, icon::kShotsTile);
+                    Text(c.d, kNameTextX, y + 2, l.tlX0 - kNameTextX - 3, "Shots");
+                }
                 Fill(c.d, l.tlX0 - 1, l.cardsY, l.tlX1 - l.tlX0 + 1, l.cardH, kBackColor, 6);
                 c.Hit("cards", l.tlX0, l.cardsY, l.tlX1 - l.tlX0, l.cardH);
-                c.Button("add", 6, l.cardsY + l.cardH - 14 - l.grow, 44, 14 + l.grow, "Add",
-                         {.icon = icon::kPlus, .on = m.menu.owner == "add", .primary = m.shots.empty()});
+                c.Button("add", 6, l.cardsY + l.cardH - addH, l.tlX0 - 14, addH, "Add",
+                         {.icon = &icon::kPlus, .on = m.menu.owner == "add", .primary = m.shots.empty()});
                 if (m.shots.empty()) {
                     const float w = l.tlX1 - l.tlX0 - 8;
                     const std::string full =
@@ -130,7 +140,7 @@ namespace perlin::ui {
                 const float y = l.cardsY + 1, h = l.cardH - 2;
                 const int z = shot.chosen ? 10 : 8;
                 if (shot.picture.empty())
-                    Fill(c.d, s.x, y, s.w, h, "#2b2d32", z);
+                    Fill(c.d, s.x, y, s.w, h, kFieldColor, z);
                 else
                     Film(s, y, h, shot.picture, z);
                 const std::string number = std::to_string(index + 1);
@@ -179,7 +189,9 @@ namespace perlin::ui {
                         continue;
                     const float y = l.TrackY(track);
                     const float text = y + std::floor((l.trackH - 8) / 2);
-                    Text(c.d, 8, text, l.tlX0 - 12, kTrackNames[i], kDimColor);
+                    const TrackLook& look = kTracks[i];
+                    Icon(c.d, kNameX, y + std::floor((l.trackH - 12) / 2), look.glyph);
+                    Text(c.d, kNameTextX, text, l.tlX0 - kNameTextX - 3, look.name);
                     Fill(c.d, l.tlX0 - 1, y, l.tlX1 - l.tlX0 + 1, l.trackH, kBackColor, 6);
                     c.Hit("row", l.tlX0, y, l.tlX1 - l.tlX0, l.trackH);
                     // The chosen one lies on top of what overlaps it.
@@ -218,8 +230,8 @@ namespace perlin::ui {
                     std::clamp(w * static_cast<float>(m.viewSpanMs / m.durationMs), std::min(14.0f, w), w);
                 const float x =
                     l.tlX0 + (w - thumb) * static_cast<float>(std::clamp(m.viewStartMs / hidden, 0.0, 1.0));
-                Fill(c.d, l.tlX0, l.scrollY, w, l.scrollH, kEdgeColor, 6);
-                Fill(c.d, x, l.scrollY, thumb, l.scrollH, kDimColor, 7);
+                Fill(c.d, l.tlX0, l.scrollY, w, l.scrollH, "#101114", 6);
+                Fill(c.d, x, l.scrollY + 1, thumb, l.scrollH - 2, "#858a92", 7);
                 c.Hit("scroll", l.tlX0, l.scrollY - 1, w, l.scrollH + 3);
                 c.Hit("thumb", x, l.scrollY - 1, thumb, l.scrollH + 3);
             }

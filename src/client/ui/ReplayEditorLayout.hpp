@@ -49,7 +49,7 @@ namespace perlin::ui {
         float cardsY = 0, cardH = 0;
         float tracksY = 0, trackPitch = 14, trackH = 12;
         float scrollY = 0, scrollH = 4;
-        float tlX0 = 58, tlX1 = 0;
+        float tlX0 = 74, tlX1 = 0;
         int trackCount = 0;
         std::array<int, kEditorTrackCount> trackRows{};
 

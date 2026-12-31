@@ -5,6 +5,8 @@
 #include "client/systems/replay/EditorSliders.hpp"
 #include "client/systems/replay/TimelineEditor.hpp"
 #include "client/ui/ReplayControls.hpp"
+#include "client/ui/ReplayKit.hpp"
+#include "util/TextMetrics.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -44,6 +46,9 @@ namespace perlin::replay {
             }
             void Info(const std::string& label) {
                 Add(Row::Kind::Info, "", label);
+            }
+            void Keys(const std::string& keys, const std::string& what) {
+                Add(Row::Kind::Keys, "", what).value = keys;
             }
             void Choice(const std::string& id, const std::string& label, const std::string& value) {
                 Add(Row::Kind::Choice, id, label).value = value;
@@ -165,13 +170,28 @@ namespace perlin::replay {
                     rows.Info(line);
                 return;
             }
-            for (const char* line :
-                 {"Space: play, stop", "J, L: 5 s back, on", "Arrows: one step", "Home, End: ends",
-                  "WASD: fly", "Right button: look", "Tab: look around", "1-5: add a shot",
-                  "K: shot from view", "Del: remove", "I, O: start, end", "M: marker", "P: full screen",
-                  "Wheel: zoom time", "F: all of it", "Ctrl+Z: undo", "Ctrl+Y: redo", "Ctrl+S: save",
-                  "Shift: no snapping"})
-                rows.Info(line);
+            constexpr std::pair<const char*, const char*> keys[] = {
+                {"Space", "Play, stop"},   {"J\nL", "5 s back, on"}, {"Arrows", "One step"},
+                {"Home\nEnd", "The ends"}, {"WASD", "Fly"},          {"Right click", "Look"},
+                {"Tab", "Look around"},    {"1-5", "Add a shot"},    {"K", "Shot from view"},
+                {"Del", "Remove"},         {"I\nO", "Start, end"},   {"M", "Marker"},
+                {"P", "Full screen"},      {"Wheel", "Zoom time"},   {"F", "All of it"},
+                {"Ctrl\nZ", "Undo"},       {"Ctrl\nY", "Redo"},      {"Ctrl\nS", "Save"},
+                {"Shift", "No snapping"}};
+            for (const auto& [key, what] : keys)
+                rows.Keys(key, what);
+        }
+
+        // Where the texts beside the keys begin, 0 when they have no room to line up.
+        float KeyColumn(const std::vector<Row>& rows, float w) {
+            float keys = 0, texts = 0;
+            for (const Row& row : rows) {
+                if (row.kind != Row::Kind::Keys)
+                    continue;
+                keys = std::max(keys, ui::studio::KeysWidth(row.value) + 5);
+                texts = std::max(texts, static_cast<float>(text::DefaultTextWidth(row.label)));
+            }
+            return keys + texts <= w ? keys : 0;
         }
     }
 
@@ -302,6 +322,7 @@ namespace perlin::replay {
         } else {
             m.heading = "Settings";
             const auto page = static_cast<size_t>(e.inspectorTab);
+            m.page = static_cast<int>(page);
             rows.Choice("g_page", "Show", kPageNames[page].name);
             switch (e.inspectorTab) {
             case ui::ReplayInspector::Keys:
@@ -344,6 +365,7 @@ namespace perlin::replay {
                 break;
             case ui::ReplayInspector::Help:
                 AddKeyRows(rows, m.touch);
+                m.keysWidth = KeyColumn(m.rows, f.lay.panelW - 18);
                 break;
             }
         }
