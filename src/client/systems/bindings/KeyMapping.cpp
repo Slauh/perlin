@@ -150,6 +150,10 @@ namespace perlin {
             return "key.emotes";
         case Action::MenuBack:
             return "key.menuBack";
+        case Action::CycleItemLeft:
+            return "key.cycleItemLeft";
+        case Action::CycleItemRight:
+            return "key.cycleItemRight";
         default:
             return "";
         }
@@ -193,6 +197,8 @@ namespace perlin {
         set(Action::SwapOffhand, Binding::KeyboardKey('F'));
         set(Action::MenuBack, Binding::MouseButton(Mouse::Back));
         set(Action::Emotes, Binding::KeyboardKey('B'));
+        set(Action::CycleItemLeft, Binding::KeyboardKey(Key::PageUp));
+        set(Action::CycleItemRight, Binding::KeyboardKey(Key::PageDown));
         return bindings;
     }
 
@@ -211,14 +217,16 @@ namespace perlin {
         set(Action::Attack, Pad::RightTrigger);
         set(Action::Use, Pad::LeftTrigger);
         set(Action::Inventory, Pad::Y);
-        set(Action::Drop, Pad::X);
+        set(Action::Drop, Pad::DpadDown);
         set(Action::Chat, Pad::DpadRight);
-        set(Action::Command, Pad::DpadLeft);
+        set(Action::Emotes, Pad::DpadLeft);
         set(Action::CyclePerspective, Pad::DpadUp);
         set(Action::PlayerList, Pad::Back);
         set(Action::Pause, Pad::Start);
         set(Action::PickBlock, Pad::RightStick);
-        set(Action::SwapOffhand, Pad::DpadDown);
+        set(Action::SwapOffhand, Pad::X);
+        set(Action::CycleItemLeft, Pad::LeftShoulder);
+        set(Action::CycleItemRight, Pad::RightShoulder);
         return bindings;
     }
 }

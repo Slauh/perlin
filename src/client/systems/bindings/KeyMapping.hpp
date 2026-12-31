@@ -42,6 +42,8 @@ namespace perlin {
         SwapOffhand,
         MenuBack,
         Emotes,
+        CycleItemLeft,
+        CycleItemRight,
         Count
     };
 

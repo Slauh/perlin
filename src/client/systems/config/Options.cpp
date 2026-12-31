@@ -63,7 +63,21 @@ namespace perlin {
     }
 
     namespace {
-        constexpr int kOptionsVersion = 6;
+        constexpr int kOptionsVersion = 7;
+
+        // Version 7 moved four buttons to where the game has them. A player who moved one keeps them all.
+        void TakeNewPadDefaults(KeyBindings& bindings) {
+            const auto of = [&](Action action) -> Binding& {
+                return bindings[static_cast<size_t>(action)];
+            };
+            if (of(Action::Drop) != Binding::PadButton(Pad::X) ||
+                of(Action::SwapOffhand) != Binding::PadButton(Pad::DpadDown) ||
+                of(Action::Command) != Binding::PadButton(Pad::DpadLeft) || of(Action::Emotes) != Binding{})
+                return;
+            const KeyBindings defaults = DefaultPadBindings();
+            for (const Action action : {Action::Drop, Action::SwapOffhand, Action::Command, Action::Emotes})
+                of(action) = defaults[static_cast<size_t>(action)];
+        }
     }
     namespace stored {
         // Keep wardrobe additions below Glaze's aggregate member limit.
@@ -537,7 +551,7 @@ namespace perlin {
         o.zoom.level = std::clamp(o.zoom.level, o.zoom.minLevel, o.zoom.maxLevel);
         o.zoom.scrollStep = std::clamp(o.zoom.scrollStep, 0.0f, 0.9f);
         o.zoom.smoothing = std::clamp(o.zoom.smoothing, 0.0f, 100.0f);
-        if (stored.version < kOptionsVersion) {
+        if (stored.version < 6) {
             o.betterGrass = Options().betterGrass;
             o.skins3d = Options().skins3d;
             o.capePhysics = Options().capePhysics;
@@ -574,6 +588,8 @@ namespace perlin {
             if (binding.device == Binding::Device::Gamepad || it->second.empty())
                 o.padKeys[i] = binding;
         }
+        if (stored.version < 7)
+            TakeNewPadDefaults(o.padKeys);
 #ifdef __EMSCRIPTEN__
         if (!stored.webTuned)
             TuneForWeb(o);

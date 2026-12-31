@@ -52,6 +52,14 @@ namespace {
         for (Action a : {Action::Forward, Action::Back, Action::Left, Action::Right, Action::Jump,
                          Action::Sneak, Action::Attack, Action::Use, Action::Pause})
             EXPECT_EQ(pad[static_cast<size_t>(a)].device, Binding::Device::Gamepad);
+        const auto button = [&](Action action) {
+            return pad[static_cast<size_t>(action)];
+        };
+        EXPECT_EQ(button(Action::SwapOffhand), Binding::PadButton(Pad::X));
+        EXPECT_EQ(button(Action::Drop), Binding::PadButton(Pad::DpadDown));
+        EXPECT_EQ(button(Action::Emotes), Binding::PadButton(Pad::DpadLeft));
+        EXPECT_EQ(button(Action::CycleItemLeft), Binding::PadButton(Pad::LeftShoulder));
+        EXPECT_EQ(button(Action::CycleItemRight), Binding::PadButton(Pad::RightShoulder));
     }
 
     TEST(Input, BetaVisualsAreScopedToWorld) {

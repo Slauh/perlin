@@ -246,6 +246,7 @@ namespace perlin {
         std::vector<InputEvent> guiButtons;
         LookDelta look;
         float scroll = 0, nonMouseScroll = 0;
+        float itemSteps = 0; // wheel steps of the buttons that change the held item
         float lastMouseX = 0, lastMouseY = 0;
         bool haveMouse = false;
         std::chrono::steady_clock::time_point lastPoll;

@@ -369,12 +369,6 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
         }
         return;
     }
-    if (code == perlin::Pad::LeftShoulder && pressed)
-        padWheel = 1.0f;
-    else if (code == perlin::Pad::RightShoulder && pressed)
-        padWheel = -1.0f;
-    if (padWheel != 0.0f)
-        input->OnMouseWheel(padWheel, false);
     SetPadButton(*input, code, pressed);
 }
 
@@ -772,7 +766,6 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        padWheel = 0.0f;
         if (const int index = devices.PadIndex(e.gbutton.which);
             input && index >= 0 && input->PadsWatched()) {
             perlin::InputEvent report{perlin::InputEvent::PadButton, e.gbutton.button,
@@ -781,7 +774,7 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
             report.down = e.gbutton.down;
             input->OnPadReport(report);
             OnGamepadButton(e, input);
-            input->OnPadReport({perlin::InputEvent::PadEnd, 0, padWheel, 0});
+            input->OnPadReport({perlin::InputEvent::PadEnd, 0, 0, 0});
             break;
         }
         OnGamepadButton(e, input);

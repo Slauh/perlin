@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <utility>
 
 namespace perlin {
     bool InputManager::Matches(Action action, const Binding& binding) const {
@@ -38,6 +39,10 @@ namespace perlin {
                 pressed.set(i);
                 if (ctrl)
                     ctrlPressed.set(i);
+                if (action == Action::CycleItemLeft)
+                    itemSteps += 1.0f;
+                else if (action == Action::CycleItemRight)
+                    itemSteps -= 1.0f;
             }
     }
 
@@ -144,9 +149,6 @@ namespace perlin {
         }
             return true;
         case InputEvent::PadEnd:
-            // The platform turned a shoulder button into wheel steps already.
-            if (dropPad && event.x != 0.0f)
-                AtomicAdd(input.otherWheel, -event.x);
             dropPad = false;
             return true;
         default:
@@ -212,8 +214,9 @@ namespace perlin {
         const float mouseY = input.MouseY();
         look = {};
         const auto wheel = input.TakeWheelSources();
-        scroll = wheel.Total();
-        nonMouseScroll = wheel.other;
+        const float steps = std::exchange(itemSteps, 0.0f);
+        scroll = wheel.Total() + steps;
+        nonMouseScroll = wheel.other + steps;
         const float sideways = input.TakeWheelSideways();
         if (hooks && hooks->wheel && !grabMouse && (scroll != 0.0f || sideways != 0.0f) &&
             hooks->wheel(sideways, scroll))

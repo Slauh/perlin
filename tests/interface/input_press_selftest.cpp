@@ -228,6 +228,18 @@ namespace {
         EXPECT_EQ(Options::Load().renderingStyle, "java");
         EXPECT_TRUE(file::Write(mainFile, R"({"language":"fr_FR","touchDpad":false,"unknownOption":1})"));
         const auto partial = Options::Load();
+        EXPECT_TRUE(file::Write(mainFile,
+                                R"({"version":6,"padKeys":{"key.drop":"pad.x",)"
+                                R"("key.swapOffhand":"pad.dpad_down","key.command":"pad.dpad_left",)"
+                                R"("key.emotes":"","key.jump":"pad.b"}})"));
+        const auto movedButtons = Options::Load();
+        EXPECT_EQ(movedButtons.GetPadKey(Action::Drop), Binding::PadButton(Pad::DpadDown));
+        EXPECT_EQ(movedButtons.GetPadKey(Action::SwapOffhand), Binding::PadButton(Pad::X));
+        EXPECT_EQ(movedButtons.GetPadKey(Action::Jump), Binding::PadButton(Pad::B));
+        EXPECT_TRUE(file::Write(mainFile, R"({"version":6,"padKeys":{"key.drop":"pad.x",)"
+                                          R"("key.swapOffhand":"pad.y","key.command":"pad.dpad_left"}})"));
+        EXPECT_EQ(Options::Load().GetPadKey(Action::Drop), Binding::PadButton(Pad::X))
+            << "a player who chose a button keeps theirs";
         EXPECT_EQ(partial.language, "fr_FR");
         EXPECT_FALSE(partial.touchDpad) << "the touch options stay at the top of the file";
         EXPECT_EQ(partial.fov, defaults.fov);
@@ -280,6 +292,26 @@ namespace {
         input.OnKeyDown('G');
         manager.Poll();
         EXPECT_TRUE(manager.Pressed(Action::Emotes));
+    }
+
+    TEST(InputPress, TheButtonsThatChangeTheHeldItemCanMove) {
+        Input input;
+        Options options;
+        options.mouseWheelHotbar = false;
+        InputManager manager(input, options);
+        const auto scrolled = [&](int button) {
+            input.OnPadDown(button);
+            input.OnPadUp(button);
+            manager.Poll();
+            return manager.HotbarScroll();
+        };
+        EXPECT_EQ(scrolled(Pad::LeftShoulder), 1.0f);
+        EXPECT_EQ(scrolled(Pad::RightShoulder), -1.0f);
+        options.SetPadKey(Action::Jump, Binding::PadButton(Pad::LeftShoulder));
+        options.SetPadKey(Action::CycleItemLeft, Binding::PadButton(Pad::A));
+        EXPECT_EQ(scrolled(Pad::LeftShoulder), 0.0f) << "a shoulder button only does what it is bound to";
+        EXPECT_TRUE(manager.Pressed(Action::Jump));
+        EXPECT_EQ(scrolled(Pad::A), 1.0f);
     }
 
     TEST(InputPress, DropModifiers) {

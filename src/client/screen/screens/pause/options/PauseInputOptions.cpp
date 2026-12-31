@@ -500,6 +500,8 @@ namespace perlin::screen {
                                                                 {Action::Hotbar7, "Hotbar 7"},
                                                                 {Action::Hotbar8, "Hotbar 8"},
                                                                 {Action::Hotbar9, "Hotbar 9"},
+                                                                {Action::CycleItemLeft, "Cycle Item Left"},
+                                                                {Action::CycleItemRight, "Cycle Item Right"},
                                                                 {Action::Chat, "Chat"},
                                                                 {Action::Emotes, "Emotes (Bedrock)"},
                                                                 {Action::Command, "Command"},

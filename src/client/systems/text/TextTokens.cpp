@@ -157,15 +157,25 @@ namespace perlin::ui {
             uint16_t touch;
         };
         constexpr NamedAction kActions[] = {
-            {"attack", Action::Attack, 0xE015},   {"use", Action::Use, 0xE018},
-            {"chat", Action::Chat, 0xE08A},       {"drop", Action::Drop, 0},
-            {"emote", Action::Emotes, 0xE089},    {"jump", Action::Jump, 0xE084},
-            {"sneak", Action::Sneak, 0xE085},     {"sprint", Action::Sprint, 0xE01A},
-            {"forward", Action::Forward, 0xE080}, {"back", Action::Back, 0xE082},
-            {"left", Action::Left, 0xE081},       {"right", Action::Right, 0xE083},
-            {"inventory", Action::Inventory, 0},  {"togglePerspective", Action::CyclePerspective, 0},
-            {"pickItem", Action::PickBlock, 0},   {"command", Action::Command, 0},
+            {"attack", Action::Attack, 0xE015},
+            {"use", Action::Use, 0xE018},
+            {"chat", Action::Chat, 0xE08A},
+            {"drop", Action::Drop, 0},
+            {"emote", Action::Emotes, 0xE089},
+            {"jump", Action::Jump, 0xE084},
+            {"sneak", Action::Sneak, 0xE085},
+            {"sprint", Action::Sprint, 0xE01A},
+            {"forward", Action::Forward, 0xE080},
+            {"back", Action::Back, 0xE082},
+            {"left", Action::Left, 0xE081},
+            {"right", Action::Right, 0xE083},
+            {"inventory", Action::Inventory, 0},
+            {"togglePerspective", Action::CyclePerspective, 0},
+            {"pickItem", Action::PickBlock, 0},
+            {"command", Action::Command, 0},
             {"menuCancel", Action::MenuBack, 0},
+            {"cycleItemLeft", Action::CycleItemLeft, 0},
+            {"cycleItemRight", Action::CycleItemRight, 0},
         };
 
         void AppendUtf8(std::string& out, uint32_t code) {

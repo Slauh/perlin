@@ -963,6 +963,8 @@ namespace perlin::screen {
                                       {Action::Hotbar7, "Hotbar Slot 7"},
                                       {Action::Hotbar8, "Hotbar Slot 8"},
                                       {Action::Hotbar9, "Hotbar Slot 9"},
+                                      {Action::CycleItemLeft, "Cycle Item Left"},
+                                      {Action::CycleItemRight, "Cycle Item Right"},
                                       {Action::Inventory, "Open/Close Inventory"}}},
                                     {"Multiplayer",
                                      {{Action::PlayerList, "List Players"},
