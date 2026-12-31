@@ -371,8 +371,45 @@ namespace perlin::ui {
         return reader.FindImage(rel, out);
     }
 
+    void UiAssets::PrepareImages(const std::string& vanilla, std::span<const std::string> paths,
+                                 std::chrono::steady_clock::time_point deadline) {
+        constexpr size_t most = 24 * 1024 * 1024;
+        const uint64_t wanted = TextureGeneration();
+        for (const auto& path : paths) {
+            if (std::chrono::steady_clock::now() > deadline)
+                return;
+            {
+                std::lock_guard lock(mutex);
+                if ((givenGeneration == wanted && givenImages.contains(path)) ||
+                    (preparedGeneration == wanted && preparedImages.contains(path)))
+                    continue;
+            }
+            Texture decoded;
+            if (!DecodeDetached(vanilla, path, decoded) || decoded.width <= 0)
+                continue;
+            std::lock_guard lock(mutex);
+            if (root != vanilla || TextureGeneration() != wanted)
+                return;
+            if (preparedGeneration != wanted) {
+                preparedImages.clear();
+                preparedGeneration = wanted;
+            }
+            size_t held = decoded.pixels.size();
+            for (const auto& [name, image] : preparedImages)
+                held += image.pixels.size();
+            if (held > most)
+                return;
+            preparedImages.try_emplace(path, std::move(decoded));
+        }
+    }
+
     bool UiAssets::Image(const std::string& rel, Texture& out) {
         std::lock_guard lock(mutex);
+        if (const uint64_t now = TextureGeneration(); givenGeneration != now) {
+            givenImages.clear();
+            givenGeneration = now;
+        }
+        givenImages.insert(rel);
         if (!preparedImages.empty() && preparedGeneration == TextureGeneration()) {
             if (auto entry = preparedImages.extract(rel)) {
                 out = std::move(entry.mapped());

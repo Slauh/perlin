@@ -165,6 +165,24 @@ namespace perlin::ui {
             });
         }
 
+        // The pictures that a menu names itself, each once.
+        std::vector<std::string> PicturesOf(const Node& menu) {
+            std::vector<std::string> pictures;
+            std::unordered_set<std::string_view> known;
+            const auto walk = [&](const auto& self, const Node& node) -> void {
+                if (const auto* texture = node.props.Find("texture");
+                    texture && texture->StringOrEmpty().starts_with("textures/") &&
+                    known.insert(texture->StringOrEmpty()).second)
+                    pictures.push_back(texture->StringOrEmpty());
+                for (const auto& child : node.children)
+                    self(self, *child);
+                if (node.gridTemplate)
+                    self(self, *node.gridTemplate);
+            };
+            walk(walk, menu);
+            return pictures;
+        }
+
         const LNode* FindNode(const LNode& n, const std::string& id) {
             return findNodeIf(n, [&](const LNode& node) {
                 return node.id == id;
@@ -455,10 +473,16 @@ namespace perlin::ui {
         }
         pendingKey = wanted;
         // The largest shops take 40 ms on a fast computer.
-        pendingTree = std::async(std::launch::async, [this, reference, vars = std::move(vars)] {
-            BuildReport report;
-            return BuildTree(library, reference, vars, report, true);
-        });
+        pendingTree = std::async(std::launch::async,
+                                 [this, reference, vars = std::move(vars), vanilla = assets.VanillaRoot()] {
+                                     constexpr auto patience = std::chrono::milliseconds(80);
+                                     const auto deadline = std::chrono::steady_clock::now() + patience;
+                                     BuildReport report;
+                                     auto tree = BuildTree(library, reference, vars, report, true);
+                                     if (tree)
+                                         assets.PrepareImages(vanilla, PicturesOf(*tree), deadline);
+                                     return tree;
+                                 });
         return false;
     }
 

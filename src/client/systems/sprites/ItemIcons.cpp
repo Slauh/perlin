@@ -460,6 +460,7 @@ namespace perlin::ui {
         sidecars.clear();
         sizeCache.clear();
         preparedImages.clear();
+        givenImages.clear();
         stemIndex.clear();
         packIcons.clear();
         stemIndexBuilt = false;
