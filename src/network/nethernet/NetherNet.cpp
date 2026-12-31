@@ -256,6 +256,15 @@ namespace perlin {
 
         connected = true;
         Log("nethernet", "ReliableDataChannel open");
+        // A server name can lead to machines in several regions.
+        try {
+            rtc::Candidate local, remote;
+            if (impl->pc->getSelectedCandidatePair(&local, &remote))
+                Log("nethernet", "playing on {} at {}", host,
+                    remote.address().value_or("an unknown address"));
+        } catch (const std::exception& e) {
+            Log("nethernet", "no address for {}: {}", host, e.what());
+        }
         Log("startup", "NetherNet data channel ready after {} ms", elapsedMs());
         return true;
     }
