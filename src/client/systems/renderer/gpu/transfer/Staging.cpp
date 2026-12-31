@@ -306,8 +306,10 @@ namespace perlin::gpu {
         const uint32_t blockRows = (height - 1) / fi.block_height + 1;
         driverWork.AddUpload(uint64_t{pitch} * blockRows);
         const uint32_t stripRows = std::max<uint32_t>(1, static_cast<uint32_t>((16ull << 20) / pitch));
+        // Small layers that follow each other without a gap can go up in one copy.
         const uint64_t alignment = std::lcm<uint64_t>(
-            std::max<uint64_t>(16, Caps().limits.copy_offset_alignment), fi.bytes_per_block);
+            std::max<uint64_t>(CopiesManyLayers() ? 4 : 16, Caps().limits.copy_offset_alignment),
+            fi.bytes_per_block);
         // Graphics-only uploads need not make a second CPU copy. Preserve CPU
         // staging for potential dedicated-queue work (do not read back WC memory).
         const bool mayAsync =

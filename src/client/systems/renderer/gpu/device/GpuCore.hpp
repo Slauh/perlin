@@ -253,6 +253,11 @@ namespace perlin::gpu {
         conduit::api Api() const {
             return settings.api;
         }
+        // OpenGL takes several layers of an array texture in one call, and every call costs a phone
+        // a tenth of a millisecond.
+        bool CopiesManyLayers() const {
+            return Api() == conduit::api::gles || Api() == conduit::api::opengl;
+        }
         const GpuSettings& Settings() const {
             return settings;
         }
