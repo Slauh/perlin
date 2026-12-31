@@ -52,6 +52,12 @@ int main(int argc, char** argv) {
     CHECK(!b.Entry(b.Id("minecraft:air")).solid || b.IsAir(b.Id("minecraft:air")));
     CHECK(b.Is(b.Id("minecraft:oak_leaves"), Tag::Leaves));
 
+    for (const char* full : {"minecraft:grass_path", "minecraft:dirt_with_roots", "minecraft:mangrove_roots",
+                             "minecraft:azalea_leaves_flowered", "minecraft:chorus_flower"})
+        CHECK(BlockSolid(b.Id(full)));
+    for (const char* plant : {"minecraft:short_grass", "minecraft:hanging_roots", "minecraft:poppy"})
+        CHECK(!BlockSolid(b.Id(plant)));
+
     for (const char* ground : {"minecraft:grass_block", "minecraft:sand", "minecraft:oak_log",
                                "minecraft:ice", "minecraft:soul_sand"})
         CHECK(actor::carriesSpawns(b.Id(ground), 0));

@@ -58,9 +58,18 @@ namespace perlin::server {
                     "light_block",   "redstone_wire", "tripwire",    "lily",          "cornflower",
                     "eyeblossom",    "pitcher",       "torchflower", "spore_blossom", "hanging",
                     "structure_void"};
+                static constexpr std::string_view full[] = {"minecraft:grass_path",
+                                                            "minecraft:dirt_with_roots",
+                                                            "minecraft:mangrove_roots",
+                                                            "minecraft:muddy_mangrove_roots",
+                                                            "minecraft:azalea_leaves_flowered",
+                                                            "minecraft:end_portal_frame",
+                                                            "minecraft:chorus_flower"};
+                const bool plant =
+                    !n.contains("block") && !n.contains("stem") && !std::ranges::contains(full, n);
                 bool pass = false;
                 for (const char* p : passable)
-                    if (n.contains(p) && !n.contains("block") && !n.contains("stem")) {
+                    if (plant && n.contains(p)) {
                         pass = true;
                         break;
                     }
