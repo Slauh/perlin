@@ -94,8 +94,11 @@ namespace perlin::screen {
         void AppendModFile(std::string& body, const mods::ModInfo& info) {
             const char* architecture = "";
             if (!info.arch.empty())
-                architecture = info.arch == "wasm64" ? ", 64-bit" : ", 32-bit";
-            body += "\n\n" + i18n::TrOr("perlin.mods.file", "File") + ": " + info.name + "/" +
+                architecture = info.arch == "Luau"     ? ", Luau"
+                               : info.arch == "wasm64" ? ", 64-bit"
+                                                       : ", 32-bit";
+            body += "\n\n" + i18n::TrOr("perlin.mods.file", "File") + ": " +
+                    (info.path == info.source ? std::string{} : info.name + "/") +
                     std::filesystem::path(info.path).filename().string() + " (" + std::to_string(info.size) +
                     " bytes" + architecture + ")";
         }
@@ -152,7 +155,9 @@ namespace perlin::screen {
             detail.hasSettings = info.hasSettings && info.enabled;
             detail.settingsLabel = i18n::TrOr("perlin.mods.settings", "Settings");
             std::string body = info.description.empty()
-                                   ? i18n::TrOr("perlin.mods.noDescription", "A WebAssembly mod.")
+                                   ? (info.path.ends_with(".lua") || info.path.ends_with(".luau"))
+                                         ? "Luau script"
+                                         : i18n::TrOr("perlin.mods.noDescription", "A WebAssembly mod.")
                                    : info.description;
             AppendRequestedPermissions(detail.permissions, info);
             AppendModList(detail.permissions, "perlin.mods.permissions", "Permissions", info.permissions);
@@ -257,7 +262,9 @@ namespace perlin::screen {
             ui::ModEntry entry;
             entry.name = info->displayName.empty() ? info->name : info->displayName;
             entry.desc = info->description.empty()
-                             ? i18n::TrOr("perlin.mods.noDescription", "A WebAssembly mod.")
+                             ? (info->path.ends_with(".lua") || info->path.ends_with(".luau"))
+                                   ? "Luau script"
+                                   : i18n::TrOr("perlin.mods.noDescription", "A WebAssembly mod.")
                              : info->description;
             entry.badge = ModBadge(*info, entry.badgeColor);
             entry.icon = iconFor(*info);

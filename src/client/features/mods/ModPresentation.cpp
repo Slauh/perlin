@@ -286,6 +286,59 @@ namespace perlin {
                      static_cast<float>(v.z - out.origin.z), ArgbToAbgr(v.color), v.u, v.v});
             modFrameMeshes.push_back(std::move(out));
         }
+        std::erase_if(modHooks.beams, [&](const auto& entry) {
+            return now >= entry.second.until;
+        });
+        for (const auto& [key, entry] : modHooks.beams) {
+            const auto& b = entry.data;
+            const glm::dvec3 start(b.x1, b.y1, b.z1), end(b.x2, b.y2, b.z2);
+            const glm::dvec3 delta = end - start;
+            if (glm::dot(delta, delta) < 1e-12)
+                continue;
+            const auto count = std::max(1u, b.segments);
+            auto& out = modFrameMeshes.emplace_back();
+            out.origin = start;
+            out.vertices.reserve(6 * count);
+            auto color = ArgbToAbgr(b.color);
+            if (in.light && b.emissive < 1) {
+                const auto light =
+                    glm::clamp(glm::mix(in.light((start + end) * 0.5), glm::vec3(1), b.emissive), 0.f, 1.f);
+                for (int i = 0; i < 3; ++i) {
+                    const auto shift = 8 * i;
+                    color = (color & ~(255u << shift)) |
+                            (uint32_t(((color >> shift) & 255u) * light[i]) << shift);
+                }
+            }
+            glm::dvec3 prevLeft(0), prevRight(0), side(0);
+            for (uint32_t i = 0; i <= count; ++i) {
+                const double t = double(i) / count;
+                auto point = delta * t;
+                point.y -= 4 * b.sag * t * (1 - t);
+                auto tangent = delta;
+                tangent.y -= 4 * b.sag * (1 - 2 * t);
+                auto normal = glm::cross(tangent, in.camera - start - point);
+                if (glm::dot(normal, normal) < 1e-14)
+                    normal = glm::cross(delta, std::abs(delta.y) > std::abs(delta.x) ? glm::dvec3(1, 0, 0)
+                                                                                     : glm::dvec3(0, 1, 0));
+                if (glm::dot(normal, side) < 0)
+                    normal = -normal;
+                side = glm::normalize(normal) * (0.5 * b.width);
+                const auto left = point - side, right = point + side;
+                if (i) {
+                    auto vertex = [&](glm::dvec3 v) {
+                        out.vertices.push_back({float(v.x), float(v.y), float(v.z), color, 0, 0});
+                    };
+                    vertex(prevLeft);
+                    vertex(prevRight);
+                    vertex(right);
+                    vertex(prevLeft);
+                    vertex(right);
+                    vertex(left);
+                }
+                prevLeft = left;
+                prevRight = right;
+            }
+        }
         if (!modFrameMeshes.empty())
             in.modMeshes = &modFrameMeshes;
 
@@ -310,7 +363,26 @@ namespace perlin {
             for (const abi::MeshVertex& v : m.triangles)
                 out.vertices.push_back({static_cast<float>(v.x), static_cast<float>(v.y),
                                         static_cast<float>(v.z), ArgbToAbgr(v.color), v.u, v.v});
-            modFrameAttached.push_back(std::move(out));
+            const auto first = modFrameAttached.size();
+            for (const auto& [id, entry] : modHooks.springs) {
+                const auto& s = entry.data;
+                if (s.meshId != m.id || key != id.first + "/" + s.meshId)
+                    continue;
+                // Move the geometry for the common case of a single attachment.
+                auto& a = first == modFrameAttached.size()
+                              ? modFrameAttached.emplace_back(std::move(out))
+                              : modFrameAttached.emplace_back(modFrameAttached[first]);
+                a.entity = modLive && s.actor == modLive->Movement().RuntimeId() ? 0 : s.actor;
+                a.bone = s.bone;
+                a.offset = {s.offsetX, s.offsetY, s.offsetZ};
+                a.stiffness = s.stiffness;
+                a.damping = s.damping;
+                a.gravity = s.gravityScale;
+                a.maxAngle = glm::radians(s.maxAngleDeg);
+                a.spring = entry.motion;
+            }
+            if (first == modFrameAttached.size())
+                modFrameAttached.push_back(std::move(out));
         }
         if (!modFrameAttached.empty())
             in.attachedMeshes = &modFrameAttached;

@@ -375,6 +375,7 @@ namespace perlin::entity {
             scriptGuard.emplace(v.scope, host);
         v.hasArmR = v.hasArmL = false;
         v.hasItemR = v.hasItemL = v.hasHeadItem = false;
+        v.springBones.clear();
         const bool firstPose = packPlayer && !v.initialised;
         if (scripted) {
             molang::Scope& script = v.scope;
@@ -882,6 +883,17 @@ namespace perlin::entity {
                 armorPose.Capture(*geometry, layerWorlds);
             if (!allowCapeOnly && !posedAlready) {
                 glm::vec3 pv;
+                if (in.attachedMeshes && !v.fp) {
+                    for (const auto& attachment : *in.attachedMeshes) {
+                        if (!attachment.spring ||
+                            (attachment.entity ? attachment.entity != e.runtimeId : !e.isSelf))
+                            continue;
+                        glm::mat4 bone;
+                        if (attachable::BoneWorldFromMatrices(*geometry, layerWorlds, attachment.bone, bone,
+                                                              pv))
+                            v.springBones.emplace_back(attachment.bone, glm::translate(bone, pv));
+                    }
+                }
                 // Item anchors come from every layer that has them; the arms from the first one.
                 if (attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "rightitem", v.itemR, pv)) {
                     v.itemR = v.itemR * glm::translate(glm::mat4(1.0f), pv);

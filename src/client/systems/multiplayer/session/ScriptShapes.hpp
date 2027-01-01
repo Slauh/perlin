@@ -35,6 +35,7 @@ namespace perlin::entity {
             bool facesCamera = true;
             bool depthTest = true;
             bool backBackground = true, backText = true;
+            std::optional<bool> shadow;
         };
         // A ring at the bottom and one at the top. A cone and a pyramid close to a point.
         struct Prism {
@@ -76,6 +77,7 @@ namespace perlin::entity {
             std::optional<glm::mat3> orientation;
             bool depthTest = true;
             bool backBackground = true, backText = true;
+            std::optional<bool> shadow;
         };
         struct Drawing {
             std::vector<Segment> lines;

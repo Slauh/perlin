@@ -84,6 +84,121 @@ namespace perlin::screen {
         leftDown = f.down;
         const auto* info = selected < 0 ? nullptr : shown[selected];
         const bool editor = detail.hasSettings && s.tab == Settings;
+        auto& source = packUi.script;
+        const bool canEdit = info && (info->path.ends_with(".lua") || info->path.ends_with(".luau")) &&
+                             !info->source.ends_with(".zip") && !info->source.ends_with(".perlinmod");
+        const bool editButton = canEdit && !editor;
+        if (!source.id.empty()) {
+            const auto save = l.Action(2), back = l.Action(3);
+            if (click && back.Has(x, y))
+                source.close = true;
+            if (source.close) {
+                source.close = false;
+                if (source.discard || source.saved == source.text || source.path.empty()) {
+                    source = {};
+                    ui::TextEdit::Focused().Reset();
+                    optionsUi.signature.clear();
+                    return;
+                }
+                source.discard = true;
+                source.message = "Unsaved edits. Press Discard again to close.";
+            }
+            if (source.save || (click && save.Has(x, y))) {
+                source.save = false;
+                if (!source.path.empty() && source.Save())
+                    mm.ReloadMod(source.id);
+            }
+            const int top = l.margin + 21, left = l.margin + 36;
+            const int visible = std::max(1, (l.footer - top - 19) / 12);
+            const int row = source.Row();
+            if (source.reveal) {
+                source.first = std::clamp(source.first, row - visible + 1, row);
+                source.reveal = false;
+            }
+            source.first =
+                std::clamp(source.first - int(in.wheel), 0, std::max(0, int(source.lines.size()) - visible));
+            const auto face = ui::draw::FaceFromFamily("minecraft", 8, false, false);
+            const int available = w - left - l.margin - 5;
+            auto skip = [&](int i) {
+                if (i != row)
+                    return size_t(0);
+                auto line = source.Line(i);
+                size_t at = std::min(source.cursor - source.lines[i], line.size());
+                size_t start = at > size_t(std::max(1, available)) ? at - available : 0;
+                while (start < at &&
+                       ((line[start] & 0xc0) == 0x80 ||
+                        ui::draw::ExactStringWidth(face, line.substr(start, at - start)) > available - 14))
+                    ++start;
+                return start;
+            };
+            if (click && x >= l.margin && x < l.end && y >= top && y < top + visible * 12) {
+                int i = std::min(int(source.lines.size()) - 1, source.first + int(y - top) / 12);
+                auto line = source.Line(i);
+                size_t start = skip(i), at = start;
+                while (at < line.size()) {
+                    size_t next = at + 1;
+                    while (next < line.size() && (line[next] & 0xc0) == 0x80)
+                        ++next;
+                    if (ui::draw::ExactStringWidth(face, line.substr(start, next - start)) > x - left + 2)
+                        break;
+                    at = next;
+                }
+                source.cursor = source.lines[i] + at;
+            }
+            std::string status = source.message;
+            if (status.empty() || status == "Saved") {
+                if (info && source.id == info->name && !info->error.empty())
+                    status = info->error;
+                else if (status.empty())
+                    status = "Ctrl+S to save";
+            }
+            size_t pos, a, z;
+            ui::TextEdit::Focused().State(source.text, pos, a, z);
+            if (pos != source.cursor)
+                a = z = source.cursor;
+            std::string key = "luau|" + source.id + "|" + status + "|" + std::to_string(source.cursor) + "|" +
+                              std::to_string(source.first) + "|" + std::to_string(w) + "|" +
+                              std::to_string(h) + "|" + std::to_string(a) + "|" + std::to_string(z) + "|" +
+                              std::to_string(source.revision);
+            if (optionsUi.signature != key || !hud.Overlay().HasOverlay()) {
+                optionsUi.signature = std::move(key);
+                ui::SceneDoc doc;
+                doc.scene.theme = ui::Theme::Options;
+                ui::SceneBuilder b(doc.scene.nodes);
+                kit::Dim(b, w, h, 180);
+                FrameBox(b, {l.margin, l.margin, w - 2 * l.margin, l.footer - l.margin - 4}, "#11151bf8");
+                Text(b, l.margin + 6, l.margin + 6, w - 2 * l.margin - 12,
+                     source.id + "   /   Luau" + (source.text == source.saved ? "" : "   *"));
+                for (int j = 0; j < visible && j + source.first < int(source.lines.size()); ++j) {
+                    int i = source.first + j, py = top + 12 * j;
+                    if (i == row)
+                        kit::Rect(b, l.margin + 2, py - 2, w - 2 * l.margin - 4, 12, "#243043");
+                    Text(b, l.margin + 2, py, 29, std::to_string(i + 1), "#94a7bf", false, true);
+                    auto start = skip(i);
+                    auto line = source.Line(i).substr(start, std::max(1, available));
+                    auto base = source.lines[i] + start;
+                    const auto pixel = [&](size_t p) {
+                        return left +
+                               int(ui::draw::ExactStringWidth(
+                                   face, line.substr(0, std::clamp(p, base, base + line.size()) - base)));
+                    };
+                    if (a < z && z > base && a < base + line.size()) {
+                        int first = std::min(l.end - 5, pixel(a)), last = std::min(l.end - 5, pixel(z));
+                        kit::Rect(b, first, py - 1, last - first, 10, "#365c90");
+                    }
+                    Text(b, left, py, available, std::string(line), "#eef4ff");
+                    if (i == row)
+                        kit::Rect(b, pixel(source.cursor), py - 1, 1, 10, "#ffffff");
+                }
+                Text(b, l.margin + 6, l.footer - 16, w - 2 * l.margin - 12, status, "#bbd6fc");
+                Button(b, save, "scriptSave", "Save", source.path.empty());
+                Button(b, back, "scriptBack", source.discard ? "Discard" : "Back");
+                SubmitPackOverlay(hud, doc, "mods");
+            }
+            hud.Overlay().MouseMove(x, y);
+            hud.UpdateOverlay(f.fbW, f.fbH, services.options.guiScale);
+            return;
+        }
         if (!s.editing.empty() && (!editor || s.editing != id))
             CloseModEditor();
         if (!s.target.empty() && (!info || id != s.target || info->requested != s.requested))
@@ -336,6 +451,12 @@ namespace perlin::screen {
                 return;
             }
             if (info) {
+                if (l.Action(1).Has(x, y) && editButton) {
+                    close();
+                    ui::TextEdit::Focused().Reset();
+                    source.Open(id, info->path);
+                    return;
+                }
                 if (l.Action(1).Has(x, y) && editor)
                     ask(Reset);
                 if (l.Action(2).Has(x, y) && info->enabled) {
@@ -557,7 +678,11 @@ namespace perlin::screen {
                      "#b4b7bf");
             }
             Button(b, l.Action(0), "mdopen", l.button < 94 ? "Mods Folder" : "Open Mods Folder");
-            Button(b, l.Action(1), "mdreset", l.button < 85 ? "Reset" : "Reset Settings", !editor);
+            Button(b, l.Action(1), "mdreset",
+                   editButton      ? "Edit Script"
+                   : l.button < 85 ? "Reset"
+                                   : "Reset Settings",
+                   !editor && !editButton);
             Button(b, l.Action(2), "mdreload", "Reload Mod", !detail.toggleEnabled || !info);
             Button(b, l.Action(3), "mddone", i18n::TrOr("gui.done", "Done"));
             if (s.popup == Sort) {

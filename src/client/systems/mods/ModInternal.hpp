@@ -17,6 +17,7 @@
 #include "host/PluginCore.hpp"
 #include "host/PluginDependencies.hpp"
 #include "host/WasmRuntime.hpp"
+#include "host/LuauRuntime.hpp"
 
 namespace perlin::mods {
     namespace fs = std::filesystem;
@@ -29,6 +30,11 @@ namespace perlin::mods {
 
     inline thread_local const void* tlsPlugin = nullptr;
     inline constexpr const char* kRevoked = "plugin revoked";
+
+    inline bool IsLuau(const fs::path& path) {
+        const auto ext = path.extension();
+        return ext == ".lua" || ext == ".luau";
+    }
 
     // Where a manifest says the plugin is, kept until the file changes.
     struct ManifestFile {
@@ -147,6 +153,13 @@ namespace perlin::mods {
         std::mutex gate;
 
         std::unique_ptr<WasmInstance> instance;
+        std::unique_ptr<LuauRuntime> script;
+        void Interrupt() {
+            if (script)
+                script->Interrupt();
+            if (instance)
+                instance->Interrupt();
+        }
         std::string arch;
         uint32_t apiRevision = kDefaultApiRevision;
         GuestExports exports;

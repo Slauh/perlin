@@ -16,6 +16,7 @@ perlin_test_program(perlin_mods_tests SOURCES
     tests/mods/mod_slots_test.cpp
     tests/mods/mod_target_selftest.cpp
     tests/mods/mod_selftest.cpp
+    tests/mods/mod_luau_test.cpp
     tests/mods/mod_scope_test.cpp
     tests/mods/native_code_selftest.cpp)
 if(PERLIN_WASM3)

@@ -42,8 +42,8 @@ namespace perlin::mods {
         std::lock_guard gateLock(mod.gate);
         if (mod.revoked)
             return INT32_MIN;
-        CallContext ctx{mod.name, mod.job.snapshot ? 0u : mod.permissions, mod.storage, &mod,
-                        mod.apiRevision};
+        CallContext ctx{mod.name, mod.job.snapshot ? 0u : mod.permissions, mod.storage, &mod, mod.apiRevision,
+                        outCap};
         const auto opId = static_cast<abi::Op>(op);
         // Background guests must never enter live game services or a batch that can bypass this filter.
         if (const auto& snapshot = mod.job.snapshot) {
@@ -72,7 +72,8 @@ namespace perlin::mods {
         constexpr size_t taskHeaderBytes = sizeof(abi::AsyncWork::id) + sizeof(uint32_t);
         if (opId == abi::Op::AsyncTaskSubmit && inLen > kMaxTaskInputBytes + taskHeaderBytes)
             return static_cast<int32_t>(abi::Status::BadArguments);
-        if (opId == abi::Op::AudioVoiceStart && outCap < sizeof(uint64_t))
+        if ((opId == abi::Op::AudioVoiceStart || opId == abi::Op::GpuTargetCreate) &&
+            outCap < sizeof(uint64_t))
             return -(abi::kNeedMoreBase + static_cast<int32_t>(sizeof(uint64_t)));
         // The apply batch has a fixed-size reply; reject undersized buffers before
         // invoking any operation so the SDK's resize/retry cannot repeat mutations.

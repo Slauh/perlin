@@ -158,17 +158,18 @@ namespace perlin {
             const bool dropIsCape = wardrobePanel
                                         ? pause.wardrobe.panel.tab == screen::wardrobe_ui::Tab::Capes
                                         : str::Lower(src.filename().string()).contains("cape");
-            const char* sub = onWardrobe         ? (dropIsCape ? "capes" : "skins")
-                              : ext == ".mcpack" ? "texturepacks"
-                              : ext == ".wasm" || ext == ".perlinmod" || onMods ? "mods"
-                              : onShaders                                       ? "shaderpacks"
-                                                                                : "texturepacks";
+            const char* sub =
+                onWardrobe         ? (dropIsCape ? "capes" : "skins")
+                : ext == ".mcpack" ? "texturepacks"
+                : ext == ".wasm" || ext == ".luau" || ext == ".lua" || ext == ".perlinmod" || onMods ? "mods"
+                : onShaders ? "shaderpacks"
+                            : "texturepacks";
             if (ext == ".perlinreplay") {
                 replayLibrary.Import(dropped);
                 continue;
             }
-            if (!onWardrobe && ext != ".wasm" && ext != ".zip" && ext != ".mcpack" && ext != ".perlinmod" &&
-                !fsys::is_directory(src, e))
+            if (!onWardrobe && ext != ".lua" && ext != ".luau" && ext != ".wasm" && ext != ".zip" &&
+                ext != ".mcpack" && ext != ".perlinmod" && !fsys::is_directory(src, e))
                 continue;
             fsys::path destDir = fsys::path(paths::DataDir()) / sub;
             if (ext == ".wasm")

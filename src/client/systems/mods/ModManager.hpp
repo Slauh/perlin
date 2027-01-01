@@ -88,6 +88,7 @@ namespace perlin::mods {
         void* user = nullptr;
 
         uint32_t apiRevision = 0;
+        uint32_t outputCapacity = UINT32_MAX;
     };
 
     using OpHandler = std::function<abi::Status(CallContext&, abi::Reader&, abi::Writer&)>;

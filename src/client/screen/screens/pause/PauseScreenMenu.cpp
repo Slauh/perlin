@@ -41,7 +41,7 @@ namespace perlin::screen {
         case pause_view::kOptions:
             return optionsUi.page == options_page::kMain && (panel.focused || panel.profiles.naming);
         case pause_view::kMods:
-            return packUi.browser.focused;
+            return packUi.browser.focused || !packUi.script.path.empty();
         case pause_view::kWardrobe:
             return wardrobe.panel.Typing();
         case pause_view::kScreenshots:
@@ -344,6 +344,35 @@ namespace perlin::screen {
                 if (view == pause_view::kMods) {
                     auto& b = packUi.browser;
                     const bool escape = !t.character && t.key == Key::Escape;
+                    auto& source = packUi.script;
+                    if (!source.id.empty()) {
+                        if (escape)
+                            source.close = true;
+                        else if (!t.character && t.ctrl && t.key == 'S')
+                            source.save = true;
+                        else if (!source.path.empty()) {
+                            source.discard = false;
+                            source.message.clear();
+                            auto& edit = ui::TextEdit::Focused();
+                            if (!t.character && (t.key == Key::Up || t.key == Key::Down))
+                                source.Vertical(t.key == Key::Up ? -1 : 1);
+                            else if (!t.character && (t.key == Key::Enter || t.key == Key::Tab)) {
+                                size_t pos, begin, end;
+                                edit.State(source.text, pos, begin, end);
+                                if (pos != source.cursor)
+                                    begin = end = source.cursor;
+                                std::string insert = t.key == Key::Enter ? "\n" : "    ";
+                                if (source.text.size() + insert.size() <= source.limit) {
+                                    edit.ReplaceRange(source.text, source.cursor, begin, end, insert);
+                                    source.Index();
+                                }
+                            } else if (edit.Apply(
+                                           t, source.text, source.cursor,
+                                           ui::TextLimits{.maxBytes = source.limit, .multiline = true}))
+                                source.Index();
+                        }
+                        continue;
+                    }
                     if (b.popup != mod_panel::None || b.dropdown >= 0) {
                         if (escape)
                             b.Dismiss();

@@ -178,6 +178,33 @@ namespace perlin {
     void ModHost::ModActorsState::RegisterPieces(ModHost& host) {
         auto& scope = host.scope;
 
+        scope.Register(Op::ClientHologramSet, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            auto h = r.read<abi::ClientHologramSetRequest>().hologram;
+            if (!r.Ok() || r.Remaining() || h.id.empty() || h.id.size() > 128 || h.text.size() > 4096 ||
+                !mods::Finite(h.x, h.y, h.z, h.maxDistance) || !GoodScale(h.scale) || h.maxDistance < 0)
+                return Status::BadArguments;
+            std::lock_guard lock(mutex);
+            if (!holograms.Has(ctx.plugin, h.id) && holograms.Count(ctx.plugin) >= kMostPieces)
+                return Status::Failed;
+            const auto id = h.id;
+            holograms.Set(ctx.plugin, id, std::move(h), std::chrono::steady_clock::time_point::max());
+            return Status::Ok;
+        });
+        scope.Register(Op::ClientHologramRemove, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto id = r.str();
+            if (!r.Ok() || r.Remaining() || id.empty())
+                return Status::BadArguments;
+            std::lock_guard lock(mutex);
+            return holograms.Erase(ctx.plugin, id) ? Status::Ok : Status::NotFound;
+        });
+        scope.Register(Op::ClientHologramClear, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            if (r.Remaining())
+                return Status::BadArguments;
+            std::lock_guard lock(mutex);
+            holograms.Drop(ctx.plugin);
+            return Status::Ok;
+        });
+
         scope.Register(Op::WorldTextSet, [this, &host](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             auto in = r.read<abi::WorldTextSetRequest>().text;
             const auto until = mods::LeaseEnd(mods::OverrideNow(), in.ticks);
@@ -488,6 +515,20 @@ namespace perlin {
                 out.actor = text.actor == self ? 0 : text.actor;
             out.maxDistance = text.maxDistance;
             state.frameTexts.push_back(std::move(out));
+        });
+        state.holograms.Each([&](const std::string&, const std::string&, const abi::WorldHologram& h) {
+            if (h.text.empty())
+                return;
+            auto& out = state.frameTexts.emplace_back();
+            out.label.text = h.text;
+            out.label.at = {h.x, h.y, h.z};
+            out.label.scale = h.scale;
+            out.label.colour = mods::RendererColour(h.color);
+            out.label.background = mods::RendererColour(h.backgroundColor);
+            out.label.shadow = h.shadow;
+            if (!h.billboard)
+                out.label.orientation = mods::Facing(0, 0);
+            out.maxDistance = h.maxDistance;
         });
         if (!state.frameTexts.empty())
             in.modTexts = &state.frameTexts;

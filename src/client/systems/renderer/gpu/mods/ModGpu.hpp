@@ -97,6 +97,8 @@ namespace perlin::gpu {
             std::set<std::string> reported;
         };
         struct PendingRead {
+            std::shared_ptr<TargetCapture> capture;
+            uint32_t rowBytes = 0, pitch = 0, height = 0;
             std::string plugin;
             uint32_t tag = 0, id = 0;
             uint64_t size = 0;

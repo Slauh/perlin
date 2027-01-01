@@ -222,6 +222,19 @@ namespace perlin::entity {
                            glm::vec3(scale / 16.0f) * (style ? style->scale : glm::vec3(1.0f)) * v.axisScale);
         if (!classicLook)
             model = glm::translate(model, glm::vec3(0.0f, bedrock::kModelLift, 0.0f));
+        if (in.attachedMeshes && !fpModel && !dollModel && !shadowOnlyPass && !v.springBones.empty()) {
+            for (const auto& a : *in.attachedMeshes) {
+                if (!a.spring || (a.entity ? a.entity != e.runtimeId : !e.isSelf))
+                    continue;
+                for (const auto& [name, bone] : v.springBones) {
+                    if (name != a.bone)
+                        continue;
+                    // Posed geometry is in pixels, entity meshes and offsets use blocks.
+                    a.anchorModel = glm::translate(glm::scale(model * bone, glm::vec3(16)), a.offset);
+                    break;
+                }
+            }
+        }
         glm::vec3 light(1.0f);
         if (in.light)
             light = in.light(v.pos + glm::dvec3(0.0, 1.0, 0.0));

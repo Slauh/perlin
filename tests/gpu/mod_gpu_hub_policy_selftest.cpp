@@ -160,3 +160,50 @@ TEST(ModGpuHubPolicy, OwnsSubmittedBytesAfterImportReturns) {
     hub.DropPlugin("ownership");
     hub.RendererDown();
 }
+
+TEST(ModGpuHubPolicy, TargetsAreOwnedAndCaptureSurvivesWireRetry) {
+    using namespace perlin::gpu;
+    auto& hub = ModGpuHub::Instance();
+    hub.RendererDown();
+    hub.RendererUp({});
+    ModTextureDesc d;
+    d.name = "preview";
+    d.width = 3;
+    d.height = 2;
+    uint64_t handle = 0;
+    ASSERT_EQ(hub.CreateTarget("owner", d, true, handle), HubStatus::Ok);
+    std::vector<ModOp> ops;
+    hub.Drain(ops);
+    ASSERT_EQ(ops.size(), 2u);
+    EXPECT_EQ(ops[0].id, handle);
+    EXPECT_EQ(ops[1].id, handle + 1);
+    EXPECT_TRUE(ops[0].clearColor);
+    EXPECT_TRUE(ModFormatIsDepth(ops[1].texture.format));
+    EXPECT_EQ(hub.Destroy("owner", ModResource::Texture, handle + 1), HubStatus::BadArguments);
+    EXPECT_EQ(hub.DestroyTarget("other", handle), HubStatus::NotFound);
+    std::vector<uint8_t> pixels;
+    EXPECT_EQ(hub.CaptureTarget("other", handle, 28, pixels), HubStatus::NotFound);
+    EXPECT_EQ(hub.CaptureTarget("owner", handle, 28, pixels), HubStatus::Unavailable);
+    EXPECT_EQ(hub.CaptureTarget("owner", handle, 28, pixels), HubStatus::Unavailable);
+    ops.clear();
+    hub.Drain(ops);
+    ASSERT_EQ(ops.size(), 1u);
+    ASSERT_TRUE(ops.front().capture);
+    hub.FinishCapture(ops.front().capture, std::vector<uint8_t>(24, 93));
+    EXPECT_EQ(hub.CaptureTarget("owner", handle, 4, pixels), HubStatus::Ok);
+    EXPECT_EQ(pixels.size(), 24u);
+    pixels.clear();
+    EXPECT_EQ(hub.CaptureTarget("owner", handle, 28, pixels), HubStatus::Ok);
+    EXPECT_EQ(pixels, std::vector<uint8_t>(24, 93));
+    EXPECT_EQ(hub.DestroyTarget("owner", handle), HubStatus::Ok);
+    EXPECT_EQ(hub.DestroyTarget("owner", handle), HubStatus::NotFound);
+    EXPECT_EQ(hub.CaptureTarget("owner", handle, 28, pixels), HubStatus::NotFound);
+    ops.clear();
+    hub.Drain(ops);
+    ASSERT_EQ(ops.size(), 2u);
+    EXPECT_EQ(ops[0].kind, ModOp::Kind::Destroy);
+    EXPECT_EQ(ops[1].kind, ModOp::Kind::Destroy);
+    d.width = 0;
+    EXPECT_EQ(hub.CreateTarget("owner", d, false, handle), HubStatus::BadArguments);
+    hub.RendererDown();
+}

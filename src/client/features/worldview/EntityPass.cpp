@@ -51,6 +51,10 @@ namespace perlin::worldview {
         entity::EntityRenderer::FrameIn ein = BuildEntityFrameIn(f, stage, firstPerson);
         AttachBlockCracks(f, stage, ein);
         AttachEntityLighting(f, stage, entityLevel, ein);
+        modHost.PrepareModRender(ein);
+        modHost.PrepareModCull(ein);
+        modHost.PrepareModPerformance(ein);
+        modHost.PrepareModActors(ein);
         modHost.PrepareModScene(ein);
         TickParticles(f, stage, entityLevel, ein, entities);
         {
@@ -188,10 +192,6 @@ namespace perlin::worldview {
             if (!modHost.modAdv.frameLines.empty() && !(replayStudio.HidesHud()))
                 ein.modLines = &modHost.modAdv.frameLines;
         }
-        modHost.PrepareModRender(ein);
-        modHost.PrepareModCull(ein);
-        modHost.PrepareModPerformance(ein);
-        modHost.PrepareModActors(ein);
         ein.providerElytra = options.providerElytra;
         ein.capePhysics = options.capePhysics == "shoulder" ? 2 : options.capePhysics == "off" ? 0 : 1;
         describeOwnPlayer(f, ein);

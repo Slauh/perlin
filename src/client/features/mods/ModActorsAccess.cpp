@@ -163,6 +163,7 @@ namespace perlin {
         state.names.Drop(plugin);
         state.materials.Drop(plugin);
         state.texts.Drop(plugin);
+        state.holograms.Drop(plugin);
         state.items.Drop(plugin);
         state.handAxes.Drop(plugin);
         state.paperDoll.Drop(plugin);

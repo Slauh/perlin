@@ -389,7 +389,7 @@ namespace perlin {
             attachable::GeometryLibrary library;
             library.Load(skin->model.json);
             if (const attachable::Geometry* model = library.Find(skin->model.name)) {
-                modelArms.emplace();
+                modelArms.emplace(std::array<ArmModel, 2>{});
                 for (const bool right : {true, false}) {
                     attachable::ModelArm arm = attachable::ArmOfModel(*model, right);
                     ArmModel& drawn = (*modelArms)[right ? 0 : 1];

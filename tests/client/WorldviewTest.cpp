@@ -1,3 +1,6 @@
+#include "../support/TempDirectory.hpp"
+#include "../support/TestData.hpp"
+#include <fstream>
 #include "client/features/worldview/GameTick.hpp"
 #include "client/systems/multiplayer/java/GameSession.hpp"
 #include "client/systems/multiplayer/bedrock/GameSession.hpp"
@@ -398,5 +401,65 @@ namespace perlin::test {
         std::optional<entity::Entity> doll;
         r.playerView.update(f, 0, doll);
         EXPECT_TRUE(f.self->Has(entity::flag::Onfire)) << "a burning player shows its fire";
+    }
+}
+
+namespace perlin::test {
+    TEST(Worldview, Revision29SharedGuestHandlers) {
+        TempDirectory dir;
+        for (const auto& [name, ext] : {std::pair{"script", ".luau"}, std::pair{"module", ".wasm"}}) {
+            auto folder = dir.Path() / name;
+            std::filesystem::create_directory(folder);
+            const auto file = std::string("main") + ext;
+            std::filesystem::copy_file(testData(std::string("mods/data/plugins/revision29") + ext),
+                                       folder / file);
+            std::ofstream(folder / "manifest.json")
+                << R"({"main":")" << file << R"(","permissions":["gpu","control"]})";
+        }
+        auto rig = std::make_unique<Rig>();
+        auto& host = rig->modHost;
+        auto& manager = host.deps.manager;
+        auto& hub = host.deps.gpuHub;
+        host.SetupMods();
+        hub.RendererUp({});
+        const auto mask = std::to_string(uint32_t(abi::Permission::Control) | uint32_t(abi::Permission::Gpu));
+        manager.SetApproved({"script=" + mask, "module=" + mask});
+        manager.Start(dir.Path().string());
+        manager.Update();
+        const auto guests = manager.List();
+        struct Cleanup {
+            mods::ModManager& manager;
+            gpu::ModGpuHub& hub;
+            ~Cleanup() {
+                manager.Stop();
+                manager.SetDisabled({});
+                manager.SetApproved({});
+                hub.RendererDown();
+            }
+        } cleanup{manager, hub};
+        ASSERT_EQ(guests.size(), 2u);
+        for (const auto& guest : guests)
+            EXPECT_EQ(guest.state, "running") << guest.name << ": " << guest.error;
+        EXPECT_EQ(host.modHooks.springs.size(), 2u);
+        EXPECT_EQ(host.modHooks.beams.size(), 2u);
+        manager.SetDisabled({"script"});
+        manager.Update();
+        ASSERT_EQ(host.modHooks.springs.size(), 1u);
+        EXPECT_EQ(host.modHooks.springs.begin()->first.first, "module");
+        abi::EntityMeshData mesh;
+        mesh.id = "x";
+        mesh.triangles.resize(3);
+        host.modHooks.attachedMeshes["module/x"] = {ModHost::TimePoint::max(), mesh};
+        entity::EntityRenderer::FrameIn frame{};
+        host.PrepareModRender(frame);
+        host.PrepareModActors(frame);
+        ASSERT_TRUE(frame.modTexts && frame.modTexts->size() == 1);
+        EXPECT_EQ(frame.modTexts->front().label.text, "A");
+        EXPECT_EQ(frame.modTexts->front().label.shadow, true);
+        ASSERT_TRUE(frame.modMeshes && frame.modMeshes->size() == 1);
+        EXPECT_EQ(frame.modMeshes->front().vertices.size(), 18u);
+        ASSERT_TRUE(frame.attachedMeshes && frame.attachedMeshes->size() == 1);
+        EXPECT_EQ(frame.attachedMeshes->front().bone, "head");
+        EXPECT_EQ(frame.attachedMeshes->front().entity, 9u);
     }
 }

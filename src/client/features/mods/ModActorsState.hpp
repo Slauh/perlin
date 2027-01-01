@@ -36,6 +36,7 @@ namespace perlin {
         mods::OwnedValues<uint64_t, abi::NameTagStyle> names;
         mods::OwnedValues<Target, abi::ActorMaterial> materials;
         mods::OwnedValues<std::string, abi::WorldText> texts;
+        mods::OwnedValues<std::string, abi::WorldHologram> holograms;
         mods::OwnedValues<std::string, abi::WorldItem> items;
         mods::OwnedValues<int, abi::HandAxes> handAxes;
         mods::OwnedValues<int, PaperDollTune> paperDoll;

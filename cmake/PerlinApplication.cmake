@@ -87,6 +87,8 @@ else()
 endif()
 
 target_compile_features(Perlin PRIVATE cxx_std_23)
+target_link_libraries(Perlin PRIVATE perlin_luau)
+set_property(TARGET perlin_luau PROPERTY CXX_SCAN_FOR_MODULES OFF)
 # Java Edition server addresses resolve _minecraft._tcp SRV records, as ServerAddress does.
 if(WIN32 AND NOT PERLIN_UWP)
     target_link_libraries(Perlin PRIVATE dnsapi)
