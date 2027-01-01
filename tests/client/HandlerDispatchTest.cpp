@@ -1063,6 +1063,28 @@ namespace {
         }
     }
 
+    // CubeCraft sends the held stack with the name of an anvil slot. Without its new ID it cannot be put down.
+    TEST(HandlerDispatch, HeldStackFollowsTheServerWhateverItsContainerIsCalled) {
+        using namespace perlin;
+        using C = proto::ContainerSlotType;
+        const auto uiWindow = static_cast<int>(proto::WindowIDVarint::Ui);
+        InventoryRig rig;
+        rig.Open(proto::WindowType::Container);
+        rig.Store(1, C::Container, 4, 3, 42);
+        rig.session.Inventory().ClickSlot(inventory::kChest0 + 4, false);
+        ASSERT_EQ(rig.requests.size(), 1);
+        proto::ItemStackResponsePacket reply;
+        reply.responses.push_back(test::Accepted(rig.session.Carried().inventory, rig.requests[0]));
+        Inject(rig.session, reply);
+        rig.Store(uiWindow, C::AnvilInput, 0, 3, 77);
+        EXPECT_EQ(rig.session.Carried().inventory.cursor.count, 3);
+        rig.requests.clear();
+        rig.session.Inventory().ClickSlot(inventory::kChest0 + 5, false);
+        ASSERT_EQ(rig.requests.size(), 1);
+        ASSERT_EQ(rig.requests[0].actions.size(), 1);
+        EXPECT_EQ(rig.requests[0].actions[0].source.stackId, 77);
+    }
+
     TEST(HandlerDispatch, QuickMoveNamesTheSplitStacks) {
         using namespace perlin;
         using C = proto::ContainerSlotType;

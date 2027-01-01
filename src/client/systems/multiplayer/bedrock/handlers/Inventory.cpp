@@ -160,8 +160,9 @@ namespace perlin {
             const session::ItemStackInfo info = ConvertItemStack(items[i]);
             if (uiWindow) {
                 int addr = -1;
+                // In a slot update of this window only the number counts. CubeCraft names the container wrongly.
                 if (type == ContainerSlotType::Cursor ||
-                    (window == WindowIDVarint::Ui && !container && slot == 0))
+                    (window == WindowIDVarint::Ui && !whole && slot == 0))
                     addr = inventory::kCursor;
                 else if (const int input = inventory::CraftingInputAddress(slot);
                          input >= 0 &&
@@ -359,6 +360,8 @@ namespace perlin {
                             ++items.itemSlotRevisions[slot];
                         }
                     }
+                    if (before && resolved && (before->journal.changed & listed).none())
+                        Log("inventory", "request {} accepted, but the server changed nothing", r.requestId);
                     if (resolved)
                         items.DropUnlistedPredictions(r.requestId, listed);
                     items.RecomputeOutput();
