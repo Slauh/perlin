@@ -727,6 +727,7 @@ namespace perlin::screen {
         if ((options.betterUiAnimations || hud->Overlay().ScreenTravels()) && !replayingDolls)
             screenDolls.emplace_back(actor, x, y, scale, clip);
         hud->Overlay().PanelPose().Transform(x, y, scale, clip.data());
+        const frame::NoteScope note("player in a menu");
         entityRenderer.RenderDoll(actor, in, x, y, scale, clip.data());
     }
 
@@ -1065,7 +1066,10 @@ namespace perlin::screen {
             worldVolumes.Paint(*frame, draw);
         };
         hud->Overlay().SetVolumePainter(paint);
-        hud->Render();
+        {
+            const frame::NoteScope note("interface drawing");
+            hud->Render();
+        }
         hud->Overlay().SetVolumePainter({});
         if (renderer)
             worldVolumes.EndFrame(*renderer, f.frameStart);
