@@ -87,8 +87,18 @@ else()
 endif()
 
 target_compile_features(Perlin PRIVATE cxx_std_23)
-target_link_libraries(Perlin PRIVATE perlin_luau)
+# Only the client embeds Luau. Standalone Perlite also uses PerlinApiPackage.
+if(NOT EXISTS "${PERLIN_API_DIR}/cmake/PerlinLuau.cmake" OR
+   NOT EXISTS "${PERLIN_API_DIR}/host/LuauRuntime.cpp")
+    message(FATAL_ERROR "The SDK at ${PERLIN_API_DIR} lacks the revision 29 Luau host. "
+        "Update the checkout or clear PERLIN_API_SOURCE_DIR and PERLIN_API_TAG to use the pinned SDK.")
+endif()
+include("${PERLIN_API_DIR}/cmake/PerlinLuau.cmake")
+if(NOT TARGET perlin_luau)
+    message(FATAL_ERROR "${PERLIN_API_DIR}/cmake/PerlinLuau.cmake did not define perlin_luau")
+endif()
 set_property(TARGET perlin_luau PROPERTY CXX_SCAN_FOR_MODULES OFF)
+target_link_libraries(Perlin PRIVATE perlin_luau)
 # Java Edition server addresses resolve _minecraft._tcp SRV records, as ServerAddress does.
 if(WIN32 AND NOT PERLIN_UWP)
     target_link_libraries(Perlin PRIVATE dnsapi)
