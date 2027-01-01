@@ -79,6 +79,21 @@ namespace perlin::gpu {
             const auto p = plugins.find(r.plugin);
             if (p == plugins.end())
                 continue;
+            if (r.capture) {
+                const auto t = p->second.textures.find(r.id);
+                if (t == p->second.textures.end() || !t->second.handle)
+                    continue;
+                gpu.Transition(list, t->second.handle, conduit::state::copy_src);
+                conduit::buffer_texture_copy copy;
+                copy.buffer_row_pitch = r.pitch;
+                copy.width = t->second.width;
+                copy.height = r.height;
+                list.copy_texture_to_buffer(r.staging, t->second.handle,
+                                            std::span<const conduit::buffer_texture_copy>(&copy, 1));
+                r.copied = true;
+                r.issuedFrame = gpu.Dev().frame_number();
+                continue;
+            }
             const auto it = p->second.buffers.find(r.id);
             if (it == p->second.buffers.end())
                 continue;

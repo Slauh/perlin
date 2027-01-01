@@ -597,11 +597,51 @@ namespace perlin::entity {
         outlineMeshes.clear();
     }
 
+    // Implicit damping keeps the response stable when frame times vary.
+    static glm::mat4 SpringModel(const EntityRenderer::FrameIn::AttachedMesh& m, double time) {
+        auto& state = *m.spring;
+        glm::mat4 model = *m.anchorModel;
+        const glm::dvec3 pos(model[3]);
+        const double elapsed = time - state.time;
+        const auto delta = pos - state.previous;
+        if (state.time < 0 || elapsed < 0 || elapsed > 0.25 || glm::dot(delta, delta) > 16) {
+            state.bend = state.velocity = glm::dvec3(0);
+        } else if (elapsed > 0) {
+            const int steps = static_cast<int>(std::ceil(elapsed * 120));
+            const double dt = elapsed / steps;
+            const glm::dvec3 down = -glm::dvec3(model[1]);
+            const glm::dvec3 gravity(0, -9.81 * m.gravity, 0);
+            state.velocity -= glm::cross(down, delta) * 12.0;
+            for (int i = 0; i < steps; ++i) {
+                // A small rotation moves the tip by the cross product of bend and rest direction.
+                const auto torque = glm::cross(down + glm::cross(state.bend, down), gravity);
+                state.velocity = (state.velocity + dt * (torque - double(m.stiffness) * state.bend)) /
+                                 (1 + dt * (m.damping + dt * m.stiffness));
+                state.bend += state.velocity * dt;
+                const double angle = glm::length(state.bend);
+                if (angle > m.maxAngle) {
+                    const auto axis = state.bend / angle;
+                    state.bend = axis * double(m.maxAngle);
+                    state.velocity -= axis * std::max(0.0, glm::dot(axis, state.velocity));
+                }
+            }
+        }
+        state.time = time;
+        state.previous = pos;
+        const double angle = glm::length(state.bend);
+        if (angle > 1e-6) {
+            const auto origin = model[3];
+            model = glm::rotate(glm::mat4(1), float(angle), glm::vec3(state.bend / angle)) * model;
+            model[3] = origin;
+        }
+        return model;
+    }
+
     void EntityRenderer::DrawAttachedMeshes(const std::vector<Entity>& entities, const FrameIn& in) {
         if (!in.attachedMeshes)
             return;
         for (const FrameIn::AttachedMesh& m : *in.attachedMeshes) {
-            if (m.vertices.size() < 3)
+            if (m.vertices.size() < 3 || (m.spring && !m.anchorModel))
                 continue;
             const Entity* target = nullptr;
             for (const Entity& e : entities)
@@ -656,6 +696,8 @@ namespace perlin::entity {
             model[1] = glm::vec4(glm::vec3(up), 0.0f);
             model[2] = glm::vec4(glm::vec3(forward), 0.0f);
             model[3] = glm::vec4(glm::vec3(origin), 1.0f);
+            if (m.spring)
+                model = SpringModel(m, in.time);
             std::copy_n(&model[0][0], 16, draw.model);
             renderer->UiSubmit(UiLayer::World, draw);
         }

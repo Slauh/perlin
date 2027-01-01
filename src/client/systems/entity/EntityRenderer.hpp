@@ -243,7 +243,16 @@ namespace perlin::entity {
             };
             const std::vector<ModItem>* modItems = nullptr;
 
+            struct SpringMotion {
+                glm::dvec3 previous{0}, bend{0}, velocity{0};
+                double time = -1;
+            };
             struct AttachedMesh {
+                std::shared_ptr<SpringMotion> spring;
+                std::string bone;
+                glm::vec3 offset{0};
+                float stiffness = 0, damping = 0, gravity = 0, maxAngle = 0;
+                mutable std::optional<glm::mat4> anchorModel;
                 std::vector<UiVertex> vertices;
                 uint64_t entity = 0;
                 int anchor = 0;

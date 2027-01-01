@@ -382,17 +382,32 @@ namespace perlin::gpu {
             break;
         }
         case ModOp::Kind::BufferRead: {
-            const auto it = res.buffers.find(op.id);
-            if (it == res.buffers.end() || op.offset + op.size > it->second.size) {
-                Report(op.plugin, "GpuBufferRead: bad buffer or range");
-                break;
+            PendingRead r;
+            if (op.capture) {
+                const auto t = res.textures.find(op.id);
+                if (t == res.textures.end() || !t->second.handle) {
+                    hub.FinishCapture(op.capture, {});
+                    break;
+                }
+                const auto& texture = t->second;
+                const auto alignment = std::max(1u, gpu.Caps().limits.copy_row_pitch_alignment);
+                r.rowBytes = texture.width * conduit::get_format_info(texture.format).bytes_per_block;
+                r.pitch = (r.rowBytes + alignment - 1) / alignment * alignment;
+                r.height = texture.height;
+                r.capture = op.capture;
+                op.size = uint64_t(r.pitch) * r.height;
+            } else {
+                const auto it = res.buffers.find(op.id);
+                if (it == res.buffers.end() || op.offset + op.size > it->second.size) {
+                    Report(op.plugin, "GpuBufferRead: bad buffer or range");
+                    break;
+                }
             }
             conduit::buffer_desc bd;
             bd.size = AlignUp64(op.size, 4);
             bd.usage = conduit::buffer_usage::copy_dst;
             bd.memory = conduit::memory_class::readback;
             bd.name = "mod readback";
-            PendingRead r;
             r.plugin = op.plugin;
             r.tag = op.tag;
             r.id = op.id;
@@ -400,6 +415,8 @@ namespace perlin::gpu {
             r.offset = op.offset;
             r.staging = dev.create_buffer(bd);
             if (!r.staging) {
+                if (op.capture)
+                    hub.FinishCapture(op.capture, {});
                 Report(op.plugin, "GpuBufferRead: could not create the readback buffer");
                 break;
             }
@@ -407,6 +424,9 @@ namespace perlin::gpu {
             break;
         }
         case ModOp::Kind::Texture:
+            if (op.clearColor)
+                op.texture.data.resize(size_t(op.texture.width) * op.texture.height *
+                                       ModFormatBytes(op.texture.format));
             CreateTexture(res, op.id, std::move(op.texture), op.plugin);
             break;
         case ModOp::Kind::TextureWrite: {
@@ -464,6 +484,12 @@ namespace perlin::gpu {
                 }
                 break;
             case ModResource::Texture:
+                std::erase_if(reads, [&](const PendingRead& r) {
+                    if (!r.capture || r.copied || r.plugin != op.plugin || r.id != op.id)
+                        return false;
+                    dev.destroy(r.staging);
+                    return true;
+                });
                 if (const auto it = res.textures.find(op.id); it != res.textures.end()) {
                     DestroyTexture(res, it->second);
                     res.textures.erase(it);
@@ -855,9 +881,18 @@ namespace perlin::gpu {
             dev.invalidate(it->staging, 0, it->size);
             if (const uint8_t* mapped = dev.map(it->staging)) {
                 rb.ok = true;
-                rb.data.assign(mapped, mapped + it->size);
+                if (it->capture) {
+                    rb.data.resize(size_t(it->height) * it->rowBytes);
+                    for (uint32_t y = 0; y < it->height; ++y)
+                        std::memcpy(rb.data.data() + size_t(y) * it->rowBytes, mapped + size_t(y) * it->pitch,
+                                    it->rowBytes);
+                } else
+                    rb.data.assign(mapped, mapped + it->size);
             }
-            hub.PushReadback(std::move(rb));
+            if (it->capture)
+                hub.FinishCapture(it->capture, std::move(rb.data));
+            else
+                hub.PushReadback(std::move(rb));
             dev.destroy(it->staging);
             it = reads.erase(it);
         }

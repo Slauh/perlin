@@ -375,6 +375,123 @@ namespace perlin::gpu {
         return Queue(std::move(op)) ? HubStatus::Ok : HubStatus::Unavailable;
     }
 
+    HubStatus ModGpuHub::CreateTarget(const std::string& plugin, ModTextureDesc desc, bool depth,
+                                      uint64_t& handle) {
+        if (desc.name.empty() || desc.name.size() > 64 || !desc.width || !desc.height ||
+            desc.width > kModMaxTextureSide || desc.height > kModMaxTextureSide || desc.format > 16)
+            return HubStatus::BadArguments;
+        std::lock_guard lock(mutex);
+        if (!info.available)
+            return HubStatus::Unavailable;
+        if (info.maxTexture2d && std::max(desc.width, desc.height) > info.maxTexture2d)
+            return HubStatus::BadArguments;
+        if (!desc.format)
+            desc.format = 4;
+        if (desc.format == 1)
+            desc.format = info.targetFormat;
+        const uint64_t area = uint64_t(desc.width) * desc.height;
+        const auto colorBytes = area * ModFormatBytes(desc.format);
+        if (!colorBytes || colorBytes + 4 > (32u << 20))
+            return HubStatus::Limit;
+        const auto count = depth ? 2u : 1u;
+        auto& st = State(plugin);
+        const auto bytes = colorBytes + (depth ? area * 4 : 0);
+        if (st.targets.size() >= 32 || st.textures.size() + count > kModMaxResources ||
+            st.bytes + bytes > kModMaxTotalBytes || ops.size() + count > kModMaxPendingOps)
+            return HubStatus::Limit;
+        // Reserve consecutive texture slots atomically so both IDs can be used in BeginPass.
+        const auto id = st.nextTexture;
+        st.targets.emplace(id, Target{depth, std::make_shared<TargetCapture>()});
+        for (uint32_t i = 0; i < count; ++i) {
+            ModOp op;
+            op.kind = ModOp::Kind::Texture;
+            op.plugin = plugin;
+            op.id = st.nextTexture++;
+            op.clearColor = i == 0;
+            op.texture.width = desc.width;
+            op.texture.height = desc.height;
+            op.texture.name = desc.name;
+            op.texture.format = i ? 18 : desc.format;
+            op.texture.usage = i ? 8u : 21u;
+            st.textures[op.id] = i ? area * 4 : colorBytes;
+            Queue(std::move(op));
+        }
+        st.bytes += bytes;
+        handle = id;
+        return HubStatus::Ok;
+    }
+
+    HubStatus ModGpuHub::DestroyTarget(const std::string& plugin, uint64_t handle) {
+        std::lock_guard lock(mutex);
+        auto p = plugins.find(plugin);
+        if (p == plugins.end() || handle > UINT32_MAX)
+            return HubStatus::NotFound;
+        auto& st = p->second;
+        const auto id = uint32_t(handle);
+        auto target = st.targets.find(id);
+        if (target == st.targets.end())
+            return HubStatus::NotFound;
+        const auto count = target->second.depth ? 2u : 1u;
+        if (ops.size() + count > kModMaxPendingOps)
+            return HubStatus::Limit;
+        for (uint32_t i = 0; i < count; ++i) {
+            ModOp op;
+            op.kind = ModOp::Kind::Destroy;
+            op.resource = ModResource::Texture;
+            op.plugin = plugin;
+            op.id = id + i;
+            st.bytes -= st.textures.at(op.id);
+            st.textures.erase(op.id);
+            Queue(std::move(op));
+        }
+        st.targets.erase(target);
+        return HubStatus::Ok;
+    }
+
+    HubStatus ModGpuHub::CaptureTarget(const std::string& plugin, uint64_t handle, uint32_t capacity,
+                                       std::vector<uint8_t>& pixels) {
+        std::lock_guard lock(mutex);
+        auto p = plugins.find(plugin);
+        if (p == plugins.end() || handle > UINT32_MAX)
+            return HubStatus::NotFound;
+        auto& st = p->second;
+        const auto id = uint32_t(handle);
+        auto target = st.targets.find(id);
+        if (target == st.targets.end())
+            return HubStatus::NotFound;
+        auto& ticket = target->second.capture;
+        if (ticket->failed) {
+            ticket->failed = false;
+            return HubStatus::Limit;
+        }
+        if (!ticket->pixels.empty()) {
+            // The VM may immediately retry with a larger response buffer.
+            if (capacity >= ticket->pixels.size() + 4)
+                pixels.swap(ticket->pixels);
+            else
+                pixels = ticket->pixels;
+            return HubStatus::Ok;
+        }
+        if (!ticket->pending) {
+            ModOp op;
+            op.kind = ModOp::Kind::BufferRead;
+            op.id = id;
+            op.plugin = plugin;
+            op.capture = ticket;
+            if (!Queue(std::move(op)))
+                return HubStatus::Limit;
+            ticket->pending = true;
+        }
+        return HubStatus::Unavailable;
+    }
+
+    void ModGpuHub::FinishCapture(const std::shared_ptr<TargetCapture>& ticket, std::vector<uint8_t> pixels) {
+        std::lock_guard lock(mutex);
+        ticket->pending = false;
+        ticket->failed = pixels.empty();
+        ticket->pixels = std::move(pixels);
+    }
+
     HubStatus ModGpuHub::CreateTexture(const std::string& plugin, ModTextureDesc desc, uint32_t& id) {
         if (desc.format == 0 || desc.format > kFormatMax || desc.dim > 3 || desc.name.size() > 64 ||
             (desc.usage & ~kUsageTextureAll) != 0 || desc.usage == 0 || desc.layers == 0 ||
@@ -564,6 +681,8 @@ namespace perlin::gpu {
             break;
         }
         case ModResource::Texture: {
+            if (st.targets.contains(id) || (id && st.targets.contains(id - 1) && st.targets.at(id - 1).depth))
+                return HubStatus::BadArguments;
             const auto it = st.textures.find(id);
             if (it == st.textures.end())
                 return HubStatus::NotFound;

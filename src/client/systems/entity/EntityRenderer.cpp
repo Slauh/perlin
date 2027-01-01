@@ -833,7 +833,13 @@ namespace perlin::entity {
             e.vehicleUid || e.emote.id != emotes::Id::None ||
             e.Has(flag::Riding | flag::Gliding | flag::Swimming | flag::SpinAttack | flag::UsingItem) ||
             !e.serverAnimations.empty() || !e.molangVariables.empty() || !e.mainHandHeadTexture.empty() ||
-            !e.offHandHeadTexture.empty() || (in.modBones && in.modBones->contains(e.runtimeId)) ||
+            !e.offHandHeadTexture.empty() ||
+            (in.attachedMeshes &&
+             std::ranges::any_of(*in.attachedMeshes,
+                                 [&](const auto& a) {
+                                     return a.spring && (a.entity ? a.entity == e.runtimeId : e.isSelf);
+                                 })) ||
+            (in.modBones && in.modBones->contains(e.runtimeId)) ||
             (in.modVariables && in.modVariables->contains(e.isSelf ? 0 : e.runtimeId)) ||
             (in.watches && in.watches->contains(e.isSelf ? 0 : e.runtimeId)))
             return false;

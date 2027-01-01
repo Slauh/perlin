@@ -2,7 +2,11 @@
 
 How Perlin runs plugins. What a plugin can call, the manifest, the build steps and the event model are defined by [perlin-api](https://github.com/theperlinproject/perlin-api) and documented there; this page covers only what Perlin, as the host, does with them.
 
-## Engines
+## Lua scripts
+
+Perlin loads `.lua` and `.luau` files in isolated Luau VMs. They use the same permissions, event dispatch and mod controls as WASM. Start with [Coordinates](../examples/luau/Coordinates.luau) or read the Lua guide under `docs/luau.md` in the matching perlin-api checkout. The editor is available under **Mods → Details → Edit Script** for unpacked scripts.
+
+## WebAssembly engines
 
 | Platforms | Engine |
 |-----------|--------|

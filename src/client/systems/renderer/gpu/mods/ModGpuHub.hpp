@@ -135,7 +135,14 @@ namespace perlin::gpu {
         bool compute = false;
     };
 
+    // The render thread retains only this ticket, never a plugin or a recycled texture ID.
+    struct TargetCapture {
+        bool pending = false, failed = false;
+        std::vector<uint8_t> pixels;
+    };
     struct ModOp {
+        std::shared_ptr<TargetCapture> capture;
+        bool clearColor = false;
         enum class Kind : uint8_t {
             Pack,
             Buffer,
@@ -231,6 +238,11 @@ namespace perlin::gpu {
         void RecordProfile(const std::string& plugin, const ModProfile& sample);
         HubStatus ReadBuffer(const std::string& plugin, uint32_t id, uint64_t offset, uint64_t size,
                              uint32_t tag);
+        HubStatus CreateTarget(const std::string& plugin, ModTextureDesc desc, bool depth, uint64_t& handle);
+        HubStatus DestroyTarget(const std::string& plugin, uint64_t handle);
+        HubStatus CaptureTarget(const std::string& plugin, uint64_t handle, uint32_t capacity,
+                                std::vector<uint8_t>& pixels);
+        void FinishCapture(const std::shared_ptr<TargetCapture>& ticket, std::vector<uint8_t> pixels);
         HubStatus CreateTexture(const std::string& plugin, ModTextureDesc desc, uint32_t& id);
         HubStatus WriteTexture(const std::string& plugin, uint32_t id, ModTextureWrite write);
         HubStatus CreateSampler(const std::string& plugin, const ModSamplerDesc& desc, uint32_t& id);
@@ -266,7 +278,12 @@ namespace perlin::gpu {
         bool NeedsWorldDepth() const;
 
     private:
+        struct Target {
+            bool depth;
+            std::shared_ptr<TargetCapture> capture;
+        };
         struct PluginState {
+            std::unordered_map<uint32_t, Target> targets;
             uint32_t nextPack = 1, nextBuffer = 1, nextTexture = 1, nextSampler = 1, nextPipeline = 1;
             std::unordered_map<uint32_t, ModPackSummary> packs;
             std::unordered_map<uint32_t, uint64_t> buffers, textures;

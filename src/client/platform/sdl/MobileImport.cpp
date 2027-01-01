@@ -26,7 +26,8 @@ namespace perlin::platform {
 
         std::string_view ImportExtension(std::string_view supplied, std::string_view bytes) {
             if (supplied == ".perlinmod" || supplied == ".perlinreplay" || supplied == ".mcpack" ||
-                supplied == ".zip" || supplied == ".png" || supplied == ".wasm")
+                supplied == ".zip" || supplied == ".png" || supplied == ".wasm" || supplied == ".lua" ||
+                supplied == ".luau")
                 return supplied;
 
             // Opaque provider names require a four-byte probe even for the short ZIP marker.

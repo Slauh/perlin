@@ -74,7 +74,7 @@ namespace perlin::mods {
         bool ResolveModFolder(fs::path dir, const ManifestFile* known, FoundMod& out) {
             std::error_code ec;
             for (int depth = 0; depth < 3; depth++) {
-                std::vector<fs::path> wasms, subdirs;
+                std::vector<fs::path> wasms, scripts, subdirs;
                 bool manifestHere = false;
                 for (const auto& e : fs::directory_iterator(dir, ec)) {
                     const std::string fn = e.path().filename().string();
@@ -84,10 +84,12 @@ namespace perlin::mods {
                         subdirs.push_back(e.path());
                     else if (e.path().extension() == ".wasm")
                         wasms.push_back(e.path());
+                    else if (IsLuau(e.path()))
+                        scripts.push_back(e.path());
                     else if (fn == "manifest.json" || fn == "mod.json")
                         manifestHere = true;
                 }
-                if (wasms.empty() && !manifestHere && subdirs.size() == 1) {
+                if (wasms.empty() && scripts.empty() && !manifestHere && subdirs.size() == 1) {
                     dir = subdirs.front();
                     continue;
                 }
@@ -109,6 +111,15 @@ namespace perlin::mods {
                 }
                 if (wasm.empty() && !wasms.empty())
                     wasm = wasms.front();
+                if (wasm.empty() && !scripts.empty()) {
+                    std::sort(scripts.begin(), scripts.end());
+                    wasm = scripts.front();
+                    for (const auto& script : scripts)
+                        if (script.stem() == "main") {
+                            wasm = script;
+                            break;
+                        }
+                }
                 if (wasm.empty())
                     return false;
                 if (manifest.empty() && fs::is_regular_file(fs::path(wasm).replace_extension(".json"), ec)) {
@@ -120,7 +131,7 @@ namespace perlin::mods {
                 out.manifest = manifest;
                 out.size = fs::file_size(wasm, ec);
                 out.stamp = fs::last_write_time(wasm, ec);
-                if (!manifest.empty())
+                if (!manifest.empty() && !IsLuau(wasm))
                     out.stamp = std::max(out.stamp, out.manifestFile.stamp);
                 return true;
             }
@@ -511,8 +522,7 @@ namespace perlin::mods {
         mod.loaded = false;
         if (std::exchange(mod.loadingSince, {})) {
             std::lock_guard gateLock(mod.gate);
-            if (mod.instance)
-                mod.instance->Interrupt();
+            mod.Interrupt();
         }
         if (mod.thread.joinable()) {
             if (mod.stuck) {
@@ -666,6 +676,11 @@ namespace perlin::mods {
         LoadKeys(mod);
         LoadSettings(mod);
         ApplySavedSettings(mod);
+        if (IsLuau(mod.path) && mod.size > (2u << 20)) {
+            std::lock_guard lock(mutex);
+            mod.error = "Luau source exceeds 2 MiB";
+            return;
+        }
         if (!ReadFile(mod.path, mod.wasm)) {
             std::lock_guard lock(mutex);
             mod.error = "cannot read file";
@@ -770,6 +785,24 @@ namespace perlin::mods {
                 const Plugin* known = Find(f.name);
                 if (ResolveModFolder(entry.path(), known ? &known->manifestFile : nullptr, f))
                     found.push_back(std::move(f));
+            } else if (entry.is_regular_file(ec) && IsLuau(entry.path())) {
+                // Keep the file at the path the user's editor has open.
+                f.name = entry.path().stem().string();
+                if (f.name.empty() || f.name.starts_with("."))
+                    continue;
+                f.root = entry.path().parent_path();
+                f.wasm = entry.path();
+                f.size = entry.file_size(ec);
+                f.stamp = entry.last_write_time(ec);
+                if (ec)
+                    continue;
+                const auto sidecar = fs::path(f.wasm).replace_extension(".json");
+                if (fs::is_regular_file(sidecar, ec)) {
+                    f.manifest = sidecar;
+                    const auto* known = Find(f.name);
+                    f.manifestFile = ReadManifestFile(sidecar, known ? &known->manifestFile : nullptr);
+                }
+                found.push_back(std::move(f));
             } else if (entry.is_regular_file(ec) && IsArchive(entry.path())) {
                 f.name = entry.path().stem().string();
                 const fs::path unpacked = fs::path(directory) / ".unpacked" / f.name;
@@ -784,7 +817,12 @@ namespace perlin::mods {
             }
         }
         std::sort(found.begin(), found.end(), [](const FoundMod& a, const FoundMod& b) {
-            return a.name < b.name;
+            if (a.name != b.name)
+                return a.name < b.name;
+            // An unrelated loose file cannot replace a packaged mod with the same ID.
+            if (IsLuau(a.source) != IsLuau(b.source))
+                return IsLuau(b.source);
+            return a.source < b.source;
         });
         found.erase(std::unique(found.begin(), found.end(),
                                 [](const FoundMod& a, const FoundMod& b) {
@@ -807,6 +845,13 @@ namespace perlin::mods {
                 std::lock_guard lock(mutex);
                 mods.push_back(std::move(created));
             }
+            const bool scriptChanged =
+                IsLuau(entry.wasm) &&
+                (mod->path != entry.wasm.string() || mod->manifest != entry.manifest.string() ||
+                 mod->manifestFile.stamp != entry.manifestFile.stamp ||
+                 mod->manifestFile.size != entry.manifestFile.size);
+            if (scriptChanged)
+                mod->stamp = fs::file_time_type::min();
             if (mod->path != entry.wasm.string() || mod->root != entry.root.string() ||
                 mod->manifest != entry.manifest.string()) {
                 mod->path = entry.wasm.string();
@@ -946,7 +991,8 @@ namespace perlin::mods {
         RefreshWanted();
         std::lock_guard lock(mutex);
         for (const auto& mod : mods) {
-            if (!mod->enabled || mod->needsApproval || !mod->meta.serverTarget || mod->manifestText.empty())
+            if (IsLuau(mod->path) || !mod->enabled || mod->needsApproval || !mod->meta.serverTarget ||
+                mod->manifestText.empty())
                 continue;
             const auto& id = mod->name;
             if (id.empty() || id == "." || id == ".." || id.find_first_of("/\\:") != std::string::npos)

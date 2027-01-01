@@ -64,6 +64,7 @@ namespace perlin::entity {
         // One for every entry of the definition's animate list.
         std::vector<attachable::Playback> playing;
         double posedAt = -1;
+        std::vector<std::pair<std::string, glm::mat4>> springBones;
         // The clips and controllers of the definition's animate list. Reloading the assets clears every view.
         struct {
             const void* def = nullptr;

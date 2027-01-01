@@ -203,6 +203,38 @@ namespace perlin {
             return ToStatus(hub.ReadBuffer(ctx.plugin, q.id, q.offset, q.size, q.tag));
         });
 
+        scope.Register(Op::GpuTargetCreate, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
+            auto t = r.read<abi::GpuTargetCreateRequest>().target;
+            if (!r.Ok() || r.Remaining() || t.format > 16)
+                return Status::BadArguments;
+            gpu::ModTextureDesc d;
+            d.name = std::move(t.id);
+            d.width = t.width;
+            d.height = t.height;
+            d.format = static_cast<uint8_t>(t.format);
+            uint64_t handle = 0;
+            const auto status = hub.CreateTarget(ctx.plugin, std::move(d), t.withDepth, handle);
+            if (status == HubStatus::Ok)
+                w.put<uint64_t>(handle);
+            return ToStatus(status);
+        });
+        scope.Register(Op::GpuTargetDestroy, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto handle = r.read<abi::GpuTargetDestroyRequest>().handle;
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            return ToStatus(hub.DestroyTarget(ctx.plugin, handle));
+        });
+        scope.Register(Op::GpuTargetCapture, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
+            const auto handle = r.read<abi::GpuTargetCaptureRequest>().handle;
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            abi::GpuTargetCaptureResponse result;
+            const auto status = hub.CaptureTarget(ctx.plugin, handle, ctx.outputCapacity, result.pixels);
+            if (status == HubStatus::Ok)
+                w.write(result);
+            return ToStatus(status);
+        });
+
         scope.Register(Op::GpuTextureCreate, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
             abi::GpuTextureRequest q = r.read<abi::GpuTextureRequest>();
             if (!r.Ok())

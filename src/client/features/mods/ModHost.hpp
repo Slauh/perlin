@@ -464,6 +464,17 @@ namespace perlin {
                 abi::EntityMeshData data;
             };
             std::map<std::string, AttachedMesh> attachedMeshes;
+            struct Beam {
+                abi::WorldBeam data;
+                TimePoint until;
+            };
+            struct Spring {
+                abi::SpringAttachment data;
+                std::shared_ptr<entity::EntityRenderer::FrameIn::SpringMotion> motion;
+            };
+            using PieceKey = std::pair<std::string, uint64_t>;
+            std::map<PieceKey, Beam> beams;
+            std::map<PieceKey, Spring> springs;
             struct EntityRule {
                 TimePoint until;
                 abi::EntityOverride rule;

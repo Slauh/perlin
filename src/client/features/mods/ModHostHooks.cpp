@@ -11,6 +11,7 @@
 #include "client/ui/HudRenderers.hpp"
 #include "client/ui/ItemTooltip.hpp"
 
+#include "client/features/mods/ModActorRules.hpp"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -376,6 +377,77 @@ namespace perlin {
             return Status::Ok;
         });
 
+        scope.Register(Op::ActorSpringSet, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            auto s = r.read<abi::ActorSpringSetRequest>().spring;
+            if (!r.Ok() || r.Remaining() || s.bone.empty() || s.bone.size() > 128 || s.meshId.empty() ||
+                s.meshId.size() > 64 ||
+                !mods::Finite(s.stiffness, s.damping, s.gravityScale, s.maxAngleDeg, s.offsetX, s.offsetY,
+                              s.offsetZ) ||
+                s.stiffness < 0 || s.stiffness > 10000 || s.damping < 0 || s.damping > 1000 ||
+                std::abs(s.gravityScale) > 100 || s.maxAngleDeg < 0 || s.maxAngleDeg > 180 ||
+                std::max({std::abs(s.offsetX), std::abs(s.offsetY), std::abs(s.offsetZ)}) > 1024)
+                return Status::BadArguments;
+            std::lock_guard lock(modHooks.mutex);
+            ModHooks::PieceKey key{ctx.plugin, s.id};
+            if (!modHooks.springs.contains(key) && modHooks.springs.size() >= kMaxAttachedMeshes)
+                return Status::Failed;
+            auto& entry = modHooks.springs[key];
+            if (!entry.motion || entry.data.actor != s.actor || entry.data.bone != s.bone)
+                entry.motion = std::make_shared<entity::EntityRenderer::FrameIn::SpringMotion>();
+            entry.data = std::move(s);
+            return Status::Ok;
+        });
+        scope.Register(Op::ActorSpringRemove, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto id = r.read<abi::ActorSpringRemoveRequest>().id;
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            std::lock_guard lock(modHooks.mutex);
+            return modHooks.springs.erase({ctx.plugin, id}) ? Status::Ok : Status::NotFound;
+        });
+        scope.Register(Op::ActorSpringClear, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto actor = r.read<abi::ActorSpringClearRequest>().actor;
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            std::lock_guard lock(modHooks.mutex);
+            std::erase_if(modHooks.springs, [&](const auto& entry) {
+                return entry.first.first == ctx.plugin && entry.second.data.actor == actor;
+            });
+            return Status::Ok;
+        });
+        scope.Register(Op::ClientBeamSet, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto b = r.read<abi::ClientBeamSetRequest>().beam;
+            if (!r.Ok() || r.Remaining() ||
+                !mods::Finite(b.x1, b.y1, b.z1, b.x2, b.y2, b.z2, b.width, b.emissive, b.sag) ||
+                std::max({std::abs(b.x1), std::abs(b.x2), std::abs(b.y1), std::abs(b.y2), std::abs(b.z1),
+                          std::abs(b.z2)}) > 1e9 ||
+                b.width <= 0 || b.width > 1024 || b.segments > 256 || b.emissive < 0 || std::abs(b.sag) > 1e6)
+                return Status::BadArguments;
+            const auto until = b.lifetimeMs ? mods::OverrideNow() + std::chrono::milliseconds(b.lifetimeMs)
+                                            : ModHooks::TimePoint::max();
+            std::lock_guard lock(modHooks.mutex);
+            ModHooks::PieceKey key{ctx.plugin, b.id};
+            if (!modHooks.beams.contains(key) && modHooks.beams.size() >= 512)
+                return Status::Failed;
+            modHooks.beams[key] = {b, until};
+            return Status::Ok;
+        });
+        scope.Register(Op::ClientBeamRemove, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            const auto id = r.read<abi::ClientBeamRemoveRequest>().id;
+            if (!r.Ok() || r.Remaining())
+                return Status::BadArguments;
+            std::lock_guard lock(modHooks.mutex);
+            return modHooks.beams.erase({ctx.plugin, id}) ? Status::Ok : Status::NotFound;
+        });
+        scope.Register(Op::ClientBeamClear, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
+            if (r.Remaining())
+                return Status::BadArguments;
+            std::lock_guard lock(modHooks.mutex);
+            std::erase_if(modHooks.beams, [&](const auto& entry) {
+                return entry.first.first == ctx.plugin;
+            });
+            return Status::Ok;
+        });
+
         scope.Register(Op::EntityMesh, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             abi::EntityMeshData m = r.read<abi::EntityMeshData>();
             if (!r.Ok() || m.id.empty() || m.id.size() > 64 || m.triangles.size() > kMaxMeshVertices ||
@@ -699,6 +771,12 @@ namespace perlin {
             });
             std::erase_if(modHooks.attachedMeshes, [&](const auto& m) {
                 return m.first.starts_with(plugin + "/");
+            });
+            std::erase_if(modHooks.beams, [&](const auto& entry) {
+                return entry.first.first == plugin;
+            });
+            std::erase_if(modHooks.springs, [&](const auto& entry) {
+                return entry.first.first == plugin;
             });
             modHooks.frame.erase(plugin);
             std::erase_if(modHooks.buttons, [&](const ModHooks::Button& b) {

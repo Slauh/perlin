@@ -1,5 +1,6 @@
 #pragma once
 #include "ModPanel.hpp"
+#include "ScriptEditor.hpp"
 #include "client/ui/PauseMenu.hpp"
 #include "ScreenshotGallery.hpp"
 #include "client/screen/PauseNavigation.hpp"
@@ -375,6 +376,7 @@ namespace perlin::screen {
             int scrollPage = -1;
             std::string modSelected, modSearch;
             mod_panel::State browser;
+            mod_panel::ScriptEditor script;
             std::string modTimingName, modTimingText;
             TimePoint modTimingAt{}, modIconCheck{};
             std::string shaderPending, metaStampDir;

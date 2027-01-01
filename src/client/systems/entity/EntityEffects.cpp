@@ -514,13 +514,14 @@ namespace perlin::entity {
             const Tag& tag = tags[item.index];
             const ScriptShapes::Label* script = tag.script;
             const uint32_t defaultBackground = PackColor(glm::vec3(0.0f), 0.25f);
+            const bool drawShadow = script ? script->shadow.value_or(in.nametagShadow) : in.nametagShadow;
             const uint32_t ink = script ? script->colour : 0xFFFFFFFFu;
             const NametagLayout::Key key{
                 font.Version(),
                 font.Revision(),
                 font.JavaMetrics(),
                 script || tag.background || in.nametagBackground,
-                in.nametagShadow,
+                drawShadow,
                 ((ink & 0xFFu) << 16) | (ink & 0xFF00u) | ((ink >> 16) & 0xFFu),
                 (script ? script->background : tag.background).value_or(defaultBackground)};
             const auto& badgeName = badgeTexture ? tag.badgeName : empty;
@@ -630,20 +631,20 @@ namespace perlin::entity {
 
                             for (int pass = 0; pass < (style.bold ? 2 : 1); pass++) {
                                 const float x0 = pen + g.left + static_cast<float>(pass);
-                                if (in.nametagShadow)
+                                if (drawShadow)
                                     quad(glyphV, x0 + 1.0f, y0 + 1.0f, x0 + 1.0f + g.width, y1 + 1.0f, g.u0,
                                          g.v0, g.u1, g.v1,
                                          PackColor(g.colored ? glm::vec3(0.25f) : col * 0.25f), slantTop,
                                          slantBottom);
-                                quad(in.nametagShadow ? foreground : glyphV, x0, y0, x0 + g.width, y1, g.u0,
-                                     g.v0, g.u1, g.v1, PackColor(g.colored ? glm::vec3(1.0f) : col), slantTop,
+                                quad(drawShadow ? foreground : glyphV, x0, y0, x0 + g.width, y1, g.u0, g.v0,
+                                     g.u1, g.v1, PackColor(g.colored ? glm::vec3(1.0f) : col), slantTop,
                                      slantBottom);
                             }
                         }
                         pen += static_cast<float>(g.advance) + (style.bold ? 1.0f : 0.0f);
                     }
                 }
-                if (in.nametagShadow)
+                if (drawShadow)
                     FinishNametagGlyphs(glyphV, foreground);
                 layout.bgSphere = layout.glyphSphere = layout.badgeSphere = {};
                 layout.key = key;

@@ -402,17 +402,11 @@ namespace perlin {
         using mods::CallContext;
         deps.manager.SetCleanup(scope.Id(), [this](const std::string& plugin) {
             DropModExtensions(plugin);
-            // DropModHooks only comes for plugins that own something there.
-            DropModPackets(plugin);
-            DropModForms(plugin);
-            DropModCull(plugin);
-            DropModActors(plugin);
-            DropModSystem(plugin);
+            // A reload can reuse the same plugin name before the periodic sweep runs.
+            DropModHooks(plugin);
             DropModScene(plugin);
             DropModMotion(plugin);
             DropModPerformance(plugin);
-            DropModHud(plugin);
-            DropModScreens(plugin);
         });
         // Parse the bounded asset envelope manually before allocating data, including aggregate length limits.
         scope.Register(Op::ClientPackExport, [this](CallContext& ctx, abi::Reader& r, abi::Writer& w) {

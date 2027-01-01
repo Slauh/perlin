@@ -106,6 +106,13 @@ namespace perlin::mods {
 
     bool HostBridge::CallEvent(ModManager::Plugin& mod, uint32_t id, const std::vector<uint8_t>& payload,
                                uint32_t& flags, std::string& error) {
+        if (mod.script) {
+            const bool ok = mod.script->Event(id, payload, flags, error);
+            const auto wanted = mod.script->Wanted();
+            if (wanted != mod.subs.Load())
+                mod.subs.Store(wanted);
+            return ok;
+        }
         return ::perlin::mods::CallEvent(*mod.instance, mod.exports, id, payload, flags, error);
     }
 
@@ -113,8 +120,7 @@ namespace perlin::mods {
         {
             std::lock_guard gateLock(mod.gate);
             mod.revoked = true;
-            if (mod.instance)
-                mod.instance->Interrupt();
+            mod.Interrupt();
         }
         mod.stuck = true;
         mod.loaded = false;
@@ -142,7 +148,7 @@ namespace perlin::mods {
                 return mod->job.kind != Plugin::Job::Kind::None;
             }))
                 if (mod->job.inGameSince && Clock::now() - *mod->job.inGameSince > kStalledEvent)
-                    mod->instance->Interrupt();
+                    mod->Interrupt();
             const Plugin::Job::Kind kind = mod->job.kind;
             mod->job.kind = Plugin::Job::Kind::None;
             if (kind == Plugin::Job::Kind::Quit)
@@ -161,9 +167,11 @@ namespace perlin::mods {
 
     void ModManager::WorkerFree(Plugin& mod) {
         std::unique_ptr<WasmInstance> dead;
+        std::unique_ptr<LuauRuntime> script;
         {
             std::lock_guard gateLock(mod.gate);
             dead = std::move(mod.instance);
+            script = std::move(mod.script);
         }
         dead.reset();
         mod.exports = {};
@@ -183,6 +191,39 @@ namespace perlin::mods {
     void ModManager::WorkerLoad(Plugin& mod) {
         mod.job.error.clear();
         mod.withGame = false;
+        if (IsLuau(mod.path)) {
+            {
+                std::lock_guard lock(mutex);
+                mod.arch = "Luau";
+                mod.apiRevision = abi::kApiRevision;
+            }
+            {
+                std::lock_guard lock(mod.gate);
+                if (mod.revoked) {
+                    mod.job.error = kRevoked;
+                    return;
+                }
+                mod.script = std::make_unique<LuauRuntime>(
+                    [this, &mod](uint32_t op, std::span<const uint8_t> input, uint8_t* out, uint32_t capacity,
+                                 std::string& fatal) -> int32_t {
+                        if (mod.revoked || (!mod.withGame && !AwaitGame(mod))) {
+                            fatal = kRevoked;
+                            return INT32_MIN;
+                        }
+                        return HostCall(mod, op, input.data(), static_cast<uint32_t>(input.size()), out,
+                                        capacity);
+                    });
+            }
+            if (!mod.script->Load(mod.path, mod.wasm, mod.job.error))
+                return;
+            if (!mod.withGame && !AwaitGame(mod)) {
+                mod.job.error = kRevoked;
+                return;
+            }
+            uint32_t flags = 0;
+            HostBridge::CallEvent(mod, static_cast<uint32_t>(abi::Event::Load), {}, flags, mod.job.error);
+            return;
+        }
         {
             std::lock_guard gateLock(mod.gate);
             mod.instance = std::make_unique<WasmInstance>();
